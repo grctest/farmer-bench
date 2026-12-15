@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `lag
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these manure facility-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and registration.** The facility/duty is `lagoon` (Manure lagoon, lagoon). Verify `MANURE_STORAGE_KINDS`/`WASTE_DUTY_REGULATIONS`/`MANURE_PROFILE_BANDS` load `lagoon` with 18,000¢ overflow fine and 0.8¢/kg capacity, that `MAX_MANURE_FACILITIES = 12` bounds the record set, and that `manage_manure`/`get_mmp_status`/`get_waste_status`/scouting expose it from state.
+1. **Identity and registration.** The facility/duty is `lagoon` (Manure lagoon, lagoon). Verify `MANURE_STORAGE_KINDS` loads `lagoon` with an 18,000¢ overflow fine, `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY` prices it at 0.8¢/kg, that `MAX_MANURE_FACILITIES = 12` bounds the record set, and that `manage_manure`/`get_mmp_status`/`get_waste_status`/scouting expose it from state (`MANURE_PROFILE_BANDS` keys application profiles and `WASTE_DUTY_REGULATIONS` keys waste duties, not storage kinds).
 
 2. **Daily generation and storage dynamics.** Verify `dailyManureKg` and `advanceManureStorageNight` (called from `finance-system.ts`) add manure by animal unit, apply the lagoon capacity and overflow fine, and persist the balance across a tick and a year boundary.
 
@@ -71,7 +71,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `lagoon` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` appear to have no production callers; confirm that rather than assuming the prose. For `lagoon`: the largest overflow fine and a construction-review threshold.
+Keep scope on the single `lagoon` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` is called by `manure-storage.ts` as the overflow guard and `manure-storage.ts#manureReconciliation` supplies daily generation and pooled draw; confirm the live callers rather than assuming the prose. For `lagoon`: the largest overflow fine and a construction-review threshold.
 
 ## 6. Deliverables
 
@@ -86,5 +86,5 @@ Write results to `prompt_results/entity-readiness/manure/lagoon/` under `prompt_
 - Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/manure.ts`.
 - Resolved in audit: Night path live from `src/farmbench/engine/finance-system.ts`; guardrail helpers live; single generation authority with labelled estimators; facility condition decays; MMP filing invariant relaxed; construction-review notice maps to `file_report`; setbacks/winter gates live.
 - Verified present: construction-review notice maps to `file_report` and the 1,000 AU duty is live; no runtime probe claimed.
-- Remaining caveat: M-04 no field-scout facility read; M-05 hardcoded storage caps; M-06 facility/species/duty tables are distinct, not one `lagoon` table.
+- Remaining caveat: M-04 no field-scout facility read; M-05 hardcoded storage caps.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

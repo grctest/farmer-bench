@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -9,8 +15,33 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): the Animals desk with a Feed-safety board;
  * the active-lot card; the hazard refusal card; the health board; the storage
  * risk panel; the recovery drawer; the season summary.
+ *
+ * Analysis (Partially supported): the Storage desk shows each lot's moisture,
+ * wet-holding clock, heating and sample-grade flags with a lot passport, and
+ * the herd page shows the ration, its missing components and the abrupt-switch
+ * clock, but there is no active-lot assay card before feeding, no hazard
+ * refusal, no feed-safety verb, and the mycotoxin index is printed as a bare
+ * number with no scale.
  */
 const prompt = loadPrompt('scenario-prompts/77-feed-hazard-auditor-farmer.md');
+
+/** The farm office with the Storage desk open. */
+async function storageDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Storage');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page on the Feed tab. */
+async function feedTab(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  await office.getByRole('tab', { name: 'Feed' }).click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,12 +52,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    // The lot passport is the only lot readout, and it carries no assay.
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no active-lot card and no assay readout on the Animals desk before a feed is confirmed',
+      'gap: feedSafetyAssay is the assay of record and the sale gate already reads it, but no active-lot card shows it before a feed - the passport shows moisture and a raw mycotoxin index instead',
     );
     await expect(
       office.getByRole('region', { name: /active lot/i }),
@@ -37,12 +68,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hazard refusal card, so a refusal names no hazard or assay values, shows no unchanged state and offers no enabling tools',
+      'gap: there is no refusal surface - a refused feed returns an engine code to the generic outcome banner, with no assayed values, hazard name, unchanged-state reassurance or enabling tools',
     );
     await expect(office.getByText(/nothing was fed/i).first()).toBeVisible();
   });
@@ -51,12 +81,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no assay and no caller mold label are shown side by side, so the "assay used" precedence is never stated',
+      'gap: moldRisk is an ordinary raw form field with no curated label, and no assay is shown beside it - "assay used" precedence is never stated',
     );
     await expect(office.getByText(/assay used|your label.*assay/i).first()).toBeVisible();
   });
@@ -65,12 +94,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await feedTab(page);
+    // The ration card and its abrupt-switch clock are real.
+    await expect(office.getByRole('region', { name: 'Ration', exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no feed first-night effect is projected or shown, so condition and mortality cannot be read before head loss',
+      'gap: no feed first-night effect is projected or shown - health and mortality deltas land in the generic receipt, not on a health-board line naming the lot and cause',
     );
     await expect(office.getByText(/first.night/i).first()).toBeVisible();
   });
@@ -79,12 +108,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hazard notice at all, so the UI neither says "warning only - no hold" nor offers real recovery actions next to it',
+      'gap: no screen distinguishes a warning from isLotQuarantined, and no hold action is reachable - manage_feed_safety is inside the already-covered manage_livestock, so no verb exposes sample, hold, release, dispose or replace',
     );
     await expect(office.getByText(/no hold|warning only/i).first()).toBeVisible();
   });
@@ -93,16 +121,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no storage risk panel, so persisted lot state never governs feed and sale quality on screen',
+      'gap: the storage readout is a lot passport with a raw mycotoxin index and no band or scale, and no single surface ties the same lot state to both feed quality and sale quality',
     );
     await expect(
       office.getByRole('region', { name: /storage risk/i }),
     ).toBeVisible();
+    await expect(office.getByText(/mycotoxin.*(of 100|band)/i).first()).toBeVisible();
   });
 
   test('The season summary separates avoided losses from mitigation costs and from technical support.', async ({
@@ -127,12 +155,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no feed sheet with labelled lot rows, crop or species fit - lots are only storage records with their ids',
+      'gap: there is no feed sheet with labelled lot rows, crop or species fit - lots are storage records printed with their raw ids',
     );
     await expect(
       office.getByRole('combobox', { name: /lot/i }),
@@ -143,12 +170,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await feedTab(page);
+    await expect(office.getByRole('region', { name: 'Ration', exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no feed kg field, so no bounds, unit, default, lot remaining or cost are shown beside it',
+      'gap: there is no feed kg field tied to the lot - no bounds, unit, default, lot remaining or cost is shown beside it',
     );
     await expect(office.getByRole('spinbutton', { name: /kg/i })).toBeVisible();
   });
@@ -157,27 +183,25 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no assay or mycotoxin index is rendered, so neither the "not published" state nor the scale and band exists',
+      'gap: the mycotoxin index is a bare number with a warning tone - no 0-100 scale, no band and no sample threshold - and a missing assay has no "not published" state',
     );
     await expect(office.getByText(/not published/i).first()).toBeVisible();
-    await expect(office.getByText(/mycotoxin/i).first()).toBeVisible();
+    await expect(office.getByText(/mycotoxin \d+ of 100/i).first()).toBeVisible();
   });
 
   test('The review shows lot, kg, assay, cost and the health effect before commitment; a refusal ends with "nothing was fed" and a feed ends with a first-night receipt.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await feedTab(page);
+    await expect(office.getByRole('region', { name: 'Ration', exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no feed review stage and no feed receipt, so lot, kg, assay, cost and health effect are never restated before commitment',
+      'gap: the feed action summary has no feed case, so lot, kg, assay, species fit, cost and the health effect are never restated before commitment, and no first-night receipt exists',
     );
     await expect(office.getByRole('button', { name: 'Review' })).toBeVisible();
   });
@@ -186,17 +210,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Lot passport').first()).toBeVisible();
     test.fail(
       true,
       'gap: there is no feed sheet or active-lot card to measure at 360 px, axe-scan, or close with Escape and focus return',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /active lot/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 });

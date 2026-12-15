@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Language and journal]]
 export type JournalCategory = 'crops' | 'animals' | 'money' | 'other';
 
 const CODE_TEXT: Record<string, string> = {

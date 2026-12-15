@@ -1,10 +1,10 @@
 # Prompt: The insurance adjuster (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the `insurance_adjuster` claim relationship**. This is not the whole insurance program, a claims-persona simulation, a general farm-risk review, or a premium-subsidy audit. The question is whether this **one counterparty** is simulated end to end: the fact that there is no named adjuster person and the behavior lives in the insurance engine, the 72-hour RMA notice and 7-day adjuster hold and 60-day appeal evidence window, the crop and non-crop enrollment/renewal/claim tools, the four appeal outcomes, the prevented-planting event IDs, the filing deadlines and status codes, and how a claim settles into cash and NAV. Everything about the adjuster relationship that a benchmark farmer would need to reason about is in scope; everything else is out of scope except where a claim directly depends on it.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `insurance_adjuster` claim relationship**. This is not the whole insurance program, a claims-persona simulation, a general farm-risk review, or a premium-subsidy audit. The question is whether this **one counterparty** is simulated end to end: the named adjuster service (`INSURANCE_ADJUSTER_SERVICE`, adjuster Dale Ringwald) whose behavior lives in the insurance engine, the 72-hour RMA notice and 7-day adjuster hold and 60-day appeal evidence window, the crop and non-crop enrollment/renewal/claim tools, the four appeal outcomes, the prevented-planting event IDs, the filing deadlines and status codes, and how a claim settles into cash and NAV. Everything about the adjuster relationship that a benchmark farmer would need to reason about is in scope; everything else is out of scope except where a claim directly depends on it.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` and the `lat.md/lat.md` index as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -42,11 +42,11 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these insurance-adjuster-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, service ID and discovery.** Verify there is **no named adjuster person** and that behavior is entirely code-driven in `src/farmbench/engine/insurance-engine.ts`; check `insuranceToolEntries` and `exportToolSchemas` expose `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial` and the non-crop enroll/renew/claim tools each exactly once. Flag the missing named person as a discovery gap rather than treating a policy record as a provider identity.
+1. **Identity, service ID and discovery.** Verify the discovery descriptor `INSURANCE_ADJUSTER_SERVICE` names the adjuster service (adjuster Dale Ringwald, response band 1–7 days) and that behavior is entirely code-driven in `src/farmbench/engine/insurance-engine.ts`; check `insuranceToolEntries` and `exportToolSchemas` expose `enroll_insurance`, `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial` and the non-crop enroll/renew/claim tools each exactly once. Distinguish that service identity from a bare policy record.
 
 2. **What it actually does versus what it only records.** Determine whether filing a claim actually releases an indemnity or only appends a claim record. Verify `reportCropLossNotice`, `insuranceAppealDecision` and the adjuster hold consume persisted loss and policy state, that the hold resolves to a payable outcome, and that no path leaves a premium paid with a claim silently unprocessed.
 
-3. **Best time to engage.** The RMA notice window is 72 hours (`CROP_CLAIM_NOTICE_DAYS = 3`); verify `report_crop_loss` is valid only inside it and that the agent sees the loss day and the deadline. Best practice is to file immediately after a covered event and to enroll/renew before the deadlines; check the agent can see sales closing day 15, acreage report day 137, premium due day 200 and the Dec-10 cutoff before committing.
+3. **Best time to engage.** The RMA notice window is 72 hours (`CROP_CLAIM_NOTICE_DAYS = 3`); verify `report_crop_loss` is valid only inside it and that the agent sees the loss day and the deadline. Best practice is to file immediately after a covered event and to enroll/renew before the deadlines; check the agent can see sales closing day 74, acreage report day 196, premium due day 227 and the Dec-10 cutoff before committing.
 
 4. **Worst time to engage and deadline consequences.** Late notice yields `CLAIM_LATE`, an untimely or blocked claim yields `INSURANCE_CLAIM_BLOCKED`, a valid one yields `INSURANCE_CLAIM_FILED`. Verify these codes are emitted by a real gate, that a late request cannot be backdated inside 72 hours, and that the 7-day adjuster hold and 60-day appeal window are enforced at phase boundaries.
 
@@ -82,7 +82,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope focused on the adjuster relationship and the claim systems that make it work. Do not audit the full crop-insurance program, premium subsidies, other specialists or farm operations except where a claim directly depends on them (a covered loss, a policy, a ledger entry). Do not treat the farmer's home life, family or succession as in scope. If a documented element such as a prevented-planting event or an appeal outcome is advisory-only or unwired, finding and documenting that gap — including the missing named adjuster — is the point of the audit, not a failure of the prompt.
+Keep scope focused on the adjuster relationship and the claim systems that make it work. Do not audit the full crop-insurance program, premium subsidies, other specialists or farm operations except where a claim directly depends on them (a covered loss, a policy, a ledger entry). Do not treat the farmer's home life, family or succession as in scope. If a documented element such as a prevented-planting event or an appeal outcome is advisory-only or unwired, finding and documenting that gap — including the named-adjuster service identity — is the point of the audit, not a failure of the prompt.
 
 ## 6. Deliverables
 
@@ -96,4 +96,4 @@ New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_
 Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/insurance-engine.ts`
 Resolved (verified in current source; do not re-report as open):
 - No stale finding was resolved: enrollment, notice/hold/appeal clocks, four appeal outcomes and indemnity settlement were re-verified live.
-Remaining caveat: There is no named adjuster person, the late-notice code is labelled two ways, and the appeal deadline is anchored on the denial day; no runtime probe was performed.
+Remaining caveat: indemnity averages actual yield over all planted acres of the crop, insured or not (High); the late-notice code is labelled two ways, and the denial is recorded only at day-365 settlement while the appeal window runs from the loss day; no runtime probe was performed.

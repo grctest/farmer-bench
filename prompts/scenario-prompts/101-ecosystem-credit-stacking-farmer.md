@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
 - `lat.md/marketing-channels.md#Ecosystem markets` — credit verification and permanence.
-- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` — the ecosystem-services production lens.
-- `lat.md/entity-readiness-implementation.md#Finance, certification and program authority fixes` — program authority fixes to re-verify.
+- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` (absent from this checkout) — the ecosystem-services production lens.
+- `lat.md/compliance-trade.md#Finance, certification and program authority` — program authority fixes to re-verify.
 - `lat.md/enterprise-economics.md#Ancillary income` — how credits reach income and NAV.
-- `lat.md/agent-readiness.md#Counterfactual lens coverage` — the counterfactual evidence for credit lenses.
+- `lat.md/agent-readiness.md#Counterfactual lens coverage` (absent from this checkout) — the counterfactual evidence for credit lenses.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 
@@ -65,7 +65,7 @@ Write results to `prompt_results/agent-readiness-v6/ecosystem-credit-stacking-fa
 
 New/relevant symbols: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`.
 Changed files: `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/ecosystem-markets.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/reputation.ts`.
-Resolved since audit: Program-authority wave resolved (certification enrolment confirmation/`certificationEvidenceCorroborated`, FSA day-137 check, CRP Night rental, persisted default consequences via `credit.ts#recordLoanDefaultConsequences`); the live verify tool binds caller `fieldId`/`loggedActions`/`practice` to operations-log rows.
+Resolved since audit: Program-authority wave resolved (certification enrolment confirmation/`certificationEvidenceCorroborated`, FSA day-137 check, CRP Night rental, persisted default consequences via `credit.ts#recordLoanDefaultConsequences`); the live verify tool binds caller `fieldId`/`loggedActions`/`practice` to operations-log rows; F101-01 - `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS` now maps the three catalog practices to distinct action sets, so one filed action cannot earn three credits.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F101-01 - `requiredActionsForPractice` maps cover-crop, nutrient-management and habitat-strip all to `['plant']`, so one filed action can earn three credits.
+Still open: (Medium) annual enrollment skips the duplicate/stacking guards the season path enforces; practice evidence is not year-bound; the `requiredActionsForPractice` fallback still maps unknown practices to `['plant']` by keyword.

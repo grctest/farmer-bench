@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -10,8 +16,22 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * per lease; a Terms comparison; a Notice calendar; a Share settlement sheet;
  * suggestion cards ("Notice window for the Miller lease closes in 10 days");
  * journal and inbox.
+ *
+ * Analysis (Partially supported): the engine already models fixed, flex,
+ * crop-share and grazing structures with installments, notice windows, a 5%
+ * missed-notice rent uplift and auction reserves, and the Land desk lists
+ * parcels, lease files and deadlines with a guided renewal wizard; but there
+ * is no terms comparison, notice calendar or share settlement sheet, the
+ * create_lease and settle_crop_share tools are absent from the dashboard
+ * action catalog, and the pasture lease form exposes both rent bases at once.
  */
 const prompt = loadPrompt('scenario-prompts/80-flex-crop-share-farmer.md');
+
+/** The farm office with the Land desk open. */
+async function landDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Land');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,30 +42,30 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     // Lease files list rent, term end and notice days...
     await expect(office.getByText('Lease files').first()).toBeVisible();
     // ...but no next payment or notice date with a countdown.
     test.fail(
       true,
-      'gap: a lease row shows rent, term end and notice days, but no next installment or notice date with a countdown',
+      'gap: a lease row is a badge strip (acres, rent, term end, notice days) with no next installment date or amount, no countdown chip and no share schedule',
     );
-    await expect(office.getByText(/next installment|notice closes/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/next installment|notice closes/i).first(),
+    ).toBeVisible();
   });
 
   test('The terms comparison explains fixed, flex and share in plain words with their cash rhythm.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no three-column terms comparison of fixed, flex and 50/50 with their rent rhythm, trigger, upside and downside',
+      'gap: there is no three-column terms comparison of fixed, flex and 50/50 with rent rhythm, trigger, upside and downside - the renewal wizard offers term years only',
     );
     await expect(
       office.getByRole('region', { name: /terms comparison/i }),
@@ -56,14 +76,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no share settlement sheet, so bushels, price, share and input cost are never itemized or marked estimate/settled',
+      'gap: settle_crop_share has no dashboard action, so there is no share settlement sheet and bushels, price, share and input cost are never itemized or marked estimate/settled',
     );
     await expect(
       office.getByRole('region', { name: /share settlement/i }),
@@ -81,36 +100,38 @@ test.describe(prompt.title, () => {
       office.getByText(/exactly one basis per agreement/i),
     ).toBeVisible();
     await expect(office.getByText(/1 AUM =/).first()).toBeVisible();
-    // ...but there is no form that refuses the second basis.
+    // ...but the form offers both fields and the engine silently honours AUM.
     test.fail(
       true,
-      'gap: the one-basis rule is explanatory text only; no lease form disables the inactive basis with a written reason',
+      'gap: the one-basis rule is explanatory text only - the pasture lease form exposes per-acre and per-AUM inputs together, and no form disables the inactive basis with a written reason',
     );
-    await expect(office.getByText(/basis is active|clear that rate/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/basis is active|clear that rate/i).first(),
+    ).toBeVisible();
   });
 
   test('A notice preview states the consequence of filing and of missing it.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no notice filing dialog or preview, so neither the renewal date nor the missed-notice recurrence is stated before filing',
+      'gap: there is no notice filing dialog or preview - the Land desk shows only a flat deadline list, with no renewal date for filing and no recurrence explanation for a miss (the engine auto-renews with a 5% uplift)',
     );
-    await expect(office.getByText(/renews for a year|recurrence/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/renews for a year|recurrence/i).first(),
+    ).toBeVisible();
   });
 
   test('No raw tool name, JSON, parcel id or lease id appears on the Land desk, the parcel card or the share sheet; the lease is named by parcel and structure, and an id is only secondary text.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
@@ -125,14 +146,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lease form with bounded acres, rent, rate or filing-day inputs, so none can be unit-labelled or defaulted',
+      'gap: there is no lease form with bounded acres, rent, rate or filing-day inputs - the parcel table is unit-labelled, but no input is defaulted from the parcel or the notice window',
     );
     await expect(office.getByRole('spinbutton', { name: /acres/i })).toBeVisible();
   });
@@ -141,14 +161,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lease action confirm step, so current lease state is never shown beside a new choice and no deal is restated',
+      'gap: there is no lease action confirm step showing current lease state beside the new choice - the renewal preview says "The engine settles the real terms" instead of restating the deal',
     );
     await expect(office.getByText(/current lease state/i).first()).toBeVisible();
   });
@@ -157,14 +176,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: lease actions end in no receipt - there is no posted amount, cleared obligation or "Do another" on a receipt sheet',
+      'gap: lease actions end in no lease-specific receipt - the shared receipt prints raw cents keys and offers no "Do another"',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -173,14 +191,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no share settlement sheet, so no total can carry the weakest line status',
+      'gap: there is no share settlement sheet and no estimate/settled tag on any lease line, so no total can carry the weakest line status',
     );
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
@@ -189,8 +206,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
@@ -206,14 +222,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no notice can be filed and no share line can be priced, so neither behaviour can be exercised',
+      'gap: no notice can be filed and no share line can be priced, so neither behaviour can be exercised; the renewal wizard only picks term years',
     );
     await expect(office.getByText(/renewal date/i).first()).toBeVisible();
   });

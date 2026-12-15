@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { TurnContext } from '../src/api/types.ts';
 import { buildEntityOptions } from '../src/game/entity-options.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#entity-options]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     fields: [{ fieldId: 'F-001' }],

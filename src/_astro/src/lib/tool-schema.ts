@@ -1,5 +1,6 @@
 import type { ToolView } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
 const STOP_WORDS = new Set([
   'the',
   'and',

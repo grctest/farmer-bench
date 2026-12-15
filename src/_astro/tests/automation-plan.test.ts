@@ -12,6 +12,7 @@ import {
   serviceQueue,
 } from '../src/game/automation-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#automation-plan]]
 const UNBOUND_RULE = 'No rule bound - nothing will run';
 
 describe('automation plan', () => {

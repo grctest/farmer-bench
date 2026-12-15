@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -46,7 +46,7 @@ Walk every one of these perennial block-specific stages and decide whether the d
 
 3. **Training system and crop load.** Verify `TRAINING_SYSTEMS` (`open_center`, `vertical_shoot`, `pergola`, `spur_pruned`) and `TRAINING_SYSTEM_FACTORS` (1/1, 1.08/1.05, 1.15/1.18, 0.96/0.92) change both yield and establishment cost, that `thinFruit` accepts only a finite 0–100 `cropLoadPct` inside 90–150 and once per year, and that a caller cannot set a crop load that bypasses the overload penalty.
 
-4. **Dormant pruning and annual work.** Verify `pruneBlock` enforces the dormant window 350–60 and the once-per-year `lastPruneYearIndex` guard, charges `acres × pruneCostCentsPerAcre` through `applyBlockWork`, and that an unpruned block actually suffers the `perennialBlockFactor × 0.85` penalty at harvest rather than only emitting a notice.
+4. **Dormant pruning and annual work.** Verify `pruneBlock` enforces the dormant window 350–60 and the once-per-season `lastPruneSeasonStartYear` guard, charges `acres × pruneCostCentsPerAcre` through `applyBlockWork`, and that an unpruned block actually suffers the `perennialBlockFactor × 0.85` penalty at harvest rather than only emitting a notice.
 
 5. **Multi-year maturation and the bearing gate.** Verify `harvestBlock` returns `NOT_BEARING` while `clock.yearIndex − establishedYearIndex + 1 < bearingAgeYears` (3 for peach), and that the 365-day horizon honesty is preserved: a block that cannot bear within one run must be reported as a capital/NAV play, not a fake harvest. For `peach`: a three-year bearing horizon, so no peach sale can occur inside a single 365-day run.
 
@@ -73,7 +73,7 @@ Specifically verify:
 - `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`, `#PerennialCropId`, `#isPerennialCropId`, `src/farmbench/catalog/schemas.ts#CROP_IDS` — that `peach` exists as a block crop and not as an annual catalog crop.
 - `src/farmbench/engine/perennial-blocks.ts#establishBlock`, `#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#harvestBlock` — that every paid action changes persisted block state and ledger once, with the exact windows and once-per-year guards.
 - `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#recordBlockYield`, `#MAX_BLOCK_YIELD_HISTORY`, `src/farmbench/engine/agronomy.ts` — that the yield factor reaches settlement and history is bounded and non-advisory where required.
-- `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#lienSaleGuard`, `#perennialBlockValueCents`, `#removeBlock`, `#blockStructureId` — that sale, NAV and removal are caller-proof and single-posting.
+- `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#perennialBlockValueCents`, `#removeBlock`, `#blockStructureId`, `src/farmbench/engine/lender.ts#lienSaleGuard` — that sale, NAV and removal are caller-proof and single-posting.
 - `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts`, `src/farmbench/tools/registry/perennial-blocks.ts`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/state/invariants-extra.ts` — that tools are exposed once, alerts are actionable and state survives the tick.
 
 ## 5. Scope guardrails
@@ -88,7 +88,7 @@ Write results to `prompt_results/entity-readiness/perennial/peach-orchard/` unde
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
+New/renamed symbols: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
 Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/crop-quality.ts`.
 Resolved in current source (do not re-report as open):
 - P-01/P-02 are resolved: advisory score validation plus a <=1 clamp on the stored harvest factor.

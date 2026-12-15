@@ -1,7 +1,7 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Hands-off delegator farmer - gameplay UX prompt
@@ -11,6 +11,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * auto-verify switch, foreman selector), a Review inbox, a Spend authority
  * strip, and suggestion cards when the backlog grows. Journal and inbox carry
  * each outcome.
+ *
+ * Analysis (Partially supported): the People desk already renders a crew
+ * hierarchy with spans, an autonomy-policy card with a Night projection, a
+ * four-lane delegation board and a guided task wizard, but the threshold is a
+ * text badge instead of a slider with a live preview, the review inbox offers
+ * only approve/reject, and there is no delegation-quality panel, spend-authority
+ * strip or coaching surface.
  */
 const prompt = loadPrompt('scenario-prompts/88-hands-off-delegator-farmer.md');
 
@@ -46,9 +53,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Delegation policy').first()).toBeVisible();
+    // The card projects tonight's split, but there is no threshold control and
+    // no comparison against last night at a candidate value.
     test.fail(
       true,
-      'gap: no threshold control exists, so no preview of how many of last night\'s tasks would have auto-verified at a new value is shown.',
+      'gap: the threshold is a text badge, not a control - no "last night at the new value" projection is shown before a change',
     );
     await expect(office.getByText(/would have auto-verified/i).first()).toBeVisible();
   });
@@ -62,8 +71,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the delegation board has no auto-verified tag and no sample-review action on a task passed by policy',
+      'gap: the delegation board has no "auto-verified by policy" tag and no sample-review action on a task passed by policy',
     );
+    await expect(office.getByText(/auto-verified/i).first()).toBeVisible();
     await expect(
       office.getByRole('button', { name: /sample review/i }),
     ).toBeVisible();
@@ -78,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no delegation attempt can be blocked from the board, so no guard (span, cycle, role, spend, qualification) is ever named',
+      'gap: no delegation can be attempted from the board, so no guard (span, cycle, role, spend, qualification) is ever named with a next action',
     );
     await expect(office.getByText(/approval required/i).first()).toBeVisible();
   });
@@ -89,10 +99,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The payroll board posts withheld cents when they exist...
     await expect(office.getByText('Payroll board').first()).toBeVisible();
+    // ...but nothing ties them to the review that caused them.
     test.fail(
       true,
-      'gap: the payroll board can show a withheld total, but nothing ties it to the failed review that caused it',
+      'gap: the payroll board can show a withheld total, but the causing review is not shown beside it',
     );
     await expect(office.getByText(/failed review/i).first()).toBeVisible();
   });
@@ -106,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation policy').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delegation-quality panel, and reliability and performance are never shown as distinct numbers with their counts',
+      'gap: there is no delegation-quality panel - the three outcome counts sit inside a policy row with no band, trend or per-foreman quality number, and reliability and performance are never shown as distinct numbers',
     );
     await expect(office.getByText(/delegation quality/i).first()).toBeVisible();
   });
@@ -117,10 +129,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The hierarchy lists levels from state...
     await expect(office.getByText('Crew hierarchy').first()).toBeVisible();
+    // ...but it draws no reporting links and validates none.
     test.fail(
       true,
-      'gap: the crew hierarchy is a flat level list with no link validation, cycle or span check to prove a shown link exists in state',
+      'gap: the crew hierarchy is a flat level list with no drawn link, cycle or span check, so a shown link cannot be proven to exist in state',
     );
     await expect(
       office.getByRole('region', { name: /org chart/i }),
@@ -133,10 +147,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The policy card and delegation board exist...
     await expect(office.getByText('Delegation board').first()).toBeVisible();
+    // ...but the review inbox and coaching surfaces do not.
     test.fail(
       true,
-      'gap: there is no org chart or review inbox with an enabling action; only the policy card and a read-only queue exist',
+      'gap: there is no review inbox with four outcomes and no coaching surface; only the policy card and a read-only queue exist',
     );
     await expect(
       office.getByRole('region', { name: /review inbox/i }),
@@ -154,6 +170,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: delegation rows lead with a raw task id and print the worker id in mono; there is no labelled worker picker',
     );
+    await noEngineIds(page);
     await expect(
       office.getByRole('combobox', { name: /worker/i }),
     ).toBeVisible();
@@ -168,11 +185,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation policy').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no threshold slider, so it cannot be bounded 0-1, stepped, defaulted or carry a text meaning',
+      'gap: there is no threshold slider, so it cannot be bounded 0-1, stepped, defaulted or carry a text meaning; spend is one number with no authority bound',
     );
-    await expect(
-      office.getByRole('slider', { name: /threshold/i }),
-    ).toBeVisible();
+    const slider = office.getByRole('slider', { name: /threshold/i });
+    await expect(slider).toBeVisible();
+    await expect(slider).toHaveAttribute('min', '0');
+    await expect(slider).toHaveAttribute('max', '1');
   });
 
   test("The policy preview shows last night's outcome at the candidate value and the current policy beside it before the change is confirmed.", async ({
@@ -184,9 +202,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation policy').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no policy preview comparing a candidate value with the current policy',
+      'gap: there is no policy preview comparing a candidate value with the current saved policy',
     );
     await expect(office.getByText(/last night/i).first()).toBeVisible();
+    await expect(office.getByText(/current policy/i).first()).toBeVisible();
   });
 
   test('Policy, delegation and review each end in an in-dialog receipt with `Do another`, and the queue row updates on the same screen.', async ({
@@ -211,10 +230,10 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     // Available hands are listed...
     await expect(office.getByText('Available hands').first()).toBeVisible();
-    // ...but unavailable workers are not listed with a reason, and there is no switch.
+    // ...but unavailable workers are only summarised, and there is no switch.
     test.fail(
       true,
-      'gap: only available hands are listed - an unavailable worker is summarised in one sentence, not listed with its own reason - and there is no auto-verify switch to name a scope',
+      'gap: only available hands are listed - an unavailable worker is summarised in one sentence, not listed with its own reason - and auto-verify is a badge, not a scoped switch',
     );
     await expect(
       office.getByRole('switch', { name: /auto-verify/i }),
@@ -230,13 +249,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation policy').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no policy dialog to render at 360 px or axe-scan; only the People desk exists inside the office dialog',
+      'gap: there is no policy dialog to render at 360 px or axe-scan, and the per-worker action buttons are size="xs" below the 44 px target',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /org chart/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 
   test('A test names the behaviour: a threshold change previews the projected auto-verify count and the receipt reports the actual count, and a delegation over the spend limit returns "approval required" with the limit shown.', async ({
@@ -251,5 +270,6 @@ test.describe(prompt.title, () => {
       'gap: no threshold can be changed and no order delegated, so neither the projected-versus-actual count nor an "approval required" spend refusal can be observed',
     );
     await expect(office.getByText(/approval required/i).first()).toBeVisible();
+    await expect(office.getByText(/limit/i).first()).toBeVisible();
   });
 });

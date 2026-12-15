@@ -9,6 +9,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): the Animals desk with a Breeding calendar;
  * the pregnancy timeline; the calving pen; the newborn tray; the weaning and
  * sale ticket; the season summary.
+ *
+ * Analysis (Partially supported): the Animals desk has an accessible tabbed
+ * herd page with a reproduction readout, a shared sale-gate banner, mineral
+ * withdrawal checks and catalog actions for breed, assist and colostrum, but
+ * there is no breeding calendar, pregnancy timeline with gestation day or loss
+ * band, no calving pen with dystocia risk and method fees, no newborn tray with
+ * hours left, and no weaning card.
  */
 const prompt = loadPrompt('scenario-prompts/90-conception-to-weaning-farmer.md');
 
@@ -23,16 +30,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await expect(
-      office.getByRole('tablist', { name: 'Herd page sections' }),
-    ).toBeVisible();
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the opening herd has no Breeding tab at all, so there is no breeding action with a condition gate, fee or conception band before commit',
+      'gap: Breed a herd is a generic catalog form - no condition gate, service fee or conception band is previewed before commit',
     );
     await expect(office.getByText(/conception band/i).first()).toBeVisible();
   });
@@ -43,18 +44,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await expect(
-      office.getByRole('tablist', { name: 'Herd page sections' }),
-    ).toBeVisible();
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the opening herd has no Breeding tab and no protocol booking, so its published AI date is never shown and nothing distinguishes it from next-Night resolution',
+      'gap: the sync protocol is a select in a generic form - its published AI date and the "resolves at Night, not next Night" rule are never shown before booking',
     );
     await expect(office.getByText(/AI date/i).first()).toBeVisible();
+    await expect(office.getByText(/not the next Night/i).first()).toBeVisible();
   });
 
   test('The pregnancy timeline names the single authority that sets the birth day.', async ({
@@ -70,10 +66,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('tablist', { name: 'Herd page sections' }),
     ).toBeVisible();
-    // The herd page has no pregnancy timeline for this species at all.
     test.fail(
       true,
-      'gap: the opening herd has no Breeding tab or pregnancy timeline, so nothing can name the single authority that sets the birth day',
+      'gap: the reproduction timeline shows only breeding status, days bred, calving due and lactation day - no gestation day, loss band or birth-day authority marker',
     );
     await expect(office.getByText(/birth day source|birth authority/i).first()).toBeVisible();
   });
@@ -84,16 +79,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await expect(
-      office.getByRole('tablist', { name: 'Herd page sections' }),
-    ).toBeVisible();
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the opening herd has no Breeding tab and no calving pen card, so dystocia risk, the assist window, method fees and outcome bands are never shown before an assist',
+      'gap: Assist a birth offers only method and operator inputs - dystocia risk, its inputs, the assist window, method fees and outcome bands are engine-side only',
     );
     await expect(office.getByText(/dystocia/i).first()).toBeVisible();
   });
@@ -111,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no newborn tray, so no calf shows hours left and a missed calf is never accounted for with its survival effect',
+      'gap: there is no newborn tray - the litter panel shows a head count, no per-calf hours left, and no missed-calf accounting with its survival effect',
     );
     await expect(office.getByText(/hours left/i).first()).toBeVisible();
   });
@@ -122,15 +111,17 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The sale block and days remaining are already stated...
-    await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
-    await expect(
-      office.getByText(/day(\(s\))?s? remaining/i).first(),
-    ).toBeVisible();
-    // ...but no outlet and no release day are named.
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    // The shared sale-gate banner already lists its gates in engine order...
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
+    // ...but names no outlet and no release day for a withdrawal.
     test.fail(
       true,
-      'gap: the sale block names no outlet and no release day, and does not attribute the block to a copper or treatment withdrawal',
+      'gap: the sale gate names the block but not the outlet it blocks, and not the release day; the withdrawal is not attributed to a copper or treatment record',
     );
     await expect(office.getByText(/release day/i).first()).toBeVisible();
   });
@@ -146,12 +137,12 @@ test.describe(prompt.title, () => {
       .first()
       .click();
     await office.getByRole('tab', { name: 'Sell' }).click();
-    // The Sell tab shows the gate banner and cull quote...
+    // The sell tab shows the gate banner and the cull quote...
     await expect(office.getByRole('region', { name: 'Cull quote' })).toBeVisible();
-    // ...but there is no outlet comparison and no price rejection note.
+    // ...but there is no outlet comparison and no price-rejection note.
     test.fail(
       true,
-      'gap: there is no outlet picker or shared-gate comparison, so the same gates across outlets and caller-price rejection cannot be checked',
+      'gap: there is no outlet picker or shared-gate comparison, so identical gates across outlets and caller-price rejection cannot be checked',
     );
     await expect(
       office.getByRole('combobox', { name: /outlet/i }),
@@ -169,7 +160,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no reproduction season summary separating technical support from economic viability',
+      'gap: the Animals desk has no reproduction season summary - the season recap is score, weather and pasture with no reproductive tally',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -201,7 +192,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no breeding, calving or colostrum form, so no method, sire, protocol, outlet or calf picker exists and litres have no bounds',
+      'gap: there is no breeding, calving or colostrum form on the desk, so no method, sire, protocol, outlet or calf picker exists and litres have no bounds',
     );
     await expect(
       office.getByRole('combobox', { name: /method|sire|protocol|outlet/i }),
@@ -219,7 +210,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no action preview exists, so current state never sits beside a choice and no fee/band/risk/net deal is restated before commitment',
+      'gap: no action preview puts current state beside a choice, and no fee/band/risk/net deal is restated before commitment',
     );
     await expect(office.getByText(/conception band/i).first()).toBeVisible();
   });
@@ -238,6 +229,7 @@ test.describe(prompt.title, () => {
       'gap: no receipt with `Do another` exists, and the sale block names no failing gate with its release day',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
+    await expect(office.getByText(/release day/i).first()).toBeVisible();
   });
 
   test('A calf with no colostrum reading is worded "not yet measured", never shown as fed or as zero hours.', async ({
@@ -251,7 +243,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no newborn row, so a calf with no colostrum reading has no "not yet measured" state',
+      'gap: there is no per-calf newborn row, so a calf with no colostrum reading has no "not yet measured" state',
     );
     await expect(office.getByText(/not yet measured/i).first()).toBeVisible();
   });
@@ -267,13 +259,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no calving pen surface to render at 360 px or axe-scan; the desk has no calving pen card',
+      'gap: there is no calving pen surface to render at 360 px or axe-scan - the desk has no calving pen card',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /calving pen/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 
   test('A test names the behaviour: a protocol booking shows its published AI date and does not resolve the next Night, and a sale with an active withdrawal is refused with the release day.', async ({
@@ -287,8 +279,9 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no protocol can be booked and no sale can be attempted, so neither the published AI date nor a withdrawal refusal with its release day can be observed',
+      'gap: no protocol can be booked and no withdrawal sale can be attempted from the desk, so neither the published AI date nor a refusal with its release day can be observed',
     );
     await expect(office.getByText(/published AI date/i).first()).toBeVisible();
+    await expect(office.getByText(/release day/i).first()).toBeVisible();
   });
 });

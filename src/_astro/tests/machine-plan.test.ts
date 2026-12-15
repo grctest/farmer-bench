@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { machineChoices, machinePlan } from '../src/game/machine-plan.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#machine-plan]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'repair-machine',

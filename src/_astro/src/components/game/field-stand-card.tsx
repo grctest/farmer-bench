@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
 import { titleCase } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Stand and replant card]]
 const MUTED = 'text-muted-foreground';
 
 type ValueBand = {

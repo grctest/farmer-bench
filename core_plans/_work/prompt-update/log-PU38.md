@@ -1,0 +1,12 @@
+- prompts/plan-prompt/seams-08-crop-insurance-evidence-indemnity.md | changed | reading list (absent docs), stale line refs for indemnityCentsFromPolicy (370 / insurance-night 268), remaining caveats now F1/F2
+- prompts/plan-prompt/seams-09-collateral-lien-rating-solvency.md | changed | reading list (absent docs), corrected "lienSaleGuard across all outlets" claim, remaining caveats now F1/F2/F3
+- prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md | changed | reading list (absent docs), deposit_futures_margin line ref 1145->1355, remaining caveats now F1/F2/F3
+- prompts/plan-prompt/sensor-01-soil-moisture-probe.md | changed | reading list (absent docs), plan-prompts/remediation-state marked absent, sensor-irrigation line ref 58->214, duplicateActiveSensor now has a caller; caveats SMP-01/02/03
+- prompts/plan-prompt/sensor-02-farm-weather-station.md | changed | reading list (absent docs), plan-prompts marked absent, sensor-irrigation line ref 58->214, caveats now station field-id demotion and unread drift
+- prompts/plan-prompt/sensor-03-rain-gauge.md | changed | reading list (absent docs), plan-prompts marked absent, stale duplicateActiveSensor caveat replaced with the four open matching-audit items
+- prompts/plan-prompt/sensor-04-yield-monitor.md | changed | reading list (absent docs), plan-prompts marked absent, sensor-irrigation line ref 58->214, YM-01 moved to open caveats with YM-02..YM-05
+- prompts/plan-prompt/sensor-05-market-data-terminal.md | changed | reading list (absent docs), plan-prompts marked absent, sellAutomationAsset line ref 932->755, caveats now MT-01..MT-04
+- prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md | changed | reading list (absent docs), plan-prompts marked absent, corrected "no matching audit"/"no live caller" caveat to the six PS Low items
+- prompts/plan-prompt/water-01-domestic-well.md | changed | reading list (absent docs), waterSetbackGate line ref 1775->1960, corrected "no production callers" note, caveats now DW-01/DW-02
+- prompts/plan-prompt/water-02-river-surface-right.md | changed | reading list (absent docs), corrected "no production callers" note, caveats now RS-01/RS-02
+- prompts/plan-prompt/water-03-water-right-acquisition.md | changed | reading list (absent docs), corrected "no production callers" note, caveats now WRA-01/02/03

@@ -50,6 +50,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { WorkerTaskWizard } from './worker-task-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#People desk]]
 const PEOPLE_KIND = /worker|assignment|audit|delegation|duty|labour|labor/i;
 const PEOPLE_TOOL =
   /worker|workforce|hire|train|labor|labour|delegat|task|foreman|payroll|duty/i;

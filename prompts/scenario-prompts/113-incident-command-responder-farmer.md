@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -50,7 +50,7 @@ Walk every stage and decide whether the described reality is actually present, r
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `src/farmbench/engine/emergency-response.ts#respondToIncident`, `src/farmbench/engine/emergency-response.ts#incidentContainmentRate`, `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` — that playbooks are live.
-- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance/`, `src/farmbench/tools/registry/events.ts#computeNav` — that a response has a real consequence or is honestly advisory.
+- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance/`, `src/farmbench/engine/scoring.ts#computeNav` — that a response has a real consequence or is honestly advisory.
 
 ## 5. Scope guardrails
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/incident-command-responder-f
 
 New/relevant symbols: `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/tools/registry/events.ts`.
-Resolved since audit: No prior folder and no findings reproduced - `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries` and `scoreEventResponse` all have live callers, and the advisory-only response score is disclosed.
+Resolved since audit: No prior folder existed - `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries` and `scoreEventResponse` all have live callers, and the advisory-only response score is disclosed.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) none reproduced by the matching audit; re-check the five-stage loop against current source rather than assuming a defect.
+Still open: (Medium) F113-01 - responding to an escalated incident resets it to `open`; F113-02 - `open_incident` needs no hazard and playbook actions stamp persistent protection; (Low) F113-03 - contained incidents are never archived; F113-04 - the response deadline drifts with the response day.

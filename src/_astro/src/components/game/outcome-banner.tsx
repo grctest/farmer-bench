@@ -2,6 +2,7 @@ import type { PreviewResult } from '@/api/types.ts';
 import { explainCode } from '@/game/language';
 import { money, shortHash } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Outcome banner]]
 export type OutcomeKind = 'held' | 'failed' | 'ok';
 
 /** Minimal shape shared by preview results and final turn/tool results. */

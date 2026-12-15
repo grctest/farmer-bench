@@ -1,6 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Milk-component and SCC farmer - gameplay UX prompt
@@ -8,8 +15,32 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Where it appears (Guided Farm): the Dairy desk with a tank strip; the
  * Lactation card; the Components card; the SCC card; the Cold-chain card; the
  * milk sale ticket; the season summary.
+ *
+ * Analysis (Partially supported): the Dairy desk is a genuine milk room that
+ * shows tank temperature with engine marks, dump share, SCC, fat and protein,
+ * mastitis, milk hold, withdrawal and an ordered milk sale gate, but there is
+ * no component/SCC sale ticket, no SCC bands or history, no cold-chain history
+ * with action costs, no dry-off economics, and the collect amount has no
+ * bounded kg field.
  */
 const prompt = loadPrompt('scenario-prompts/71-milk-component-scc-farmer.md');
+
+/** The farm office with the Dairy desk open. */
+async function dairyDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Dairy');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page; it renders inside the office dialog. */
+async function herdPage(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -20,122 +51,107 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    // The milk room is present and honestly empty on the opening farm.
+    await expect(office.getByText('Milk room').first()).toBeVisible();
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the Dairy desk is an empty state with no tank strip, so temperature, SCC band and withdrawal are never shown together before a sale',
+      'gap: the tank strip renders per milking herd and the opening farm has none; even with one, SCC is a bare number with no band or price effect, and the component price is explicitly not published',
     );
     await expect(
       office.getByRole('region', { name: /tank strip/i }),
     ).toBeVisible();
+    await expect(office.getByText(/SCC band/i)).toBeVisible();
   });
 
   test('The sale ticket itemizes component and SCC adjustments and marks each as estimate or settled.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no milk sale ticket on the Dairy desk, so no component or SCC adjustment is itemized or marked estimate/settled',
+      'gap: milk sells through the generic livestock-lot wizard - the component multiplier and SCC discount are settled in the engine but never itemized, and no ticket line is marked estimate or settled',
     );
-    await expect(
-      office.getByText(/component adjustment/i),
-    ).toBeVisible();
+    await expect(office.getByText(/component adjustment/i)).toBeVisible();
+    await expect(office.getByText(/\(estimate\)|settled/i).first()).toBeVisible();
   });
 
   test('A warm tank shows the projected dump share and the cost of cooling or servicing before the player decides.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cold-chain card, dump share or cooling cost on the Dairy desk',
+      'gap: the dump share is a per-herd readout with no cold-chain card, no temperature history and no cost on the cool or service actions before the decision',
     );
     await expect(
       office.getByRole('region', { name: /cold-chain/i }),
     ).toBeVisible();
+    await expect(office.getByText(/dump share/i).first()).toBeVisible();
   });
 
   test('Withdrawal, SCC and temperature gates block the sale identically at every outlet, and the refusal names the release.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate).toBeVisible();
+    await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
+    await expect(gate.getByText('Movement certificate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no milk sale path, so the withdrawal/SCC/temperature gates cannot be compared across outlets or name a release',
+      'gap: there is no milk sale path or outlet comparison, so the withdrawal/SCC/temperature gates cannot be compared across outlets; the banner is built from display teaching bands while the engine may pass a clamped temperature (MC-01), and a refusal names no release',
     );
-    await expect(
-      office.getByText(/SCC over the rejection limit/i),
-    ).toBeVisible();
+    await expect(office.getByText(/SCC over the rejection limit/i)).toBeVisible();
+    await expect(office.getByText(/release/i).first()).toBeVisible();
   });
 
   test('Worker skill affecting price is shown as a line on the ticket.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    // The dairy actions card lists the verbs that exist for this phase.
+    await expect(office.getByText('Dairy actions').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale ticket, so the milker skill line affecting realized price is never shown',
+      'gap: the milker skill factor is a hidden multiplier on the realized price - no ticket line names it, and no ticket exists on the desk',
     );
-    await expect(
-      office.getByText(/skill/i),
-    ).toBeVisible();
+    await expect(office.getByText(/skill/i).first()).toBeVisible();
   });
 
   test('Dry-off shows its economics before it is confirmed.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lactation card or dry-off action on the Dairy desk showing its economics before confirmation',
+      'gap: the dry-off verb opens the generic form with nothing before confirm - the engine returns milk forgone, feed saved and the 60-day dry period, but the dialog preview does not',
     );
     await expect(
       office.getByRole('region', { name: /lactation/i }),
     ).toBeVisible();
+    await expect(office.getByText(/milk forgone/i)).toBeVisible();
   });
 
   test('The season summary separates technical support from economic viability.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the Dairy desk has no season summary separating technical support from economic viability',
+      'gap: there is no season summary of milk price, dumped units or SCC - the recap shows herd value only',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -146,14 +162,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no tank strip or sale ticket with a lot picker on the Dairy desk',
+      'gap: there is no tank strip or sale ticket with a lot picker - the sale wizard lists saleable lots but no milk grade, SCC or age per lot',
     );
     await expect(
       office.getByRole('combobox', { name: /lot/i }),
@@ -164,50 +177,43 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no collect field on the Dairy desk, so kg bounds, the unit label, the default and tank space remaining are not shown',
+      'gap: the collect verb carries no kg field, unit or default - manage_livestock only carries head/headCount/housing, and the milking yield and tank space are not inputs',
     );
     await expect(
       office.getByRole('spinbutton', { name: /collect/i }),
     ).toBeVisible();
+    await expect(office.getByText(/tank space/i).first()).toBeVisible();
   });
 
   test('Every ticket line is marked estimate or settled, and an unpublished component reads "not published", never 0.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale ticket, so no ticket line is marked estimate/settled and no unpublished component can read "not published"',
+      'gap: there is no sale ticket to tag lines, and a missing component has no "not published" state - the desk only says the component price is not published in one sentence',
     );
-    await expect(
-      office.getByText(/not published/i),
-    ).toBeVisible();
+    await expect(office.getByText(/not published/i).first()).toBeVisible();
   });
 
   test('A disabled sale names its failing gate on its face, and the review shows the whole deal before commitment.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
     await expect(
-      office.getByText(/No milking herd yet/i),
+      office.getByRole('region', { name: 'Sale gate' }).first(),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no milk sale control, so a disabled sale cannot name its failing gate and no review stage exists',
+      'gap: the milk sale control has no named failing gate on its face and there is no review stage that restates litres, grade, every adjustment, gate status and net before commitment',
     );
     await expect(
       office.getByRole('button', { name: /sell milk/i }),
@@ -218,15 +224,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Dairy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/No milking herd yet/i),
-    ).toBeVisible();
+    const office = await dairyDesk(page);
+    await expect(office.getByText(/No milking herd yet/i)).toBeVisible();
     test.fail(
       true,
       'gap: there is no milk sale ticket to measure at 360 px, axe-scan, or close with Escape back to a tank strip',
     );
-    await office.getByRole('button', { name: /sell milk/i }).first().click();
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
+    await expect(
+      office.getByRole('region', { name: /tank strip/i }),
+    ).toBeVisible();
   });
 });

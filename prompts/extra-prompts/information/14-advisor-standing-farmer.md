@@ -30,10 +30,10 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `advisorAdvice` has no non-test caller while `standingRating` is only displayed, so advice weighting never changes. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `advisorAdvice` is now called by `get_advice`, but `STANDING_WEIGHT` only shapes a qualifier string echoed as `appliedWeighting`, so advice weighting still never changes a line or a decision. Specifically verify:
 
-- `src/farmbench/engine/advisories.ts#advisorAdvice` — find its live callers; is it only re-exported by `src/farmbench/public/engine.ts` and never used to weight advice?
-- `src/farmbench/engine/advisories.ts#standingRating` — trace its live caller into `src/farmbench/tools/registry/observe.ts` (`get_standing`); is the band display-only?
+- `src/farmbench/engine/advisories.ts#advisorAdvice` — find its live callers; the `get_advice` handler (`src/farmbench/tools/registry/info-advice.ts`) calls it, but is the weight actually applied, or is `STANDING_WEIGHT` still only a qualifier string?
+- `src/farmbench/engine/advisories.ts#standingRating` — trace its live callers into `src/farmbench/tools/registry/observe.ts` (`get_standing`) and `src/farmbench/tools/registry/info-advice.ts` (`get_advice`); is the band display-only?
 - `src/farmbench/tools/registry/observe.ts` — does `get_advice`/`get_info_network` call `advisorAdvice` so standing changes the advice the agent receives?
 - `src/farmbench/engine/info-network.ts#adviceObservation` — published advice must omit hidden `truth`; confirm no standing path leaks it.
 - `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` — is the counterparty trust band a live settlement signal, not a label?

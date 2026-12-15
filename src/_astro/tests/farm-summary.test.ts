@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
 import { Hud } from '../src/components/game/farm-summary.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#farm-summary]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: {

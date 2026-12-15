@@ -6,6 +6,7 @@ import type { TurnContext } from '../src/api/types.ts';
 import { FarmBoard } from '../src/components/game/farm-board.tsx';
 import { buildFarmView } from '../src/game/view-model.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#farm-board]]
 function render(props: Parameters<typeof FarmBoard>[0]): Window {
   const markup = renderToStaticMarkup(createElement(FarmBoard, props));
   const window = new Window();

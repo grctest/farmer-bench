@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxEntryView } from '../src/api/types.ts';
 import { inputPriceSplitRows } from '../src/game/input-price-split.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#macro-split]]
 function entry(details: InboxEntryView['details']): InboxEntryView {
   return {
     id: 'INBOX-1',

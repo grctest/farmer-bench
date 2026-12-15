@@ -2,6 +2,7 @@ import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Machine plan]]
 export interface MachineChoice {
   readonly id: string;
   readonly name?: string;

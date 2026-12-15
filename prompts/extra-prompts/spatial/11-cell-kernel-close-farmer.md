@@ -39,7 +39,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks` — does it call the kernel, write `qDay`, zero the accumulators and clear dirty bits?
 - `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` — does a real tick reach the Night close path, including the zero-GDD fallback arrays?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- The `get_grid_status` tool (`src/farmbench/tools/registry/observability.ts`) and `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` must surface `lastNightClosed`, closed per-zone means and the `q_day` checksum to the agent before `end_phase` — otherwise the kernel close is invisible in a seeded run.
+- The `get_grid_status` tool (`src/farmbench/tools/registry/grid.ts`) and `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` must surface `lastNightClosed`, closed per-zone means and the `q_day` checksum to the agent before `end_phase` — otherwise the kernel close is invisible in a seeded run.
 
 ## 5. Scope guardrails
 

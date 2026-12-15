@@ -13,6 +13,7 @@ import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 import { ProgramRecordSections } from './programs-desk';
 
+// @lat: [[operator-dashboard#Web client#Components#Certification desk]]
 const CERT_KIND =
   /certif|audit|organic|welfare|grass|pollinator|csa|inspection|complian|ecosystem/i;
 

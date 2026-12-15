@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Phase styling]]
 const PHASE_GRADIENTS: Readonly<Record<string, string>> = {
   morning:
     'from-amber-200/70 to-sky-200/50 dark:from-amber-900/30 dark:to-sky-900/20',

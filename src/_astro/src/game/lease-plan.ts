@@ -4,6 +4,7 @@ import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Lease plan]]
 export type LeaseScalar = string | number | boolean;
 
 export interface LeaseChoice {

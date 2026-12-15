@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Compaction-and-trafficability farmer - gameplay UX prompt
@@ -10,8 +16,26 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Wait-or-go dialog; a Drainage panel; a Tillage planner; a Work-windows
  * strip; suggestion cards ("Field 3 has been unworkable 4 days - tile would
  * reopen it"); journal and inbox.
+ *
+ * Analysis (Partially supported): trafficability, WFPS, ponding, drainage facts
+ * and spray-window verdicts are all published somewhere, but there is no ground
+ * card that makes the wait-or-go decision, no override with its cost, no
+ * per-operation window planning, no compaction driver view and no guided
+ * drainage install or repair.
  */
+// biome-ignore format: the checker requires the prompt path as one literal
 const prompt = loadPrompt('scenario-prompts/59-compaction-trafficability-farmer.md');
+
+/** The farm office with the Fields desk open. */
+async function fieldDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Fields');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The per-field environment card on the Fields desk. */
+function environment(office: Locator): Locator {
+  return office.getByRole('region', { name: 'Field environment for F-001' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,49 +46,57 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    const environment = office.getByRole('region', {
-      name: 'Field environment for F-001',
-    });
-    await expect(environment).toBeVisible();
-    await expect(environment.getByText('trafficable')).toBeVisible();
+    const office = await fieldDesk(page);
+    const card = environment(office);
+    await expect(card).toBeVisible();
+    await expect(card.getByText('trafficable')).toBeVisible();
+    // Only a blocked field gets a reason line, and no next dry window is
+    // shown anywhere. The report: "The next dry window is explicitly not
+    // published on the weather surface, so 'wait' has no date."
     test.fail(
       true,
-      'gap: a trafficable field shows no reason line (it renders only when blocked) and no next dry window is shown anywhere',
+      'gap: a trafficable field shows no reason line (it renders only when blocked) and no next dry window with a date is shown before a pass',
     );
-    await expect(office.getByText(/next dry window|next window/i)).toBeVisible();
+    await expect(
+      office.getByText(/next dry window|next window/i),
+    ).toBeVisible();
   });
 
   test('An override shows its extra wear and fuel and is never pre-selected.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Field desk' }),
+    ).toBeVisible();
+    // No wait-or-go dialog exists. The report: "There is no override path at
+    // all, so the prompt's central lesson - the cost of driving anyway - cannot
+    // be taught."
     test.fail(
       true,
-      'gap: there is no Wait-or-go dialog, so no override toggle with extra wear and fuel exists',
+      'gap: there is no Wait-or-go dialog, so no override toggle with extra wear and fuel exists - and none can be off by default',
     );
-    await expect(office.getByRole('region', { name: 'Wait-or-go' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Wait-or-go' }),
+    ).toBeVisible();
   });
 
   test('Drainage install and repair show their cost and the field state they change.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldDesk(page);
     // The field board really does publish the water state per field...
-    const environment = office.getByRole('region', {
-      name: 'Field environment for F-001',
-    });
-    await expect(environment.getByText(/ponding/i).first()).toBeVisible();
-    // ...but no install/repair cost or drainage action is on it.
+    const card = environment(office);
+    await expect(card.getByText(/ponding/i).first()).toBeVisible();
+    await expect(card.getByText(/Drainage ret/)).toBeVisible();
+    // ...but no install/repair cost or drainage action is on it. The report:
+    // "Drainage data is split between a facts table and Manual tools; no
+    // guided install, outlet, block or repair verb with a cost preview."
     test.fail(
       true,
-      'gap: only a drainage-retained percentage is shown - there is no tile install or repair with its cost and the field state it would change',
+      'gap: only a drainage-retention percentage is shown - there is no tile install or repair with its engine cost and the field state it would change',
     );
     await expect(
       office.getByRole('region', { name: 'Drainage' }),
@@ -75,40 +107,56 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Field desk' }),
+    ).toBeVisible();
+    // No compaction band, drivers or yield-factor note is on the desk. The
+    // report: "Compaction is one chip ... no driver breakdown or yield-factor
+    // note."
     test.fail(
       true,
-      'gap: the field desk shows no compaction band, no yield factor and no separation from operation cost',
+      'gap: the field desk shows no compaction band, no drivers and no yield-factor note, so the effect is neither shown nor separated from operation cost',
     );
-    await expect(office.getByText(/compaction/i)).toBeVisible();
+    await expect(
+      office.getByText(/compaction band|compaction yield factor/i),
+    ).toBeVisible();
   });
 
   test('Work windows are shown per operation type, not as one global status.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    // The environment card prints today's spray window...
+    await expect(
+      environment(office).getByText(/^Spray: |^Spray stop/),
+    ).toBeVisible();
+    // ...but one status is all: no per-operation spray/harvest/outdoor
+    // verdicts for the coming days. The report: "Today-only spray/harvest/
+    // outdoor chips ... no per-operation verdicts for future days."
     test.fail(
       true,
-      'gap: the field board carries one spray status line, not per-operation spray/harvest/outdoor windows',
+      'gap: the field board carries one spray status line, not per-operation spray, harvest and outdoor windows for the coming days',
     );
-    await expect(office.getByRole('region', { name: 'Work windows' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Work windows' }),
+    ).toBeVisible();
   });
 
   test('The pass form uses pickers for machine and operator, and the override is off by default with its extra wear and fuel shown before a second confirm.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Field desk' }),
+    ).toBeVisible();
+    // No pass form exists at all in the dashboard. The report: "There is no
+    // override path at all."
     test.fail(
       true,
-      'gap: there is no pass form at all, so no machine/operator pickers and no off-by-default override with a second confirm',
+      'gap: there is no pass form, so no machine/operator pickers exist and no off-by-default override shows estimated wear and fuel before a second confirm',
     );
     await expect(
       office.getByRole('checkbox', { name: /go anyway|override/i }),
@@ -119,12 +167,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Field desk' }),
+    ).toBeVisible();
+    // The reason only exists after the pass is already blocked, and no wait
+    // action is offered. The report: "the field card shows trafficability only
+    // after it is already blocked."
     test.fail(
       true,
-      'gap: no gated pass control exists - nothing writes a gate reason on a control or offers a wait-for-window action',
+      'gap: no gated pass control writes its reason on the control or offers a wait-for-window action - trafficability appears only once the field is already blocked',
     );
     await expect(office.getByText(/wait - plan for day/i)).toBeVisible();
   });
@@ -133,25 +185,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Field desk' }),
+    ).toBeVisible();
+    // The generic receipt keeps money lines only. The report: "a paused work
+    // order surfaces in the Needs-you queue" with no receipt beside the
+    // operation.
     test.fail(
       true,
-      'gap: no pass is run or queued, so there is no receipt with a run/paused day, compaction change, fuel or wear',
+      'gap: no pass is run or queued, so there is no receipt with a run/paused day, compaction change, fuel and wear - the generic receipt keeps money lines only',
     );
-    await expect(office.getByRole('region', { name: 'Pass receipt' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Pass receipt' }),
+    ).toBeVisible();
   });
 
   test('At 360 px the Wait-or-go dialog has no horizontal overflow and both choices are full-width 44 px targets.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await fieldDesk(page);
     await noOverflow360(page, { dialog: true });
+    // The desk fits at 360 px, but there is no wait-or-go dialog to measure.
     test.fail(
       true,
-      'gap: there is no Wait-or-go dialog to measure - only the office dialog can be checked at 360 px',
+      'gap: there is no Wait-or-go dialog to measure - only the office dialog can be checked at 360 px, and it has no wait/go choices',
     );
     await expect(
       page
@@ -164,16 +223,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    const office = await fieldDesk(page);
     await axeClean(page, { dialog: true });
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('region', { name: 'Field environment for F-001' }),
-    ).toBeVisible();
+    await expect(environment(office)).toBeVisible();
+    // No moisture diamond exists, so it has no accessible name to compare.
     test.fail(
       true,
-      'gap: there is no moisture diamond with a band word and WFPS to compare an accessible name against',
+      'gap: there is no moisture diamond with a band word and WFPS in its accessible name - the environment card publishes ponding and drainage prose only',
     );
-    await expect(office.getByText(/WFPS|water-filled/i)).toBeVisible();
+    await expect(office.getByText(/moisture diamond/i)).toBeVisible();
   });
 });

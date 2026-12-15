@@ -4,6 +4,7 @@ import {
   contractorWeekChoices,
 } from '../src/game/contractor-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#contractor-plan]]
 const quote = {
   firstWeek: 2,
   weeks: [

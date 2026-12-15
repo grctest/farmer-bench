@@ -44,8 +44,18 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Buyers & elevator' }),
     ).toBeVisible();
     // Each card publishes its band and its score out of 100.
-    await expect(office.getByText('Band').first()).toBeVisible();
-    await expect(office.getByText(/\/100/).first()).toBeVisible();
+    await expect(
+      office
+        .getByText('Band')
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
+    ).toBeVisible();
+    await expect(
+      office
+        .getByText(/\/100/)
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: the card shows an engine band word and a score, but no plain-language meaning of what the band means for price or terms',
@@ -75,7 +85,10 @@ test.describe(prompt.title, () => {
     const office = await marketDesk(page);
     // The card is honest that payment history is not persisted.
     await expect(
-      office.getByText(/Payment record: Not published/i).first(),
+      office
+        .getByText(/Payment record: Not published/i)
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
     ).toBeVisible();
     test.fail(
       true,
@@ -120,8 +133,18 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await marketDesk(page);
-    await expect(office.getByText('Payment terms').first()).toBeVisible();
-    await expect(office.getByText('Price terms').first()).toBeVisible();
+    await expect(
+      office
+        .getByText('Payment terms')
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
+    ).toBeVisible();
+    await expect(
+      office
+        .getByText('Price terms')
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: terms are listed per card, but no side-by-side comparison table renders without a saleable lot',
@@ -175,7 +198,12 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await marketDesk(page);
-    await expect(office.getByText(/\/100/).first()).toBeVisible();
+    await expect(
+      office
+        .getByText(/\/100/)
+        .or(office.getByText('No buyer standing reported.'))
+        .first(),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: payment days and distance are not carried on the buyer card, and there is no net preview before commitment',

@@ -8,10 +8,13 @@ import { loadJobHistory, saveJobHistory } from './persistence.ts';
 import { type ProgressTailer, tailSeasonProgress } from './progress-tailer.ts';
 import { JobRegistry } from './registry.ts';
 
+// @lat: [[operator-dashboard#Jobs and live events#Job registry and runner]]
 export interface JobRunnerOptions {
   readonly dataDir: string;
   readonly maxConcurrent: number;
   readonly maxQueued: number;
+  /** Process environment source; dashboard-managed keys are layered on top. */
+  readonly environment?: () => Record<string, string | undefined>;
 }
 
 interface QueuedJob {
@@ -67,6 +70,7 @@ export class JobRunner {
 
   private readonly dataDir: string;
   private readonly maxConcurrent: number;
+  private readonly environment: () => Record<string, string | undefined>;
   private readonly queue: QueuedJob[] = [];
   private readonly processes = new Map<string, Subprocess>();
   private readonly commands = new Map<string, BuiltJobCommand>();
@@ -74,6 +78,7 @@ export class JobRunner {
   constructor(options: JobRunnerOptions) {
     this.dataDir = options.dataDir;
     this.maxConcurrent = options.maxConcurrent;
+    this.environment = options.environment ?? (() => process.env);
     this.jobs = new JobRegistry({
       maxConcurrent: options.maxConcurrent,
       maxQueued: options.maxQueued,
@@ -173,7 +178,7 @@ export class JobRunner {
     try {
       proc = Bun.spawn([...command.argv], {
         cwd: repositoryRoot,
-        env: childEnvironment(this.dataDir),
+        env: childEnvironment(this.dataDir, this.environment()),
         stdout: 'pipe',
         stderr: 'pipe',
       });

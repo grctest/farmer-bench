@@ -16,6 +16,7 @@ import {
   winterRiskTone,
 } from '../src/game/apiary-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#apiary-plan]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: { day: 100, yearIndex: 1 },

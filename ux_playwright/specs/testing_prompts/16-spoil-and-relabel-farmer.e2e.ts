@@ -14,6 +14,12 @@ import {
  * gauge, flower cooler), Drying complex (aeration, moisture sample), Harvest
  * card (flower cut window), Market desk sale wizard (booked versus settled),
  * Journal's "Storage watch" entries, and the Night day recap.
+ *
+ * Analysis (Partially supported): the Storage desk has a genuine risk surface
+ * (bin condition, heating, wet holding, sample-grade suspicion, a lot passport
+ * and a risk table), the Florist bench publishes grade mix, vase life and
+ * cooler readings with an explicit not-published note, and the sale wizard
+ * estimates a quality-driven net quote with grade, moisture and dockage rows.
  */
 const prompt = loadPrompt('testing_prompts/16-spoil-and-relabel-farmer.md');
 
@@ -28,12 +34,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    // The storage risk surface and the lot passport are real.
+    await expect(office.getByText('Storage status')).toBeVisible();
+    await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no Night spoilage debit is shown for a wet lot that is never sold',
+      'gap: no Night storage-watch line reaches the journal or recap - the journal has no storage category and the recap lists finance, delegation, payroll and automation only, so a wet-holding or silo-heat debit happens off-screen',
     );
     await expect(office.getByText(/spoilage/i).first()).toBeVisible();
   });
@@ -44,12 +50,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no lot-mixing flow exists with a single debit and a mix history on both passports',
+      'gap: no lot-mixing flow exists with a single debit and a mix history on both passports - the sale estimate carries a mixing discount but neither passport records the mix share',
     );
     await expect(office.getByText(/mixed into|blended/i).first()).toBeVisible();
   });
@@ -60,12 +64,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: a sample-grade substitution is at most a lot-row badge; no price haircut is shown beside it',
+      'gap: a sample-grade substitution is at most a "sample grade?" badge on the risk table - no forced-grade banner states the substitution and no price haircut is shown beside it',
     );
     await expect(office.getByText(/price haircut/i).first()).toBeVisible();
   });
@@ -76,12 +78,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no bouquet passport shows the cut date and stand health, and no relabel is refused',
+      'gap: no bouquet passport shows the cut date and stand health, and no relabel is refused - the cut window only appears on the field stand card',
     );
     await expect(office.getByText(/relabel/i).first()).toBeVisible();
   });
@@ -92,12 +92,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no flower cooler card shows vase life remaining or an outlet downgrade',
+      'gap: the flower cooler card is not reachable from a fresh farm, and no outlet downgrade is shown for a warm-held bunch',
     );
     await expect(office.getByText(/vase life/i).first()).toBeVisible();
   });
@@ -111,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Price board')).toBeVisible();
     test.fail(
       true,
-      'gap: no sale ticket attributes the booked-versus-realized gap to grade, moisture and quantity',
+      'gap: no sale ticket attributes the booked-versus-realized gap to grade, moisture and quantity - the persisted receipt carries the net only and the UI says line items are not published',
     );
     await expect(office.getByText(/booked.*realized/i).first()).toBeVisible();
   });
@@ -153,12 +151,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Storage status')).toBeVisible();
+    // Published figures do carry units (money value, capacity and condition).
+    await expect(office.getByText(/Value: \$/).first()).toBeVisible();
     await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
+      office
+        .getByText(/Condition \d+%/)
+        .first()
+        .or(office.getByText(/No storage structures are published/)),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an unsampled moisture value is never rendered as "not sampled" - the word does not exist in the client',
+      'gap: an unsampled moisture value is rendered as an em dash in the risk table and as `moisture ?` in the haul wizard - the words "not sampled" never appear in the client',
     );
     await expect(office.getByText(/not sampled/i).first()).toBeVisible();
   });
@@ -169,12 +173,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no combine or dry preview shows blended moisture, expected grade and the debit together',
+      'gap: no combine or dry preview shows blended moisture, expected grade and the debit together - the typed form only has a generic dry-run panel',
     );
     await expect(office.getByText(/blended moisture/i)).toBeVisible();
   });
@@ -185,9 +187,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('textbox', { name: 'Search storage records' }),
-    ).toBeVisible();
+    await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
       'gap: no action receipt records the Night lines and the passport change',

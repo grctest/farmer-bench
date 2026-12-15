@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Wizard state]]
 export type WizardStage = 'step' | 'preview' | 'receipt';
 
 export interface WizardState {

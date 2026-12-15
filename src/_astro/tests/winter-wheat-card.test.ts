@@ -9,6 +9,7 @@ import {
   winterWheatRows,
 } from '../src/components/game/winter-wheat-card.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#winter-wheat-card]]
 function contextWith(
   fields: readonly unknown[],
   crops: readonly unknown[] = [],

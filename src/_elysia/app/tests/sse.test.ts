@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SseStream } from '../src/sse.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#sse]]
 async function readAll(stream: SseStream): Promise<string> {
   const reader = stream.response.body?.getReader();
   if (reader === undefined) return '';

@@ -31,11 +31,11 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** cash bids and weight advice may be read-only while `place_limit_order` records intent only, so no executable sale follows the signal. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** cash bids and weight advice are read-only while `place_limit_order` parks intent for the Night fill, so the signal alone never executes a sale. Specifically verify:
 
 - `src/farmbench/engine/market-rhythm.ts#cashBidCents`, `#weightClassAdvice` — are these read-only helpers, and who calls them on a live sale path?
-- `src/farmbench/tools/registry/markets.ts#place_limit_order` — does it only record intent with no cash effect, and is any real order executor wired?
-- `src/farmbench/tools/registry/markets.ts` — do the `manage_markets action=bid` and `action=weight` routes exist and mutate state?
+- `src/farmbench/tools/registry/markets.ts#place_limit_order` — does it only record intent with no cash effect, and is `settleLimitOrdersNight` wired as the Night executor?
+- `src/farmbench/tools/registry/market-rhythm.ts` — do the `manage_markets action=bid` and `action=weight` routes exist and mutate state?
 - `src/farmbench/engine/market-system.ts` — is there a live settlement path that converts an accepted bid into cash or a receivable?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record (advisory-only helpers are findings).
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.

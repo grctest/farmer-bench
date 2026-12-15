@@ -34,7 +34,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `sellSpotLot` may be a pure quote helper whose price is bypassed by a caller-supplied price on a livestock sale alias via `PRODUCT_PRICE_ARGS`. Specifically verify:
 
 - `src/farmbench/engine/markets.ts#sellSpotLot` — find its live callers; is it the price the sale tool settles from?
-- `src/farmbench/tools/registry/markets.ts#sell_spot` — is it exposed, reachable and settled through the dispatcher?
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` — is it exposed, reachable and settled through the dispatcher?
 - `src/farmbench/engine/market-system.ts#counterpartySalePriceCents` — does the engine-derived quote override any caller value?
 - `src/farmbench/tools/livestock/registry-livestock-sales.ts#PRODUCT_PRICE_ARGS` — does this allow a caller price into a sale path?
 - `src/farmbench/engine/transaction-friction.ts#spotSaleFrictionCents` — is the fee applied to the settled cash?

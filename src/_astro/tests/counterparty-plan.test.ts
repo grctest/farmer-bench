@@ -8,6 +8,7 @@ import {
   counterpartyPlan,
 } from '../src/game/counterparty-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#counterparty-plan]]
 describe('counterparty directory', () => {
   test('keeps counterparty kinds and maps published fields', () => {
     const rows = counterparties(

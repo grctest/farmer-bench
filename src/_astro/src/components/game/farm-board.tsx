@@ -15,6 +15,7 @@ import type {
   HerdTile,
 } from '@/game/view-model';
 
+// @lat: [[operator-dashboard#Web client#Components#Farmstead board]]
 export type FarmSelection =
   | { readonly kind: 'field' | 'herd' | 'building'; readonly id: string }
   | undefined;

@@ -69,6 +69,7 @@ import { AnimalCareWizard } from './animal-care-wizard';
 import type { DeskProps } from './desk-types';
 import { SaleGateBanner } from './sale-gate-banner';
 
+// @lat: [[operator-dashboard#Web client#Components#Animals desk]]
 const KIND =
   /herd|animal|housing|colony|apiary|hive|ration|health|episode|poultry|bee|livestock/i;
 

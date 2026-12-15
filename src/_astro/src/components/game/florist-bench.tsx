@@ -18,6 +18,7 @@ import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
 
+// @lat: [[operator-dashboard#Web client#Components#Florist bench]]
 const MUTED = 'text-muted-foreground';
 const LABEL =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';

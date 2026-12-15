@@ -10,6 +10,7 @@ import {
 } from '@/game/negotiation-plan';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Contract book]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';

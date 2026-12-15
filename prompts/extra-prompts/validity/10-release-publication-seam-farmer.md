@@ -25,12 +25,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 4. **Evidence collection** — trace collecting season evidence; does it include V1-V9 status and dominance seeds?
 5. **Report write** — does writing the report record the gates and evidence, or just emit prose?
 6. **Gate call check** — does the report or release path actually call the validity release report, or bypass it?
-7. **Dominance-seed probe** — publish with the default dominanceSeeds=2; does V7's minimum of 4 block it?
+7. **Dominance-seed probe** — publish with dominanceSeeds below 4 (the default is now 4); is it blocked by the evidence collector or by V7's minimum of 4?
 8. **Evidence and settlement** — does a fixed-seed 365-day year produce observable evidence that publication is gated by V1-V9 and sufficient dominance, or is the seam cosmetic?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** reports never call validityReleaseReport and default dominanceSeeds=2 while V7 requires at least 4. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** reports never call validityReleaseReport, and V7 dominance is accepted without a verifier (dominanceSeeds now defaults to 4). Specifically verify:
 
 - `scripts/release.ts#RELEASE_COMMANDS` — find its live callers; is the publish command exposed and routed?
 - `scripts/release.ts#runReleaseWorkflow` — does it enforce validity and dominance before publishing?

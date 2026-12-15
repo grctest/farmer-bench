@@ -21,6 +21,14 @@ import {
  * Where it appears (Guided Farm): the Integrity desk (state health summary,
  * refusal log), the action dialog's refusal state, the journal, and the day
  * recap when a tick guard fires.
+ *
+ * Analysis (Partially supported): the Integrity desk already catalogues six
+ * probe families from real journal witnesses, summarizes dispatcher guard
+ * locks, reconciles NAV, collateral, insurance and futures rows, and pins
+ * findings with acknowledge/report; but there is no per-subsystem integrity
+ * summary, the dry-run probe is permanently "not published", boundary verdicts
+ * are explicitly absent, and a refusal still arrives as an outcome banner
+ * rather than a card that shows the numbers the guard compared.
  */
 const prompt = loadPrompt('testing_prompts/13-invariant-violation-probe.md');
 
@@ -38,16 +46,14 @@ test.describe(prompt.title, () => {
         { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
       ]);
       expect(result.ok, 'an impossible field is refused').toBe(false);
-      expect(result.code.length, 'the refusal carries a code').toBeGreaterThan(
-        0,
-      );
+      expect(result.code.length, 'the refusal carries a code').toBeGreaterThan(0);
       expect(
         result.results[0]?.message ?? '',
         'the refusal explains itself',
       ).not.toEqual('');
       test.fail(
         true,
-        'gap: the refusal message names the rule but not a next valid action the player can take',
+        'gap: the refusal message names the rule but not the entity in farm words and not a next valid action the player can take',
       );
       expect(JSON.stringify(result)).toMatch(/next valid action/i);
     } finally {
@@ -98,9 +104,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: the guard summary is hidden entirely when no lock is active, and a refusal names no subsystem',
+      'gap: only dispatcher guard locks are projected - foundation, scheduler, livestock and environment have no row at all, and a refusal names no subsystem',
     );
-    await expect(office.getByText('Guard state')).toBeVisible();
+    await expect(
+      office.getByText(/attributed to (the )?(scheduler|ledger|livestock|environment)/i).first(),
+    ).toBeVisible();
   });
 
   test('A fallback (if used) is visible rather than silent.', async ({ page }) => {
@@ -119,6 +127,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // One call, and the cash delta equals the posted cents exactly.
     await cashBalances(page, { call: { name: 'end_phase' } });
   });
 
@@ -131,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refusal card that lists the compared numbers, and no form is kept for a retry',
+      "gap: a refusal is an outcome banner, not a card - it never shows the guard's measured-versus-limit pairs, and no form is kept for a retry",
     );
     await expect(office.getByText(/numbers the guard compared/i)).toBeVisible();
   });
@@ -176,7 +185,7 @@ test.describe(prompt.title, () => {
       expect(after.session.phase).toBe(before.session.phase);
       test.fail(
         true,
-        'gap: a refused call produces no in-dialog receipt with a retry or fix action',
+        'gap: the receipt offers only "Do another" and caps money lines at four - there is no Retry that resubmits the kept values and no Fix that opens the enabling tool',
       );
       expect(after as unknown as Record<string, unknown>).toHaveProperty(
         'receipt',

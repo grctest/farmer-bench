@@ -53,6 +53,7 @@ import { NurseryCard } from './nursery-card';
 import { SeedProductionCard } from './seed-production-card';
 import { WinterWheatCard } from './winter-wheat-card';
 
+// @lat: [[operator-dashboard#Web client#Components#Crop desk]]
 const KIND = /crop|stand|variety|seed|rotation|field|zone|soil|perennial/i;
 const TOOL =
   /crop|plant|seed|variety|rotation|till|soil|perennial|pasture|harvest/i;

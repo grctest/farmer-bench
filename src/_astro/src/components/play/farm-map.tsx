@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Components#Farm Field Map]]
 const CROP_CLASSES = [
   'border-emerald-600/60 bg-emerald-500/10',
   'border-amber-600/60 bg-amber-500/10',

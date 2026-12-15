@@ -93,6 +93,13 @@ implemented state â€” for example "X is advisory and has no settlement caller" â
 not a recommendation to change it. Keep every leading paragraph short so search
 snippets stay useful; see `AGENTS.md` for the section structure rules.
 
+The dashboard projects follow the same rule. Every `src/_elysia/app` and
+`src/_astro` TypeScript source carries `@lat` anchors into
+[[operator-dashboard]], and each test file is cited by a spec in
+`lat.md/tests/`. `.astro`, CSS and JSON files cannot carry code refs, so they
+reach the graph through links from `lat.md/` only. `scripts/check-lat-coverage.ts`
+enforces the source-side rule in `bun run check`.
+
 ## Architecture boundaries
 
 `src/farmbench/engine/**` must not import from `tools`, `providers`, `runner`,

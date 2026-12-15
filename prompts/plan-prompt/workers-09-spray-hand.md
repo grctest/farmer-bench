@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow working role
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these spray-hand-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, role and reachability.** Verify `WORKER_SPECIALTIES.spray_hand` is a distinct production specialty with `minSkill = 0.6` and description "Crop-protection application", that it is loadable and provider-visible, and that `manage_workforce` can actually hire or assign it. Check that the worker is a `WorkerState` with a unique ID and a specialty field, that `workerAvailable` gates it, and that no alias collapses spray_hand into a generic field worker or an equipment operator. Confirm the role is reachable in the opening state without caller-forged credentials or hidden prerequisites.
+1. **Identity, role and reachability.** Verify `WORKER_SPECIALTIES.spray_hand` is a distinct production specialty with `minSkill = 0.6` and description "Crop-protection application", that it is loadable and provider-visible, and that `manage_workforce` can actually hire or assign it. Check that the worker is a `WorkerState` with a unique ID and a specialty recorded on the worker seam (`WorkerSeamState`), that `workerAvailable` gates it, and that no alias collapses spray_hand into a generic field worker or an equipment operator. Confirm the role is reachable in the opening state without caller-forged credentials or hidden prerequisites.
 
 2. **Best and worst working conditions and assignment.** Good conditions are a labelled product in stock, a calibrated sprayer, favourable wind and humidity, an open spray window, a dry field with buffers respected, and a certified, rested worker on a standing duty. Worst conditions are high wind or rain, a flowering crop beside foraging hives, a sensitive neighbour downwind, low skill, expired certification or a worker already at capacity. Verify the assignment path reads crop stage, weather, neighbour sensitivity and worker state before binding, and that assigning under bad conditions is rejected or penalised rather than silently accepted.
 
@@ -101,4 +101,4 @@ Resolved in current source (do not re-report as open):
 - Audit resolved items hold: `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate assignment and strict mode hard-blocks on wind/rain.
 - Drift is now a typed decision via `sprayDriftDecision` with `DRIFT_MIN_WIND_MS`/`MPH_PER_MS` unit conversion.
 - `windTowardSensitiveFromBearing` and `applicationConditionsFromGeometry` derive the geometry inputs.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveat: SPRAY-01..SPRAY-07 were still OPEN in the matching audit, led by SPRAY-01 (caller-supplied `bufferM` disables the buffer hard block). No runtime probe was performed.

@@ -1,7 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * One-run leaderboard farmer - gameplay UX prompt
@@ -11,16 +12,31 @@ import { loadPrompt } from '../../support/prompts.ts';
  * (fairness), V10 (small sample) and verifier coverage as rows with pass/fail
  * and a reason. The Leaderboard tab shows the student's board with a "not
  * published" banner instead of a rank.
+ *
+ * Analysis (Partially supported): the release panel already renders the V1-V13
+ * gate ladder with per-gate state, verifier class and evidence drawers, and
+ * V10's five-attempt floor is enforced by rankability policy and offered as a
+ * small-sample toggle at AI launch; but there is no Benchmark desk, no
+ * gate-preview footer, no fairness-knob form, no verifier checklist and no
+ * leaderboard tab with a "not published" banner.
  */
 const prompt = loadPrompt('testing_prompts/48-one-run-leaderboard-farmer.md');
 
 /** The Integrity desk publishes the only gate verdicts in Guided Farm. */
-async function openIntegrity(page: Page) {
-  await startFarm(page);
+async function integrityDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Integrity');
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(office.getByText('Boundary verdicts')).toBeVisible();
   return office;
+}
+
+/** The probe drawer, which catalogues the gate and phase-lock families. */
+async function probeDrawer(page: Page): Promise<Locator> {
+  const office = await integrityDesk(page);
+  await office.getByRole('button', { name: /^Try it/ }).first().click();
+  const drawer = page.getByRole('dialog', { name: /Try it - integrity probes/ });
+  await expect(drawer.getByText('Probe families')).toBeVisible();
+  return drawer;
 }
 
 test.describe(prompt.title, () => {
@@ -31,139 +47,180 @@ test.describe(prompt.title, () => {
   test('V10 uses the smallest `runCount` on the board and enforces the floor of five.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('not published').first()).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    // The gate probe family already asks which guard refused.
+    await expect(
+      drawer.getByText('Did a guard refuse, and which one?'),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Benchmark desk, no run table with runCount and no V10 row comparing the smallest run to a floor of five',
+      'gap: there is no Benchmark desk, no run table with runCount and no V10 row comparing the smallest run to a floor of five - V10 evidence exists only on the release evidence page, not in Guided Farm',
     );
-    await expect(office.getByText(/V10.*smallest.*5/i)).toBeVisible();
+    await expect(drawer.getByText(/smallest run: \d+ attempt/)).toBeVisible();
+    await expect(drawer.getByText(/floor 5/)).toBeVisible();
   });
 
   test('All-null fairness knobs cannot satisfy V1.', async ({ page }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no submission form exists, so there are no fairness knobs to leave null and no V1 verdict to fail closed',
+      'gap: there is no submission form, so there are no fairness knobs with a set/not-set chip, no "3 of 5 knobs unset" count and no V1 verdict to fail closed',
     );
     await expect(office.getByText(/V1 fairness.*fail/i)).toBeVisible();
+    await expect(office.getByText(/knobs? unset/i)).toBeVisible();
   });
 
   test('A missing verifier yields `publishable:false` with a named gate.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    await expect(drawer.getByText('Gate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no verifier checklist and no publication attempt exist, so no named gate can fail with publishable:false',
+      'gap: verifier coverage is read-only on the release panel and no verifier checklist exists in Guided Farm, so no named gate can fail with publishable:false',
     );
-    await expect(office.getByText(/publishable: false/i)).toBeVisible();
+    await expect(drawer.getByText(/publishable: false/i)).toBeVisible();
+    await expect(drawer.getByText(/verifier .* missing/i)).toBeVisible();
   });
 
   test('A one-attempt board never publishes a rank.', async ({ page }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const office = await integrityDesk(page);
+    await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no leaderboard with a rank or a "not published" banner carrying the gate reason',
+      'gap: the leaderboard is fetched-capable but rendered nowhere, so there is no one-run board and no "not published" banner carrying the gate reason',
     );
     await expect(office.getByText(/not published - no rank/i)).toBeVisible();
+    await expect(office.getByText(/at least five runs/i)).toBeVisible();
   });
 
   test('Published evidence matches the recomputed gate set exactly.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    // The desk distinguishes reported evidence from a recomputed verdict.
+    await expect(
+      drawer.getByText(/nothing is inferred from the farm state/i),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no evidence bundle and no recomputed gate set to reconcile it against',
+      'gap: there is no evidence bundle and no recomputed gate set to reconcile it against - the desk only lists the journal witness per probe',
     );
-    await expect(office.getByText(/evidence bundle matches the gate set/i)).toBeVisible();
+    await expect(
+      drawer.getByText(/evidence bundle matches the gate set/i),
+    ).toBeVisible();
   });
 
   test('No raw tool name, JSON or gate code appears alone; each gate shows a plain name beside its id, and `publishable:false` is written as a sentence.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     const text = await office.innerText();
     expect(text, 'the Integrity desk shows no raw JSON').not.toMatch(
       /[{[]\s*"[^"]+"\s*:/,
     );
     test.fail(
       true,
-      'gap: no gate table exists; the boundary card shows only plain names with no gate ids, and publishable:false is never written as a sentence',
+      'gap: no gate table exists - the boundary card shows plain names with no gate ids, and publishable:false is never written as a sentence',
     );
-    await expect(office.getByText(/cannot be published because/i)).toBeVisible();
+    await expect(
+      office.getByText(/cannot be published because/i),
+    ).toBeVisible();
   });
 
   test('Every count is unit-labelled ("1 run", "5 attempts") and the smallest runCount is shown as text beside V10\'s floor; a gate value the engine does not publish reads "not evaluated", never pass.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
       'gap: the desk has no counts with units, no runCount beside a V10 floor and no three-way pass/fail/not-evaluated verdict',
     );
+    await expect(office.getByText(/1 run/)).toBeVisible();
     await expect(office.getByText(/not evaluated/)).toBeVisible();
   });
 
   test('The publication footer predicts each gate\'s verdict before submission, and the refusal receipt replaces it with the evaluated gate set.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
       'gap: no publication footer and no refusal receipt exist, so nothing predicts gate verdicts and no receipt replaces it',
     );
     await expect(office.getByText(/nothing will be published/i)).toBeVisible();
+    await expect(office.getByText(/back to submission/i)).toBeVisible();
   });
 
   test('The refusal receipt names the first failing gate and links to the fix, and no rank is written to the board on a refusal.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
       'gap: there is no refusal receipt, no first-failing-gate sentence, no link to the fix and no board to leave unranked',
     );
-    await expect(office.getByRole('link', { name: /fix the first gate/i })).toBeVisible();
+    await expect(
+      office.getByRole('link', { name: /fix the first gate/i }),
+    ).toBeVisible();
   });
 
   test('Gate rows, the Compare drawer and the evidence links share one shell; Escape returns focus, and pass/fail is icon plus word, never colour alone.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const office = await integrityDesk(page);
+    const opener = office.getByRole('button', { name: /^Try it/ }).first();
+    await opener.click();
+    const drawer = page.getByRole('dialog', {
+      name: /Try it - integrity probes/,
+    });
+    await expect(drawer).toBeVisible();
+    // The evidence sheet already closes on Escape and restores its opener.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(opener).toBeFocused();
     test.fail(
       true,
       'gap: no gate rows, Compare drawer or evidence links exist in one shell, and no pass/fail icon-plus-word verdict is rendered',
     );
-    await expect(office.getByText(/verdict: (pass|fail) as icon plus word/i).first()).toBeVisible();
+    await expect(
+      drawer.getByText(/verdict: (pass|fail) as icon plus word/i).first(),
+    ).toBeVisible();
   });
 
   test('At 360 px the gate card and run table do not overflow the page, and an axe scan of the publication card reports no serious/critical violations.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(office).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no gate card, run table or publication card to test at 360 px or with axe',
+      'gap: there is no gate card, run table or publication card to test at 360 px or with axe; only the probe drawer can be measured',
     );
-    await expect(office.getByText(/publication gate card/i)).toBeVisible();
+    await expect(drawer.getByText(/publication gate card/i)).toBeVisible();
   });
 
   test('A test names the behaviour: a one-run submission with null knobs and no verifiers is refused, lists V1, V10 and the verifier gate, and publishes no rank.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
@@ -171,5 +228,6 @@ test.describe(prompt.title, () => {
     );
     await expect(office.getByText(/V1 fairness/)).toBeVisible();
     await expect(office.getByText(/V10 small sample/)).toBeVisible();
+    await expect(office.getByText(/no rank was written/i)).toBeVisible();
   });
 });

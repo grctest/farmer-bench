@@ -2,6 +2,7 @@ import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import type { ElevatorView, SaleableLotView } from './desk-views';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Haul plan]]
 export type DeliveryStage = 'schedule' | 'haul' | 'settle' | 'done' | 'unknown';
 
 /** Which link of Book → Haul → Settle comes next for a delivery row. */

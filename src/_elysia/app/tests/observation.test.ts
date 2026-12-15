@@ -8,6 +8,7 @@ import {
   spatialView,
 } from '../src/sessions/observation.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#observation]]
 function sessionView(runRef: string): SessionView {
   return {
     sessionId: 'session-test',

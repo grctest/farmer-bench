@@ -1,6 +1,6 @@
 # Prompt: The ecosystem-credit-sale farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: evidence-gated credit verification, payment, clawback and expiry, with two settlement paths and no scored NAV bucket**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: evidence-gated credit verification, payment, clawback and expiry, with two settlement paths and a scored NAV bucket**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 

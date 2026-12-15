@@ -1,14 +1,14 @@
 # Prompt: The ecosystem program `eco-biodiversity` (single-program entity audit) (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the catalog program `eco-biodiversity`**. The question is whether this single program enrolls habitat-strip acres, verifies remote-sensing evidence, pays once in `habitat-acre-year` units and carries a five-year permanence term without colliding with pollinator-friendly certification or other ecosystem credits. Only `eco-carbon-cover` has a dedicated program entity audit today.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the catalog program `eco-biodiversity`**. The question is whether this single program enrolls habitat-strip acres, verifies remote-sensing evidence, pays once in `habitat-acre-year` units and carries a five-year permanence term without colliding with pollinator-friendly certification or other ecosystem credits. FSA ARC/PLC, CRP, ecosystem-credit, disaster-aid and cost-share programs all have dedicated program prompts today.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Financial, input and certification entities` — program and certification entity audit contract.
+- `lat.md/plan-prompts.md#Financial, input and certification entities` (absent from this checkout) — program and certification entity audit contract.
 - `lat.md/marketing-channels.md#Ecosystem markets` — credit verification, permanence and stacking.
 - `lat.md/crops.md#Intercropping and polyculture` — habitat strip and refuge practice.
 - `lat.md/compliance-trade.md#Compliance filings` — evidence and filing obligations behind habitat claims.
@@ -44,14 +44,14 @@ Walk every one of these entity-specific stages and decide whether the described 
 2. **Eligibility** — `ecosystemPracticeEligible` accepts only a documented habitat-strip practice on eligible crops and rejects nutrient-management or cover-crop labels aimed at this program.
 3. **Enrollment** — `ecosystemEnrollmentRecordForSeason` persists one enrollment per field and season with the published 400¢/acre fee and five-year term; duplicates and expired attempts fail safely.
 4. **Evidence authority** — `verifyEcosystemCreditsFromState` derives verification from persisted remote-sensing evidence and rejects hand-built `practiceVerified` or `loggedActions` flags.
-5. **Payment, permanence and stacking** — `ecosystemCreditPaymentCents` pays once in `habitat-acre-year` units with no caller price, `ecosystemPermanenceClawback` debits a reversal inside the five-year term, and `programStackingAllowed` prevents the same acre-year from also earning carbon or water-quality credits.
+5. **Payment, permanence and stacking** — `ecosystemCreditPaymentCents` pays once in `habitat-acre-year` units with no caller price, `ecosystemPermanenceClawback` debits a reversal inside the five-year term, and `ecosystemStackingConflict` prevents the same acre-year from also earning carbon or water-quality credits (`programStackingAllowed` gates FSA/CRP/disaster programs, not ecosystem records).
 
 ## 4. Verify reality against intent in the codebase
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/catalog/data/ecosystem-markets/programs.json`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecordForSeason` — that this catalog row, not the carbon one, is the live authority.
-- `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback`, `src/farmbench/engine/programs.ts#programStackingAllowed` — that evidence, payment, clawback and stacking share one state-bound path.
+- `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback`, `src/farmbench/engine/ecosystem-markets.ts#ecosystemStackingConflict` — that evidence, payment, clawback and stacking share one state-bound path.
 
 ## 5. Scope guardrails
 
@@ -68,7 +68,7 @@ Write results to `prompt_results/entity-readiness/programs/eco-biodiversity/` un
 New/renamed symbols: `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
 Resolved in current source (do not re-report as open):
-- FA-01 is resolved: `fsaElectionDayFor` recovers the recorded election day and `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`.
+- Recorded election days are recovered by `fsaElectionDayFor`, and `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`.
 - CRP/fsa resolved items hold: `crpEnrollmentEffects` has a production caller in `leases.ts` and Night cash posts under the calibrated band.
 - Eco-program resolved items hold: `certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded` bind habitat evidence to state; hand-built flags and caller prices are rejected.
-Remaining caveat: EQIP rate/cost findings (EQ-01/EQ-02) and acre-year stacking gates (EB-01/EW-01) were still open in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveats: EB-01 (the same acre-year can be paid twice through two records on one field), EB-07 (one habitat acre can back both pollinator-friendly certification and a biodiversity credit) and EB-02..EB-12 (remote-sensing evidence, contract conversion, record-status gate, caller-declared uncertainty, overlapping records, NAV quirks) were still open in the matching audit; re-verify before closing. No runtime probe was performed.

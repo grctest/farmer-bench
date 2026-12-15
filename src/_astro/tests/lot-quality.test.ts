@@ -10,6 +10,7 @@ import {
   storageLotPassport,
 } from '../src/game/lot-quality.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#lot-quality]]
 const lot: SaleableLotView = {
   lotId: 'LOT-1',
   cropId: 'corn',

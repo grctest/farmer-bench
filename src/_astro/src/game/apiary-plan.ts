@@ -2,6 +2,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { asRecord } from './format';
 import { type HealthBand, healthBand } from './view-model';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Apiary plan]]
 export type HiveTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface BloomWindow {

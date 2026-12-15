@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView } from '../src/api/types.ts';
 import { reconcileTicket } from '../src/game/ticket-reconcile.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#ticket-reconcile]]
 const record = (
   fields: Record<string, string | number | boolean>,
 ): EntityRecordView => ({ kind: 'ticket', id: 'T-1', fields });

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -95,10 +95,10 @@ Write results to `prompt_results/entity-readiness/animals/fish-pond/` under `pro
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/animal-enterprises.ts#pondWaterDeliveredL` and `src/farmbench/engine/animal-enterprises.ts#pondDroughtSeverity` are the live drought/delivery path; `src/farmbench/engine/community.ts#WATER_SETBACK_MIN_DISTANCE_M` is a newly exported siting constant.
+New/renamed symbols: `src/farmbench/engine/animal-enterprises.ts#pondWaterSupplyL` (drought-curtailed daily supply, private) writes the persisted `waterDeliveredLToday` and `waterShortagePct` on each stocked pond; `src/farmbench/engine/community.ts#WATER_SETBACK_MIN_DISTANCE_M` is a newly exported siting constant.
 Changed files: `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry/water-operations.ts`.
 Resolved (verified in current source; do not re-report as open):
 - FP-01 (formerly High, no pond drought water behaviour) is fixed: delivered litres fall with `pondDroughtSeverity` when no wells/rights exist.
 - The 500c/lb fish price is catalogue-authoritative; the old 180c/lb premise has no implementation in current source.
 - The 60-330 season chain, 120-day growth, 0.005 daily mortality and A/B/C grade multipliers match the brief at source, and harvest requires an active work order.
-Remaining caveat: FP-02 (pond care charges wages but binds no worker) and FP-04 (no named pond disease/treatment model) are still open. No runtime probe.
+Remaining caveat: FP-06 (grade-C fish lots refused by the only fish outlet) is the highest open item; FP-02 (pond care now requires an available worker but reserves no capacity) and FP-04 (no named pond disease model behind the numeric pressure and paid treat visit) remain open. No runtime probe.

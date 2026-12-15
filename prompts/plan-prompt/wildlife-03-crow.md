@@ -1,10 +1,10 @@
 # Prompt: crow pressure (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `crow` vertebrate pressure (Crow, peak day 200, spread 100, active days 40–140, 0.025 damage/animal-day)**. The question is whether **this one animal pressure** is simulated end to end: its seeded seasonal curve, the economic threshold floor, the live `wildlifeFieldFactor` damage path, the controls that suppress it, observation and the economics of control.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `crow` vertebrate pressure (Crows, peak day 200, spread 100, active days 40–260, 0.025 damage/animal-day)**. The question is whether **this one animal pressure** is simulated end to end: its seeded seasonal curve, the economic threshold floor, the live `wildlifeFieldFactor` damage path, the controls that suppress it, observation and the economics of control.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -39,13 +39,13 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these vertebrate pest-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and profile.** The vertebrate is `crow` (Crow, seasonal peak day 200, spread 100, active days 40–140, 0.025 damage/animal-day). Verify `WILDLIFE_PROFILES` loads `crow`, `MAX_WILDLIFE_DAMAGE_SHARE = 0.4`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000` and the observation caps are state-derived.
+1. **Identity and profile.** The vertebrate is `crow` (Crows, seasonal peak day 200, spread 100, active days 40–260, 0.025 damage/animal-day). Verify `WILDLIFE_PROFILES` loads `crow`, `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000` and the observation caps (`MAX_WILDLIFE_CONTROLS_PER_FIELD = 4`, `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12`, `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30`) are bounded.
 
-2. **Seeded seasonal pressure.** Verify `wildlifePressure` uses the `wildlife` stream and `0.25 + 0.75×max(0, 1 − |day−200|/100)` rounded to 2 dp, so `crow` is present only in its season and is reproducible for a fixed seed.
+2. **Seeded seasonal pressure.** Verify `wildlifePressure` uses the `wildlife` stream and a seeded uniform draw × `max(0, 1 − |day−200|/100)` rounded to 2 dp (no baseline term, so a non-season species is genuinely absent), so `crow` is reproducible for a fixed seed.
 
 3. **Economic threshold floor.** Verify `economicThresholdPressure` (cost / (crop value × max loss × efficacy)) sets the vertebrate pressure floor and that a below-threshold `crow` observation does not silently command a control purchase.
 
-4. **Live damage path.** Verify `wildlifeFieldFactor` (called in `agronomy.ts`) returns exactly 1 when the optional `WildlifeFieldState` seam is absent; when present it applies stage-weighted damage reduced by active control efficacy, capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.4`, and feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor. Observation noise must never publish hidden truth. Require the damage to reach the field's yield or lot quality, not only a scouting note.
+4. **Live damage path.** Verify `wildlifeFieldFactor` (called in `agronomy.ts`) returns exactly 1 when the optional `WildlifeFieldState` seam is absent; when present it applies seeded pressure × per-animal-day damage reduced by active control efficacy, capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, and feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor. Observation noise must never publish hidden truth. Require the damage to reach the field's yield or lot quality, not only a scouting note.
 
 5. **Control installation.** Verify `WILDLIFE_CONTROLS` and `installWildlifeControl` charge the published cost, enforce `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4`, habituation and duration, and that a control genuinely suppresses `crow` in the same damage math.
 
@@ -83,4 +83,4 @@ Resolved in current source (do not re-report as open):
 - WLD-*-09/05 are resolved: `install_wildlife_control` declares the `advisoryOnly` boolean and passes `requireEconomicPayback` true by default.
 - WLD-*-03/04 are resolved: `economicThresholdForSpecies` is the single authority and `wildlifeTreatmentDecision` reports acre-scaled totals.
 - WLD-*-08 is resolved: an all-zero scout on an unseamed field returns unchanged state.
-Remaining caveat: WLD-crow-01/02/07 (damage cap, seasonal formula, active-days window) were still OPEN in the matching audit; re-verify.
+Remaining caveat: the payback guard still prices the 0.18 cap × exposure days against the per-day damage path, the status/install surface still falls back to hidden pressure on a stale sighting and publishes an exact `fieldDamageFactor`, the seasonal band runs 39 days past the vulnerable window (261–299), and sunflower harvest bird loss is decoupled from seeded crow pressure. Source figures are a 0.18 cap, a baseline-free triangular band and a 40–260 window. No runtime probe was performed.

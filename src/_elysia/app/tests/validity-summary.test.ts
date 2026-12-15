@@ -8,6 +8,7 @@ import {
   type ValiditySummaryInput,
 } from '../src/validity-summary.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#validity-summary]]
 function row(
   rows: readonly ValidityGateRowView[],
   id: string,

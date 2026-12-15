@@ -18,6 +18,7 @@ import {
 } from '../src/components/game/lens-library.tsx';
 import type { JournalEntry } from '../src/game/language.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#integrity-desk]]
 function textOf(element: ReactElement): string {
   const dom = new Window();
   dom.document.body.innerHTML = renderToStaticMarkup(element);

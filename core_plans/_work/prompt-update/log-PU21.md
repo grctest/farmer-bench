@@ -1,0 +1,12 @@
+- prompts/plan-prompt/animals-04-feedlot-cattle.md | changed | Marked agent-readiness/remediation-state/code-quality-improvements/navigation docs absent; mud/cold pen authority now `penConditionGainFactor`; remaining caveats (pre-purchase brief, age-based phase bands, `beef_feedlot` alias, outlet weight basis) restated from source.
+- prompts/plan-prompt/animals-05-sheep.md | changed | Marked the four missing focus docs absent from this checkout; all named source symbols verified.
+- prompts/plan-prompt/animals-06-swine.md | changed | Marked missing focus docs absent; SW-06 quarantine caveat resolved by the bounded `quarantine_herd` tool (14-day default, 90-day cap), SW-02 remains.
+- prompts/plan-prompt/animals-07-dairy-cow.md | changed | `saleBlockedReason` replaced by `blockReason`; `headWeightedTankTempC` is live via `bulkTankObservation`; DC-01/DC-02 remain open.
+- prompts/plan-prompt/animals-08-guardian-dog.md | changed | Marked missing focus docs absent; normaliser claim corrected to `normalizeLivestockSpeciesId`; GD-01/GD-02 restated (walk chore is a `SPECIES_CHORES` id, not `CARE_TASK_SPECS`).
+- prompts/plan-prompt/animals-09-honey-bees.md | changed | Marked missing focus docs absent; `driftExposureForPlacement` caller corrected to observe-views/foundation tool, not `bees.ts`.
+- prompts/plan-prompt/animals-10-fish-pond.md | changed | Nonexistent `pondWaterDeliveredL` replaced with `pondWaterSupplyL`/`waterDeliveredLToday`; added open FP-06 and refined FP-02/FP-04.
+- prompts/plan-prompt/automation-01-auto-feeder.md | changed | Marked missing focus docs absent; `sell_automation_asset` corrected to `sell_automation`; AF-03/AF-04 not reproducible, AF-M1/AF-M2 remain.
+- prompts/plan-prompt/automation-02-robotic-milker.md | changed | Marked missing focus docs absent; RM-03 restated as RM-M1 (stamps dry and zero-head herds, always reports work).
+- prompts/plan-prompt/automation-03-auto-scraper.md | changed | Marked missing focus docs absent; corrected the "0.6 manure multiply" note to the live 0.4-share transfer into storage with a balanced mass ledger.
+- prompts/plan-prompt/automation-04-ventilation-controller.md | changed | Marked the four missing focus docs absent from this checkout; all named source symbols verified.
+- prompts/plan-prompt/automation-05-irrigation-controller.md | changed | Marked the four missing focus docs absent from this checkout; I-F1 resolution verified against the Night effect switch.

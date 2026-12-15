@@ -46,7 +46,7 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/potat
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/pests.ts#pestForecastAlerts`, `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`.
+- New or renamed symbols: `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts`, `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`.
 - Relevant changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`.
 - Resolved since the matching audit: the dead/seam suspicion is resolved: pressure and quality are live in agronomy; forecast and blight observation resolved.
 - Remaining high-priority caveat: [Medium-High] spray/variety never changes persisted blight pressure and no paired lens exists.

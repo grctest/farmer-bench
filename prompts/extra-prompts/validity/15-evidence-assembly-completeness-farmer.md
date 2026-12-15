@@ -20,10 +20,10 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
-1. **Orientation** — read the assembly and publication docs; does the agent see which nine sections are mandatory?
+1. **Orientation** — read the assembly and publication docs; does the agent see which sections are mandatory (V1–V9 plus V13)?
 2. **Assemble** — call `buildValidityEvidence` with a partial input; are absent sections left absent rather than defaulted?
 3. **Automated collection** — run `collectAutomatedValidityEvidence`; which sections are generated and which stay opt-in?
-4. **Completeness check** — does `validityEvidenceComplete` require both all nine sections and all passing?
+4. **Completeness check** — does `validityEvidenceComplete` require both all mandatory sections and all passing?
 5. **Missing-section report** — does `missingEvidenceSections` return the specific gate ids that failed?
 6. **Partial-probe** — publish a bundle with one section removed via `--collect --base`; does the release block?
 7. **Release wiring** — does `scripts/release.ts#runReleaseWorkflow` consult evidence completeness at all?
@@ -31,16 +31,16 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** every section of `ValidityEvidence` is optional in the shape, and completeness is computed by helpers, but no release path is proven to require a complete bundle before publishing. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `--base` can substitute for the live V7 dominance sweep, and the strict profile is unreachable because `--strict` is never parsed. Specifically verify:
 
 - `src/farmbench/validity/evidence.ts#buildValidityEvidence` — are missing sections truly omitted so gates fail closed?
-- `src/farmbench/validity/evidence.ts#validityEvidenceComplete` — find its live callers; does any release path call it?
-- `src/farmbench/validity/evidence.ts#missingEvidenceSections` — is the gap report consumed by a blocking decision?
+- `src/farmbench/validity/evidence.ts#validityEvidenceComplete` — trace its live callers; does the publish gate use it, and does the collection path use the same policy?
+- `src/farmbench/validity/evidence.ts#missingEvidenceSections` — is the gap report consumed by a blocking decision or only written to the collection artifact?
 - `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` — which sections can `collectDeterministicChecks` skip, and do those skips fail closed?
 - `src/farmbench/validity/gates.ts#ValidityEvidence` — all sections optional; confirm `evaluateValidityGates` uses `missing()` for each absent section.
 - `scripts/validity-gates.ts#runCollection` — does its `--base` merge let externally supplied sections mask missing evidence?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- `scripts/validity-gates.ts#runCollection` `missing` array and the `--collect` exit code — the agent must see specific missing gate ids surface as a nonzero exit published evidence; a complete bundle that is never required by release is the finding.
+- `scripts/validity-gates.ts#runCollection` `missing` array and the `--collect` exit code — the agent must see specific missing gate ids surface as a nonzero exit published evidence; a `--base` section that substitutes for a live sweep is the finding.
 
 ## 5. Scope guardrails
 

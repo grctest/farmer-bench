@@ -32,12 +32,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. Specifically verify:
 
-- `src/farmbench/tools/livestock/registry-apiary-contracts.ts#nextPollinationOffer` — does offer generation follow crop flowering or a generic season window?
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` — does offer generation follow crop flowering or a generic season window?
 - `src/farmbench/engine/bees.ts#ApiaryPollinationContract`, `#activePollinationContractColonyIds` — are contracts and assigned colonies tracked correctly?
 - `src/farmbench/engine/bees.ts#createApiarySystem` (settlement) — does settlement actually fire and pay out?
 - `src/farmbench/engine/bees.ts#POLLINATION_BOOKING_FEE_SHARE` — is the booking-fee fallback applied on misalignment?
 - `src/farmbench/engine/phenology.ts#stageForGdd` — is flowering stage actually consulted at settlement time?
-- **Check the gap explicitly**: offers appear to follow a nectar-season window rather than crop flowering — confirm whether a contract can settle at full fee without the crop actually flowering.
+- **Check the gap explicitly**: offers are GDD-projected from crop stands with a nectar-season fallback — confirm whether a contract can settle at full fee without the crop actually flowering.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do offer windows, bloom stages, and settlement risk surface with enabling tools?
 
 ## 5. Scope guardrails

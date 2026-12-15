@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `fer
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/nitrogen-fertilizer/` u
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` is the state-derived retention authority called by `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`.
 - Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-orders.ts`.
-- Resolved since audit: F-I3 — the live completion now computes a bounded retention factor from split/incorporation efficacy instead of relying on the ungated default.
+- Resolved since audit: F-I1/F-I2/F-I3 — caller expiry/override args are ignored on the fertilizer work-order path (only persisted lot markers block), `FERTILIZER_MAX_RATE_LB_PER_ACRE` is enforced, and the live completion computes a bounded retention factor from split/incorporation efficacy.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-- Remaining caveat: F-I1 caller-supplied expiry/override can bypass `EXPIRED_PRODUCT`; F-I2 no published max application rate; F-I4 fallback schemas over-advertise; F-I5 economics not evidenced.
+- Remaining caveat: F-I4 fallback schemas over-advertise; F-I5 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

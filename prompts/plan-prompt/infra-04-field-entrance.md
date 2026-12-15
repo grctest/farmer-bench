@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -42,15 +42,15 @@ Walk every one of these infrastructure asset-specific stages and decide whether 
 
 1. **Identity, registration and discovery.** The asset kind is `field_entrance` (the gate point where a lane meets a field). Verify `INFRASTRUCTURE_ASSET_KINDS` includes `field_entrance`, `addInfrastructureAsset` assigns `dueDay = input.dueDay ?? infrastructureDueDay(kind)` = 180 days and `infrastructureRegistrationCostCents` at the published basis, `assertInfrastructureState` bounds it (1–365 day, 0–100 condition, ≤100 assets), and `get_infrastructure_status` exposes its condition and due day. Check the asset id is unique and no caller can forge a longer due day.
 
-2. **Inspection and condition decay.** Verify `inspectInfrastructureAsset` uses `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` with the seeded `machinery` stream `infrastructure:<id>`; on a failed draw it sets `failed`/`failedYearIndex`/`failedDay`, not the condition penalty itself. Confirm the `max(0, conditionPct − 15)` loss is applied by `advanceInfrastructureNight` at Night, and that a passed inspection updates `lastInspectedDay`/`lastInspectedYearIndex`. Check the due-day clock advances across a year boundary.
+2. **Inspection and condition decay.** Verify `inspectInfrastructureAsset` uses `min(0.95, ((100−condition)/100)×0.3 + overdue×0.002)` with the seeded `machinery` stream `infrastructure:<id>`; on a failed draw it sets `failed`/`failedYearIndex`/`failedDay` and applies the `max(0, conditionPct − 15)` loss to a newly failed asset. Confirm `advanceInfrastructureNight` applies the same loss on a Night-detected failure, and that a passed inspection updates `lastInspectedDay`/`lastInspectedYearIndex`. Check the due-day clock advances across a year boundary.
 
 3. **Night failure and notices.** Verify `advanceInfrastructureNight` (called from `automation.ts`) applies the risk `min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` to uninspected overdue assets and emits `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_INSPECTION_DUE` notices. A silent failure or a notice with no state change is a finding.
 
-4. **Field blocking and work gating.** Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/`failedInfrastructureCount` and their live consumers (`housing.ts`, `src/farmbench/tools/registry/field-work.ts`) block work when a failed field_entrance has a matching `fieldId` or no field scope, and that the rejection is specific and clears when the asset is repaired.
+4. **Field blocking and work gating.** Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/`failedInfrastructureCount` and their live consumers (`housing.ts`, `src/farmbench/tools/registry/field-work-irrigation-gates.ts`, `src/farmbench/engine/scheduler/index.ts`) block work when a failed field_entrance has a matching `fieldId` or no field scope, and that the rejection is specific and clears when the asset is repaired.
 
 5. **Build, repair and condition restoration.** Verify `repairInfrastructureAsset` sets condition to 100 and `failed:false`, `clearLinkedStorageFailure` does the same for a linked asset, `CONSTRUCT_CONDITION_GAIN_PCT = 10` and `applyStructureConstruction` (idempotent on `lastConstructWorkOrderId`) restore condition from a real `construct` work order, and that a failed job does not grant condition for free.
 
-6. **Interaction with the enterprise it serves.** Search for a live consumer of this field_entrance's condition: `structureProvidesService` is called only for barn/shed and `failedStorageSpoilageFactor` only for a linked bin or silo. If no live read consumes the `field_entrance` condition, record that as the finding rather than assuming the interaction exists; if one does, require it to change persisted service state and not only publish a notice.
+6. **Interaction with the enterprise it serves.** Search for a live consumer of this field_entrance's condition: `structureProvidesService` is called only for barn/shed and `failedStorageSpoilageFactor` only for a linked bin, silo or flower cooler. If no live read consumes the `field_entrance` condition, record that as the finding rather than assuming the interaction exists; if one does, require it to change persisted service state and not only publish a notice.
 
 7. **Storm, flood and weather damage.** Verify `applyStructureWeatherDamage` caps storm damage at `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` and flood exposure at `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` for `STRUCTURE_DAMAGE_EVENT_IDS`, and that a damaged field_entrance feeds the same condition and service gates rather than a parallel book.
 
@@ -76,7 +76,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `field_entrance` asset and the service it provides. Audit machinery, buildings, storage, crops and security only where a field_entrance action directly depends on them. Note that the power-continuity NAV bucket `extendedSystems.power.availabilityFactor` is documented as having no producer; confirm before crediting it. A structural failure that changes only a notice is the finding the audit exists to expose.
+Keep scope on the single `field_entrance` asset and the service it provides. Audit machinery, buildings, storage, crops and security only where a field_entrance action directly depends on them. Note that the power-continuity NAV bucket `extendedSystems.power.availabilityFactor` is derived by `src/farmbench/engine/power-system.ts#derivePowerAvailabilityFactor`; confirm its consumer before crediting it. A structural failure that changes only a notice is the finding the audit exists to expose.
 
 ## 6. Deliverables
 
@@ -94,5 +94,5 @@ Write results to `prompt_results/entity-readiness/infrastructure/field-entrance/
 - Resolved since audit: registration records `conditionPct:100` (closing the cash/NAV asymmetry), the failed-asset field block names ids/kinds with `repair_infrastructure_asset` in `src/farmbench/engine/scheduler/index.ts`, and `src/farmbench/engine/observe-views.ts` honours `notice.enablingTool`.
 - Resolved since audit: `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` persists a general field derate, so service no longer depends only on tile drainage.
 - Verified present: `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay` and the tile-drainage 0.8 failure floor are live.
-- Remaining caveat: the infrastructure projection still has no `assets` array in `src/farmbench/engine/observe-views.ts` (status reads remain rich), and no fixed-seed entity-level economics evidence exists.
+- Remaining caveat: no fixed-seed entity-level economics evidence exists; the projection's `assets` rows carry fewer fields than `get_infrastructure_status`.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

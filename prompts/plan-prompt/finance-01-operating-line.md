@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -88,5 +88,6 @@ Write results to `prompt_results/entity-readiness/finance/operating-line/` under
 - Resolved since audit: OL-02/TL-02 — `lenderStandingTermFactor` is applied in `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` and `src/farmbench/engine/finance.ts#issueTermLoan`.
 - Resolved in audit: OL-01 caller filing flags gated under `whatIf` and echoed in `ignoredArgs`; OL-03 fractional draw returns `VALIDATION_ERROR`, not a harness fault.
 - Resolved in audit: OL-04 disbursement past the horizon returns `LEAD_TIME_EXCEEDS_HORIZON` before any guarantee fee posts.
-- Remaining caveat: OL-05 no entity-specific seed-1 interest evidence; term-loan refinancing (TL-06) still bypasses the duplicate-id guard.
+- Resolved since audit: TL-06 `refinance_loan` now enforces one refinance per loan with a `${loan.id}-refi-` duplicate-id guard in `src/farmbench/tools/registry/finance.ts`.
+- Remaining caveat: OL-05 no entity-specific seed-1 interest evidence.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

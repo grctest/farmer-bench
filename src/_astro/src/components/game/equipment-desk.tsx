@@ -50,6 +50,7 @@ import { MachineCareWizard } from './machine-care-wizard';
 import { PowerPanel } from './power-panel';
 import { SprayerHygieneCard } from './sprayer-hygiene-card';
 
+// @lat: [[operator-dashboard#Web client#Components#Equipment desk]]
 const EQUIPMENT_KIND =
   /machine|implement|attachment|structure|bin|dryer|auction|trailer|equipment/i;
 const EQUIPMENT_TOOL =

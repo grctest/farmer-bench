@@ -7,6 +7,7 @@ import {
 } from '../src/game/flower-cull-tray.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#flower-cull-tray]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'sell-direct',

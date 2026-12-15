@@ -1,5 +1,6 @@
 import type { FarmState } from '../benchmark.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Records and leaderboard]]
 export interface EntityRecord {
   readonly kind: string;
   readonly id: string;

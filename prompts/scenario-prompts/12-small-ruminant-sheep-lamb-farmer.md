@@ -4,17 +4,17 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
 - `lat.md/livestock-systems.md` — Disease and health; Nutrition and growth; Welfare and husbandry; Housing and grazing; Movement, processing, and reportables; Routine procedures; Species-specific husbandry; Predation and barn hygiene; Herd-work days.
-- `lat.md/livestock.md` — Herds; Detail levels; Owner load and wellbeing; `lat.md/nutrient-herd-detail.md` — Cohort and animal limits; Body condition and hazards; Reserves and mortality.
+- `lat.md/livestock.md` — Herds; Detail levels; Owner workload and worker health; `lat.md/nutrient-herd-detail.md` — Cohort and animal limits; Body condition and hazards; Reserves and mortality.
 - `lat.md/community-welfare.md` — Animal care; Housing and pasture; Owner work capacity; `lat.md/environmental-systems.md` — Waste handling; Environmental readiness integration.
 - `lat.md/crops.md` — Forage enterprise; `lat.md/events-markets.md` and `lat.md/marketing-channels.md` — prices, auctions, processor paths, and direct sales.
 - `lat.md/tool-catalog.md` — Field and animals; Crop and animal expansion; `lat.md/tool-plumbing.md` — Livestock tools; Livestock sales and processing; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
 - `lat.md/compliance-trade.md` — Food safety; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and structure wear; Tax and obligations.
-- `lat.md/agent-readiness.md` — Small-ruminant sheep / lamb farmer; V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — Small-ruminant sheep / lamb farmer; V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a small-ruminant enterprise is supposed to be able to do.
 
@@ -78,5 +78,5 @@ Write results to `prompt_results/agent-readiness-v6/small-ruminant-sheep-lamb-fa
 
 New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
 Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/herd-work.ts`, `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
-Resolved since audit: F12-01 species-chore Night wiring is fixed and re-verified; no other sheep finding closed in this window.
-Still open (Medium): F12-02 - `shearWool` sets `woolLastShearYearIndex` but not the care fields `shearReliefActive` reads.
+Resolved since audit: F12-01 species-chore Night wiring is fixed and re-verified; F12-02 is resolved because `shearWool` records the `shear` care task, which stamps `care.lastShearYearIndex`/`lastShearDay` for `shearReliefActive`.
+Still open: none reproduced in current source; re-check the seven-stage loop rather than assuming a defect.

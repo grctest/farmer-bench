@@ -14,6 +14,7 @@ import type {
   BaselineRowView,
 } from './protocol.ts';
 
+// @lat: [[operator-dashboard#Server evidence#Baseline evidence]]
 /** One-way digest scheme for a committed seed; never a reversible encoding. */
 export const BASELINE_SEED_DIGEST_SCHEME = 'sha256-hex-v1';
 

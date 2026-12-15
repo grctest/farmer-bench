@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -102,5 +102,5 @@ Resolved (verified in current source; do not re-report as open):
 - Caller-controlled sale pricing is fixed by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; proposed work orders bind or queue before seed consumption.
 - `MULCH_BONUS_CROPS` is in `timing-curves.ts` and consumed at harvest; grain handling resolves to the correct crop profile rather than a missing-profile default.
 
-Resolved additionally: WW-03 is resolved - `stageForStandGdd` now returns `vegetative` until `VERNALIZATION_REQUIRED_CHILLING_HOURS` (600) is satisfied, a hard flowering gate; WW-02 storage-sensitivity mirror and mulch/price/seed fixes are also resolved.
-Remaining caveat: WW-01 remains Critical - `year_offset:1` puts harvest at run days ~551-566, unreachable in a 365-day horizon; require 730 days. WW-04 provenance remains Low. No runtime probe.
+Resolved additionally: the vernalization flowering gate is resolved - `stageForStandGdd` now returns `vegetative` until `VERNALIZATION_REQUIRED_CHILLING_HOURS` (600) is satisfied; the storage-sensitivity mirror and mulch fixes are also resolved.
+Remaining caveat: WW-01 remains Critical - `year_offset:1` puts harvest at run days ~551-566, unreachable in a 365-day horizon; require 730 days. The whole-field harvest window end still omits the year offset and seed is still priced at the 1¢/seed floor (both High); published magnitudes remain low-confidence. No runtime probe.

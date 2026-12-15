@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { GameInput, GameOption } from '@/game/types';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Action input controls]]
 function InputLabel({ input }: { input: GameInput }) {
   return (
     <span className="mb-1 flex flex-wrap items-baseline gap-1.5 text-muted-foreground">

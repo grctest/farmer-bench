@@ -25,17 +25,17 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 3. **Dockage at sale** — confirm the bruise dockage reduces the price actually paid for root crops.
 4. **Rock ingestion** — trace `rockIngestionOutcome`; does hitting rock without a trap cause real damage and repair cost?
 5. **Downtime** — verify the resulting downtime consumes field-work days and blocks work orders.
-6. **Wiring** — inspect `crop-completion.ts` wiring; are the stone and rock helpers called at harvest, not just exported?
+6. **Wiring** — inspect `crop-completion-harvest.ts` wiring (reached from `crop-completion.ts`); are the stone and rock helpers called at harvest, not just exported?
 7. **Mitigation payoff** — under `--seed 1`, compare a stony uncaught-rock year with a clean year; cash must differ.
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `stoneBruiseDockagePct` and `rockIngestionOutcome` may be advisory outputs while `crop-completion.ts` never wires them into quality or repair settlement. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `stoneBruiseDockagePct` and `rockIngestionOutcome` may be advisory outputs while `crop-completion-harvest.ts` never wires them into quality or repair settlement. Specifically verify:
 
 - `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct` — find live callers; is the dockage applied to a sale price?
 - `src/farmbench/engine/harvest.ts#rockIngestionOutcome` — does the outcome trigger real repair cost and downtime?
-- `src/farmbench/engine/crop-completion.ts` — confirm the wiring connects stone and rock results to harvest and settlement.
+- `src/farmbench/engine/crop-completion-harvest.ts` (via `src/farmbench/engine/crop-completion.ts`) — confirm the wiring connects stone and rock results to harvest and settlement.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

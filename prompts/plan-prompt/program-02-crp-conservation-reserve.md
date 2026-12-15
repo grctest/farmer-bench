@@ -1,10 +1,10 @@
 # Prompt: CRP conservation reserve program (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the `crp` program (CRP, a conservation enrolment on eligible land)**. The question is whether **this one program** is simulated end to end: eligibility (program-eligible parcels (e.g. `crp_ready_strip_35`) with a 10-year-style land commitment), enrolment and acreage deadlines, payment computation (`crpEnrollmentEffects` is documented but appears to have no production caller), Night posting, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `crp` program (CRP, a conservation enrolment on eligible land)**. The question is whether **this one program** is simulated end to end: eligibility (program-eligible parcels (e.g. `crp_ready_strip_35`) with a 10-year-style land commitment), enrolment and acreage deadlines, payment computation (`crpAnnualPaymentCents` and `crpEnrollmentEffects`), Night posting (`crpRentalNight`), observation and economics.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -43,13 +43,13 @@ Walk every one of these FSA program-specific stages and decide whether the descr
 
 2. **Eligibility and enrolment.** Verify CRP uses the program-eligible parcel flag (e.g. `crp_ready_strip_35`) and the `crp:*` conflict rules in `programs.ts`, and that `crp_planting` violations are rejected by a real tool. Do not apply the ARC/PLC AGI ceiling or payment limit to CRP.
 
-3. **Acreage, deadlines and records.** Verify the enrolment day 30, acreage-report day 137, payment day 215 and `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` are enforced through real tools, with a specific non-destructive missed-deadline path.
+3. **Acreage, deadlines and records.** Verify the enrolment day 30, acreage-report day 137, CRP payment day (`crpPaymentDay()`, fallback `CRP_PAYMENT_DAY`) and `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` are enforced through real tools, with a specific non-destructive missed-deadline path.
 
-4. **Payment computation.** Confirm `crpEnrollmentEffects` has no production caller and record that as the finding; do not present it as a live payment path. Verify no CRP cash reaches the ledger through `postFsaArcPlc`, which filters only `arc_plc:`/`ARC:`/`PLC:` elections.
+4. **Payment computation.** Verify `crpEnrollmentEffects` is consumed by `enroll_crp` (`src/farmbench/tools/registry/leases.ts`) and that `crpAnnualPaymentCents` drives the Night rental in `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight`. Verify no CRP cash reaches the ledger through `postFsaArcPlc`, which filters only `arc_plc:`/`ARC:`/`PLC:` elections.
 
-5. **Night posting and once-only settlement.** Verify the absence of a CRP payment at Night is observable and reported, rather than treating `postFsaArcPlc` as a CRP settlement authority.
+5. **Night posting and once-only settlement.** Verify `crpRentalNight` posts the CRP rental once per year under the annual cap with a breach path, rather than treating `postFsaArcPlc` as a CRP settlement authority.
 
-6. **Live path versus advisory.** Verify `crpEnrollmentEffects` has no production caller if source confirms it, and that any doc claiming `allocateExtendedPrograms` routes through it is flagged as stale.
+6. **Live path versus advisory.** Verify `crpEnrollmentEffects` has a production caller (`enroll_crp` in `src/farmbench/tools/registry/leases.ts`), and that any doc claiming `allocateExtendedPrograms` routes through it is flagged as stale.
 
 7. **Observation and alerts.** Verify `get_programs` and `buildObservation` disclose eligibility, enrolled acres, report and payment deadlines and the next enabling tool.
 

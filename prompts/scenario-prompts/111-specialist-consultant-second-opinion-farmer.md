@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/specialist-consultant-second
 
 New/relevant symbols: `src/farmbench/engine/consultation.ts#ConsultDeliverableKind`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`.
 Changed files: `src/farmbench/engine/consultation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/consultation.ts`.
-Resolved since audit: Resolved since audit: single consultation registry entry with action/alias schemas, `contractReviewBlock`/`unionRepLabourBlock` consumed in live sale/payroll handlers, caller-forged fee/reply rejected, and per-specialist caps plus brief grading live.
+Resolved since audit: single consultation registry entry with action/alias schemas, `contractReviewBlock`/`unionRepLabourBlock` consumed in live sale/payroll handlers, caller-forged fee/reply rejected, per-specialist caps plus brief grading live, and F111-02 resolved (`providerVisibleTools` now includes alias entries).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F111-01 - `resolveSecondOpinion` is single-source clearance gated to agronomist/crop, not a reconciliation of two paid replies; F111-02 `request_consultation` alias is not provider-visible.
+Still open: (Medium) F111-01 - `resolveSecondOpinion` is gated to agronomist/crop and nutritionist/nutrition and can clear from a seeded bulletin without a second paid reply; (Medium) F111-04 - `contractReviewBlock` is missing from `sell_spot` and `settle_elevator`.

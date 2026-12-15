@@ -1,5 +1,7 @@
 import type { ReactElement } from 'react';
+import { buttonVariants } from '@/components/ui/button';
 
+// @lat: [[operator-dashboard#Web client#Components#Provider Select Field]]
 /** Provider choices, disabling live providers without configured credentials. */
 function ProviderOptions({
   unavailable,
@@ -8,8 +10,6 @@ function ProviderOptions({
 }): ReactElement {
   return (
     <>
-      <option value="mock">mock</option>
-      <option value="scripted">scripted</option>
       <option value="openrouter" disabled={unavailable('openrouter')}>
         openrouter{unavailable('openrouter') ? ' (not configured)' : ''}
       </option>
@@ -21,7 +21,8 @@ function ProviderOptions({
   );
 }
 
-/** Provider selector plus a pointer to Settings when credentials are missing. */
+/** Provider selector plus a shortcut to manage credentials in Settings. */
+// @lat: [[unit-dashboard-web#Web dashboard tests#provider-field]]
 export function ProviderField({
   provider,
   onChange,
@@ -43,15 +44,19 @@ export function ProviderField({
           <ProviderOptions unavailable={unavailable} />
         </select>
       </label>
-      {unavailable(provider) ? (
-        <p className="text-xs text-muted-foreground">
-          No credentials for this provider.{' '}
-          <a className="underline" href="/settings">
-            Configure it in Settings
-          </a>
-          .
-        </p>
-      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          {unavailable(provider)
+            ? 'No credentials for this provider.'
+            : 'Provider credentials are managed in Settings.'}
+        </span>
+        <a
+          className={buttonVariants({ variant: 'outline', size: 'xs' })}
+          href="/settings"
+        >
+          Manage keys
+        </a>
+      </div>
     </>
   );
 }

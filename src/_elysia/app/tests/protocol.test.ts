@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Value } from '@sinclair/typebox/value';
 import { JobRequestSchema, TurnSubmissionSchema } from '../src/protocol.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#protocol]]
 describe('job request protocol', () => {
   test('accepts a minimal season request', () => {
     expect(

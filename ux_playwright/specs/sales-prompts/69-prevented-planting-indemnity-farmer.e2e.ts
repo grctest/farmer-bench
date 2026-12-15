@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice, openTray } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
@@ -15,11 +15,21 @@ import {
  * Where it appears (Guided Farm): a "Crop Insurance" card, a Planting Window
  * panel during spring, and a Prevented Planting claim card when weather blocks
  * planting.
+ *
+ * Analysis (Partially supported): the engine already computes the APH-based
+ * guarantee from the farm's harvest history, prices the prevented-planting
+ * factor per crop, enforces the final-planting day, the Dec 10 cutoff, the filed
+ * acreage report and per-policy/per-year dedupe, and settles the indemnity once
+ * at Night, while the dashboard offers the claim as one generic form and shows
+ * an APH number in two places; but there is no planting-window strip, no APH
+ * history, no premium split, no indemnity preview, the event id is a free-text
+ * field nothing can fill, and the paid indemnity is invisible until a notice
+ * appears.
  */
 const prompt = loadPrompt('sales-prompts/69-prevented-planting-indemnity-farmer.md');
 
 /** Open the Money desk and its guided insurance claim wizard. */
-async function openClaimWizard(page: Page) {
+async function openClaimWizard(page: Page): Promise<Locator> {
   await openOffice(page, 'Money');
   await page.getByRole('button', { name: 'Guided claim' }).click();
   return page.getByRole('dialog', { name: 'Farm office' });
@@ -36,12 +46,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await openClaimWizard(page);
     await expect(
+      office.getByRole('heading', { name: 'Insurance claim' }),
+    ).toBeVisible();
+    await expect(
       office.getByText('No insurance policy is on file.'),
     ).toBeVisible();
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: no Crop Insurance card or prevented-planting claim surface exists; the guided claim wizard starts from an existing policy and shows no coverage basis',
+      'gap: there is no Crop Insurance card and the policy basis (APH, coverage, price) is never shown - the guided claim wizard starts from an existing policy and a fresh farm has none',
     );
     await expect(office.getByText(/coverage basis|APH/i)).toBeVisible();
   });
@@ -50,13 +63,21 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const office = await openClaimWizard(page);
-    await expect(office).toBeVisible();
+    await openOffice(page, 'Integrity');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The APH card exists, but only as an empty policy table.
+    await office.getByRole('tab', { name: 'Money', exact: true }).click();
+    await expect(
+      office.getByRole('heading', { name: /Insurance APH & indemnity/ }),
+    ).toBeVisible();
+    await expect(
+      office.getByText('No insurance policy records on file.'),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no APH history chart, coverage-level picker or projected-price explanation in the claim wizard',
+      'gap: APH history is invisible - aphHistoryYears is persisted on the policy but policy records are truncated to fourteen scalar fields, so no chart, no coverage-level picker and no projected-price explanation exist',
     );
-    await expect(office.getByText(/APH/i)).toBeVisible();
+    await expect(office.getByText(/APH/i).first()).toBeVisible();
     await expect(office.getByText(/coverage level/i)).toBeVisible();
     await expect(office.getByText(/projected price/i)).toBeVisible();
   });
@@ -69,21 +90,25 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: no premium-split bar or farmer-paid versus subsidy dollar rows exist on the insurance surface',
+      'gap: premiumCents and subsidyPct sit on the policy past the fourteen-field projection cut, so no stacked bar or farmer-paid versus subsidy dollar rows exist on any insurance surface',
     );
     await expect(office.getByText(/subsidy/i)).toBeVisible();
+    await expect(office.getByText(/you pay/i)).toBeVisible();
   });
 
   test('The notice and acreage-report deadlines are visible before they pass.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Deadlines have a real home: the Obligations panel and the calendar.
+    await expect(office.getByText('Obligations', { exact: true })).toBeVisible();
+    await expect(office.getByText(/No deadlines reported\./)).toBeVisible();
+    await expect(office.getByText('Finance calendar', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Crops desk has no planting-window strip with a notice or acreage-report deadline and countdown',
+      'gap: nothing shows the planting window, the notice window or the acreage-report state before they pass - deadlines appear only as generic rows, and file_acreage_report is a separate raw form',
     );
     await expect(office.getByText(/acreage report/i)).toBeVisible();
     await expect(office.getByText(/notice deadline/i)).toBeVisible();
@@ -97,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the APH basis is not shown read-only with a "from your harvest history" label, so a typed yield cannot be proven ignored',
+      'gap: the handler ignores caller aph and guarantee fields, but no surface says so - the APH basis is not shown read-only with a "from your harvest history" label',
     );
     await expect(
       office.getByText(/from your harvest history|read-only/i),
@@ -112,9 +137,11 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: no duplicate-notice refusal or existing-claim card is rendered',
+      'gap: a second notice is refused with ALREADY_FILED and a claimKey, not with the existing claim - no duplicate card is rendered',
     );
-    await expect(office.getByText(/already has a claim|pays nothing/i)).toBeVisible();
+    await expect(
+      office.getByText(/already has a claim|pays nothing/i),
+    ).toBeVisible();
   });
 
   test('The indemnity posts once and is inspectable in the journal/inbox.', async ({
@@ -126,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no prevented-planting indemnity can post yet, so the journal has no single indemnity line to inspect',
+      'gap: the settlement is engine-side and the player sees only the resulting notice - no prevented-planting indemnity can post yet, so the journal has no single indemnity line to inspect',
     );
     await expect(turns.getByText(/indemnity/i)).toBeVisible();
   });
@@ -139,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the claim wizard has no late or incomplete state with a named next action',
+      'gap: the claim has no late or incomplete state with a named next action - the acreage report the claim requires has no status line and the Dec 10 cutoff is not tied to the claim',
     );
     await expect(
       office.getByText(/acreage report is missing|filed after the deadline/i),
@@ -151,14 +178,15 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await openClaimWizard(page);
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: policy records are listed by raw id, and the claim is not described by crop, acres and cause',
+      'gap: policies are listed by raw id and eventId is a free-text field with no options, so the claim can never be described by crop, acres and cause',
     );
-    await expect(office.getByText(/crop, acres and cause/i)).toBeVisible();
+    await noEngineIds(page);
+    await plainLanguage(page);
+    await expect(office.getByText(/crop/i).first()).toBeVisible();
+    await expect(office.getByText(/acres/i).first()).toBeVisible();
+    await expect(office.getByText(/cause/i).first()).toBeVisible();
   });
 
   test('Every number is bounded and unit-labelled: acres cap at the field, the guarantee carries bu/ac and $, and the indemnity is tagged "(estimate)" until posted.', async ({
@@ -166,10 +194,11 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await openClaimWizard(page);
-    await expect(office).toBeVisible();
+    // The acre field is bounded below at zero even today.
+    await expect(office.getByText(/acres/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard shows an unbounded acre field with no field cap, no bu/ac guarantee and no "(estimate)" indemnity tag',
+      'gap: acres default to nothing and cap at nothing in the form while the engine caps at the filed acreage report and insured acres - the guarantee never carries bu/ac and no indemnity is tagged "(estimate)"',
     );
     await expect(office.getByText(/bu\/ac/i)).toBeVisible();
     await expect(office.getByText(/\(estimate\)/i)).toBeVisible();
@@ -186,6 +215,7 @@ test.describe(prompt.title, () => {
       'gap: the claim wizard shows none of the APH basis, coverage level or premium split beside the filing choices',
     );
     await expect(office.getByText(/premium split/i)).toBeVisible();
+    await expect(office.getByText(/acreage report/i)).toBeVisible();
   });
 
   test('The claim ends in an in-dialog receipt comparing the single indemnity with the premium paid.', async ({
@@ -196,7 +226,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard hands off to the generic action dialog and its receipt does not compare an indemnity with a premium',
+      'gap: the generic receipt prints indemnityCents beside raw cents keys but never the premium paid, so the "was it worth it" comparison is missing',
     );
     await expect(office.getByText(/premium paid/i)).toBeVisible();
   });
@@ -209,7 +239,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no coverage card or claim card, only the guided claim wizard',
+      'gap: there is no coverage card or claim card - only the guided claim wizard',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

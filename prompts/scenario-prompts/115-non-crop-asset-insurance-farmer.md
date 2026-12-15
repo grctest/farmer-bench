@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/non-crop-asset-insurance-far
 
 New/relevant symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`.
 Changed files: `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/insurance.ts`.
-Resolved since audit: No prior folder; `coinsurancePayoutCents`/`claimNoticeMet`/`nonCropLapsedYear` and the claim/ledger code were re-opened, and `indemnityCentsFromPolicy` now has a live Night caller at `insurance-night.ts:241`.
+Resolved since audit: No prior folder; `coinsurancePayoutCents`/`claimNoticeMet`/`nonCropLapsedYear` and the claim/ledger code were re-opened, `indemnityCentsFromPolicy` has a live Night caller at `insurance-night.ts:268`, and INS-01 is resolved: `get_non_crop_insurance` derives the notice clock from `nonCropObservedLoss` and lists the caller `lossDay` in `ignoredArgs`.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) INS-01 - the claim handler trusts caller `lossDay` for `claimNoticeMet` while evidence day is ignored; INS-02 `underwriterInspection` still has no caller.
+Still open: INS-02 - `underwriterInspection` is only reached through `inspectNonCropPolicy`, which has no tool or Night caller, so the inspection gate is not agent-operable.

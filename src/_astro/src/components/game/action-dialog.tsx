@@ -54,6 +54,7 @@ import type {
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money, shortHash } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Action dialog]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)

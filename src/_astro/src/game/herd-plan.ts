@@ -7,6 +7,7 @@ import {
 } from './entity-choices';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Herd plan]]
 export type HerdTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface HerdLine {

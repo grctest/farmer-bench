@@ -1,5 +1,5 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openAction, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -15,6 +15,14 @@ import {
  * portfolio NAV strip, an offering calendar, a cap meter and a retirement
  * checklist; suggestion cards for open windows; journal and inbox lines for
  * every posting.
+ *
+ * Analysis (Partially supported): agritourism, energy conversion, digester,
+ * custom work and side income all exist as actions, and the Water & Energy
+ * desk shows energy sites with capital, condition, annual revenue and
+ * decommission liability plus the export meter; but there is no portfolio
+ * board, offering calendar, insurance gate card, digester herd-gate card, cap
+ * meter, retirement checklist or portfolio NAV strip, and agritourism revenue
+ * has no estimate-versus-settled surface.
  */
 const prompt = loadPrompt('scenario-prompts/18-diversified-ancillary-income-farmer.md');
 
@@ -27,26 +35,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no agritourism offering control, so the 20-head insurance gate is never enforced or explained on screen',
+      'gap: the offering form states no 20-head insurance threshold and no coverage status - the gate that refuses agritourism above 20 heads is invisible until it refuses',
     );
-    await expect(office.getByText(/active non-crop policy/i)).toBeVisible();
+    // The offering form is real: it asks for an offering and a head count.
+    const action = await openAction(page, 'agritourism');
+    await expect(action.getByLabel('Offering')).toBeVisible();
+    await expect(action.getByLabel('Heads')).toBeVisible();
+    await expect(action.getByText(/non-crop policy/i)).toBeVisible();
+    await expect(action.getByText(/coverage/i).first()).toBeVisible();
   });
 
   test('Each annual settlement posts at most once per year.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
+    await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Side income')).toBeVisible();
+    // The export meter already states whether a settlement exists.
+    await expect(office.getByText('Export meter')).toBeVisible();
+    await expect(
+      office.getByText(/Not published - no settlement yet|Last settled kWh/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no energy or biogas settlement is offered on the ancillary surface, so a duplicate annual settlement cannot be refused or shown as already posted',
+      'gap: nothing shows the year a settlement covered or refuses a duplicate annual payment - the energy card only offers Settle export when the phase allows it',
     );
     await expect(office.getByText(/settled this year/i)).toBeVisible();
   });
@@ -58,10 +72,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     // The cap (or its honest "not published" state) is already on the card.
+    await expect(office.getByText('Side income')).toBeVisible();
     await expect(office.getByText(/cap/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the side-income card shows the cap but never the dominance guard, so a player cannot see when farm work must come first',
+      'gap: the side-income card shows the cap as one remaining amount but never the phase-versus-season split nor the dominance guard, so a player cannot see when farm work must come first',
     );
     await expect(office.getByText(/dominance/i)).toBeVisible();
   });
@@ -72,11 +87,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The energy panel already separates revenue from the decommission tail.
     await expect(office.getByText('Energy & export')).toBeVisible();
+    await expect(office.getByText('Decommission liability')).toBeVisible();
     test.fail(
       true,
-      'gap: the energy card only reads existing sites; there is no conversion action from the desk and no NAV entry shown for a converted field',
+      'gap: the energy card only reads existing sites - the conversion preview shows no crop-stop line and no NAV entry, so a converted field cannot be reconciled',
     );
+    await expect(office.getByText(/crop development/i)).toBeVisible();
     await expect(office.getByText(/NAV/).first()).toBeVisible();
   });
 
@@ -91,21 +109,23 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no digester exists and the manure desk has no digestate application with setback and capacity rules',
+      'gap: no digester exists and the manure desk has no digestate application control, nutrient return preview, setback or capacity rule',
     );
     await expect(office.getByText(/digestate/i)).toBeVisible();
+    await expect(office.getByText(/setback/i)).toBeVisible();
   });
 
   test('Retirement shows disposal proceeds, remaining payables and the NAV effect.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
+    await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Side income')).toBeVisible();
+    // The payable side is published on the energy card.
+    await expect(office.getByText('Decommission liability')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no retirement checklist, so disposal proceeds, remaining payables and the NAV effect are never shown together',
+      'gap: retire_enterprise is a registry-only tool - there is no retirement checklist showing disposal proceeds, remaining payables and the NAV effect together',
     );
     await expect(office.getByText(/retirement checklist/i)).toBeVisible();
   });
@@ -116,10 +136,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Energy & export')).toBeVisible();
+    // The energy card already separates the engine's annual figure from what
+    // actually settled.
+    await expect(office.getByText('Annual revenue (engine)')).toBeVisible();
+    await expect(office.getByText('Last settled kWh')).toBeVisible();
     test.fail(
       true,
-      'gap: the energy card shows a settled annual figure at most; there is no estimated revenue shown beside it with a distinct style',
+      'gap: the energy card has no estimate badge beside the annual figure, and agritourism gross is never shown at all - so estimated and settled revenue are not visually distinguished everywhere',
     );
     await expect(office.getByText(/estimated revenue/i)).toBeVisible();
   });
@@ -164,14 +187,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Side income')).toBeVisible();
+    const action = await openAction(page, 'agritourism');
+    // The head count is a bounded stepper with a unit, at least.
+    await expect(action.getByLabel('Heads')).toBeVisible();
     test.fail(
       true,
-      'gap: no agritourism headcount, days or settlement-year control exists, and estimated revenue is never labelled on the card',
+      'gap: no settlement-year picker exists, the head count is not defaulted to site capacity, and estimated revenue is never labelled on the card or in the form',
     );
-    await expect(office.getByText(/settlement year/i)).toBeVisible();
+    await expect(action.getByText(/settlement year/i)).toBeVisible();
+    await expect(action.getByText(/estimated/i).first()).toBeVisible();
   });
 
   test('Each card shows current state (coverage, cap remaining, liability) next to the choice and the full deal before commitment.', async ({
@@ -183,7 +207,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Side income')).toBeVisible();
     test.fail(
       true,
-      'gap: the side-income card shows the cap but no coverage or liability, and no deal block is shown before accepting an offer',
+      'gap: the side-income card shows the cap but no coverage or liability, and the job form shows no deal block (owner hours, wage, guard reason) before accepting',
     );
     await expect(office.getByText(/liability/i)).toBeVisible();
   });
@@ -195,9 +219,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Energy & export')).toBeVisible();
+    // The Water & Energy desk is what exists to measure today.
+
     test.fail(
       true,
-      'gap: there is no enterprise dialog and no portfolio board; 360 px and axe have only the Water & Energy desk to run against',
+      'gap: there is no enterprise dialog with its own receipt and no portfolio board with four stream cards',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

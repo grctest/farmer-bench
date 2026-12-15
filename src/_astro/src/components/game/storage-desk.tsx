@@ -17,6 +17,7 @@ import { liveMetricsFor } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Storage desk]]
 const STORAGE_KIND = /lot|bin|structure|receipt|dryer|inventory|warehouse/i;
 const STORAGE_TOOL =
   /storage|store|bin|silo|lot|warehouse|dry|grain|haul|logistics/i;

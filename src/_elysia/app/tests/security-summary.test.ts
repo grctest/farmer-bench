@@ -6,6 +6,7 @@ import {
   type ValiditySecurityInput,
 } from '../src/validity-summary.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#security-summary]]
 function row(input: ValiditySecurityInput, id: string) {
   const found = buildSecuritySummary(input).rows.find(
     (entry) => entry.id === id,

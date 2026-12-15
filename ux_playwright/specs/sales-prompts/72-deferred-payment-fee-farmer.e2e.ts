@@ -13,6 +13,15 @@ import {
  *
  * Where it appears (Guided Farm): a "Grain Offers" card with cash and deferred
  * columns, a Receivables panel, and a Collection calendar.
+ *
+ * Analysis (Partially supported): the engine already supports a deferred-pay
+ * marketing contract with a payment day, books the delivered value as a buyer
+ * receivable, collects it on the due day, applies a published 50% haircut on a
+ * buyer default and publishes each receivable with its buyer and due day; but
+ * there is no cash-versus-deferred offer comparison, the calibrated
+ * per-bushel storage fee is defined and never charged, the payment day is a
+ * raw optional argument, and the collection calendar labels a contract payment
+ * as a loan payment.
  */
 const prompt = loadPrompt('sales-prompts/72-deferred-payment-fee-farmer.md');
 
@@ -27,13 +36,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: the Market desk has no Grain Offers card with cash and deferred columns',
+      'gap: deferred_pay is only a contract type inside the generic signing tool - the Market desk shows spot prices and a futures curve but no cash-versus-deferred offer card',
     );
-    await expect(office.getByText(/deferred/i)).toBeVisible();
+    await expect(office.getByText(/deferred/i).first()).toBeVisible();
   });
 
   test('The fee is itemized (bushels, days, rate) before acceptance.', async ({
@@ -42,10 +51,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: no storage-fee breakdown shows bushels, days and the per-bushel rate before acceptance',
+      'gap: deferredPayStorageFeeCents is calibrated against a published band but has no production caller, so no storage-fee breakdown of bushels, days and rate exists before acceptance',
     );
     await expect(office.getByText(/per bushel/i)).toBeVisible();
     await expect(office.getByText(/days/i).first()).toBeVisible();
@@ -57,10 +66,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Buyer standing is a real desk view, even without a deferred offer.
+    await expect(
+      office.getByRole('heading', { name: 'Buyers & elevator' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: booking a deferred sale is not possible, and no net receivable, due day or buyer standing is shown together',
+      'gap: no deferred offer can be booked, and the receivable, due day and buyer standing are never shown together - standing is a farm-wide card, not per offer',
     );
     await expect(office.getByText(/net receivable/i)).toBeVisible();
     await expect(office.getByText(/due day/i)).toBeVisible();
@@ -76,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no read-only fee field or "set by the published schedule" message',
+      'gap: there is no read-only fee field and no "the schedule is fixed" message, because the fee is never charged at all',
     );
     await expect(office.getByText(/published schedule|fixed/i)).toBeVisible();
   });
@@ -87,10 +99,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Buyers & elevator' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no default-risk warning or haircut amount is shown on the buyer or offer surface',
+      'gap: the 50% haircut is engine truth and appears only after a default - the offer never warns "this buyer has a poor history - a default would cost you 50%" and the buyer card says payment history is not persisted',
     );
     await expect(office.getByText(/haircut/i)).toBeVisible();
   });
@@ -104,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no receivable can be booked or collected, so the journal has no collection line',
+      'gap: collection is engine-side and the receivable row closes silently - no deferred sale can be booked from the UI, so the journal has no collection line',
     );
     await expect(turns.getByText(/collection|receivable/i)).toBeVisible();
   });
@@ -118,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no withdrawn or rebooked deferral state with an explanation',
+      'gap: there is no withdrawn or rebooked deferral state with an explanation on the desk',
     );
     await expect(office.getByText(/withdrawn|rebooked/i)).toBeVisible();
   });
@@ -129,12 +143,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Buyers & elevator' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no receivables ledger and no collection calendar to agree with each other',
+      'gap: there is no receivables ledger with a risk chip and no collection calendar grouped by buyer; the finance calendar mislabels a contract_payment as a loan payment',
     );
-    await expect(office.getByText(/receivables/i)).toBeVisible();
+    await expect(office.getByText(/receivables/i).first()).toBeVisible();
     await expect(office.getByText(/collection calendar/i)).toBeVisible();
   });
 
@@ -144,13 +160,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: there is no offer sheet, and offers are not described by outlet, term and net',
+      'gap: there is no offer sheet, and lots/outlets are raw ids in the price board rather than pickers labelled by outlet, term and net',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/outlet/i).first()).toBeVisible();
   });
 
@@ -160,10 +175,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // The price board already prints dollars with the quote's unit.
+    await expect(office.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no quantity or fee input, so no cap, $/bu-day rate or net total is rendered',
+      'gap: the contract form has no lot default or cap and no fee input, so no $/bu-day rate or net total is rendered',
     );
     await expect(office.getByText(/\/bu/i)).toBeVisible();
   });
@@ -174,7 +190,9 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Buyers & elevator' }),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: no offer sheet shows buyer standing, due day and the cash-versus-deferred difference together',
@@ -191,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no deferred-offer acceptance receipt with gross, fee and net, and no receivable row for collection to close',
+      'gap: the generic receipt prints up to four *Cents keys with no fee line or risk line, and there is no receivable row for collection to close',
     );
     await expect(office.getByText(/gross/i)).toBeVisible();
   });

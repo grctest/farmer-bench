@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/neighbour-standing-complaint
 
 New/relevant symbols: `src/farmbench/engine/community.ts#neighbourWithinDriftDistance`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE`.
 Changed files: `src/farmbench/engine/community.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/community.ts`.
-Resolved since audit: No prior v6 folder existed; no claim was removed as resolved. All four named helpers (`driftComplaintRisk`, `recordNeighbourComplaint`, `neighbourSaleBlock`, `resolveDonationLot`) were re-opened and have live callers.
+Resolved since audit: No prior v6 folder existed; no claim was removed as resolved. All four named helpers (`driftComplaintRisk`, `recordNeighbourComplaint`, `neighbourSaleBlock`, `resolveDonationLot`) were re-opened and have live callers; NSC-01 resolved (`deliver_to_coop` passes the persisted lot to `neighbourSaleBlock`) and F112-01..03 addressed (notice-derived complaint kind, persisted `ComplaintRecord`s, buffer-aware `driftComplaintRisk`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) NSC-01 - `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` without the persisted lot, so held/residue-failed lots bypass the shared safety gate.
+Still open: (High) none reproduced by the matching audit; re-check the five-stage loop against current source rather than assuming a defect.

@@ -11,6 +11,7 @@ import {
   storeOrSell,
 } from '../src/game/market-teach.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#market-teach]]
 const contango: FuturesCurve = {
   cropId: 'corn',
   spotCents: 400,

@@ -1,6 +1,7 @@
 /** Bounded projection of recorded provider turns into a prompt-budget review. */
 import type { PromptBudgetTurnView, PromptBudgetView } from './protocol.ts';
 
+// @lat: [[operator-dashboard#Provider configuration#Prompt budget]]
 /** Most recent trimmed provider turns carried into the review. */
 export const MAX_PROMPT_BUDGET_TURNS = 50;
 const MAX_SECTIONS = 16;

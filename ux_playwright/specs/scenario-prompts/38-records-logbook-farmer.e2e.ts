@@ -9,8 +9,24 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Due list, the Log composer, the Audit packet preview and the filing
  * calendar; suggestion cards ("3 field work orders have no log entry");
  * journal and inbox results.
+ *
+ * Analysis (Partially supported): the engine files operations-log entries,
+ * auto-logs recordable work orders, derives due records and coverage, prices
+ * missing evidence and audits chains, but the Guided Farm surfaces only a
+ * copy-id records browser, alert text in the journal, an MMP panel on the
+ * Manure desk and a certification-audit fragment; there is no Records desk,
+ * coverage meter, due list with enabling actions, log composer with a match
+ * preview, source chip, verification findings or audit packet preview.
  */
 const prompt = loadPrompt('scenario-prompts/38-records-logbook-farmer.md');
+
+/** The top-bar Records browser, the only records surface in Guided Farm. */
+async function recordsBrowser(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Records', exact: true }).first().click();
+  const records = page.getByRole('dialog', { name: 'Farm records' });
+  await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
+  return records;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,30 +37,30 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
-    await expect(
-      records.getByRole('heading', { name: 'Farm records' }),
-    ).toBeVisible();
+    const records = await recordsBrowser(page);
+    // It is an id directory today, with a search and a kind filter.
+    await expect(records.getByLabel('Search records')).toBeVisible();
+    await expect(records.getByLabel('Record kind')).toBeVisible();
     test.fail(
       true,
-      'gap: the Records view is a flat id directory with no due list, no countdown and no enabling action per obligation',
+      'gap: the Records view is a flat id directory (capped at 400 rows) with no due list, no countdown, no penalty and no enabling action per obligation - recordsDue reaches the player only as alert text',
     );
-    await expect(
-      records.getByRole('region', { name: /^Due list$/ }),
-    ).toBeVisible();
+    const due = records.getByRole('region', { name: 'Due list' });
+    await expect(due).toBeVisible();
+    await expect(due.getByText(/due|overdue/i).first()).toBeVisible();
+    await expect(due.getByRole('button', { name: /file|resolve|open/i }).first()).toBeVisible();
+    await expect(due.getByText(/penalty/i).first()).toBeVisible();
   });
 
   test('Filing an entry shows every work order it would clear before it is committed.', async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByLabel('Search records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no log composer and no live "this will clear" list of matched work orders before filing',
+      'gap: there is no log composer and no live "this will clear" list of matched work orders before filing - loggedWorkOrderIdsFor is consumed by verification only',
     );
     await expect(records.getByText(/this will clear/i).first()).toBeVisible();
   });
@@ -53,16 +69,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
     test.fail(
       true,
-      'gap: entries carry no source chip saying whether the player or the machine filed them',
+      'gap: entries carry no source chip saying whether the player, a crew member or the machine filed them - filedByAgent is never projected',
     );
-    await expect(
-      records.getByRole('region', { name: /^Entry source$/ }),
-    ).toBeVisible();
+    const source = records.getByRole('region', { name: 'Entry source' });
+    await expect(source).toBeVisible();
+    await expect(source.getByText(/^you$/i).first()).toBeVisible();
+    await expect(source.getByText(/^automatic$/i).first()).toBeVisible();
   });
 
   test('Late filings post a visible penalty with its source.', async ({
@@ -71,14 +87,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Manure');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Manure desk' }),
-    ).toBeVisible();
+    // The MMP panel does show a charged late penalty...
+    await expect(office.getByRole('heading', { name: 'Manure desk' })).toBeVisible();
+    await expect(office.getByText('Late penalty').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the MMP panel shows a charged late-penalty amount, but no source line for the posting and no filing row with an enabling action',
+      'gap: the MMP panel shows a charged late-penalty amount, but no source line for the posting and no filing row with an enabling action - the penalty is never previewed before commit',
     );
-    await expect(office.getByText('Late penalty').first()).toBeVisible();
     await expect(office.getByText(/penalty source/i).first()).toBeVisible();
   });
 
@@ -86,95 +101,99 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
     test.fail(
       true,
-      'gap: no verification findings are shown, so a finding cannot name a missing record or its rework price',
+      'gap: no verification findings are shown, so a finding cannot name a missing record or its rework price - verify_field and missingRecordCostCents never reach a player surface',
     );
-    await expect(
-      records.getByRole('region', { name: /^Verification findings$/ }),
-    ).toBeVisible();
+    const findings = records.getByRole('region', { name: 'Verification findings' });
+    await expect(findings).toBeVisible();
+    await expect(findings.getByText(/missing record/i).first()).toBeVisible();
+    await expect(findings.getByText(/\$\d/).first()).toBeVisible();
   });
 
   test('The audit packet preview distinguishes complete from missing evidence.', async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no audit packet preview with a completeness count and per-entry source chips',
+      'gap: there is no audit packet preview with a completeness count and per-entry source chips - compile_audit_packet output is not rendered',
     );
-    await expect(
-      records.getByRole('region', { name: /^Audit packet preview$/ }),
-    ).toBeVisible();
+    const packet = records.getByRole('region', { name: 'Audit packet preview' });
+    await expect(packet).toBeVisible();
+    await expect(packet.getByText(/complete/i).first()).toBeVisible();
+    await expect(packet.getByText(/missing/i).first()).toBeVisible();
   });
 
   test('No raw tool schema key, engine id or JSON appears as a form field label or on the due list; the composer uses named fields and pickers.', async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByLabel('Search records')).toBeVisible();
     test.fail(
       true,
       'gap: the Records view is built from raw ids as its primary content, and no composer with named fields and pickers exists',
     );
-    await expect(
-      records.getByRole('region', { name: /^Log composer$/ }),
-    ).toBeVisible();
+    const composer = records.getByRole('region', { name: 'Log composer' });
+    await expect(composer).toBeVisible();
+    await expect(composer.getByLabel(/actor/i)).toBeVisible();
+    await expect(composer.getByLabel(/action/i)).toBeVisible();
+    await expect(composer.getByLabel(/target/i)).toBeVisible();
   });
 
   test("Every composer field is bounded and labelled, optional fields are marked, and the entry defaults are defensible (today's date, suggested target).", async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByLabel('Record kind')).toBeVisible();
     test.fail(
       true,
       'gap: there is no entry composer, so no field is bounded, marked optional or defaulted to today and a suggested target',
     );
-    await expect(
-      records.getByRole('region', { name: /^Composer fields$/ }),
-    ).toBeVisible();
+    const fields = records.getByRole('region', { name: 'Composer fields' });
+    await expect(fields).toBeVisible();
+    await expect(fields.getByText(/optional/i).first()).toBeVisible();
+    await expect(fields.getByText(/today/i).first()).toBeVisible();
+    await expect(fields.getByText(/suggested/i).first()).toBeVisible();
   });
 
   test('Coverage, deadline exposure and already-retained entries sit beside the filing choice, and a machine-filed entry is labelled as such.', async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
     test.fail(
       true,
-      'gap: no coverage meter, deadline exposure or retained-entry count is shown, and no machine-filed label exists',
+      'gap: no coverage meter, deadline exposure or retained-entry count is shown, and no machine-filed label exists - operationsLogCoverage never reaches the UI',
     );
-    await expect(
-      records.getByRole('region', { name: /^Coverage meter$/ }),
-    ).toBeVisible();
+    const coverage = records.getByRole('region', { name: 'Coverage meter' });
+    await expect(coverage).toBeVisible();
+    await expect(coverage.getByText(/\d+%/).first()).toBeVisible();
+    await expect(coverage.getByText(/retained/i).first()).toBeVisible();
+    await expect(coverage.getByText(/automatic/i).first()).toBeVisible();
   });
 
   test('Filing ends in an in-dialog receipt, and a test names it: filing one entry clears exactly the work orders shown in its match preview.', async ({
     page,
   }) => {
     await startFarm(page);
-    await page.getByRole('button', { name: 'Records', exact: true }).first().click();
-    const records = page.getByRole('dialog', { name: 'Farm records' });
+    const records = await recordsBrowser(page);
     await expect(records.getByRole('heading', { name: 'Farm records' })).toBeVisible();
     test.fail(
       true,
       'gap: no filing flow exists, so there is no receipt and no match preview to prove that filing clears exactly the shown work orders',
     );
-    await expect(
-      records.getByRole('region', { name: /^Filing receipt$/ }),
-    ).toBeVisible();
+    const receipt = records.getByRole('region', { name: 'Filing receipt' });
+    await expect(receipt).toBeVisible();
+    await expect(receipt.getByText(/cleared/i).first()).toBeVisible();
+    await expect(receipt.getByText(/coverage/i).first()).toBeVisible();
+    await expect(receipt.getByRole('button', { name: /file another/i })).toBeVisible();
   });
 });

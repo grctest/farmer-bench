@@ -32,7 +32,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a spike probability used only to publish a notice, never to alter daily weather, is a finding. Specifically verify:
 
 - `src/farmbench/engine/weather.ts#HEAT_SPIKE_PROBABILITY`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/weather.ts#climateRegimeForYear` — that the spike reaches realised temperature.
-- `src/farmbench/engine/yield.ts#floweringHeatYieldFactor`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/scoring.ts#computeNav` — that temperature reaches yield, health and value.
+- `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/scoring.ts#computeNav` — that temperature reaches yield, health and value.
 
 ## 5. Scope guardrails
 
@@ -46,8 +46,8 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/summe
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#dailyWeather`.
-- Relevant changed files: `src/farmbench/engine/weather.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/observe-alerts.ts`.
-- Resolved since the matching audit: the central notice-only suspicion is resolved: spike temperature reaches flowering yield, livestock intake and worker injury through `weatherForRunDay`.
-- Remaining high-priority caveat: [Medium] spike probability/band are still unpublished and the prompt's `yield.ts#floweringHeatYieldFactor` citation still drifts.
+- New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/weather.ts#heatSpikeUpliftC` (single-owner draw shared by both regime appliers), `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`.
+- Relevant changed files: `src/farmbench/engine/weather.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/safety-system.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`.
+- Resolved since the matching audit: the central notice-only suspicion is resolved: spike temperature reaches flowering yield, livestock intake and worker injury through `weatherForRunDay`, and the band is now published as `spikeProbabilityBand`.
+- Remaining high-priority caveats: `heatSpikeUpliftC` is still regime-blind (constant `HEAT_SPIKE_PROBABILITY`), `observe-views.ts` duplicates the weather constants as literals, no spike toggle exists in run config, `heatInjuryFactor` is uncapped and humidity-blind, and no `heat_safety` alert is emitted.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/summer-heat-spike-farmer/findings-and-fixes.md`.

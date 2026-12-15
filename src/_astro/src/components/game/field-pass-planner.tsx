@@ -10,6 +10,7 @@ import {
 } from '@/game/field-ops-plan';
 import { asRecord } from '@/game/format.ts';
 
+// @lat: [[operator-dashboard#Web client#Components#Field pass planner]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';

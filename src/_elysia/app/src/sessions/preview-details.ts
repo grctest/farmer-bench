@@ -14,6 +14,7 @@ function isPrimitive(value: unknown): boolean {
   return value === null || typeof value !== 'object';
 }
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Preview and tools]]
 export function previewDetails(
   value: unknown,
 ): Record<string, string | number | boolean> | undefined {

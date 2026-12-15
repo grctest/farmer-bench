@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SeasonJourney } from '../src/components/game/season-journey.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#season-journey]]
 function markup(season: 'spring' | 'summer' | 'fall' | 'winter'): string {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(

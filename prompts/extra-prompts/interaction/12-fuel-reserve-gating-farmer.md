@@ -31,12 +31,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a work order binds and runs with an empty tank, or fuel burn/delivery never posts real cost. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the same litres may be expensed twice - the yard refuel debits `fuel_expense` against inventory, then the work-order burn debits `fuel` against inventory again - while the reserve floor already gates dispatch (`FUEL_EMPTY`) and caps burn. Specifically verify:
 
 - `src/farmbench/engine/machinery.ts#machineFuelBurnL` — find its live caller; does it actually reduce the physical tank in the machinery tick?
 - `src/farmbench/engine/machinery.ts#refuelTank` — find its live caller; is the fill/clamp duplicated inline in the logistics tool instead?
 - `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L` — is this constant consumed by any burn/refuel/gate, or is it a dead floor?
-- `src/farmbench/engine/machinery.ts#fuelDeliveryCostCents` — find its live caller; does the charged price match the quote and the ledger posting?
+- `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` — find its live caller; does the charged price match the quote and the ledger posting?
 - `src/farmbench/engine/scheduler/index.ts#runScheduler` — what fuel cost does it post and from what formula (tank delta/price vs flat hourly), and does it gate a dry tank?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `get_machinery_status`, `src/farmbench/engine/observe.ts#buildObservation` fuel view and `get_work_order_resume` must surface tank/reserve state, a dry-fuel recovery tool and the `fuel`/`fuel_expense` ledger postings before the agent commits work.

@@ -9,6 +9,7 @@ import type {
 } from '../protocol.ts';
 import { MAX_PERSISTED_JOBS, type PersistedJob } from './persistence.ts';
 
+// @lat: [[operator-dashboard#Jobs and live events#Job registry and runner]]
 const MAX_LOG_LINES = 5_000;
 const MAX_LOG_BYTES = 2_097_152;
 const MAX_EVENT_RING = 500;

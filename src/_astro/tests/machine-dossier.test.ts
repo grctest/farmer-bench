@@ -18,6 +18,7 @@ import {
   shopCompare,
 } from '../src/game/machine-dossier.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#machine-dossier]]
 function record(
   kind: string,
   id: string,

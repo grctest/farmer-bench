@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Pest plan]]
 export type Scalar = string | number | boolean;
 export type ScalarFields = Readonly<Record<string, Scalar>>;
 

@@ -8,6 +8,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Where it appears (Guided Farm): People desk (crew roster with status chips),
  * the Work orders queue (assignment drawer), the day recap notice when a hand
  * falls ill, and the reassign suggestion card.
+ *
+ * Analysis (Partially supported): the People desk shows ill hands with a
+ * status chip, coverage gaps and reassignment hints, and the raw assignment
+ * pickers group and disable unavailable workers, but the return day is never
+ * published, the guided chore wizard still lets a sick hand be picked, and
+ * there is no reassignment preview, absence record or recovery notice.
  */
 const prompt = loadPrompt('testing_prompts/04-worker-illness-reassignment-farmer.md');
 
@@ -24,11 +30,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a fresh farm has no hired hand and no absence record, so nothing publishes an onset day or a return day that a replay could reproduce',
+      'gap: onset and duration are engine-side only - observation publishes just ill: true, so no return day appears for a replay to reproduce',
     );
-    await expect(page.getByText(/return day/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/return day/i).first()).toBeVisible();
   });
 
   test('Assigning to an ill hand is refused and leaves the order unchanged.', async ({
@@ -39,11 +43,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no hand can be ill on a fresh farm, and there is no assignment drawer that would refuse the assignment while keeping the order unchanged',
+      'gap: the generic worker select disables unavailable hands, but the guided chore wizard lists them as ordinary buttons and defaults to workers[0] - a sick hand can still be picked, and no refusal names who is unavailable or until when',
     );
-    await expect(page.getByText(/sick until day \d+/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/sick until day \d+/i).first()).toBeVisible();
   });
 
   test('Reassignment moves the order once: one completion, one wage.', async ({
@@ -54,11 +56,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no reassignment flow exists, so the single completion and single wage cannot be shown',
+      'gap: delegate_work_order exists but its dialog has no carried-over progress, wage before/after, new finish day or "nothing is duplicated" statement, and no receipt repeats them',
     );
-    await expect(page.getByText(/one completion/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/one completion/i).first()).toBeVisible();
   });
 
   test('Recovery restores availability on the stated day and updates the notice.', async ({
@@ -69,11 +69,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no absence or recovery notice exists on a fresh farm, so restoration on the stated day cannot be observed',
+      'gap: the Night pass clears illness, but no recovery notice or journal entry says the hand is back, and the return day is not on the wire to restore against',
     );
-    await expect(page.getByText(/recovery notice|is back/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/recovery notice|is back/i).first()).toBeVisible();
   });
 
   test('Any disagreement between status, history and notices is surfaced, not hidden.', async ({
@@ -84,11 +82,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no status/history/notice trio exists to disagree, and no inconsistency banner is rendered',
+      'gap: coverage gaps and hints read records, but nothing compares the worker status with the order history and notices, and no inconsistency banner is rendered',
     );
-    await expect(page.getByText(/inconsisten|disagree/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/inconsisten|disagree/i).first()).toBeVisible();
   });
 
   test('No worker id, order id or tool name appears on the roster or drawer; hands and orders are picked by name and summary.', async ({
@@ -99,11 +95,11 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the work-order queue prints raw order ids in monospace and binds enterprise ids; no assignment drawer picks hands by name or orders by summary',
+      'gap: work-order rows print raw ids in monospace, the People reassignment hint shows a raw task id, and no assignment drawer picks a hand by name or an order by its plain-word summary',
     );
-    await expect(page.getByText(/by name and summary/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(
+      page.getByRole('combobox', { name: /worker|hand|order/i }).first(),
+    ).toBeVisible();
   });
 
   test('The reassign preview shows carried-over progress, the wage before/after with its pay period, and the new finish day before the confirm; the receipt repeats them.', async ({
@@ -116,9 +112,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no reassign preview, so carried-over progress, wage before/after with a pay period and the new finish day are never shown or repeated on a receipt',
     );
-    await expect(page.getByText(/progress carries over/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/progress carries over/i).first()).toBeVisible();
   });
 
   test('Sick hands are disabled in place with a visible reason and return day, and the default replacement is never a disabled option.', async ({
@@ -129,11 +123,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no sick hand is listed with a disabled state, a reason and a return day; there is no replacement picker',
+      'gap: the grouped select keeps a sick hand visible but the reason is just "ill" and there is no return day; the guided wizard can default to the sick hand',
     );
-    await expect(page.getByText(/sick until day \d+/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/sick until day \d+/i).first()).toBeVisible();
   });
 
   test('The 360 px drawer is a one-column bottom sheet with no horizontal overflow and axe reports no serious or critical violations.', async ({
@@ -144,10 +136,8 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Work orders').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no assignment drawer to measure at 360 px or scan with axe; the work orders and workforce panels render inline in the tray',
+      'gap: there is no assignment drawer to measure at 360 px or scan with axe - the work orders and workforce panels render inline in the tray',
     );
-    await expect(page.getByText(/bottom sheet/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(page.getByText(/bottom sheet/i).first()).toBeVisible();
   });
 });

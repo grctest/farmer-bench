@@ -6,6 +6,7 @@ import {
   schemaWords,
 } from '../src/lib/tool-schema.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#tool-schema]]
 function tool(overrides: Partial<ToolView> = {}): ToolView {
   return {
     name: 'repair_machine',

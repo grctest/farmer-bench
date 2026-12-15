@@ -1,7 +1,7 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { plainLanguage } from '../../support/probes.ts';
+import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
 /**
  * Aquaculture / fish-pond farmer - gameplay UX prompt
@@ -10,6 +10,12 @@ import { plainLanguage } from '../../support/probes.ts';
  * screen with Water, Stock, Feed, Harvest, Sell and History tabs; a growth
  * timeline with the 120-day cycle; suggestion cards ("Pond water is low -
  * check the inlet"); journal lines and inbox results.
+ *
+ * Analysis (Partially supported): the Animals desk has a real pond card with
+ * grow-out progress, survival, oxygen, season window and harvest readiness,
+ * but there is no pond on the farm map, no Pond screen or tabs, no weight or
+ * price readout, no visible harvest work order or lien, and the fish sale is a
+ * generic specialist form rather than a pond flow.
  */
 const prompt = loadPrompt('scenario-prompts/14-aquaculture-fish-pond-farmer.md');
 
@@ -27,9 +33,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: the opening farm has no pond and the Ponds build action shows no owned-and-unoccupied field check, capital or capacity preview',
+      'gap: the opening farm has no pond and no pond entry point - build_fish_pond is only a generic specialist action, so the owned-and-unoccupied field check, capital and capacity are never previewed',
     );
     await expect(office.getByText(/pond capacity/i)).toBeVisible();
+    await expect(office.getByRole('button', { name: /build a pond/i })).toBeVisible();
   });
 
   test('Stocking respects the per-acre cap and is one-time per cycle.', async ({
@@ -41,9 +48,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no pond exists on the opening farm, so no stocking control shows the per-acre cap or refuses a second stocking in one cycle',
+      'gap: no pond exists, and the stock action never shows MAX_FINGERLINGS_PER_ACRE (500) live as "4,000 of 6,000 allowed" nor states that stocking is one time for the cycle',
     );
-    await expect(office.getByText(/per-acre cap/i)).toBeVisible();
+    await expect(office.getByText(/of \d[\d,]* allowed/i)).toBeVisible();
+    await expect(office.getByText(/one time/i)).toBeVisible();
   });
 
   test('The growth timeline shows day, survival and a clearly labeled weight estimate.', async ({
@@ -55,9 +63,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no pond exists, so there is no 120-day growth timeline, survival band or labelled weight estimate on screen',
+      'gap: there is no pond and no growth timeline - PondView publishes no pounds or weight band, so survival and a labelled estimate cannot be read together with the cycle day',
     );
     await expect(office.getByText(/weight estimate/i)).toBeVisible();
+    await expect(office.getByText(/survival/i).first()).toBeVisible();
   });
 
   test('Harvest requires the work order, crew and maturity gate, and mints one lot with an id.', async ({
@@ -69,9 +78,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: with no pond there is no harvest control, so the work-order, crew and maturity gates and the single minted lot cannot be seen',
+      'gap: harvest needs a workOrderId but the pond card prefills only pondId and shows no work-order status, crew requirement or lot id - with no pond none of the gates can even be seen',
     );
     await expect(office.getByText(/harvest work order/i)).toBeVisible();
+    await expect(office.getByText(/crew/i).first()).toBeVisible();
   });
 
   test('The sale ticket names the lot consumed and marks the provisional price.', async ({
@@ -83,9 +93,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fish sale ticket, so neither the lot consumed by the engine nor a provisional price badge is rendered',
+      'gap: there is no fish sale ticket - sell_fish is a specialist form while the visible Sell actions target sell_product, so neither the consumed lot nor the provisional price is ever shown',
     );
     await expect(office.getByText(/lot consumed/i)).toBeVisible();
+    await expect(office.getByText(/provisional price/i)).toBeVisible();
   });
 
   test('The lien guard is visible before a sale is attempted.', async ({
@@ -97,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no lien guard exists on the fish surfaces; the herd sale gate names withdrawal and standstill only',
+      'gap: fishLienSaleGuard checks every fish lot but no pond, lot or ticket shows a lien chip - the herd sale gate names withdrawal and standstill only',
     );
     await expect(office.getByText(/under a lien|lien guard/i)).toBeVisible();
   });
@@ -111,9 +122,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pond cycle to close and restock, and no NAV panel holding a pond and a fish lot side by side',
+      'gap: nothing records a closed pond cycle (stocked count, feed, harvested pounds, grade, revenue), so there is no restock flow and no NAV panel holding a pond and a fish lot side by side',
     );
     await expect(office.getByText(/second cycle|restock/i)).toBeVisible();
+    await expect(office.getByText(/NAV/i)).toBeVisible();
   });
 
   test('No raw tool name, JSON or pond/lot id appears on a player surface; pond, field and lot pickers show human names with acres, cycle day or pounds.', async ({
@@ -124,7 +136,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: the Animals desk prints tool names and raw herd ids, and there are no pond, field or lot pickers with acres, cycle day or pounds',
+      'gap: the pond card prints pond.id in monospace and the raw fieldId, the pond picker label repeats the id, and there are no lot pickers showing pounds',
     );
     await plainLanguage(page);
     await expect(
@@ -141,9 +153,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no stocking, feed or sale controls exist without a pond, so nothing is bounded or defaulted, the weight is not a band and no price carries a provisional badge',
+      'gap: no stocking, feed or sale control is on a pond surface, so nothing is bounded by cap, stock or lot pounds; there is no weight band and no provisional badge anywhere',
     );
     await expect(office.getByText(/provisional/i).first()).toBeVisible();
+    await expect(office.getByText(/est\./i).first()).toBeVisible();
   });
 
   test('The stock, harvest and sale dialogs show current state (cap, maturity, lien) next to the choice and the full deal before commitment.', async ({
@@ -155,9 +168,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no pond stock, harvest or sale dialog exists, so cap, maturity and lien are never shown beside a choice or in a deal preview',
+      'gap: the pond stock, harvest and sale dialogs do not exist as a pond flow, so cap, maturity and lien never sit beside the choice and no deal block precedes confirmation',
     );
-    await expect(office.getByText(/deal before/i)).toBeVisible();
+    await expect(office.getByText(/cap/i).first()).toBeVisible();
+    await expect(office.getByText(/maturity/i).first()).toBeVisible();
+    await expect(office.getByText(/lien/i).first()).toBeVisible();
   });
 
   test('Each action ends in an in-dialog receipt naming the lot consumed, and the Pond screen is reachable at 360 px with no horizontal overflow and axe-clean.', async ({
@@ -165,13 +180,19 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    // The Animals desk itself can be measured at 360 px and with axe; the
+    // missing half is the Pond screen and its lot receipt.
+
     test.fail(
       true,
-      'gap: there is no Pond screen and no water action receipt naming a consumed lot; 360 px and axe have only the Animals desk to run against',
+      'gap: there is no Pond screen to reach at 360 px and no pond action receipt naming a consumed lot - only the generic Animals desk receipt exists',
     );
-    await expect(office.getByText(/receipt/i).first()).toBeVisible();
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
+    await expect(page.getByRole('tab', { name: 'Harvest' })).toBeVisible();
+    await expect(
+      page.getByRole('dialog').getByText(/lot consumed/i),
+    ).toBeVisible();
   });
 
   test('A test names the behaviour: the sale ticket names the lot the engine consumed, and the harvest is gated on maturity, crew and the work order.', async ({
@@ -183,8 +204,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no fish sale ticket names a consumed lot and no harvest control shows the maturity, crew and work-order gates',
+      'gap: no fish sale ticket names a consumed lot and no harvest control shows the maturity, crew and work-order gates on its face',
     );
     await expect(office.getByText(/crew short|not mature/i)).toBeVisible();
+    await expect(office.getByText(/work order/i).first()).toBeVisible();
   });
 });

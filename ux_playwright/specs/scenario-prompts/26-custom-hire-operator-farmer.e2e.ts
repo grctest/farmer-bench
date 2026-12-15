@@ -14,6 +14,13 @@ import {
  * offer board, a fleet strip, a booking calendar, a standing card and a job
  * ticket; suggestion cards when a machine needs service or an offer is about to
  * expire; journal and inbox lines for quotes, deliveries and penalties.
+ *
+ * Analysis (Partially supported): buying contractor crew capacity is a real,
+ * honest surface (quote table, capacity calendar, three-step booking wizard
+ * with an estimate ticket), but the sell side of the business - quoting
+ * neighbour work, delivering the pass, protecting standing and reading a
+ * season P&L - is one Side income card, a generic offer list and a cap
+ * counter, with no desk of its own.
  */
 const prompt = loadPrompt('scenario-prompts/26-custom-hire-operator-farmer.md');
 
@@ -28,10 +35,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The card lists the engine's offers with rate and units.
     await expect(office.getByText('Side income')).toBeVisible();
     test.fail(
       true,
-      'gap: the side-income card lists engine offers at most; there is no offer board showing published neighbour work with rate, units and deadline',
+      'gap: the side-income card lists engine offers with an id, rate, units and a licence badge only - no neighbour, service, deadline, machine class, owner hours or expiry, and no board of its own',
     );
     await expect(office.getByText(/offer board/i)).toBeVisible();
   });
@@ -45,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Side income')).toBeVisible();
     test.fail(
       true,
-      'gap: the side-income card shows that owner hours exist but never checks them, nor machine class, before an offer could be accepted',
+      'gap: owner hours live in a separate Owner day card that the offer never links to, and the offer names no required machine class - accepting can silently overdraw the day or bind the wrong machine',
     );
     await expect(office.getByText(/owner hours required/i)).toBeVisible();
   });
@@ -59,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings').first()).toBeVisible();
     test.fail(
       true,
-      'gap: booking rows carry one status each; there is no booking showing accepted, delivered and paid as three separate states',
+      'gap: a booking collapses to one done boolean derived from settled or a status word - accepted, delivered and paid never appear together as three chips',
     );
     await expect(office.getByText(/accepted → delivered → paid/i)).toBeVisible();
   });
@@ -70,10 +78,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The cap remainder is already on the card.
     await expect(office.getByText('Side income')).toBeVisible();
+    await expect(office.getByText(/cap/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no job revenue posting is shown with a once-only guard or late liability; the card only shows the season cap',
+      'gap: no job revenue posting shows a once-only guard, the dominance guard or late liability - only the cap remainder is shown',
     );
     await expect(office.getByText(/late liability/i)).toBeVisible();
   });
@@ -84,10 +94,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Contractors');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/standing/i).first()).toBeVisible();
+    // The standing panel exists and explains the pool multiplier honestly.
+    await expect(office.getByText('Standing', { exact: true })).toBeVisible();
+    await expect(office.getByText(/not published/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the desk explains how standing scales the pool but shows no standing change with its cause after timely, late or cancelled work',
+      'gap: the standing delta per booking is explicitly not published - there is no history of the last three changes with day and cause after timely, late or cancelled work',
     );
     await expect(office.getByText(/last three changes/i)).toBeVisible();
   });
@@ -101,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no cancel dialog shows the penalty before confirm; the desk only notes a forfeited penalty after a cancelled or expired booking',
+      'gap: the buy-side wizard prints the 25% penalty but no sell-side cancel dialog shows the penalty before confirm - the desk only notes a forfeited penalty after a cancelled or expired booking',
     );
     await expect(office.getByText(/penalty before confirm/i)).toBeVisible();
   });
@@ -141,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the refuel and maintenance forms are not open, and no litres field bounded by tank capacity or maintenance date defaulted to the next shop day is shown on the desk',
+      'gap: the refuel and maintenance forms are not open on the desk, so no litres field bounded by tank capacity or maintenance date defaulted to the next shop day can be read',
     );
     await expect(
       office.getByRole('spinbutton', { name: /litres/i }),
@@ -154,7 +166,9 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Contractors');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The buy-side wizard is real and is what Guided booking opens.
     await office.getByRole('button', { name: 'Guided booking' }).click();
+    await expect(office.getByText('Book a contractor')).toBeVisible();
     test.fail(
       true,
       'gap: the guided booking wizard shows no terms or margin estimate beside the choice and no in-dialog receipt with a repeat action',
@@ -169,6 +183,8 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Contractors');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Bookings').first()).toBeVisible();
+    // The Contractors desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
       'gap: there is no booking slot control to originate a dialog from, so Escape cannot return focus to one',
@@ -190,7 +206,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no booking renders three separate accepted/delivered/paid chips; a booking has a single status field at most',
+      'gap: no booking renders three separate accepted/delivered/paid chips - a booking has a single status field at most',
     );
     await expect(office.getByText(/accepted/i).first()).toBeVisible();
     await expect(office.getByText(/delivered/i).first()).toBeVisible();

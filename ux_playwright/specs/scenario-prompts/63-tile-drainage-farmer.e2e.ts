@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Tile-drainage farmer - gameplay UX prompt
@@ -9,8 +15,23 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): a Drainage desk with a field drainage card;
  * a Water-ops panel; a Repair queue; an Infrastructure list; suggestion cards
  * ("Storm damage: outlet blocked on Field 4"); journal and inbox.
+ *
+ * Analysis (Partially supported): the Water desk publishes per-field drainage
+ * facts (pore space, ponding, tile, effective mm/day, retention, outlet,
+ * trafficability), lists drainage records and assets, and its quick actions
+ * reach install, repair and outlet control, but the install design inputs are
+ * ignored by the engine, there is no waterlogging word, repair queue,
+ * inspection clock, blowout probability or season payoff.
  */
 const prompt = loadPrompt('scenario-prompts/63-tile-drainage-farmer.md');
+
+/** The farm office with the Water & Energy desk open. */
+async function waterDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Water & Energy');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,16 +42,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
-    // The per-field table really does carry the outlet and tile columns.
-    await expect(office.getByRole('rowheader', { name: 'F-001' }).first()).toBeVisible();
+    const office = await waterDesk(page);
+    // The per-field table really does carry the tile and outlet columns for
+    // the farm's field...
     await expect(
-      office.getByRole('columnheader', { name: 'Outlet' }).first(),
+      office.getByRole('rowheader', { name: 'F-001' }).first(),
     ).toBeVisible();
     await expect(
       office.getByRole('columnheader', { name: 'Tile' }).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('columnheader', { name: 'Outlet' }).first(),
     ).toBeVisible();
   });
 
@@ -38,51 +60,70 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    const office = await waterDesk(page);
+    await expect(
+      office.getByRole('columnheader', { name: 'Tile' }).first(),
+    ).toBeVisible();
+    // There is no install form, and the engine ignores the design inputs the
+    // schema accepts. The report: "install_tile ignores spacing/depth/
+    // coefficient (field-work.ts:1423-1431)."
     test.fail(
       true,
-      'gap: there is no tile install form, so spacing, depth and coefficient have no bounds or ranges to validate against',
+      'gap: no tile install form shows the design bounds - spacing, depth and coefficient have no ranges to validate against, and the engine ignores them when they are sent',
     );
-    await expect(office.getByRole('region', { name: 'Install dialog' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Install dialog' }),
+    ).toBeVisible();
   });
 
   test('Install and repair show cost before posting and reconcile to the ledger after.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // The field row publishes the drainage facts, but no cost preview exists:
+    // the repair cost is not in the action summary. The report: "the dialog
+    // summary has no drainage lines (action-summary.ts:449-489)."
     test.fail(
       true,
-      'gap: there is no install or repair control with a cost preview, and no ledger reconciliation after posting',
+      'gap: no install or repair control shows its cost before posting, and nothing reconciles the posted cost to the ledger afterwards',
     );
-    await expect(office.getByRole('region', { name: 'Repair queue' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Repair queue' }),
+    ).toBeVisible();
   });
 
   test('A storm-queued repair is distinguishable from a completed repair.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // The blowout badge on the field row is the only blowout surface...
+    await expect(
+      office.getByRole('columnheader', { name: 'Outlet' }).first(),
+    ).toBeVisible();
+    // ...and there is no repair queue distinguishing queued from repaired.
+    // The report: "no queue surface; repairs are one alert plus a quick
+    // action."
     test.fail(
       true,
-      'gap: no repair queue renders queued versus repaired states; a failed asset only shows a "failed" badge',
+      'gap: no repair queue renders queued versus repaired states - a failed asset only shows a badge, so a storm-queued repair looks like a completed one',
     );
-    await expect(office.getByText(/repair queued|queued for repair/i)).toBeVisible();
+    await expect(
+      office.getByText(/repair queued|queued for repair/i),
+    ).toBeVisible();
   });
 
   test('The payoff view separates capital, maintenance and workable days.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // No payoff view exists. The report: "no drainage section in
+    // season-recap.tsx."
     test.fail(
       true,
       'gap: there is no drainage payoff view separating install capital, repair cash and workable days',
@@ -94,12 +135,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // The drainage facts show effective mm/day with its unit...
+    await expect(
+      office.getByRole('columnheader', { name: 'Effective' }).first(),
+    ).toBeVisible();
+    // ...but there is no install form with bounded steppers for spacing,
+    // depth and coefficient, or a field picker.
     test.fail(
       true,
-      'gap: there is no install form with bounded spacing/depth/coefficient steppers or a field picker',
+      'gap: there is no install form with bounded spacing/depth/coefficient steppers showing their ranges and units, and no field picker',
     );
     await expect(
       office.getByRole('spinbutton', { name: /spacing/i }),
@@ -110,12 +156,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // No expected gain is shown at all. The report: "The gain estimate is not
+    // shown at all."
     test.fail(
       true,
-      'gap: no expected drainage gain is shown at all, so it is never labelled an estimate or marked settled',
+      'gap: no expected drainage gain is shown, so it is never labelled an estimate or marked settled by the next weather tick',
     );
     await expect(office.getByText(/expected drainage gain/i)).toBeVisible();
   });
@@ -124,26 +171,30 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    // The generic action receipt keeps money lines only. The report: "no
+    // reopen date or queued label."
     test.fail(
       true,
-      'gap: no install or repair happens, so no receipt keeps ft, coefficient, cost and reopen date',
+      'gap: no install or repair happens, so no receipt keeps ft, coefficient, cost and reopen date - the generic receipt has no drainage block',
     );
-    await expect(office.getByRole('region', { name: 'Install receipt' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Install receipt' }),
+    ).toBeVisible();
   });
 
   test('A missing soil-water value shows "not published", never a dry reading.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
+    const office = await waterDesk(page);
     // The table publishes "Not published" for a value it does not have...
     await expect(office.getByText('Not published').first()).toBeVisible();
-    const table = office.getByRole('table').filter({ hasText: 'Retention' }).first();
+    const table = office
+      .getByRole('table')
+      .filter({ hasText: 'Retention' })
+      .first();
     const row = table.getByRole('row', { name: /F-001/ }).first();
     await expect(row).toBeVisible();
     // ...and never invents a dry reading.
@@ -154,12 +205,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Water & Energy');
+    await waterDesk(page);
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The Water desk fits and scans clean, but there is no install dialog.
     test.fail(
       true,
-      'gap: there is no install dialog - only the water desk inside the office dialog can be measured',
+      'gap: there is no install dialog - only the water desk inside the office dialog can be measured and scanned',
     );
     await expect(
       page

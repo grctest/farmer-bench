@@ -9,6 +9,7 @@ import {
 } from '../src/game/action-catalog.ts';
 import { explainCode, toolCategory } from '../src/game/language.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-actions]]
 function tool(overrides: Partial<ToolView> & Pick<ToolView, 'name'>): ToolView {
   return {
     domain: 'field_work',

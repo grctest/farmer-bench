@@ -4,11 +4,11 @@ You are auditing FarmBench for agentic readiness under **one narrow entity group
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` — entity audit contract.
+- `lat.md/plan-prompts.md#Land and water entities` — entity audit contract (absent from this checkout).
 - `lat.md/information-programs.md#Sensors and subscriptions` — subscription catalog, fees, lag and fidelity.
 - `lat.md/information-programs.md#Professional consultations` — what a subscription must not disclose.
 - `lat.md/information-programs.md#Final program readout` — the single authority for feed and notice state.
@@ -70,4 +70,4 @@ Resolved in current source (do not re-report as open):
 - `pruneExpiredSubscriptions` is now an explicit exported reader that filters subscriptions against the current `InfoDate`.
 - `hasActiveSubscription` provides the dedupe authority for an identical active feed.
 - `publishedSensorNoiseMultiplier` is the shared published band for sensor-backed feeds.
-Remaining caveat: no matching readiness audit exists in `prompt_results/entity-readiness/sensor/` for this entity (closest is `information/prepaid-subscriptions`); `pruneExpiredSubscriptions` has no separate live caller and economics were not runtime-probed.
+Remaining caveats: the matching audit (`prompt_results/entity-readiness/information/prepaid-subscriptions/`) found six Low items (silent expiry transition, invariant not pinning catalog terms, ignored `noiseMultiplier`, dead `MAX_SUBSCRIPTIONS`, vacuous `advisory_desk` fee waiver, off-by-one expiry publication); economics were not runtime-probed.

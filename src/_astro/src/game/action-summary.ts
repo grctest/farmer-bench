@@ -3,6 +3,7 @@ import { money } from '@/lib/format';
 import { argFamily } from './action-fields';
 import type { GameActionView, GameChoice } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Action estimate summary]]
 export interface ActionSummaryLine {
   readonly label: string;
   readonly value: string;

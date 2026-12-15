@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
 export interface Resource<T> {
   readonly data?: T;
   readonly error?: unknown;

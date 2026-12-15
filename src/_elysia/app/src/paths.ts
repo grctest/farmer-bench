@@ -11,6 +11,7 @@ import {
   type RunRefIdentity,
 } from './run-ref.ts';
 
+// @lat: [[operator-dashboard#Path safety and redaction#Path containment]]
 export {
   assertContained,
   assertRunIdentity,

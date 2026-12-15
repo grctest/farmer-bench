@@ -7,6 +7,7 @@ import {
   saveDraft,
 } from '../src/game/drafts.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#drafts]]
 function memoryStorage(): DraftStorage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>();
   return {

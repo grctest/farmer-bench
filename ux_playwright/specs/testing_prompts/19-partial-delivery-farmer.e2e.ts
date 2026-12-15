@@ -20,8 +20,25 @@ import {
  * Where it appears (Guided Farm): Animals desk (herd card), Delivery dialog
  * (head stepper and value preview), Buyer card (standing and blacklist banner),
  * Sale wizard, Ledger receipt and the Journal.
+ *
+ * Analysis (Partially supported): the live-head sale already takes an integer
+ * `head` stepper bounded to the herd, and a refused sale returns a typed code
+ * with an in-dialog receipt and a `before = after` state witness, but there is
+ * no delivery dialog with a conservation line (the engine publishes neither the
+ * starting nor the remaining herd value), no buyer is chosen on the sale path
+ * at all, and a pasted fraction is rounded silently instead of being refused
+ * in words.
  */
 const prompt = loadPrompt('testing_prompts/19-partial-delivery-farmer.md');
+
+/** The Herd board with one herd's page open. */
+async function herdPage(page: Parameters<typeof openOffice>[0]) {
+  await openOffice(page, 'Animals');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await expect(office.getByText('Herd board').first()).toBeVisible();
+  await office.getByRole('button', { name: /Open herd page for/ }).first().click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -37,7 +54,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no delivery dialog offers an integer head stepper, so a fractional count cannot be attempted or refused',
+      'gap: the head field is an integer input that clamps and rounds on blur with no message - nothing says "you cannot deliver half an animal", so a pasted fraction is silently rounded',
     );
     await expect(office.getByText(/whole number of head/i)).toBeVisible();
   });
@@ -46,12 +63,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
+    await expect(office.getByText('Cull quote')).toBeVisible();
     test.fail(
       true,
-      'gap: no delivery preview shows removed, remaining and starting value together',
+      'gap: no delivery preview shows removed, remaining and starting value together - the herd observation carries head but no value, and the sale result publishes only the value removed',
     );
     await expect(
       office.getByText(/removed.*remaining.*starting/i).first(),
@@ -62,12 +80,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
+    await openOffice(page, 'Neighbours');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    await expect(office.getByText('Reputation')).toBeVisible();
     test.fail(
       true,
-      'gap: no buyer card shows a blacklist banner or a refusal before the quote',
+      'gap: buyers are off the sale path - the blacklist lives on the Market and Neighbours cards, so a player can never deliberately pick a barred buyer and be refused',
     );
     await expect(office.getByText(/blacklist/i).first()).toBeVisible();
   });
@@ -81,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no surface names the standing source or the compliance weight used by a buyer read',
+      'gap: no surface names the standing source or the compliance weight used by a buyer read - standing is engine state but is never explained',
     );
     await expect(office.getByText(/compliance weight/i).first()).toBeVisible();
   });
@@ -162,12 +180,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no conservation line is rendered before confirm or after settlement',
+      'gap: no conservation line is rendered before confirm or after settlement - starting and remaining herd value are never published',
     );
     await expect(office.getByText(/starting value/i).first()).toBeVisible();
   });
@@ -176,12 +194,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no refusal receipt keeps the form values and offers the next valid action',
+      'gap: no refusal receipt keeps the form values and offers the next valid action - "Do another" only resets the stage',
     );
     await expect(office.getByText(/next valid action/i)).toBeVisible();
   });

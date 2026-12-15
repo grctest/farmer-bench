@@ -1,5 +1,9 @@
+import { useState } from 'react';
+import { api } from '@/api/client';
 import { $config } from '@/api/queries';
+import type { ProviderKeyView } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -7,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { useStore } from '@/hooks/use-store';
 import {
   densityStore,
@@ -18,6 +23,7 @@ import {
   themeStore,
 } from '@/state/ui-state';
 
+// @lat: [[operator-dashboard#Web client#Islands and pages#Settings screen]]
 function SettingsScreenInner() {
   const config = useStore($config);
   const theme = useStore(themeStore);
@@ -33,17 +39,49 @@ function SettingsScreenInner() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground">
-          Server configuration is read-only here. Display preferences stay in
-          this browser.
+          Provider keys are editable here; other server configuration is
+          read-only. Display preferences stay in this browser.
         </p>
       </div>
 
       <Card>
         <CardHeader>
+          <CardTitle>Provider keys</CardTitle>
+          <CardDescription>
+            Keys saved here are stored on the server in your FarmBench data
+            directory, never in this browser, and never shown in full again. New
+            jobs pick up changes immediately.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {config.data === undefined ? (
+            <p className="text-muted-foreground">
+              {config.loading
+                ? 'Loading configuration…'
+                : 'Configuration unavailable.'}
+            </p>
+          ) : (
+            <>
+              <ProviderKeyRow
+                label="OpenRouter"
+                provider="openrouter"
+                providerKey={config.data.providerKeys.openrouter}
+              />
+              <ProviderKeyRow
+                label="opencode"
+                provider="opencode"
+                providerKey={config.data.providerKeys.opencode}
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Server configuration</CardTitle>
           <CardDescription>
-            Provider keys come from the environment and are never editable in
-            the dashboard.
+            Paths and runtime defaults for this server.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
@@ -61,22 +99,6 @@ function SettingsScreenInner() {
               <Row
                 label="Max parallel runs"
                 value={String(config.data.maxParallelRuns)}
-              />
-              <Row
-                label="OpenRouter"
-                value={
-                  config.data.providerConfigured.openrouter
-                    ? 'configured'
-                    : 'not configured'
-                }
-              />
-              <Row
-                label="opencode"
-                value={
-                  config.data.providerConfigured.opencode
-                    ? 'configured'
-                    : 'not configured'
-                }
               />
               <Row
                 label="Ollama base URL"
@@ -167,6 +189,134 @@ function SettingsScreenInner() {
           </p>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** One provider credential: masked status, add/replace, and delete. */
+function ProviderKeyRow({
+  label,
+  provider,
+  providerKey,
+}: {
+  label: string;
+  provider: string;
+  providerKey: ProviderKeyView;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  const report = (cause: unknown): void => {
+    setError(cause instanceof Error ? cause.message : String(cause));
+  };
+
+  const save = (): void => {
+    if (busy || value.trim() === '') return;
+    setBusy(true);
+    setError(undefined);
+    api
+      .setProviderKey(provider, value)
+      .then(() => {
+        setEditing(false);
+        setValue('');
+        $config.revalidate();
+      })
+      .catch(report)
+      .finally(() => setBusy(false));
+  };
+
+  const remove = (): void => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    api
+      .deleteProviderKey(provider)
+      .then(() => $config.revalidate())
+      .catch(report)
+      .finally(() => setBusy(false));
+  };
+
+  const source =
+    providerKey.source === 'environment'
+      ? 'from the environment'
+      : providerKey.source === 'dashboard'
+        ? 'saved in the dashboard'
+        : undefined;
+
+  return (
+    <div className="space-y-2 rounded border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-medium">{label}</p>
+          <p className="font-mono text-xs text-muted-foreground">
+            {providerKey.configured ? providerKey.masked : 'not configured'}
+            {source === undefined ? '' : ` · ${source}`}
+          </p>
+        </div>
+        <div className="flex gap-1">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setEditing((current) => !current);
+              setValue('');
+              setError(undefined);
+            }}
+          >
+            {providerKey.configured ? 'Replace key' : 'Add key'}
+          </Button>
+          {providerKey.configured ? (
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={busy}
+              onClick={remove}
+            >
+              Delete
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {editing ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <Input
+            className="min-w-48 flex-1"
+            type="password"
+            autoComplete="new-password"
+            spellCheck={false}
+            aria-label={`${label} API key`}
+            placeholder="Paste API key"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') save();
+            }}
+          />
+          <Button
+            size="sm"
+            disabled={busy || value.trim() === ''}
+            onClick={save}
+          >
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setEditing(false);
+              setValue('');
+              setError(undefined);
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+      {error === undefined ? null : (
+        <p className="text-xs text-destructive">{error}</p>
+      )}
     </div>
   );
 }

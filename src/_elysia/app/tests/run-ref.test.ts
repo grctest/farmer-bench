@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { assertContained, decodeRunRef, encodeRunRef } from '../src/run-ref.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#run-ref]]
 const identity = { provider: 'human', modelKey: 'alex', runId: 'human-1' };
 
 describe('run references', () => {

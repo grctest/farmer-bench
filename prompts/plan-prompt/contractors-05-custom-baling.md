@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -99,4 +99,4 @@ Resolved (verified in current source; do not re-report as open):
 - C-01 is resolved: get_machinery_status publishes row.weeks and nextAvailableWeek.
 - H-01 is resolved: the externalLaborAllowed availability gate hides hire_contractor when external labour is disallowed.
 - C-05 is resolved: Night cash-affordability deferral/forfeiture is live in coop-system.ts.
-Remaining caveat: BA-01 (immediate baling creates real feed despite the recorded-only label) remains High; no runtime probe was performed.
+Remaining caveat: baling is recorded-only in current source (no immediate feed effect); Medium items remain (missing immediate crew-day drawdown persistence, next-week hint above the physical pool cap at trusted standing), plus low-severity recorded-only payload and observation drift; no runtime probe was performed.

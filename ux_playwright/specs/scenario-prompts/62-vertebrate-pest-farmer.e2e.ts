@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Vertebrate-pest farmer - gameplay UX prompt
@@ -11,8 +17,20 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * control catalog; an install dialog; a control timeline with expiry; a
  * complaint card; a standing panel; a season comparison; suggestion cards and
  * journal/inbox lines.
+ *
+ * Analysis (Partially supported): the Pest desk shows species cards, a control
+ * catalogue, break-even pressure and per-field scouting chips with age,
+ * confidence and stale gating, but there is no field wildlife card with a
+ * species hint, no noise range, no control timeline, no complaint card tied to
+ * standing, and no protected-versus-unprotected season view.
  */
 const prompt = loadPrompt('scenario-prompts/62-vertebrate-pest-farmer.md');
+
+/** The farm office with one desk open. */
+async function officeAt(page: Page, desk: string): Promise<Locator> {
+  await openOffice(page, desk);
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -23,17 +41,21 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The scouting card really exists and asks for a first observation...
+    const office = await officeAt(page, 'Pests');
+    // The scouting card really exists and is honest that nothing is observed...
     await expect(
       office.getByRole('heading', { name: 'Wildlife scouting' }),
     ).toBeVisible();
-    await expect(office.getByText(/Scout to start a season log/)).toBeVisible();
-    // ...but there is no observation, and the noise range is never shown.
+    await expect(
+      office.getByText(/No wildlife observation on any field/),
+    ).toBeVisible();
+    // ...but no noise range is shown: the engine's noise stays internal, and a
+    // chip shows one point value plus a confidence percent. The report: "the
+    // UI shows a single number and a confidence percent, which reads more
+    // exact than the model is."
     test.fail(
       true,
-      'gap: no wildlife observation exists at the start, and the scouting chip (when present) shows age and confidence but never a noise range for the pressure',
+      'gap: no noise range - the observation is a point value with a confidence percent, never a range that matches how noisy the model is',
     );
     await expect(office.getByText(/noise range/i)).toBeVisible();
   });
@@ -42,14 +64,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // No control catalog card carries crop coverage. The report: "no
+    // per-control crop coverage or 'best for' line."
     test.fail(
       true,
-      'gap: there is no control catalog card with target species, crop coverage, cost, efficacy and expiry before purchase',
+      'gap: no control catalog card shows target species, crop coverage, cost, efficacy and expiry together before purchase - crop coverage is absent entirely',
     );
     await expect(office.getByText(/crop coverage/i)).toBeVisible();
   });
@@ -58,14 +81,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // Installed controls are rows with an id and install day only; expiry and
+    // habituation stay "not reported", so no expired state exists to stop
+    // claiming protection. The report: "the watch-decay loop cannot be
+    // completed from the UI."
     test.fail(
       true,
-      'gap: no control is installed, and no expired state with its protection removed is rendered',
+      'gap: no expired state with its protection removed is rendered - installed controls persist only their id and install day, with efficacy, days left and habituation "not reported"',
     );
     await expect(
       office.getByRole('region', { name: 'Control timeline' }),
@@ -76,31 +102,35 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Wildlife controls' }),
-    ).toBeVisible();
+    const office = await officeAt(page, 'Neighbours');
+    // The standing strip is a real surface...
+    await expect(office.getByText('Standing strip')).toBeVisible();
+    // ...but no complaint card ties a wildlife complaint to field, damage and
+    // standing. The report: "Aggregate counts only ... nothing ties a
+    // wildlife complaint to a standing delta."
     test.fail(
       true,
-      'gap: there is no neighbour complaint card - no field, claimed damage or standing effect is shown',
+      'gap: no neighbour complaint card - a wildlife complaint is an aggregate count with no field, claimed damage or standing effect shown',
     );
-    await expect(office.getByRole('region', { name: 'Complaint' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Complaint' }),
+    ).toBeVisible();
   });
 
   test('Scouting or installing does not invent damage that was not already there.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife scouting' }),
     ).toBeVisible();
     // With no observation the card shows no damage figure at all...
+    // ...and the scouting fee is not shown before the walk either. The report:
+    // "the scouting sheet says it only records sign" is proposed, not built.
     test.fail(
       true,
-      'gap: there is no damage estimate readout that could be checked for being engine-derived rather than invented by a scout or install',
+      'gap: there is no scouting sheet stating that it records sign and does not create the pest, and no damage estimate readout that could be checked as engine-derived',
     );
     await expect(office.getByText(/damage estimate/i)).toBeVisible();
   });
@@ -109,14 +139,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // No protected-versus-unprotected comparison exists in the season recap.
     test.fail(
       true,
-      'gap: there is no protected-versus-unprotected season comparison on the pest desk',
+      'gap: no season comparison of protected and unprotected fields exists on the Pest desk - the season recap has no wildlife section',
     );
     await expect(
       office.getByRole('region', { name: 'Season comparison' }),
@@ -127,11 +157,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife scouting' }),
     ).toBeVisible();
+    // Hidden pressure and future damage are simply absent - no unavailable
+    // state is rendered for either.
     test.fail(
       true,
       'gap: hidden pressure and future damage are simply absent - no unavailable state is rendered for either',
@@ -143,14 +174,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // The install flow is the generic ActionDialog with two prefilled
+    // arguments. The report: "no wildlife-specific match line, expected
+    // reduction, expiry or standing-risk preview."
     test.fail(
       true,
-      'gap: there is no install dialog with field and control pickers, and no incompatible control listed with a reason',
+      'gap: no install dialog offers field and control pickers, and no incompatible control is listed with its reason - install is the generic form with prefilled arguments',
     );
     await expect(
       office.getByRole('combobox', { name: /control/i }),
@@ -161,14 +194,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // No install occurs here, and the generic receipt keeps money lines only.
     test.fail(
       true,
-      'gap: no install occurs, so no receipt with control, field, cost and expiry exists, and a queued install is never labelled',
+      'gap: no install receipt with control, field, cost and expiry exists, and a queued install is never labelled queued',
     );
     await expect(
       office.getByRole('region', { name: 'Install receipt' }),
@@ -179,14 +212,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await officeAt(page, 'Pests');
     await expect(
       office.getByRole('heading', { name: 'Wildlife controls' }),
     ).toBeVisible();
+    // No expected-reduction figure exists, and installed-control efficacy stays
+    // "not reported" rather than being filled with 100%.
     test.fail(
       true,
-      'gap: no expected-reduction figure is shown, so it is never labelled an estimate, and no missing efficacy renders "not published"',
+      'gap: no expected-reduction figure is shown, so it is never labelled an estimate - and a missing efficacy renders "not reported" with no "not published" contract on the catalog',
     );
     await expect(office.getByText(/efficacy not published/i)).toBeVisible();
   });
@@ -195,12 +229,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
+    await officeAt(page, 'Pests');
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The pest desk fits and scans clean, but there is no control catalog
+    // region or install dialog with the wildlife specifics.
     test.fail(
       true,
-      'gap: there is no control catalog or install dialog - only the pest desk can be scanned',
+      'gap: there is no control catalog region or install dialog - only the pest desk can be scanned, and its tables scroll instead of stacking',
     );
     await expect(
       page

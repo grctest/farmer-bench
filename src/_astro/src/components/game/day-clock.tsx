@@ -5,6 +5,7 @@ import type { FarmDelta } from '@/game/feedback';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Day clock and sleep dialog]]
 /** The four interactive phases in engine order; Night is non-interactive. */
 export const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 export type DayPhase = (typeof DAY_PHASES)[number];

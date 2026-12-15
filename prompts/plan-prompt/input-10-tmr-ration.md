@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,8 +67,7 @@ Write results to `prompt_results/entity-readiness/input/tmr-ration/` under `prom
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is the current species-identity authority for ration paths.
 - Changed files: `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-tick.ts`.
-- Resolved in audit: live component authority — `evaluateRation` is fed the persisted wagon-mix list; completeness scales gain/milk volume; 7-day switch penalty is stamp-based.
+- Resolved in audit: live component authority — `evaluateRation` reads the persisted wagon-mix list and completeness scales gain/milk volume; a label-only TMR is a 0.75 substitute; feed lots are uniquely identified and consumed at most once.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-01 incomplete ration is priced rather than hard-refused; F-02 label-only TMR counts as complete; F-03 milk fat/protein advisory-only; F-04 economics not evidenced.
-- Remaining caveat: - Verified present: catalog price authority, unique feed lot id, at-most-once lot consumption, missing-component observation and invariant coverage.
+- Remaining caveat: TMR-01 caller `transitionDays` evades the switch penalty; TMR-02 component-fed TMR still scores 0.75; TMR-05 top-dress stamp; TMR-06 milk fat/protein advisory-only; TMR-07 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

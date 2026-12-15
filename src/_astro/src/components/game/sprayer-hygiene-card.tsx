@@ -6,6 +6,7 @@ import { asRecord } from '@/game/format.ts';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Sprayer care card]]
 const MUTED = 'text-muted-foreground';
 const HEAD =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';

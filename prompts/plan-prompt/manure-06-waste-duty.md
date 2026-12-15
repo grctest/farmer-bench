@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `was
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -71,7 +71,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `waste duty` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` appear to have no production callers; confirm that rather than assuming the prose. For `waste duty`: `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` makes the pollution rider a claim to verify.
+Keep scope on the single `waste duty` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` now have live callers (freeboard alerts and the spread path; the Night fill and status reads respectively); confirm them from source rather than assuming the prose. For `waste duty`: `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` makes the pollution rider a claim to verify.
 
 ## 6. Deliverables
 
@@ -86,5 +86,5 @@ Write results to `prompt_results/entity-readiness/manure/waste-duty/` under `pro
 - Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/manure.ts`.
 - Resolved in audit: Night path live from `src/farmbench/engine/finance-system.ts`; guardrail helpers live; single generation authority with labelled estimators; facility condition decays; MMP filing invariant relaxed; construction-review notice maps to `file_report`; setbacks/winter gates live.
 - Resolved since audit: M-09 — `activate_pollution_rider` posts a premium via `pollutionRiderPremiumCents` and `pollutionRiderFor` feeds `pollutionLiabilityCents`; this is no longer a dead rider claim.
-- Remaining caveat: M-04 no field-scout read; M-05 hardcoded caps; M-06 stale table premise; M-10 disposal compounding still gated to `realism_v1`.
+- Remaining caveat: M-05 hardcoded caps; M-06 stale table premise; WD-01 the rider cap is re-subtracted on every spill (no consumed-cap state), so one premium can absorb the cap repeatedly.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

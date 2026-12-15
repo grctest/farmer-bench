@@ -10,6 +10,7 @@ import {
   truncationDetail,
 } from '../src/components/game/outcome-banner.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#outcome-banner]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

@@ -11,6 +11,7 @@ import type {
   FarmScoreView,
   LeaderboardView,
   NavBreakdownView,
+  ProviderKeysView,
   RunListItem,
   RunManifestView,
   SeasonAttemptView,
@@ -18,6 +19,7 @@ import type {
 } from './protocol.ts';
 import { encodeRunRef } from './run-ref.ts';
 
+// @lat: [[operator-dashboard#Path safety and redaction#Redaction]]
 const PROVENANCE_FIELDS = [
   'rulesHash',
   'catalogHash',
@@ -42,16 +44,13 @@ const PROVENANCE_FIELDS = [
 export function configView(
   settings: FarmBenchSettings,
   version: string,
+  providerKeys: ProviderKeysView,
 ): ConfigView {
   return {
     dataDir: settings.dataDir,
     seedMode: settings.seedMode,
     logLevel: settings.logLevel,
-    providerConfigured: {
-      openrouter: settings.openRouterApiKey !== undefined,
-      opencode: settings.opencodeApiKey !== undefined,
-      ollama: settings.ollamaBaseUrl.length > 0,
-    },
+    providerKeys,
     ollamaBaseUrl: settings.ollamaBaseUrl,
     opencodeBaseUrl: settings.opencodeBaseUrl,
     maxParallelRuns: settings.maxParallelRuns,

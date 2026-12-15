@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Machine dossier]]
 export type DossierValue = string | number | boolean;
 export type Facts = Readonly<Record<string, DossierValue>>;
 

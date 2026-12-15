@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -70,4 +70,4 @@ Resolved in current source (do not re-report as open):
 - Audit resolved items hold: event linkage, 30-day notice, documents, acre/pool caps and 45-day lag are live on the claim path.
 - Per-event dedupe via `disasterAidDedupeKey` returns `ALREADY_FILED`; rates and pools are authoritative constants.
 - `emergencyMicroDistressReason` and `activeHazardCount` are the state-derived distress/hazard authorities.
-Remaining caveat: FD-01 (ungated second `apply_grant` feed-aid authority) was still High/OPEN in the matching audit; re-verify.
+Remaining caveats: FD-01 (a second filing replaces the first and can launder the 30-day notice) was still High/OPEN, with FD-02..FD-07 (lag clamped to day 365, cross-bucket cap/dedupe bypass, hidden active events, grazing document, raw caller acres, duplicated rate/pool) still open in the matching audit; re-verify. No runtime probe was performed.

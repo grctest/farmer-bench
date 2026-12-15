@@ -36,6 +36,7 @@ import {
   woolReadout,
 } from '../src/game/herd-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#herd-plan]]
 function herd(overrides: Partial<HerdSnapshot> = {}): HerdSnapshot {
   return { id: 'H-1', flags: [], ...overrides };
 }

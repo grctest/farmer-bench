@@ -13,6 +13,7 @@ import {
   varietyCatalog,
 } from '../src/game/input-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#input-plan]]
 function record(
   kind: string,
   id: string,

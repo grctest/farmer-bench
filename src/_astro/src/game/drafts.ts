@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Action drafts]]
 /**
  * Per-action form drafts. A dialog that closes or reloads keeps what the
  * player typed until they submit, start fresh, or clear the draft.

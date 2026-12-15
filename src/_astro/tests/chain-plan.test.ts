@@ -10,6 +10,7 @@ import {
   NO_TRACKED_LINK,
 } from '../src/game/chain-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#chain-plan]]
 const records: EntityRecordView[] = [
   {
     kind: 'machine',

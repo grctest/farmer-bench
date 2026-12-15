@@ -13,9 +13,11 @@ import {
 import type { ServerContext } from './context.ts';
 import { JobRunner } from './jobs/runner.ts';
 import { repositoryRoot } from './paths.ts';
+import { ProviderKeyStore } from './provider-keys.ts';
 import { parseServeArgs, SERVE_HELP } from './serve-args.ts';
 import { type SessionContext, SessionManager } from './sessions/manager.ts';
 
+// @lat: [[operator-dashboard#Server composition#Serve command]]
 export type { ServeOptions } from './serve-args.ts';
 export { parseServeArgs, SERVE_HELP };
 
@@ -83,6 +85,7 @@ export async function runServeCommand(
   const settings = loadSettings(env);
   await mkdir(settings.dataDir, { recursive: true });
   await access(settings.dataDir, constants.W_OK);
+  const providerKeys = await ProviderKeyStore.open(settings.dataDir, env);
 
   const webDistDir = join(repositoryRoot, 'src/_astro/dist');
   if (!options.apiOnly) {
@@ -96,12 +99,7 @@ export async function runServeCommand(
   }
 
   const catalog = await loadCatalogBundle();
-  const providerSecrets = [
-    ...(settings.openRouterApiKey === undefined
-      ? []
-      : [settings.openRouterApiKey]),
-    ...(settings.opencodeApiKey === undefined ? [] : [settings.opencodeApiKey]),
-  ];
+  const providerSecrets = providerKeys.secrets();
   const logger = createLogger({
     level: settings.logLevel,
     ...(providerSecrets.length === 0 ? {} : { secrets: providerSecrets }),
@@ -110,6 +108,7 @@ export async function runServeCommand(
     dataDir: settings.dataDir,
     maxConcurrent: 2,
     maxQueued: 8,
+    environment: () => providerKeys.applyToEnvironment(process.env),
   });
   jobs.restore();
   const base: SessionContext = {
@@ -121,6 +120,7 @@ export async function runServeCommand(
   await sessions.recover();
   const context: ServerContext = {
     ...base,
+    providerKeys,
     jobs,
     sessions,
     logger,

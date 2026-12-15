@@ -13,6 +13,7 @@ import {
 } from '../src/game/processing-plan.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#processing-plan]]
 function record(overrides: Partial<EntityRecordView>): EntityRecordView {
   return { kind: 'lot', id: 'L-1', ...overrides };
 }

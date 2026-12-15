@@ -10,6 +10,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 
+// @lat: [[operator-dashboard#Web client#Components#Model Select]]
 /** Models the operator hid for one provider, persisted in localStorage. */
 const DISABLED_KEY = 'farmbench:disabled-models';
 

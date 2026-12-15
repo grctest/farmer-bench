@@ -53,5 +53,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`.
 - Relevant changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe-alerts.ts`.
 - Resolved since the matching audit: the profitable overwintering lens, nightly removal loop, starvation debits, requeening and varroa carryover are resolved.
-- Remaining high-priority caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.
+- Remaining high-priority caveat: [Medium] the calibrated survivor curve is still advisory, the live winter ration uses the catalog 15 kg target rather than the calibrated 60 lb reserve, and the next queen checkpoint (days 30/120/240) is not exposed in orientation.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/winter-colony-survival-farmer/findings-and-fixes.md`.

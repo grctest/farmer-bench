@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -54,7 +54,7 @@ Walk every one of these water source-specific stages and decide whether the desc
 
 7. **Frost, winterisation and burst pipe.** Verify `WINTERISATION_DEADLINE_DAY = 280`, `winterisationStatus`, `applyWinteriseCompletion`, `frostPlantingGate` (severe ≤0 °C → 0.65 stand-failure risk, else 0.3), `frostProtectionOutcome` (18,000¢, lift 0.35/0.2), `burstPipeOutcome`, `BURST_PIPE_REPAIR_COST_CENTS = 65,000`, `BURST_REPAIR_WINDOW_DAYS = 21`, `pipeBurstIrrigationGate`, `applyBurstToField`/`clearBurstFromField` and `repair_burst_pipe` are live, dated and recoverable — not advisory text.
 
-8. **Setbacks and environmental gates.** Verify `fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm; efficacy 0.7 on breach) is consumed at settlement and that `fieldWaterBudgetView` is correctly treated as an advisory reader with no live caller if grep confirms it. A documented reader that never gates an action is a finding, not a pass.
+8. **Setbacks and environmental gates.** Verify `fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm; efficacy 0.7 on breach) is consumed at settlement and that `fieldWaterBudgetView` is correctly treated as a read-only advisory reader (exposed on `get_field_status`) rather than a gate. A documented reader that never gates an action is a finding, not a pass.
 
 9. **Drainage interaction.** Verify `tileDrainageForSoilWater`, `drainedWaterloggingFactor`, `drainageTrafficabilityGain`, `effectiveDrainageCoefficientMmPerDay` (blowout ×0.15, blocked outlet ×0.25) and `setDrainageOutlet` change the same field water state the right irrigates, so over-irrigation and blocked drainage compound rather than cancel silently.
 
@@ -82,7 +82,7 @@ The helper citations above are historical and stay for traceability. The live re
 
 ## 5. Scope guardrails
 
-Keep scope on the dated frost/winterisation/burst state and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` and `#frostGuardActiveOn` have no production callers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
+Keep scope on the dated frost/winterisation/burst state and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` (read by `get_field_status`) and `#frostGuardActiveOn` (used by water operations and field status) are live readers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
 
 ## 6. Deliverables
 
@@ -95,7 +95,7 @@ Write results to `prompt_results/entity-readiness/water/frost-and-winterisation/
 New/renamed symbols: `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS`, `src/farmbench/engine/water-operations.ts#MAX_FROST_ARMS_PER_NIGHT`.
 Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/events.ts`.
 Resolved in current source (do not re-report as open):
-- WF-08 drift is corrected: frost hardiness is now published by `FROST_CROP_HARDINESS_C`/`FROST_TENDER_CROPS` and `frostPlantingGate` is live at `tools/registry-work-order-planting.ts:1242`.
+- WF-08 drift is corrected: frost hardiness is now published by `FROST_CROP_HARDINESS_C`/`FROST_TENDER_CROPS` and `frostPlantingGate` is live at `tools/registry-work-order-planting.ts:137`.
 - Audit RESOLVED-2/4 hold: `frostGuardActiveOn` is the canonical live guard and `applyWinteriseCompletion` is wired at completion.
 - `MAX_FROST_ARMS_PER_NIGHT` is the exported nightly frost-protection capacity.
-Remaining caveat: WF-01 (caller-understated acres buying a full-field right) was still OPEN in the matching audit; re-verify before closing. No runtime probe was performed.
+Remaining caveat: FW-01 (the winterisation alert and `dueCount` still include fields with no irrigation system), FW-05 (`frostHarvestGateForField` still has no live caller) and FW-06 (misleading burst notice, no burst alert) remain open; WF-01 is a Low no-op `acres` argument (the right and price always use `field.acres`). No runtime probe was performed.

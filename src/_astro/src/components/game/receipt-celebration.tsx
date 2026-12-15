@@ -1,5 +1,6 @@
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Receipt celebration pieces]]
 const MONOGRAM_TONES = [
   'bg-emerald-500/15 text-emerald-800',
   'bg-amber-500/15 text-amber-800',

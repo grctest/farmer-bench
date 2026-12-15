@@ -1,5 +1,6 @@
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Worker plan]]
 export interface WorkerChoice {
   readonly id: string;
   readonly name: string;

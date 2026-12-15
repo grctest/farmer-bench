@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
 export function money(cents: number | undefined): string {
   if (cents === undefined || !Number.isFinite(cents)) return '—';
   return new Intl.NumberFormat('en-US', {

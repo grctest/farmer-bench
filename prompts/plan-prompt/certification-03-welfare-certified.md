@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -86,5 +86,5 @@ Resolved (verified in current source; do not re-report as open):
 - CER-05 (evidence-free record call increments the counter) is resolved: `log_certification_record` returns `VALIDATION_ERROR` unless field/herd, kind, day and yearIndex evidence is present and corroborated.
 - CER-04/CER-06 (missing program surface, shadow transitional definition) are resolved; nightly audit and suspension are live, not advisory.
 
-Resolved additionally: CER-10 (prior "recordWelfareReputation has no callers") is resolved - `send_to_processing` calls it with state-derived welfare score and reads standing back.
-Remaining caveat: CER-09 is still open at High - `transition_years:1` makes the 8% premium unreachable inside a fresh 365-day run despite the in-year premise. CER-02 remains Medium. No runtime probe.
+Resolved additionally: CER-10 (prior "recordWelfareReputation has no callers") is resolved - `send_to_processing` calls it with state-derived welfare score and reads standing back; CER-09 is resolved - the catalog row now has `transition_years: 0`, so the 8% premium is in-year reachable.
+Remaining caveat: CER-02 (acreage-over-sale-units proration) remains Medium and certified applications still never expire or renew (no `expiresAt` writer). No runtime probe.

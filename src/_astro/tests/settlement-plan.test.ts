@@ -7,6 +7,7 @@ import {
   settlementRecap,
 } from '../src/game/settlement-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#settlement-plan]]
 function record(
   kind: string,
   id: string,

@@ -19,6 +19,7 @@ import { ProcessingBatchWizard } from '../src/components/game/processing-batch-w
 import { ProgramApplicationWizard } from '../src/components/game/program-application-wizard.tsx';
 import { WorkerTaskWizard } from '../src/components/game/worker-task-wizard.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#wizard-smoke]]
 const context = harnessContext();
 const actions = buildGameActions(context);
 const noopOpen = (): void => undefined;

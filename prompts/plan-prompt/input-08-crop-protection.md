@@ -1,10 +1,10 @@
 # Prompt: crop protection products (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `crop protection SKUs` (Crop protection, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`src/farmbench/catalog/data/products/crop_protection.json` supplies the SKUs), purchase and inventory, application mechanics (`applySpray` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory), best and worst use, enterprise effect, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `crop protection SKUs` (Crop protection, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`src/farmbench/catalog/data/products/crop_protection.json` supplies the SKUs), purchase and inventory, application mechanics (`applySprayWorkOrder` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory), best and worst use, enterprise effect, observation and economics.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,7 +44,7 @@ Walk every one of these input product-specific stages and decide whether the des
 
 2. **Purchase and inventory.** Verify the purchase tool debits cash once, adds integer units to input inventory, enforces any lead time and that a rejected purchase posts nothing.
 
-3. **Application mechanics.** Verify `applySpray` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory. The application must change real soil, seed or crop state with the published rate and units, not just a notice.
+3. **Application mechanics.** Verify `applySprayWorkOrder` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory. The application must change real soil, seed or crop state with the published rate and units, not just a notice.
 
 4. **Best and worst use.** Verify good and bad use produce different outcomes: correct rate/timing/window improves the intended variable, while over-application, stale or out-of-window use produces the documented burn, leaching, carryover or waste penalty and is observable.
 
@@ -82,8 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/crop-protection/` under
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`/`#carryoverPlantBackMet` and `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE` are live certification/drift authorities.
 - Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/certifications.ts`.
-- Resolved in audit: `applySpray` premise was stale — live handlers are `applySprayWorkOrder`, `createSprayWorkOrder` and `resistanceFactorAfterSpray` (single-sourced).
+- Resolved in audit: live handlers are `applySprayWorkOrder`, `createSprayWorkOrder` and `resistanceFactorAfterSpray` (single-sourced); spray residues survive settlement and inventory is debited.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-02 strict/label mode is opt-in — `standard` prices pollinator and high-wind exposure instead of hard-blocking; F-03 no SKU-attributable economics.
-- Remaining caveat: - Verified present: spray residues survive settlement; max-rate is hard-blocked in every mode via `LABEL_RATE_EXCEEDED`; real inventory debit and invariant coverage.
+- Remaining caveat: PRO-1 `rate_l_ac` bypasses the label max-rate block and `LABEL_RATE_EXCEEDED` is unregistered; PRO-2 unregistered `INCOMPLETE_TICKET`; PRO-3 annual maximum rate never enforced; PRO-5 economics not evidenced; PRO-6 caller-overridable expiry.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

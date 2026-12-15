@@ -1,5 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Ticket reconciliation]]
 export interface TicketReconciliation {
   readonly netCents: number;
   readonly postedCents: number;

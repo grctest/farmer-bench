@@ -1,7 +1,7 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { noEngineIds } from '../../support/probes.ts';
+import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Planting-window farmer - gameplay UX prompt
@@ -10,6 +10,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * Insurance and Season tabs; the weather strip; the field card's planting
  * window; suggestion cards ("Soil is 2°C below the corn gate - the forecast
  * warms in 3 days"); journal lines and inbox alerts.
+ *
+ * Analysis (Partially supported): planting already carries honest context (a
+ * soil-temperature gate, catalog planting and optimum windows, the engine's
+ * stand and replant verdict, an insurance claim wizard and acreage filing),
+ * but there is no Planting desk or window chart, the insurance deadline is
+ * explicitly "not published to this view", a queued order's seed state and a
+ * replant verb are missing, and no frost gate protects grain planting.
  */
 const prompt = loadPrompt('scenario-prompts/28-planting-window-farmer.md');
 
@@ -240,6 +247,8 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no Planting desk and no field card to return focus to; axe and 360 px are checked on the Field desk dialog instead',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /^Planting window$/ }),
     ).toBeVisible();

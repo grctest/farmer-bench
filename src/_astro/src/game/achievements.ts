@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Achievements]]
 export interface Achievement {
   readonly id: string;
   readonly label: string;

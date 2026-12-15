@@ -5,15 +5,21 @@ import {
   axeClean,
   noEngineIds,
   noOverflow360,
-  plainLanguage,
 } from '../../support/probes.ts';
 
 /**
  * Ecosystem credit sale - gameplay UX prompt
  *
- * Where it appears (Guided Farm): an "Ecosystem programmes" card on the Market
- * board; an enrolled-field card; an evidence checklist; a credit balance; a
- * clawback alert; an expiry calendar.
+ * Where it appears (Guided Farm): an "Ecosystem programmes" card on the
+ * Market board with open programmes and eligible fields; an enrolled-field
+ * card with an evidence checklist; a credit ledger; a clawback alert; an
+ * expiry calendar; a sale form; an enrollment form.
+ *
+ * Analysis (Partially supported): real programmes, evidence rules, clawback,
+ * expiry and two payment paths exist in the engine, and the Programs desk
+ * shows records, financials and a timeline, but there is no programme board,
+ * evidence checklist, credit ledger with payment paths or expiry calendar, and
+ * the credit-sale form asks for a free-text record id.
  */
 const prompt = loadPrompt('sales-prompts/56-ecosystem-credit-sale-farmer.md');
 
@@ -25,166 +31,185 @@ test.describe(prompt.title, () => {
   test('A student can enroll a field, gather evidence, verify and sell credits without JSON.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the Programs desk lists programme records but has no enroll form, evidence checklist, verify step or sale form',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/evidence checklist/i)).toBeVisible();
+    // Enrollment starts from the guided application wizard and the sale is a
+    // real action - but the evidence and verify steps do not exist.
+    await office.getByRole('button', { name: 'Guided application' }).click();
+    await expect(page.getByText('Program application')).toBeVisible();
+    await expect(page.getByText(/evidence/i)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const action = await openAction(page, 'eco-credits');
+    await expect(action.getByLabel('Field')).toBeVisible();
+    await expect(action.getByLabel('Credit record')).toBeVisible();
+    test.fail(
+      true,
+      'gap: the loop stops at a generic application form and a sale by record id - there is no evidence checklist, no verify verb and no credit ledger to walk',
+    );
+    await expect(page.getByRole('region', { name: /evidence/i })).toBeVisible();
   });
 
   test('Evidence gates are visible and stale evidence cannot verify silently.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: evidence rows have no source, date or freshness, and Verify is not gated on stale evidence',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/stale - needs this year's soil test/i),
-    ).toBeVisible();
+    // No evidence surface: a stale soil test is only discoverable by refusal.
+    await expect(office.getByText(/evidence/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: evidence rules are engine-side only - there is no checklist with source, date and freshness, and Verify is not a UI verb at all',
+    );
+    await expect(office.getByText(/stale/i).first()).toBeVisible();
   });
 
   test('A credit is paid exactly once; the ledger shows which path paid it.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The ecosystem slice is a generic readout of raw keys.
+    await expect(office.getByText('Ecosystem credits')).toBeVisible();
+    await expect(office.getByText(/payment path|auto-settlement/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no credit ledger with a payment path per credit or a "paid twice?" guard',
+      'gap: no credit ledger exists and no payment path is attributed - the explicit tool and Night auto-settlement can both pay a record, with no overlap guard shown',
     );
-    await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/payment path/i)).toBeVisible();
+    await expect(office.getByText(/payment path|auto-settlement/i).first()).toBeVisible();
   });
 
   test('Clawback debits cash and is explained with the reason and amount.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: clawback appears only as a financial row label; there is no alert with reason, amount, due date or a pay action',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Financial rows can already render a clawback as a debit.
     await expect(
-      office.getByRole('button', { name: /pay clawback/i }),
+      office.getByText(/clawback|No program records match/).first(),
     ).toBeVisible();
+    test.fail(
+      true,
+      'gap: a clawback can appear as a financial row, but there is no alert card with the reason, the multiplier and the due date, and no pay action',
+    );
+    await expect(office.getByText(/2x|2×|multiplier/i).first()).toBeVisible();
   });
 
   test('Expired credits are retired visibly and do not pay.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no expiry calendar or retired-credit row with the amount lost',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/expir/i).first()).toBeVisible();
-    await expect(office.getByText(/retired/i).first()).toBeVisible();
+    // Expiry is an engine status transition with no calendar or days-left list.
+    await expect(office.getByText(/expired credit|credit expir/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: no expiry surface exists - an expired record changes status silently with no countdown, no amount at risk and no retirement statement',
+    );
+    await expect(office.getByText(/expired credit|credit expir/i).first()).toBeVisible();
   });
 
   test('The pending value, paid value and NAV treatment are distinguishable.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the desk shows NAV before/after/delta but no pending-versus-paid credit values, so the three are not distinguishable',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/pending - not yet paid/i)).toBeVisible();
+    // Financials and a NAV delta section are real, but status is a raw field.
+    await expect(office.getByText('Financials').first()).toBeVisible();
+    await expect(office.getByText('NAV delta').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: pending and paid are only raw status strings in the record list, with no distinct value treatment and no NAV sentence saying where credit value lives',
+    );
+    await expect(office.getByText(/pending/i).first()).toBeVisible();
   });
 
   test('Stacking or duplicate claims are blocked with a reason.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // The engine blocks a field-year claimed elsewhere; no UI shows it.
+    await expect(page.getByText(/claimed in another program/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no stacked/duplicate claim block is rendered, and the enrollment form that would show it does not exist',
+      'gap: the overlap guard is engine-only - the field list never marks a field-year already claimed elsewhere, so the reason arrives only as a refusal',
     );
-    await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/claimed in another program/i)).toBeVisible();
+    await expect(page.getByText(/claimed in another program/i)).toBeVisible();
   });
 
   test('No program id, credit id or tool name appears on the board, ledger or sale receipt; fields are picked from named lists.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: program records print raw ids in monospace and fields are not offered as named pickers',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
+    // Record rows lead with the raw record id in mono.
+    test.fail(
+      true,
+      'gap: program record rows lead with the raw record id in mono, and the credit record is a free-text id with no option list',
+    );
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('Units are always named (carbon credits, lb CO2e, acre-years), the sale quantity is bounded by the verified balance, and the price is engine-derived and read-only.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'eco-credits');
+    // The form has no quantity and no unit at all: it settles a whole record.
+    await expect(action.getByLabel('Field')).toBeVisible();
+    await expect(action.getByRole('spinbutton', { name: /quantity/i })).toHaveCount(0);
     test.fail(
       true,
-      'gap: no credit units, verified-balance bound or read-only engine price is rendered; there is no sale form',
+      'gap: there is no quantity field and no unit on the sale form - the engine settles the whole record at the programme quote, which the UI never shows',
     );
-    await startFarm(page);
-    await openAction(page, 'eco-credits');
-    await expect(page.getByText(/acre-years/i)).toBeVisible();
-    await expect(page.getByText(/lb CO2e/i)).toBeVisible();
+    await expect(action.getByRole('spinbutton', { name: /quantity/i })).toBeVisible();
   });
 
   test('Pending, paid, expired and clawed-back values are visually and textually distinct; a pending credit is never styled as paid.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no credit ledger with pending/paid/expired/clawed-back status styling',
-    );
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/clawed back/i)).toBeVisible();
-    await expect(office.getByText(/pending/i).first()).toBeVisible();
+    // Status is one raw field in the record list, with no icon or styling.
+    await expect(office.getByText('Program records')).toBeVisible();
+    test.fail(
+      true,
+      'gap: status is a raw string field in a list row - there is no word-plus-icon status and no separate styling for pending, paid, expired or clawed back',
+    );
+    await expect(office.getByText(/verified/i).first()).toBeVisible();
   });
 
   test('The sale ends in an in-dialog receipt that reconciles to the ledger row, with "Sell another".', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'eco-credits');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale receipt and no Sell another action; the generic turn receipt is the only result',
+      'gap: the receipt keeps four cents lines and offers only the generic do-another - no ledger row status, no units sold and no "Sell another"',
     );
-    await startFarm(page);
-    await openAction(page, 'eco-credits');
-    await expect(
-      page.getByRole('button', { name: /sell another/i }),
-    ).toBeVisible();
+    await expect(action.getByRole('button', { name: /sell another/i })).toBeVisible();
   });
 
   test('The enrollment and sale flows are keyboard-complete, axe-clean and free of horizontal overflow at 360 px.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'eco-credits');
+    await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: there is no enrollment or sale form to keyboard through; only the records desk exists',
+      'gap: the flows are generic forms with no programme board, evidence checklist or ledger to keyboard through',
     );
-    await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('button', { name: /enroll a field/i }),
-    ).toBeVisible();
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

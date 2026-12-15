@@ -1,5 +1,6 @@
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Market teaching]]
 /** One realized market close, newest last, as the engine publishes it. */
 export interface MarketClose {
   readonly yearIndex: number;

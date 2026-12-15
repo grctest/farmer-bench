@@ -14,6 +14,16 @@ import {
  * Where it appears (Guided Farm): a "Revenue Protection" card, a Season
  * Monitor with the two price lines, and a Harvest Settlement screen at year
  * end.
+ *
+ * Analysis (Partially supported): the engine already builds a
+ * revenue-protection policy from the farm's own APH history, a coverage level,
+ * a projected price and a calibrated subsidy, stores the harvest price for the
+ * year-end indemnity, scopes the policy to a crop year and dedupes the
+ * settlement, and the dashboard offers the enroll action plus a policy table
+ * and drawer with APH and indemnity; but the guarantee is never shown as a
+ * formula, the two prices are not shown together, the coverage ladder is not
+ * compared, the premium is not split from the subsidy, and the settlement has
+ * no receipt.
  */
 const prompt = loadPrompt('sales-prompts/70-revenue-protection-guarantee-farmer.md');
 
@@ -28,11 +38,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Policies', { exact: true })).toBeVisible();
+    await expect(office.getByText('No policy records reported.')).toBeVisible();
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: there is no Revenue Protection card or coverage-comparison surface on the Money desk',
+      'gap: there is no Revenue Protection card and no coverage-ladder comparison - the Money desk only lists policy records and the enroll action is a generic form',
     );
     await expect(office.getByText(/revenue protection/i)).toBeVisible();
   });
@@ -46,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: no guarantee meter or "APH x coverage x price" formula is rendered',
+      'gap: aph x coverageLevel x projectedPriceCents is computed only in the engine and never printed - the drawer has no guarantee meter and no labelled formula rows',
     );
     await expect(office.getByText(/APH.*coverage.*price/i)).toBeVisible();
   });
@@ -60,10 +71,11 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Season Monitor with projected and harvest price lines or a "what changed" note',
+      'gap: both prices live on the policy but are never paired - there is no Season Monitor with projected and harvest lines, no difference, and a missing harvest price is not written as "not published yet"',
     );
     await expect(office.getByText(/projected price/i)).toBeVisible();
     await expect(office.getByText(/harvest price/i)).toBeVisible();
+    await expect(office.getByText(/not published yet/i)).toBeVisible();
   });
 
   test('The premium and subsidy are shown separately.', async ({ page }) => {
@@ -73,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the Money desk shows no revenue-protection premium or subsidy lines',
+      'gap: premiumCents and subsidyPct are stored but subsidy is past the projection cut, and the policy table shows a single premium column',
     );
     await expect(office.getByText(/subsidy/i)).toBeVisible();
   });
@@ -89,7 +101,9 @@ test.describe(prompt.title, () => {
       true,
       'gap: the price and APH inputs are not shown read-only or labelled as engine values, so a typed value cannot be proven ignored',
     );
-    await expect(office.getByText(/read-only|from the engine/i)).toBeVisible();
+    await expect(
+      office.getByText(/read-only|from the market|from your harvest history/i),
+    ).toBeVisible();
   });
 
   test('A duplicate or late claim pays nothing and shows the existing claim or deadline.', async ({
@@ -98,10 +112,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Deadlines do have a home, even when empty.
+    await expect(office.getByText('Obligations', { exact: true })).toBeVisible();
+    await expect(office.getByText('Finance calendar', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no duplicate or late revenue claim state with an existing-claim or deadline card exists',
+      'gap: report_crop_loss is a raw tool outside the catalog, so no claim flow exists - a duplicate is only an ALREADY_FILED code after submit and no existing-claim card is shown',
     );
     await expect(office.getByText(/already exists|after the deadline/i)).toBeVisible();
   });
@@ -115,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no revenue-protection indemnity can post, so the journal has no single year-end indemnity line',
+      'gap: the indemnity posts engine-side at year end with no receipt, guarantee-versus-revenue comparison or price/yield attribution - the journal has no single year-end indemnity line',
     );
     await expect(turns.getByText(/indemnity/i)).toBeVisible();
   });
@@ -126,13 +142,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: there is no policy card or settlement screen, and no coverage levels named by what they promise',
+      'gap: there is no policy card or settlement screen, and the coverage input is a number between 0 and 1 with no named levels (65/75/80/85 are only disclosed by a server refusal)',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/coverage level/i)).toBeVisible();
   });
 
@@ -142,12 +157,16 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Money on the desk is already unit-labelled.
+    for (const label of ['Cash', 'Debt', 'NAV', 'Operating line']) {
+      await expect(office.getByText(label, { exact: true })).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: there is no enrollment form with bounded acres and $ guarantee, premium and subsidy figures',
+      'gap: insuredAcres is a plain number input with no cap shown, and no guarantee, premium or subsidy is published with $',
     );
     await expect(office.getByText(/guarantee/i)).toBeVisible();
+    await expect(office.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
   });
 
   test('Current state sits beside the choice: the two prices and the current guarantee are visible while comparing coverage levels.', async ({
@@ -162,6 +181,7 @@ test.describe(prompt.title, () => {
       'gap: there is no coverage-level comparison showing the two prices and the current guarantee beside it',
     );
     await expect(office.getByText(/current guarantee/i)).toBeVisible();
+    await expect(office.getByText(/projected/i)).toBeVisible();
   });
 
   test('Enrollment and settlement each end in an in-dialog receipt, and a "no claim" year explains why.', async ({
@@ -173,7 +193,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no enrollment or settlement dialog and no "no claim" explanation',
+      'gap: the generic receipt prints up to four *Cents result keys - there is no guarantee-versus-revenue receipt and no "no claim" explanation',
     );
     await expect(office.getByText(/no claim/i)).toBeVisible();
   });
@@ -187,7 +207,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no coverage table or settlement screen on the Money desk',
+      'gap: there is no coverage table and no settlement screen - the policy table is empty on a fresh farm',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

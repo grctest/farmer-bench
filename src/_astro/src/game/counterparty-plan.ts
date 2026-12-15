@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import type { PlanLine, PlanTone } from './season-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Counterparty directory]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 

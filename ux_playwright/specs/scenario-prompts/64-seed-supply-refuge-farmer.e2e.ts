@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Seed-supply and refuge farmer - gameplay UX prompt
@@ -10,8 +16,25 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * board; an Order basket; a Refuge tracker; a Stewardship card; suggestion
  * cards ("Supplier strike: seed ETA moved 3 days - alternate available");
  * journal and inbox.
+ *
+ * Analysis (Partially supported): the Crop desk has a real Seed board with
+ * refuge, isolation and licence gates, the order form carries refuge fields,
+ * and the Market desk lists input prices with shock badges, but there is no
+ * Supply desk or supply header, no order basket with fills and cancel, no
+ * per-product quote/ETA/strike board, no refuge tracker across planting, and no
+ * deposit or stock cap in the deal before Confirm.
  */
 const prompt = loadPrompt('scenario-prompts/64-seed-supply-refuge-farmer.md');
+
+/** The farm office with the Market desk open. */
+async function marketDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Market');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await expect(
+    office.getByRole('heading', { name: 'Input prices' }),
+  ).toBeVisible();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,16 +45,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The market desk publishes input prices and on-hand quantities...
+    const office = await marketDesk(page);
+    // Input rows publish a quantity on hand...
     await expect(
-      office.getByRole('heading', { name: 'Input prices' }),
+      office.getByRole('list', { name: 'Input prices' }),
     ).toBeVisible();
-    // ...but nothing separates on-hand from incoming seed.
+    // ...but incoming orders are not listed separately. The report: "Pending
+    // stock appears only inside the order summary."
     test.fail(
       true,
-      'gap: input rows show a catalog price and on-hand quantity; incoming seed is never listed separately',
+      'gap: input rows show a catalog price and on-hand quantity - incoming seed is never listed separately before an order',
     );
     await expect(office.getByText(/incoming/i)).toBeVisible();
   });
@@ -40,30 +63,34 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Input prices' }),
-    ).toBeVisible();
+    const office = await marketDesk(page);
+    // The desk does show a unit price per input...
+    await expect(office.getByText('Input price split')).toBeVisible();
+    // ...but the deal never states a deposit, a delivery date or the refuge
+    // requirement. The report: "No deposit in the pre-commit deal even though
+    // the engine returns depositCents."
     test.fail(
       true,
-      'gap: there is no seed order preview - no deposit, delivery date or refuge requirement is shown',
+      'gap: there is no seed order preview - deposit, delivery date and refuge requirement are not shown in the deal block before Confirm',
     );
-    await expect(office.getByRole('region', { name: 'Order basket' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Order basket' }),
+    ).toBeVisible();
   });
 
   test('A partial fill is shown as partial, with the planting risk it creates.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // No order exists to be partially filled, and no planting-risk line is
+    // shown. The report: a partial fill is only a result code and copy.
     test.fail(
       true,
-      'gap: no order exists to be partially filled, and no planting-risk line is shown',
+      'gap: no order exists to be partially filled, and no planting-risk line is shown when a fill is short',
     );
     await expect(office.getByText(/partial fill/i)).toBeVisible();
   });
@@ -72,14 +99,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // No refuge tracker exists on this desk. The report: "Refuge is a
+    // collapsed 'more option' field; the deal block never restates required
+    // versus registered acres, and there is no planted-acre tracker."
     test.fail(
       true,
-      'gap: there is no refuge tracker - registered versus planted acres, a shortfall code or advice is never shown',
+      'gap: no refuge tracker - registered versus planted acres, a shortfall code and one sentence of advice are never shown',
     );
     await expect(office.getByText(/refuge/i)).toBeVisible();
   });
@@ -88,14 +117,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // No seed lot shows a licence state and no refusal offers a relicense
+    // path or quote here. The report: the Seed board has the fine and button,
+    // but the order form does not offer saved-seed fields in Guided.
     test.fail(
       true,
-      'gap: no seed lot shows a license state and no refusal offers a relicense path or quote',
+      'gap: no seed lot shows a licence state, and no refusal offers a relicense path with its quote on the order side',
     );
     await expect(office.getByText(/relicense/i)).toBeVisible();
   });
@@ -104,62 +135,75 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // With no active shock the badge is absent; when one exists it shows an end
+    // day but no remaining-days countdown and no alternate path. The report:
+    // "the shock card lists category and end day only."
     test.fail(
       true,
-      'gap: with no active shock the badge is absent; when one exists it shows an end date but no remaining-days countdown and no alternate path',
+      'gap: no shock badge counts remaining days or offers an alternate supplier or variety path - the shock card lists category and end day only',
     );
-    await expect(office.getByText(/alternate (supplier|variety)/i)).toBeVisible();
+    await expect(
+      office.getByText(/alternate (supplier|variety)/i),
+    ).toBeVisible();
   });
 
   test('The order form uses pickers for product, supplier, variety and lot, and a whole-bag stepper bounded by cap and cash.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // There is no order form on the desk. The report: "Product picker and
+    // integer quantity; no supplier/variety/lot in Guided; no cap bound."
     test.fail(
       true,
-      'gap: there is no order form with product/supplier/variety/lot pickers or a bounded whole-bag stepper',
+      'gap: there is no order form with product, supplier, variety and lot pickers, or a whole-bag stepper bounded by stock cap and cash',
     );
-    await expect(office.getByRole('spinbutton', { name: /bags/i })).toBeVisible();
+    await expect(
+      office.getByRole('spinbutton', { name: /bags/i }),
+    ).toBeVisible();
   });
 
   test('The order receipt - unit price, deposit, delivery date, refuge line, total - stays in the basket until dismissed.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // No order is placed, so the generic receipt cannot keep the deposit,
+    // delivery date or refuge line.
     test.fail(
       true,
-      'gap: no order is placed, so no receipt keeps the unit price, deposit, delivery date, refuge line or total',
+      'gap: no order is placed, so no receipt keeps the unit price, deposit, delivery date, refuge line or total in a basket',
     );
-    await expect(office.getByRole('region', { name: 'Order receipt' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Order receipt' }),
+    ).toBeVisible();
   });
 
   test('A missing lot quantity shows "count pending", never zero.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await marketDesk(page);
+    // A product row without a quantity simply omits the number...
     await expect(
-      office.getByRole('heading', { name: 'Input prices' }),
+      office.getByRole('list', { name: 'Input prices' }),
     ).toBeVisible();
+    // ...and no "count pending" state distinguishes it from zero. The report:
+    // "a lot without a published count shows 'count pending' with its last
+    // update" is proposed, not built.
     test.fail(
       true,
-      'gap: a lot without a published count is not distinguished - there is no "count pending" state',
+      'gap: a lot without a published count is not distinguished - there is no "count pending" state, so an absent quantity reads the same as zero',
     );
     await expect(office.getByText(/count pending/i)).toBeVisible();
   });
@@ -168,9 +212,10 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    await marketDesk(page);
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The market desk fits and scans clean, but there is no order basket.
     test.fail(
       true,
       'gap: there is no order basket - only the market desk inside the office dialog can be measured and scanned',

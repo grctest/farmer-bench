@@ -1,5 +1,6 @@
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Action hints]]
 const ACTION_HINTS: Readonly<Record<string, string>> = {
   plant:
     'Seed must be in inventory and the field needs a seedbed. Till first if the field is bare.',

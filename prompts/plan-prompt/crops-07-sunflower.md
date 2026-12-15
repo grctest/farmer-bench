@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Use `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -95,7 +95,7 @@ Write results to `prompt_results/entity-readiness/crops/sunflower/` under `promp
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` and `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` are exported and live in `src/farmbench/engine/observe-alerts.ts` and `src/farmbench/tools/registry/observability.ts`; `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS`, `src/farmbench/engine/weather.ts#dailyWeather` and `src/farmbench/engine/weather.ts#weatherYearFor` are newly exported; `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#solarGddModifier` and `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` are current stage authorities.
+New/renamed symbols: `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` is exported and live in `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe-views.ts` and `src/farmbench/tools/registry/observability.ts` (its counterfactual helper `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` is consumed by `etWaterQualityFactor` in the same module); `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS`, `src/farmbench/engine/weather.ts#dailyWeather` and `src/farmbench/engine/weather.ts#weatherYearFor` are newly exported; `src/farmbench/engine/phenology.ts#stageForStandGdd` and `src/farmbench/engine/phenology.ts#solarGddModifier` are current stage authorities alongside `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, and the prompt-named `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` is test-only - `src/farmbench/engine/phenology.ts#advanceCropStandTick` is the live per-day stand authority.
 Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry/observability.ts`.
 Resolved (verified in current source; do not re-report as open):
 - The advisory-only legacy stress-helper finding is resolved: `waterStressKyDiagnostics` is called from observation, view and tool paths, so water stress reaches published diagnostics.
@@ -103,4 +103,4 @@ Resolved (verified in current source; do not re-report as open):
 - `MULCH_BONUS_CROPS` is in `timing-curves.ts` and consumed at harvest; grain handling resolves to the correct crop profile rather than a missing-profile default.
 
 Resolved additionally: pollination response is live - `src/farmbench/engine/bees.ts` maps sunflower to the boosted factor and `src/farmbench/engine/crop-completion-harvest.ts` consumes it at harvest value.
-Remaining caveat: the audit recorded no open sunflower-specific finding; keep provenance claims as source-verified estimates. No runtime probe.
+Remaining caveat: source-verified open items from the matching audit include the 0.9 final-stand fraction not applied to sunflower yield (only canola takes the haircut in `applyPlantCompletion`) and the uptake baseline targeting 2,500 lb/ac above the 2,200 lb/ac ceiling; keep provenance claims as source-verified estimates. No runtime probe.

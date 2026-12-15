@@ -115,7 +115,7 @@ test.describe(prompt.title, () => {
         /Not included: storage cost, basis, elevator fees, shrink, interest\./,
       ),
     ).toBeVisible();
-    await expect(office.getByText(/not a promise/i)).toBeVisible();
+    await expect(office.getByText(/not a promise/i).first()).toBeVisible();
     test.fail(
       true,
       'gap: carry is implied from the quotes alone - the card lists the excluded costs but never nets storage and fees out, and there is no break-even line, so the apparent gap is not honest carry',

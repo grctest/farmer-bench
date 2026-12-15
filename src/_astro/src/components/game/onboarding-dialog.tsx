@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { markOnboardingSeen, ONBOARDING_CARD } from '@/game/onboarding';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
+// @lat: [[operator-dashboard#Web client#Components#Onboarding dialog]]
 export function OnboardingDialog({
   open,
   sessionId,

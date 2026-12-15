@@ -1,5 +1,6 @@
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Power plan]]
 type Scalar = string | number | boolean;
 type Fields = Readonly<Record<string, Scalar>>;
 

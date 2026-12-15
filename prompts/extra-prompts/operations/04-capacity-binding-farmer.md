@@ -30,7 +30,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a QUEUED order still spends seed before a scheduler slot exists. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a bound order settles seed at binding, but cancelling it before any field effect lands reverses no seed lot and no ledger entry, stranding the seed. Specifically verify:
 
 - `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` — find its live callers and confirm it reflects real capacity.
 - `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` — confirm the documented phase limit is enforced, not just computed.

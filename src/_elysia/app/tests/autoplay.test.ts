@@ -6,6 +6,7 @@ import {
   runDispatcherNoopYear,
 } from '../src/benchmark.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#autoplay]]
 describe('dispatcher-backed autoplay', () => {
   test('reads the farm and advances a phase', async () => {
     const run = await createRun({ seed: 'guided-autoplay' });

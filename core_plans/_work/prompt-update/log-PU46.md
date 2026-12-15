@@ -1,0 +1,14 @@
+# Prompt update log - PU46
+
+- prompts/sales-prompts/50-machine-age-condition-farmer.md | verified | machinery.ts symbols (machineAgeYears, fullConditionValueCents, USED_MACHINE_CONDITION, AUCTION_AGE_DEPRECIATION_PER_YEAR), collectRawSums and evaluateValidityGates all exist; no stale claims found.
+- prompts/sales-prompts/51-structure-land-sale-farmer.md | changed | sell_structure is registered in tools/registry/structures.ts, so dropped the "no dedicated structure sale tool" lens/stage premise and pointed stage 2 at the live tool.
+- prompts/sales-prompts/52-land-auction-farmer.md | changed | bid_on_land_auction is a live route, so removed the "registry may expose only get_land_auctions with no live settle route" clause from the suspected seam.
+- prompts/sales-prompts/53-solar-wind-electricity-farmer.md | changed | energy settlement consumes seasonal solar MJ and wind multiplier via daily weather, so the lens no longer claims "no weather link".
+- prompts/sales-prompts/54-net-metering-farmer.md | changed | sell_power_export/settle_power_export settles metered grid export, so corrected the "no grid-export path" lens and the "no tool ever settles power" seam; standalone surplus remains unsettled.
+- prompts/sales-prompts/55-biogas-revenue-farmer.md | verified | diversified-enterprises.ts symbols (buildDigester, settleBiogasRevenue, applyDigestate, DIVERSIFIED_RESALE_SHARE), powerAvailable and diversificationToolEntries all exist; no stale claims found.
+- prompts/sales-prompts/56-ecosystem-credit-sale-farmer.md | changed | ecosystemNavCents feeds ecosystemCreditsNavCents and the scored ecosystemCredits NAV bucket, so the lens no longer says "no scored NAV bucket".
+- prompts/sales-prompts/57-custom-hire-farmer.md | verified | ancillary-income.ts helpers and record_ancillary_income in tools/registry/finance.ts all exist; no stale claims found.
+- prompts/sales-prompts/58-forage-seed-byproduct-farmer.md | verified | sell_forage, FORAGE_STORAGE, sellLivestockProduct and seedOrderDepositCents all exist; seed still has no revenue path; no stale claims found.
+- prompts/sales-prompts/59-florist-direct-bunch-farmer.md | changed | markets.json now carries florist_direct and flower_cull channels (cut_flowers/sunflower_flowers, bunch unit, florist_a/b/c and cull grades), so corrected the "no florist channel" seam and channel bullet.
+- prompts/sales-prompts/60-flower-cull-compost-farmer.md | changed | GRADE_DISCOUNTS now has the florist ladder including cull, and stamped cull lots are refused as unsound before the cull channel prices them; corrected the seam and grade-table bullet.
+- prompts/sales-prompts/61-flower-bouquet-value-added-farmer.md | changed | PROCESSING_LINES now includes bouquet (10d), wreath (14d) and dried_flowers (365d) alongside cheese/butter/canning/freezing/curing; corrected the seam and processing-lines bullet.

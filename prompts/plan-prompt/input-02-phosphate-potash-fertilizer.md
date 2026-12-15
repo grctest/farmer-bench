@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `fer
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -84,5 +84,5 @@ Write results to `prompt_results/entity-readiness/inputs/phosphate-potash/` unde
 - Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-orders.ts`.
 - Resolved in audit: F-I3 was removed as inapplicable for phosphorus/potassium (not a source fix); `fertilizerNutrientApplication` is live for both nutrients.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-- Remaining caveat: F-I1 caller-supplied expiry/override; F-I2 no max rate; F-I4 schema over-advertisement; F-I5 economics not evidenced.
+- Remaining caveat: PK-10 unregistered `RATE_ABOVE_MAX` rejection (harness error); PK-1 runoff only on managed fields; PK-8 max rate enforced but not published; PK-9 schema over-advertisement; PK-7 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

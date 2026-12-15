@@ -31,14 +31,14 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `gradeDiscountFromPriceCents` and `qualityAdjustedPriceCents` may only decorate a quote while `settledLotPriceCents` ignores them. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** both grade helpers now read one canonical table and reach live callers, so the seam is whether the settlement ticket's printed haircut reconciles to the settled price. Specifically verify:
 
 - `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` — is the discount applied inside the final price that settles?
 - `src/farmbench/engine/market-sale-paths.ts#qualityAdjustedPriceCents` — find its live callers; is it on the settlement path?
 - `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` — are the band values actually consumed by a payment calculation?
 - `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` — check whether it duplicates or disagrees with the other helper.
 - `src/farmbench/engine/elevator.ts#buildSettlementTicket` — does the ticket carry the haircut into cash/receivables?
-- `src/farmbench/tools/registry/markets.ts#sell_spot` — is it exposed, reachable and settled through the dispatcher?
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` — is it exposed, reachable and settled through the dispatcher?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

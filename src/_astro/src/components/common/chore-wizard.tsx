@@ -3,6 +3,7 @@ import { PawPrint, Sprout, Store, Tractor, Users, Wrench } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { ActionWizard } from '@/components/common/game-flows';
 
+// @lat: [[operator-dashboard#Web client#Components#Chore Wizard Frame]]
 type ActionWizardProps = ComponentProps<typeof ActionWizard>;
 
 function iconFor(title: string): LucideIcon {

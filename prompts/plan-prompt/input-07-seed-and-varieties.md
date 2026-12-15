@@ -1,10 +1,10 @@
 # Prompt: seed and variety selection (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `seed-* / variety ids` (Seed and varieties, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`seed.json` has 15 `seed-*` SKUs and `varieties.json` has nine variety ids), purchase and inventory, application mechanics (`seedPopulationForCrop`/`seedRateSeedsPerAcre` set population and `varietiesForCrop`/`rankVarieties` change the crop), best and worst use, enterprise effect, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `seed-* / variety ids` (Seed and varieties, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`seed.json` has 17 `seed-*` SKUs plus 2 `plug-*` trays and `varieties.json` has 13 variety ids), purchase and inventory, application mechanics (`seedPopulationForCrop`/`seedRateSeedsPerAcre` set population and `varietiesForCrop`/`rankVarieties` change the crop), best and worst use, enterprise effect, observation and economics.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these input product-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and catalog.** The input is `seed-* / variety ids` (Seed and varieties, catalog price). Verify `seed.json` has 15 `seed-*` SKUs and `varieties.json` has nine variety ids, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
+1. **Identity and catalog.** The input is `seed-* / variety ids` (Seed and varieties, catalog price). Verify `seed.json` has 17 `seed-*` SKUs plus 2 `plug-*` trays and `varieties.json` has 13 variety ids, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
 
 2. **Purchase and inventory.** Verify the purchase tool debits cash once, adds integer units to input inventory, enforces any lead time and that a rejected purchase posts nothing.
 
@@ -69,7 +69,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `seed-* / variety ids` input and the state it changes. Audit crops, soil, weather and labour only where an input action directly depends on them. For `seed-* / variety ids`: `realism/seed_skus.json` is a stub, so SKU coverage is itself an audit target.
+Keep scope on the single `seed-* / variety ids` input and the state it changes. Audit crops, soil, weather and labour only where an input action directly depends on them. For `seed-* / variety ids`: `src/farmbench/catalog/data/realism/seed_skus.json` is a stub, so SKU coverage is itself an audit target.
 
 ## 6. Deliverables
 
@@ -82,8 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/seed-and-varieties/` un
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` and `#stageForStandGdd` are current stand-development authorities.
 - Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
-- Resolved in audit: flower variety coverage now exists in catalog and engine; the 'population never leaves the catalog' claim is partially resolved by the live plant-order warning/read tool.
+- Resolved in audit: flower variety rows exist in the catalog; ordering, integer quantity, supplier lead, deposit, delivery, lot creation, crop-identity gate and at-most-once seed consumption are live.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-01 counts stale (17 SKUs/13 varieties); F-02 population not fully persisted into `CropStand`; F-03 realism table is a stub; F-04 variety gaps for five crops.
-- Remaining caveat: - Verified present: ordering, integer quantity, supplier lead, deposit, delivery, lot creation, crop-identity gate and at-most-once seed consumption.
+- Remaining caveat: S-1 variety gaps for five crops; S-2 realism seed-SKU table is a stub; S-3 duplicate variety ids in canonical ranking; S-4 economics not evidenced; FLW-02 flower population bands never set the persisted stand target.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

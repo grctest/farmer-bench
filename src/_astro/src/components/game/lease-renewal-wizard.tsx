@@ -10,6 +10,7 @@ import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Lease renewal wizard]]
 const ACTION = /lease|renew|renegoti|sign|terminate|rent/i;
 const LEASE_KEY = /lease|agreement|contract/;
 const TERM_KEY = /years|term|duration/;

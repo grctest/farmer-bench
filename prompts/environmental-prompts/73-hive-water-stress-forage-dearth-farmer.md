@@ -48,6 +48,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`, `src/farmbench/engine/observe-views.ts`.
-- Resolved since the matching audit: reserve consumption, stress factor, enabling water action and the observation helper are resolved.
-- Remaining high-priority caveat: [Medium-High] refill is still free/non-idempotent, `waterStressed` is unpublished and dearth is bloom-calendar-based.
+- Resolved since the matching audit: reserve consumption, stress factor, enabling water action and the observation helper are resolved; the water haul is costed and idempotent, `waterStressed` is published, and dearth also responds to drought severity.
+- Remaining high-priority caveat: [Medium-High] water draw stays flat (no heat, drought or colony-size term) and a near-full tank still pays for litres it cannot hold.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/hive-water-stress-forage-dearth-farmer/findings-and-fixes.md`.

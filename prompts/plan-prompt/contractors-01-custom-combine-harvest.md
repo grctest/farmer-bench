@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -98,4 +98,4 @@ Resolved (verified in current source; do not re-report as open):
 - The synthetic maturity gate and real completion are resolved: hire-contractor.ts builds WO-CONTRACTOR-HARVEST to applyCropWorkOrderCompletion only for mature stands.
 - Night +2/-3 and expiry forfeiture are resolved: coop-system.ts applies honour/forfeit exactly once with idempotency keys.
 - The compact observation contractor slice is resolved: observe-views.ts publishes quotes, bookings, score and enabling tools.
-Remaining caveat: CH-01 (pay-without-harvest when the crops catalog is absent) and CH-OBSSEED (hardcoded observation seed) remain open; no runtime probe was performed.
+Remaining caveat: CH-01 (pay-without-harvest when the crops catalog is absent) and CH-OBSSEED (hardcoded observation seed) remain open; a booked harvest settled at Night still passes no grain-handling catalog into `applyCropWorkOrderCompletion`, so it can diverge from an immediate hire; no runtime probe was performed.

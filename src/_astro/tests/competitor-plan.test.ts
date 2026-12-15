@@ -10,6 +10,7 @@ import {
   UNOFFICIAL_NAV_NOTE,
 } from '../src/game/competitor-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#competitor-plan]]
 describe('competitor rows', () => {
   test('maps neighbour and competitor records only', () => {
     const rows = competitorRows([

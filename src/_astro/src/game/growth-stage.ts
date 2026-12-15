@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Growth stage bands]]
 /**
  * Reads a crop stage string into a coarse growth band. The engine owns the
  * exact phenology; this only maps its words onto a bar a player can read, and

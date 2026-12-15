@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
 export type {
   ApiErrorCode,
   ApiErrorEnvelope,
@@ -49,6 +50,8 @@ export type {
   PromptBudgetTurnView,
   PromptBudgetView,
   ProviderId,
+  ProviderKeysView,
+  ProviderKeyView,
   ProviderModelsView,
   ProviderModelView,
   ReplayFrameView,

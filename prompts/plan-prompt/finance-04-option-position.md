@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -86,7 +86,8 @@ Write results to `prompt_results/entity-readiness/finance/option-position/` unde
 - New: `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents` is the standing-aware margin authority shared with the option/market seam.
 - Changed files: `src/farmbench/engine/options.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/timing-curves.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/quotes.ts`.
 - Resolved in audit: OP-02 — stored premium now includes the standing factor and agrees with the ledger at any standing; do not re-report it.
+- Resolved since audit: OP-01 `open_option` rejects a caller expiry outside the listed series and echoes caller floor/volatility/exercise in `ignoredArgs` (`src/farmbench/tools/registry/advanced-systems.ts#open_option`).
 - Verified present: catalog premium volatility/floor, engine-close-only settlement, caller mark/exercise ignored, Night auto-settlement and balanced ledger.
-- Remaining high-priority caveat: OP-01 `open_option` still accepts caller expiry/floor; OP-03 fractional quantity maps to a harness error.
+- Remaining high-priority caveat: OP-03 fractional quantity maps to a harness error.
 - Further caveats: OP-04 `floorPriceCentsPerUnit` dead on the position; OP-05 entity economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

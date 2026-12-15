@@ -14,6 +14,7 @@ import {
 import { money } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Worker task wizard]]
 const CHORES = [
   ['night_check', 'Night check', 'Walk stock and water at night.'],
   ['lambing_watch', 'Lambing watch', 'Watch expectant ewes.'],

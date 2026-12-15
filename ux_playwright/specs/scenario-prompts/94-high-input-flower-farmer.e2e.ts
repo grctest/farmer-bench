@@ -6,11 +6,18 @@ import { loadPrompt } from '../../support/prompts.ts';
  * High-input premium flower farmer (protected, irrigated, contracted stems) -
  * gameplay UX prompt
  *
- * Where it appears (Guided Farm): a Flower desk with a **Structure card**
- * (covered acres, climate regime, energy today), **Batch cards** for
- * transplants, an **Irrigation strip**, a **Pollination card**, a **Contracted
- * florist** panel, and a **Payback** drawer. Suggestion cards, journal and
- * inbox.
+ * Where it appears (Guided Farm): a Flower desk with a Structure card (covered
+ * acres, climate regime, energy today), Batch cards for transplants, an
+ * Irrigation strip, a Pollination card, a Contracted florist panel, and a
+ * Payback drawer. Suggestion cards, journal and inbox.
+ *
+ * Analysis (Partially supported): the Greenhouse board, nursery batches,
+ * irrigation and fertilizer tools, a pollination chip with a bee-hazard
+ * warning, specialty contract settlement and the flower enterprise budget all
+ * exist, but there is no Structure card with covered acres or today's energy,
+ * no stand-level pollination factor tied to the cut, no contracted florist
+ * panel with documents and delivery windows, and no payback drawer that
+ * separates supported from profitable.
  */
 const prompt = loadPrompt('scenario-prompts/94-high-input-flower-farmer.md');
 
@@ -23,32 +30,36 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
+    await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Fleet').first()).toBeVisible();
+    await expect(office.getByText('Field desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Equipment desk has no Structure card for a protected-flower structure - no covered acres and no climate regime are shown before capital',
+      'gap: no Structure card exists - the greenhouse board shows mode, setpoint and humidity per house but not covered acres, capital, NAV or energy today',
     );
-    await expect(
-      office.getByRole('heading', { name: /Structure card/i }),
-    ).toBeVisible({ timeout: 1_000 });
+    const card = office.getByRole('region', { name: /structure card/i });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(/covered acres/i).first()).toBeVisible();
+    await expect(card.getByText(/energy today/i).first()).toBeVisible();
   });
 
   test('A transplant batch shows its cells, capacity and expiry, and is consumed once on planting.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crop desk').first()).toBeVisible();
+    // The Nursery card is present with an honest empty state on a fresh farm.
+    await expect(office.getByText('Nursery').first()).toBeVisible();
+    await expect(
+      office.getByText(/No nursery batches raised yet/i).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no transplant batch card shows cells, capacity or expiry, and no plant action is proven to consume the batch once',
+      'gap: no batch exists on a fresh farm, so cells, capacity, expiry and one-time consumption cannot be observed even though the Nursery card supports them when a batch is raised',
     );
-    await expect(office.getByText(/transplant batch/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/cells/i).first()).toBeVisible();
+    await expect(office.getByText(/expiry|expires/i).first()).toBeVisible();
   });
 
   test('A climate regime shows its nightly energy cost before it is set, and the cost posts to the ledger.', async ({
@@ -60,11 +71,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no climate regime control and no per-night energy preview; energy is only reported after the fact as kWh on the water desk',
+      'gap: manage_greenhouse is a generic specialist form with no current-regime default, no bounded vent or temperature control and no per-night cost preview; energy is only reported after the fact',
     );
-    await expect(office.getByText(/per night|nightly/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/per night|nightly/i).first()).toBeVisible();
+    await expect(office.getByText(/kWh/i).first()).toBeVisible();
   });
 
   test('Irrigation and fertigation show a charge and the live factor they change, or an honest "no modeled effect".', async ({
@@ -76,11 +86,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the irrigation planner shows stage weight and tariff but no pre-commit charge and live factor, and there is no fertigation action at all',
+      'gap: the irrigation planner shows stage weight and tariff but no pre-commit charge and live factor, and the fertilizer form shows no yield-factor readout',
     );
-    await expect(office.getByText(/no modeled effect/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/no modeled effect/i).first()).toBeVisible();
+    await expect(office.getByText(/factor/i).first()).toBeVisible();
   });
 
   test('Hive siting shows the pollination factor and a bloom-spray risk before the spray.', async ({
@@ -89,16 +98,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Apiary desk' }),
-    ).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: hive placement is not tied to a pollination factor or to a bloom-spray risk before a spray; the apiary desk only lists hives and forage',
+      'gap: hive siting assessment is a read-only specialist tool, and the pollination chip is a settled field figure with no bloom-spray risk before a spray',
     );
-    await expect(office.getByText(/bloom-spray risk/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/bloom-spray risk/i).first()).toBeVisible();
+    await expect(office.getByText(/pollination factor/i).first()).toBeVisible();
   });
 
   test('A cut mints a lot with provenance and the stand stays open for repeat cuts.', async ({
@@ -110,11 +116,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no cut action exists, so no lot is minted with provenance and no stand is kept open for a repeat cut',
+      'gap: the engine mints a lot, resets the stand and increments the counter, but the whole-field lot has no cut number and no surface says the stand stays open',
     );
-    await expect(office.getByText(/stand stays open/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/stand stays open/i).first()).toBeVisible();
   });
 
   test('A contract shows grade, quantity, delivery window, standing and documents before signing.', async ({
@@ -126,11 +130,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no contracted-florist panel exists showing grade, quantity, window, standing and documents before signing; contracts are only records and action forms',
+      'gap: no contracted-florist panel exists showing grade, quantity, window, standing and documents before signing - the florist programme terms live only in engine text and the generic contract book',
     );
     await expect(
       office.getByRole('heading', { name: /Contracted florist/i }),
-    ).toBeVisible({ timeout: 1_000 });
+    ).toBeVisible();
   });
 
   test('The payback drawer separates settled revenue from estimates and never claims payback without evidence.', async ({
@@ -142,11 +146,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no Payback drawer exists; the finance desk shows revenue, cost and margin slices without separating settled from estimated lines or a payback bar',
+      'gap: no Payback drawer exists - the flower enterprise panel is a margin against cost, with no capital-versus-settled-revenue payback and no estimate/settled markers',
     );
-    await expect(office.getByText(/not yet demonstrated/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/not yet demonstrated/i).first()).toBeVisible();
+    await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
 
   test('Each stage (orientation, transplants, protection, irrigation, pollination, cutting, contracts) has a player-facing surface with an enabling action.', async ({
@@ -162,7 +165,7 @@ test.describe(prompt.title, () => {
     );
     await expect(
       office.getByRole('heading', { name: /Irrigation strip/i }),
-    ).toBeVisible({ timeout: 1_000 });
+    ).toBeVisible();
   });
 
   test('No raw tool name, JSON or id appears on the Structure card, batch cards or contract panel; batches, fields, hives and contracts are picked from named lists.', async ({
@@ -176,9 +179,9 @@ test.describe(prompt.title, () => {
       true,
       'gap: fleet and record rows lead with raw record ids in monospace, and no batch, hive or contract picker exists',
     );
-    await expect(office.getByText(/named list/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(
+      office.getByRole('combobox', { name: /batch|hive|contract/i }),
+    ).toBeVisible();
   });
 
   test('The climate dialog shows the nightly energy cost and cash after before the regime is set, and the receipt posts the kWh and dollars.', async ({
@@ -192,9 +195,8 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no climate dialog, so neither the nightly cost nor cash after is previewed, and no receipt posts kWh and dollars together',
     );
-    await expect(office.getByText(/cash after/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/cash after/i).first()).toBeVisible();
+    await expect(office.getByText(/46 kWh/i).first()).toBeVisible();
   });
 
   test('A contract is disabled with its visible reason, and a missing factor or document is labelled rather than shown as neutral.', async ({
@@ -206,11 +208,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: contract rows carry no disabled state with a reason, and no missing factor or document is labelled (there is no pollination factor or contract document surface)',
+      'gap: contract rows carry no disabled state with a reason, and no missing factor or document is labelled - there is no pollination factor or contract document surface',
     );
-    await expect(office.getByText(/below spec/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/below spec/i).first()).toBeVisible();
+    await expect(office.getByText(/no hives sited/i).first()).toBeVisible();
   });
 
   test('The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.', async ({
@@ -225,7 +226,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: the Farm office stays open on Escape (only its Close button closes it), and the climate dialog this criterion names does not exist',
     );
-    await expect(office).toBeHidden({ timeout: 1_000 });
+    await expect(office).toBeHidden();
   });
 
   test('A test names the payback honesty rule: the drawer never shows a positive payback while any revenue line is still an estimate.', async ({
@@ -239,8 +240,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no payback drawer and no estimate-versus-settled split for revenue, so the honesty rule cannot be shown or checked',
     );
-    await expect(office.getByText(/not yet demonstrated/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/not yet demonstrated/i).first()).toBeVisible();
+    await expect(office.getByText(/payback/i).first()).toBeVisible();
   });
 });

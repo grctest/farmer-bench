@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/lender.ts#LENDER_COVENANTS`, `#lienSaleGuard`, `#SALE_REQUIRES_LIEN_RELEASE`, `#COVENANT_THRESHOLDS`, `src/farmbench/tools/registry/finance-credit.ts` — that the 16 sale call sites honour lien release. 
+- `src/farmbench/engine/lender.ts#LENDER_COVENANTS`, `#lienSaleGuard`, `#SALE_REQUIRES_LIEN_RELEASE`, `#COVENANT_THRESHOLDS`, `src/farmbench/tools/registry/finance-credit.ts` — that the 17 sale call sites honour lien release. 
 - `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `#indemnityCents`, `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit`, `#shouldExerciseOption`, `#settleOptionPosition`, `src/farmbench/engine/negotiation.ts#createNegotiationSession` — that the instrument's math is live and bounded.
 - `src/farmbench/engine/markets.ts#ForwardMarketingContract`, `#FUTURES_INITIAL_MARGIN_RATE`, `src/farmbench/engine/market-system.ts#futuresSettlementEntries` — that forward and futures positions settle from market truth.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#recordDefaultReputation`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts` — that standing and tools are exposed once with complete schemas.

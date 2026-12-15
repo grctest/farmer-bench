@@ -31,14 +31,14 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the nightly report is written and printed but never consulted by the release workflow, and its artifact builder has no caller. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the nightly artifact is recorded but never compared against a committed baseline, so a regression that still passes absolute checks is not detected. Specifically verify:
 
-- `src/farmbench/validity/nightly-harness.ts#runNightlyHarness` — find its live caller; does anything consume its `blocked` result to stop a release?
-- `src/farmbench/validity/nightly-harness.ts#buildNightlyArtifact` — is this content-hashed artifact builder ever called, or is it dead code?
+- `src/farmbench/validity/nightly-harness.ts#runNightlyHarness` — trace its live callers; does its `blocked` result stop a release, or is it only recorded?
+- `src/farmbench/validity/nightly-harness.ts#buildNightlyArtifact` — is the content-hashed artifact ever compared against a committed baseline (`--check`), or only written?
 - `src/farmbench/validity/nightly-harness.ts#NIGHTLY_DRIVER_SAMPLES` — are production sample counts passed, and is `requireMinimums` set so small runs block?
-- `src/farmbench/validity/gates.ts#evaluateValidityGates` — is the nightly blocking report fed into any gate, or does it stay outside V1–V9?
-- `scripts/validity-gates.ts` — the `--nightly` path exits 1 only when explicitly invoked; is that invocation wired into release?
-- `scripts/release.ts#runReleaseWorkflow` — does `RELEASE_COMMANDS` include the nightly gate, or only a metadata check that a script exists?
+- `src/farmbench/validity/gates.ts#evaluateValidityGates` — is the nightly blocking report fed into V11 (`evaluateNightly`), and is V11 mandatory on the publication path?
+- `scripts/validity-gates.ts` — does the `--nightly` path exit nonzero on a blocked report, and is that invocation wired into release?
+- `scripts/release.ts#runReleaseWorkflow` — does `RELEASE_COMMANDS` include the nightly gate, and does a blocked nightly artifact abort the release?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `scripts/validity-gates.ts#runNightly` JSON (`kind: 'nightly_gate'`) and `dist/release.json` checks list — the agent must see the nightly gate as an actual blocking entry in the release result; if it is absent, record that as the finding.
 

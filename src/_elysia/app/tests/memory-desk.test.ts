@@ -3,6 +3,7 @@ import { createRun, createSession } from '../src/benchmark.ts';
 import type { SessionView } from '../src/protocol.ts';
 import { buildTurnContext } from '../src/sessions/observation.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#memory-desk]]
 function sessionView(runRef: string): SessionView {
   return {
     sessionId: 'session-test',

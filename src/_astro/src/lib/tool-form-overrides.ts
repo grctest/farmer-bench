@@ -1,5 +1,6 @@
 import type { ToolView, TurnContext } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
 export interface HumanFormOverride {
   readonly hidden?: (
     value: Record<string, unknown>,

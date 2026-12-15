@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,7 +44,7 @@ Walk every one of these weed system-specific stages and decide whether the descr
 
 2. **Dynamics and live callers.** Verify `decayHerbicideCarryover` (`daily = min(0.5, 0.02 + organicMatterPct×0.006)`, `current×(1−daily)^days`) has a live Night caller in `agronomy.ts` and changes persisted soil state.
 
-3. **Advisory separation.** Confirm the boundary: decay is live, but no planting-decision gate consumes the residue. Report that missing planting gate as the finding rather than crediting carryover as a decision input.
+3. **Advisory separation.** Confirm the boundary: decay is live and the residue is consumed by a planting-time plant-back gate (`carryoverPlantBackMet` returning `PLANT_BACK_RESIDUE`), but no re-entry or rotation advisory prices it. Report any still-missing decision input rather than crediting carryover beyond that gate.
 
 4. **Control decision and economics.** Verify `weedToolDecision` and `WEED_TOOL_ECONOMICS` (weeder 800¢/ac 0.4 h, hoe 1,400¢/ac 0.6 h, herbicide 2,800¢/ac 0.1 h) choose a legal, stage-appropriate tool from state and charge the published cost through a real work order.
 
@@ -78,10 +78,10 @@ Write results to `prompt_results/entity-readiness/weeds/herbicide-carryover/` un
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
+New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/application-constraints.ts#weedPassChargeCents`, `src/farmbench/engine/pests.ts#pestTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
 Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy.ts`.
 Resolved in current source (do not re-report as open):
-- WD-01 is resolved: `carryoverPlantBackMet` is live at `tools/registry/field-work.ts:240`, returning `PLANT_BACK_RESIDUE` with `requiredDays` from `carryoverPlantBackDays` and `CARRYOVER_PLANT_BACK_DAYS_PER_UNIT`.
+- WD-01 is resolved: `carryoverPlantBackMet` is live at `tools/registry/field-work.ts:343`, returning `PLANT_BACK_RESIDUE` with `requiredDays` from `carryoverPlantBackDays` and `CARRYOVER_PLANT_BACK_DAYS_PER_UNIT`.
 - Audit now-fixed items hold: `decayHerbicideCarryover` has a Night writer and carryover reaches graded settlement.
-- `weedChargeMemo` stamps a traceable charge on the spray/weed pass.
-Remaining caveat: `projectWeedSeedbank` remains an advisory status reader by design (WD-03) and economics were not runtime-probed.
+- `weedPassChargeCents` stamps a traceable charge on the spray/weed pass.
+Remaining caveat: the plant-back gate is enforced only at planting, so carryover economics remain unproven; no runtime probe was performed.

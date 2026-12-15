@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/card';
 import { money, titleCase } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Alert and Deadline Lists]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)

@@ -1,5 +1,6 @@
 import type { GameObjective } from './tutorial';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Quest ladder and unlocks]]
 /** How many not-yet-done objectives are shown beyond the next one. */
 const UPCOMING = 2;
 

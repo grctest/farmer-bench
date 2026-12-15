@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -92,10 +92,10 @@ Write results to `prompt_results/entity-readiness/animals/feedlot-cattle/` under
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now take day weather; `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is live; `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` is a newly exported cold-wear constant.
+New/renamed symbols: `src/farmbench/engine/livestock-husbandry.ts#penConditionGainFactor` is the live pen-condition (mud/wet/frozen) gain penalty for feedlot herds, applied at the Night tick; `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now take day weather; `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is reachable via `calibratedFeedConversionRatio`; `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` is a newly exported cold-wear constant.
 Changed files: `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
 Resolved (verified in current source; do not re-report as open):
 - The stale "phase gain penalty dormant" finding is resolved: `livestock-ration.ts#cattlePhaseGainFactor` is consumed on the live husbandry/registry path.
 - The grass-only grade cap in `livestock-processing.ts#beefCarcassGrade` is live and is not a defect.
 - Facility capacity enforcement (600/1,000 head) is live at purchase; only the pre-commit disclosure gap remains.
-Remaining caveat: FF-F3 (no dedicated mud/cold-pen penalty authority) and FF-F2 (no pre-purchase facility/THI/pen-condition brief) are still open. `COLD_WEAR_MULTIPLIER` governs machinery, not pen condition; do not cite it as that authority. No runtime probe.
+Remaining caveat: the pre-purchase facility/THI/pen-condition brief gap, the age-based phase bands (a 180-day finish from age 180 ends in `grower`), the missing `beef_feedlot` alias and the disagreeing carcass-outlet weight basis are still open. `COLD_WEAR_MULTIPLIER` governs machinery, not pen condition; the pen-condition authority is `penConditionGainFactor`. No runtime probe.

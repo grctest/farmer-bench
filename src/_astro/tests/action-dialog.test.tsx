@@ -17,6 +17,7 @@ import { Window } from 'happy-dom';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-dialog]]
 function tool(overrides: Partial<ToolView> & Pick<ToolView, 'name'>): ToolView {
   return {
     domain: 'inputs',

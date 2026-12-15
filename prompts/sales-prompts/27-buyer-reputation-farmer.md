@@ -26,12 +26,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 4. **Terms effect** — trace `reputationTermsMultiplier`; do better scores buy better contract terms?
 5. **Default recording** — call `recordDefaultReputation`; does a default mutate standing durably?
 6. **Contract settlement** — check `settleDueForwardContracts`; does a defaulting buyer fail to pay?
-7. **Blacklist** — check `buyerChannelGate`; is a blacklisted buyer actually removed from the dispatcher sale tool?
+7. **Blacklist** — check `buyerStandingBlock`; is a blacklisted buyer actually removed from the dispatcher sale tool?
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `reputationPriceMultiplier` and `reputationTermsMultiplier` may be advisory while `recordDefaultReputation` never removes a buyer through `buyerChannelGate`. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `reputationPriceMultiplier` and `reputationTermsMultiplier` may be advisory while `recordDefaultReputation` never removes a buyer through `buyerStandingBlock`. Specifically verify:
 
 - `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` — find live callers; is it applied to a sale?
 - `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` — do terms change a real contract?
@@ -39,7 +39,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/reputation.ts#recordDefaultReputation` — does a default blacklist the buyer?
 - `src/farmbench/engine/market-system.ts#counterpartySalePriceCents` — does reputation reach the paid price?
 - `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` — do defaults block payment?
-- `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` — is a blacklisted buyer truly removed?
+- `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` — is a blacklisted buyer truly removed?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

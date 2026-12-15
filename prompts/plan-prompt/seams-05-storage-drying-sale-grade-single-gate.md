@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a wet 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,7 +67,7 @@ Write results to `prompt_results/entity-readiness/seams/storage-drying-sale-grad
 New/renamed symbols: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`.
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
 Resolved in current source (do not re-report as open):
-- SD-01 is resolved: `recordWarehouseReceipt`/`warehouseReceiptKey` stamp a single gate-bound receipt and the grade gate is shared by all outlets.
-- Audit resolved items hold: `binMixingDecision` derives spread from lots, `dryGrainLot` charges once, and `advanceStoredCropQuality` regrades at Night.
+- `recordWarehouseReceipt`/`warehouseReceiptKey` stamp a single gate-bound receipt.
+- `binMixingDecision` derives spread from lots, `dryGrainLot` charges once, and `advanceStoredCropQuality` regrades at Night.
 - `publishedTestWeightBandForCrop` is the catalog-derived test-weight authority used by `harvestGradeForCrop`.
-Remaining caveat: CLN-01 (overnight distress-fee compounding) and the SM-03 NAV-delta mismatch were still open in the matching audits; re-verify. No runtime probe was performed.
+Remaining caveats: F1 (`settle_specialty_contract` bypasses the shared sale-grade gate and the hold/quarantine gate) was still High/OPEN, and F2 (already-paid drying fee credited at the elevator outlet only) was still open in the matching audit; re-verify. No runtime probe was performed.

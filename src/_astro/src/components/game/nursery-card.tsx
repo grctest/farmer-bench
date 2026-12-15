@@ -6,6 +6,7 @@ import { asRecord } from '@/game/format.ts';
 import { titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Nursery card]]
 const MUTED = 'text-muted-foreground';
 
 function dayLabel(yearIndex: number, day: number): string {

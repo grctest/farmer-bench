@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -68,7 +68,6 @@ Write results to `prompt_results/entity-readiness/finance/coop-capital-call/` un
 - New: `src/farmbench/engine/programs.ts#fsaElectionDayFor` and `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` are current program/standing authorities near the call seam.
 - Changed files: `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/programs.ts`.
 - Verified present in current source: day-30 engine issue and day-44 settlement, integer-cent sizing, unique `COOPCALL-ENGINE-<year>` id, once-only default guard, capped equity write-down and ledger/equity parity.
-- No finding was listed as resolved for this audit; all COOP IDs reproduced at audit time and were not silently closed.
-- Remaining high-priority caveat: COOP-01 shadow `coop_capital_call` posts cash immediately on any day; COOP-02 `schedule_coop_capital_call` can stack a second call id in one year.
-- Further caveats: COOP-03 no deferral action, COOP-04 deferral count/enabling tool unobserved, COOP-05 day-365 deferral can strand a call.
+- Resolved since audit: COOP-01 `coop_capital_call` now requires an outstanding scheduled call (`NO_OUTSTANDING_CALL`); COOP-02 `schedule_coop_capital_call` rejects a second call per year (`CALL_ALREADY_SCHEDULED`); COOP-03 deferral is supported and bounded by `COOP_CALL_DEFERRAL_CAP`; COOP-05 a deferral rolls into the next year instead of stranding a day-365 call.
+- Remaining high-priority caveat: COOP-04 deferral count/enabling tool unobserved.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

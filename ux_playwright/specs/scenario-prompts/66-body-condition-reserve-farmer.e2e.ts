@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Body-condition and reserve farmer - gameplay UX prompt
@@ -11,8 +17,36 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the Reserves screen (feed days, water days, quality, freeze chip, top-up);
  * the Shortage card; the Forage desk (budget, cover days, alerts); the
  * mortality journal; the season summary.
+ *
+ * Analysis (Partially supported): the herd page has a condition gauge, reserve
+ * meters with reported-versus-estimate labels, ration completeness, a
+ * mineral/copper panel and withdrawal clocks, and pasture stocking shows the
+ * overstock penalty, but there is no condition trend or history, no
+ * shortage-tier ladder, no freeze chip with usable litres, no forage-budget
+ * control and no watched-versus-neglected season comparison.
  */
+// biome-ignore format: the checker requires the prompt path as one literal
 const prompt = loadPrompt('scenario-prompts/66-body-condition-reserve-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page and switch it to one tab. */
+async function herdPage(page: Page, tab?: string): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  await expect(office.getByText('Herd page').first()).toBeVisible();
+  if (tab !== undefined) {
+    await office.getByRole('tab', { name: tab, exact: true }).click();
+  }
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -23,20 +57,20 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    // The herd page publishes a condition gauge...
+    const office = await herdPage(page);
+    // The herd page publishes a condition gauge with a band and a value...
     await expect(
       office.getByRole('region', { name: 'Condition gauge' }),
     ).toBeVisible();
-    // ...but no condition score history, no trend and no "not tracked" state.
+    await expect(
+      office.getByRole('progressbar', { name: /^Condition · / }).first(),
+    ).toBeVisible();
+    // ...but there is no score history, no trend and no "not tracked" state.
+    // The report: "the 'condition' gauge is really a health/welfare band;
+    // body-condition score is a footnote and has no scale, trend or history."
     test.fail(
       true,
-      'gap: the condition gauge is a single health-percent band with no score history, no trend line or history table, and no explicit "not tracked" state',
+      'gap: the condition gauge is a single health/welfare band - there is no bounded score history, no trend line or history table, and no explicit "not tracked" state',
     );
     await expect(office.getByText(/not tracked/i).first()).toBeVisible();
     await expect(office.getByText(/trend/i).first()).toBeVisible();
@@ -46,20 +80,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     // Cover days and the reserve on hand are shown...
-    await expect(
-      office.getByRole('region', { name: 'Reserve meters' }),
-    ).toBeVisible();
+    const meters = office.getByRole('region', { name: 'Reserve meters' });
+    await expect(meters).toBeVisible();
+    await expect(meters.getByText('Feed days remaining')).toBeVisible();
+    await expect(meters.getByText('Water days remaining')).toBeVisible();
     // ...but there is no quality grade, no frozen-water share and no top-up.
+    // The report: "Frozen-water share is parsed and then dropped."
     test.fail(
       true,
-      'gap: the reserve meters show cover days and kg/L on hand only - no reserve quality grade, no frozen-water share and no top-up sheet to confirm',
+      'gap: the reserve meters show cover days and kg/L on hand only - no reserve quality grade, no frozen-water share or usable litres, and no top-up sheet to confirm',
     );
     await expect(office.getByText(/frozen/i).first()).toBeVisible();
     await expect(office.getByText(/quality/i).first()).toBeVisible();
@@ -69,18 +100,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Condition gauge' }),
     ).toBeVisible();
+    // The report: "Per-head hunger/thirst tiers and cohort flags exist in the
+    // engine but nothing reaches the desk."
     test.fail(
       true,
-      'gap: there is no shortage-tier readout on the herd page, so no tier change names affected heads or production loss, and no unavailable reason is stated',
+      'gap: there is no shortage-tier readout on the herd page - no tier change names affected heads or production loss, and no unavailable reason is stated',
     );
     await expect(office.getByText(/shortage tier/i).first()).toBeVisible();
   });
@@ -89,15 +117,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Reserve meters' }),
     ).toBeVisible();
+    // The report: "the herd card has no top-up action", so a top-up can
+    // neither change the next Night nor leave a journal line.
     test.fail(
       true,
       'gap: the herd card has no top-up action, so a top-up before a freeze can neither change the next Night nor leave a journal line',
@@ -109,11 +134,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The Forage/Pasture card is on the desk...
-    await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
-    // ...but it has no budget input and no cover-day alert.
+    const office = await animalsDesk(page);
+    // The Pasture card is on the desk...
+    await expect(
+      office.getByText('Pasture', { exact: true }).first(),
+    ).toBeVisible();
+    // ...but it has no budget input and no cover-day alert. The report: "the
+    // pasture reserves card refuses days of cover; grazing cover is read-only."
     test.fail(
       true,
       'gap: the Pasture card has no forage budget input and no cover-day alert, so a budget cannot reach an alert',
@@ -125,15 +152,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Condition gauge' }),
     ).toBeVisible();
+    // The report: "there is no condition history at all", so a rebound cannot
+    // be read.
     test.fail(
       true,
       'gap: there is no condition history at all, so a rebound after intervention cannot be read',
@@ -145,18 +169,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await office.getByRole('tab', { name: 'Sell' }).click();
+    const office = await herdPage(page, 'Sell');
     // The Sell tab keeps a Cull quote block...
     await expect(
       office.getByRole('region', { name: 'Cull quote' }),
     ).toBeVisible();
-    // ...but it never says whether condition adjusted the quote.
+    // ...but it never says whether condition adjusted the quote. The report:
+    // "the engine cull price does use condition ... so the label question is
+    // live."
     test.fail(
       true,
       'gap: the Cull quote block is a linked-record list with no condition-adjustment line, so a player cannot tell whether condition moved the value',
@@ -170,14 +190,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
+    // No herd season summary exists on the desk. The report: "the recap has a
+    // single herd-value line."
     test.fail(
       true,
-      'gap: the Animals desk has no herd season summary separating technical support from economic viability',
+      'gap: the Animals desk has no season summary separating technical support from economic viability',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -188,18 +209,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Reserve meters' }),
     ).toBeVisible();
+    // The report: "No top-up sheet: the feed dialog shows a kg stepper but not
+    // cover days gained, quality discount or the projected tier."
     test.fail(
       true,
-      'gap: there is no top-up form, so no feed-lot picker, no bounded kg stepper and no cover-days readout beside it',
+      'gap: there is no top-up form - no feed-lot picker, no kg stepper bounded by the lot, and no cover-days readout beside it',
     );
     await expect(office.getByRole('spinbutton', { name: /kg/i })).toBeVisible();
   });
@@ -208,63 +226,59 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Reserve meters' }),
     ).toBeVisible();
+    // The report: "no top-up can be made, so there is no receipt ... and no
+    // Night result to follow it."
     test.fail(
       true,
       'gap: no top-up can be made, so there is no receipt with kg, cost and cover before -> after, and no Night result to follow it',
     );
-    await expect(office.getByText(/takes effect tonight/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/takes effect tonight/i).first(),
+    ).toBeVisible();
   });
 
   test('A missing tier or usable-litres value shows "unavailable", never "full" or zero.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await expect(
-      office.getByRole('region', { name: 'Reserve meters' }),
-    ).toBeVisible();
+    const office = await herdPage(page);
+    // The reserve meters are published with an Estimate badge...
+    const meters = office.getByRole('region', { name: 'Reserve meters' });
+    await expect(meters).toBeVisible();
+    await expect(meters.getByText(/Estimate|Reported/).first()).toBeVisible();
+    // ...but an empty reserve renders as 0 days / 0 kg on hand, and there is
+    // no tier readout at all. The report: "a missing water value is read as an
+    // empty tank - prevention: 'usable litres not published'."
     test.fail(
       true,
-      'gap: an empty reserve renders as 0 days and 0 kg on hand with no "not published" or "unavailable" wording, and there is no tier readout at all',
+      'gap: an empty reserve renders as 0 days and 0 kg on hand with no "not published" or "unavailable" wording, and there is no tier readout to be missing',
     );
-    await expect(office.getByText(/reserve not published/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/reserve not published/i).first(),
+    ).toBeVisible();
   });
 
   test('At 360 px the reserves sheet has no horizontal overflow, and axe reports no serious or critical violation on the herd card or sheet.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(
       office.getByRole('region', { name: 'Condition gauge' }),
     ).toBeVisible();
+    await noOverflow360(page, { dialog: true });
+    // The herd card fits at 360 px, but there is no reserves sheet.
     test.fail(
       true,
-      'gap: there is no reserves sheet; the herd card shows meters only, so the sheet cannot be measured at 360 px or axe-scanned as a sheet',
+      'gap: there is no reserves sheet - the herd card shows meters only, so the sheet cannot be measured at 360 px or axe-scanned as a sheet',
     );
     await expect(
       office.getByRole('region', { name: /reserves sheet/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
   });
 });

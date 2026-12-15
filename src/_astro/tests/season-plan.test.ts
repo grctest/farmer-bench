@@ -8,6 +8,7 @@ import {
 import { animalPlan, cropPlan } from '../src/game/season-plan.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#season-plan]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'plant',

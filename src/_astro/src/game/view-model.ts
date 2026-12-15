@@ -3,6 +3,7 @@ import { money } from '@/lib/format';
 import { fieldRisk, type RiskAuthority } from './crop-plan';
 import { sensorRows } from './sensor-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Farm view model]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)

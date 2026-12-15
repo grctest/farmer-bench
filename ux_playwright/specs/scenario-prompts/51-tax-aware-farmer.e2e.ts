@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Tax-aware farmer - gameplay UX prompt
@@ -10,8 +16,26 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * (tax position, filing window, next installment, prepaid balance), the
  * election sheet, the basis ledger, the filing checklist, the property-tax
  * card and the year-end close sheet.
+ *
+ * Analysis (Partially supported): the Money desk has a Tax sheet with engine
+ * income, tax due, prepaid and balance, filed and extension badges and three
+ * verbs (file, pay an estimate, set an election), and the filing tool behind it
+ * carries the day-300 window, once-per-year guard, prepayment application,
+ * refund and unsupported-deduction assessment; but there is no election sheet
+ * with what-if values, no basis ledger, no filing checklist with a window
+ * countdown, no property-tax card, no year-end close sheet and no tax recap.
  */
 const prompt = loadPrompt('scenario-prompts/51-tax-aware-farmer.md');
+
+/** The farm office with the Money desk open on its Tax sheet. */
+async function taxDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Money');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await expect(
+    office.getByRole('heading', { name: 'Tax sheet' }),
+  ).toBeVisible();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,11 +46,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    // The live figures are published as plain money lines...
+    await expect(office.getByText('Income', { exact: true })).toBeVisible();
+    await expect(office.getByText('Tax due', { exact: true })).toBeVisible();
+    // ...but there is no what-if field to distinguish from them. The report:
+    // "No election sheet. set_tax_election is a bare form; the current
+    // election state per asset is never shown, so a what-if cannot sit beside
+    // the engine value."
     test.fail(
       true,
-      'gap: there are no what-if form fields on the Tax sheet - only the published Income, Tax due, Prepaid and Balance due figures',
+      'gap: no what-if fields exist on the Tax sheet - the election form is a bare tool form and the engine value is never shown beside it, so preview and live cannot be told apart',
     );
     await expect(office.getByText(/what-if/i)).toBeVisible();
   });
@@ -35,12 +65,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Tax sheet')).toBeVisible();
+    const office = await taxDesk(page);
+    await expect(office.getByText('Return not filed')).toBeVisible();
+    // No election state is shown on the sheet. The report: "the current
+    // election state per asset is never shown".
     test.fail(
       true,
-      'gap: no election sheet exists; the Tax sheet has no §179/bonus/MACRS election state or read-only election value',
+      'gap: no election sheet - the Tax sheet shows no current election state per asset and does not say which elections the engine records from purchase basis and which the player cannot change',
     );
     await expect(office.getByText(/election sheet/i)).toBeVisible();
   });
@@ -49,12 +80,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Tax sheet')).toBeVisible();
+    const office = await taxDesk(page);
+    await expect(
+      office.getByText('Balance due', { exact: true }),
+    ).toBeVisible();
+    // No basis ledger exists. The report: "No basis ledger. Nothing shows an
+    // asset's cost, acquisition year, remaining basis, this year's
+    // depreciation or the election applied, and nothing links a row back to
+    // its purchase."
     test.fail(
       true,
-      'gap: the purchase dialog has no basis line and there is no basis ledger on the Tax sheet',
+      "gap: no basis ledger - an asset's cost, acquisition year, remaining basis, this year's depreciation and the election applied are never shown, and a purchase never states the basis it records before confirm",
     );
     await expect(office.getByText(/basis ledger/i)).toBeVisible();
   });
@@ -63,12 +99,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    // The filed state is a badge only; the window lives inside the tool.
     await expect(office.getByText('Return not filed')).toBeVisible();
+    // The report: "The day-300 window, the once-per-year guard, the assessed
+    // tax, prepayments applied and any penalty are only discovered inside the
+    // form or in its error."
     test.fail(
       true,
-      'gap: there is no filing checklist with the day-300 window, once-per-year guard or penalty reason; the Tax sheet shows only filed/not filed and four totals',
+      'gap: no filing checklist - the day-300 window, once-per-year guard, assessed tax, prepayment application and penalty reason are only discovered inside the filing form or its error',
     );
     await expect(office.getByText(/day 300/i)).toBeVisible();
   });
@@ -77,11 +116,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    await expect(office.getByText('Prepaid', { exact: true })).toBeVisible();
+    // There is no property-tax card. The report: "No property-tax card in
+    // finance-desk.tsx; installments are not projected."
     test.fail(
       true,
-      'gap: there is no property-tax card with installment dates and posted amounts',
+      'gap: no property-tax card - installments, their dates and posted amounts are not projected anywhere on the Money desk',
     );
     await expect(office.getByText(/property tax/i)).toBeVisible();
   });
@@ -90,11 +131,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    await expect(
+      office.getByText(/Engine figures for the year to date/),
+    ).toBeVisible();
+    // No close sheet exists. The report: "No close sheet: the trial balance,
+    // P&L, balance sheet and cash flow are not surfaced, so 'does it
+    // reconcile?' cannot be answered in play."
     test.fail(
       true,
-      'gap: there is no year-end close sheet with P&L, balance sheet, cash flow and a trial-balance check',
+      'gap: no close sheet - the trial balance, P&L, balance sheet and cash flow are not surfaced and labelled, so the reconciliation cannot be checked in play',
     );
     await expect(office.getByText(/trial balance/i)).toBeVisible();
   });
@@ -103,26 +149,29 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Tax due')).toBeVisible();
+    const office = await taxDesk(page);
+    await expect(office.getByText('Tax due', { exact: true })).toBeVisible();
+    // One balance line only. The report: "No tax recap and no second-cycle
+    // comparison; the season recap has no tax lines."
     test.fail(
       true,
-      'gap: the Tax sheet has one balance line; refunds, penalties, property tax and gains are not separated anywhere',
+      'gap: the Tax sheet has one balance line - refunds, penalties, property tax and gains are not separated, and the season recap has no tax lines',
     );
-    await expect(office.getByText(/property tax/i)).toBeVisible();
+    await expect(office.getByText(/refund/i)).toBeVisible();
   });
 
   test('Assets, parcels and filings are pickers; no raw id or tool name appears on the Tax desk.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Tax sheet')).toBeVisible();
+    const office = await taxDesk(page);
+    await expect(office.getByText('Return not filed')).toBeVisible();
+    // No asset, parcel or filing picker exists on the sheet. The report: "the
+    // payment form field is a raw cents number" and the election form is a
+    // bare tool form.
     test.fail(
       true,
-      'gap: no asset, parcel or filing picker exists on the Tax sheet',
+      'gap: no asset, parcel or filing picker exists on the Tax sheet - the payment amount is a raw cents field and the election is a bare tool form',
     );
     await expect(
       office.getByRole('combobox', { name: /asset|parcel|filing/i }),
@@ -133,11 +182,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    await expect(office.getByText('Prepaid', { exact: true })).toBeVisible();
+    // The report: "The payment amount is an unbounded-feeling cents field; it
+    // is not defaulted to the safe-harbour shortfall and cash after is not
+    // shown beside it."
     test.fail(
       true,
-      'gap: the estimated-payment form is not on the Tax sheet; no default, bound or cash-after line is shown',
+      'gap: the estimated-payment field is a raw cents amount - it is not bounded by cash, not defaulted to the safe-harbour shortfall, and cash after is not shown beside it',
     );
     await expect(office.getByText(/safe harbour/i)).toBeVisible();
   });
@@ -146,11 +198,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await taxDesk(page);
+    await expect(office.getByText('Income', { exact: true })).toBeVisible();
+    // The report: "a what-if is not a filing" - and the sheet never labels a
+    // preview or shows the engine-recorded value beside it.
     test.fail(
       true,
-      'gap: there is no preview-labelled what-if field and no engine-recorded election value beside it',
+      'gap: no preview-labelled what-if field exists, and the engine-recorded election is not shown beside one - a what-if cannot be distinguished from a filing',
     );
     await expect(office.getByText(/preview, not filed/i)).toBeVisible();
   });
@@ -159,12 +213,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Tax sheet')).toBeVisible();
+    const office = await taxDesk(page);
+    await expect(office.getByText('Tax due', { exact: true })).toBeVisible();
+    // The report: "the receipt is the generic action receipt".
     test.fail(
       true,
-      'gap: the file-return action has no preview of assessed tax, applied prepayments or refund/penalty, and no receipt',
+      'gap: the file-return action has no preview of assessed tax, applied prepayments or refund/penalty, and its receipt is the generic action receipt that repeats none of them',
     );
     await expect(office.getByText(/assessed tax/i)).toBeVisible();
   });
@@ -173,14 +227,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await taxDesk(page);
     await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
+    // The sheet fits at 360 px, but there is no what-if field to compare with
+    // the filed return.
     test.fail(
       true,
-      'gap: there is no what-if field to compare with the filed return',
+      'gap: no what-if field exists, so nothing can show that a what-if leaves the filed return unchanged',
     );
-    await expect(office.getByText(/what-if/i)).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: 'Farm office' }).getByText(/what-if/i),
+    ).toBeVisible();
+    await axeClean(page, { dialog: true });
   });
 });

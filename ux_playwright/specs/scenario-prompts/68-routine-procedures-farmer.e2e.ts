@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -9,8 +15,39 @@ import { loadPrompt } from '../../support/prompts.ts';
  * care card with due procedures; a skill badge and certification chip; a
  * procedure dialog; a complication follow-up card; a welfare report; a vet
  * card; a sale gate panel; suggestion cards and journal/inbox lines.
+ *
+ * Analysis (Partially supported): the routine-procedure verbs (tag, dehorn,
+ * castrate, trim hooves, dental check) exist in the Guided care wizard with a
+ * herd picker and a preview, and the herd page already shows welfare parts,
+ * withdrawal clocks and an ordered sale gate, but there is no procedure card
+ * with a species gate, per-head cost, complication estimate and aftercare, no
+ * operator picker that shows specialty and certification, no complication
+ * follow-up card, no bounded procedure history, and no welfare trend.
  */
 const prompt = loadPrompt('scenario-prompts/68-routine-procedures-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page; it renders inside the office dialog. */
+async function herdPage(page: Page): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  return office;
+}
+
+/** Open the Guided care wizard embedded on the Animals desk. */
+async function careWizard(page: Page): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office.getByRole('button', { name: 'Guided care' }).click();
+  return office.getByRole('region', { name: 'Animal care' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,67 +58,85 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const wizard = await careWizard(page);
+    // The care wizard does offer a herd picker with head and a two-step form.
+    await expect(wizard).toBeVisible();
     await expect(
-      office.getByRole('region', { name: 'Species header' }).first(),
+      wizard.getByRole('button', { name: /H-001.*head/ }).first(),
     ).toBeVisible();
+    await expect(wizard.getByText('1. Herd')).toBeVisible();
+    await expect(wizard.getByText('2. Operation')).toBeVisible();
+    await wizard.getByRole('button', { name: 'Review' }).click();
+    await expect(wizard.getByText('Pick the animal operation.')).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no procedure dialog, so it shows no species gate, no skill/certification requirement and no per-head cost',
+      'gap: the care wizard is a two-step generic form - herd, then every available animal operation - and does not filter by species, show the operator requirement or offer a head count; no per-head cost is projected',
     );
-    await expect(office.getByText(/per head/i)).toBeVisible();
+    await expect(wizard.getByText(/per head/i)).toBeVisible();
+    await expect(wizard.getByText(/species gate|not for this species/i)).toBeVisible();
   });
 
   test('An under-skilled rejection names the training or certification path.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    // The health board is the place a procedure refusal would land.
+    await office.getByRole('tab', { name: 'Health' }).click();
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Herd alerts' }),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no under-skilled procedure rejection is surfaced on the Animals desk, so there is no training or certification path to name',
+      'gap: the skill gate is discovered after the fact - the preview only says a skilled operator is required and the engine may refuse with SKILL_TOO_LOW, but no training or certification path is named',
     );
-    await expect(office.getByText(/training path|certification path/i)).toBeVisible();
+    await expect(
+      office.getByText(/training path|certification path/i).first(),
+    ).toBeVisible();
   });
 
   test('A complication creates a visible follow-up with a countdown and a treatment path.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Health' }).click();
+    // Withdrawal clocks and alerts are the only health surfaces today.
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Herd alerts' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no complication follow-up card, countdown or treatment path for a procedure complication',
+      'gap: a complication is not surfaced as a follow-up - the engine seeds one, posts 50% extra cost, starts a 14-day withdrawal and sets a follow-up day, but nothing in the UI names that follow-up or its countdown',
     );
     await expect(
       office.getByRole('region', { name: /follow-up/i }),
     ).toBeVisible();
+    await expect(office.getByText(/next check/i).first()).toBeVisible();
   });
 
   test('Procedure records are bounded and the cap is explained when reached.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'History' }).click();
+    // The History tab renders the linked-record list.
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Linked records' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk never shows procedure record counts or a cap explanation',
+      'gap: procedure records are bounded at 20 and dropped oldest-first, but the cap is never explained and the history tab shows only generic linked records',
     );
     await expect(
-      office.getByText(/maximum procedure records|procedure cap|cap reached/i),
+      office.getByText(/20 of 20 records|record cap|oldest retires/i),
     ).toBeVisible();
   });
 
@@ -89,17 +144,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The desk already states the block and the days remaining...
-    await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
-    await expect(
-      office.getByText(/day(\(s\))?s? remaining/i).first(),
-    ).toBeVisible();
-    // ...but the block is plain text, not a link to the countdown.
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate).toBeVisible();
+    // The gate publishes the ordered checks; the certificate is honestly "not checked".
+    await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
+    await expect(gate.getByText('Movement certificate', { exact: true })).toBeVisible();
+    await expect(gate.getByText('Not checked').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the sale-block line prints the days remaining but is not a link to the withdrawal countdown',
+      'gap: withdrawal is a flat gate row with no link to its countdown - the herd page shows a treatment clock, but the sale-block line does not link to it',
     );
     await expect(
       office.getByRole('link', { name: /countdown|withdrawal/i }),
@@ -110,51 +165,51 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Health' }).click();
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Species header' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no welfare report region listing drivers and the procedures that would improve them',
+      'gap: the welfare report is a chip and a parts line, not a report - no trend, no driver table, no "which procedure moves this", and no text summary for the gauge',
     );
     await expect(
       office.getByRole('region', { name: /welfare report/i }),
     ).toBeVisible();
+    await expect(office.getByText(/drivers?/i).first()).toBeVisible();
   });
 
   test('Any value the engine does not publish - an exact complication outcome, a future welfare index - shows an honest unavailable state.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Health' }).click();
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Mineral safety' }),
     ).toBeVisible();
     test.fail(
       true,
       'gap: no procedure surface exists, so an unpublished complication outcome or future welfare index has no honest unavailable state to render',
     );
-    await expect(office.getByText(/complication/i)).toBeVisible();
+    await expect(office.getByText(/complication outcome.*not published/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or herd/worker id appears on the procedure dialog; the operator is chosen from a labelled picker.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Animals' }),
-    ).toBeVisible();
+    const wizard = await careWizard(page);
+    await expect(wizard).toBeVisible();
+    // The herd row is labelled by its raw id in mono and offers no operator.
+    await expect(wizard.getByText('H-001')).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no procedure dialog with an operator picker; procedures only exist as raw action-dialog verbs',
+      'gap: there is no procedure dialog with an operator picker - operatorId is a blind field with no worker entity options, so a named hand with specialty and certification cannot be chosen',
     );
     await expect(
-      office.getByRole('button', { name: /procedure/i }),
+      wizard.getByRole('combobox', { name: /operator/i }),
     ).toBeVisible();
   });
 
@@ -162,17 +217,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Animals' }),
-    ).toBeVisible();
+    const wizard = await careWizard(page);
+    await expect(wizard).toBeVisible();
     test.fail(
       true,
-      'gap: no procedure dialog exists with a bounded head-count stepper, a default and a running total cost',
+      'gap: no procedure dialog exists with a bounded head-count stepper, a default and a running total cost - head is a generic integer with min 1 and no max',
     );
     await expect(
-      office.getByRole('spinbutton', { name: /head count/i }),
+      wizard.getByRole('spinbutton', { name: /head count/i }),
     ).toBeVisible();
   });
 
@@ -180,49 +232,50 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Health' }).click();
     await expect(
-      office.getByRole('heading', { name: 'Animals' }),
+      office.getByRole('region', { name: 'Mineral safety' }),
     ).toBeVisible();
     test.fail(
       true,
       'gap: no procedure dialog shows a complication chance, and the welfare parts print raw numbers without a "not published" state',
     );
     await expect(office.getByText(/complication chance/i)).toBeVisible();
+    await expect(office.getByText(/\(estimate\)/i).first()).toBeVisible();
   });
 
   test('The review stage shows head, operator, cost, risk, withdrawal and welfare together before confirm, and the confirm ends in an in-dialog receipt.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Animals' }),
-    ).toBeVisible();
+    const wizard = await careWizard(page);
+    await expect(wizard).toBeVisible();
+    // The wizard has a preview stage, but it only repeats the generic plan lines.
+    await expect(wizard.getByText(/Nothing is committed here/i)).toBeVisible();
     test.fail(
       true,
-      'gap: no procedure review stage or in-dialog receipt exists on the Animals desk',
+      'gap: the care wizard preview is generic plan lines, not a procedure review with head, operator, cost, risk, withdrawal and welfare together, and no in-dialog procedure receipt exists',
     );
-    await expect(
-      office.getByRole('button', { name: 'Review' }),
-    ).toBeVisible();
+    await expect(wizard.getByText(/complication estimate/i)).toBeVisible();
+    await expect(wizard.getByText(/withdrawal/i)).toBeVisible();
   });
 
   test('At 360 px the dialog has no horizontal overflow and 44 px targets, axe has no serious/critical violations, and Escape closes with focus returned to the herd card.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Animals' }),
-    ).toBeVisible();
+    const office = await herdPage(page);
+    // The herd page tabs keep working at a phone width with focus restored.
+    await page.setViewportSize({ width: 360, height: 740 });
+    const tablist = office.getByRole('tablist', { name: 'Herd page sections' });
+    await expect(tablist).toBeVisible();
     test.fail(
       true,
-      'gap: there is no procedure dialog to measure at 360 px, axe-scan, or close with Escape back to a herd card',
+      'gap: there is no procedure dialog to measure at 360 px, axe-scan, or close with Escape back to a herd card; action buttons are 28 px, below the 44 px target',
     );
-    await office.getByRole('button', { name: /procedure/i }).first().click();
+    await expect(
+      office.getByRole('button', { name: /procedure/i }).first(),
+    ).toBeVisible();
   });
 });

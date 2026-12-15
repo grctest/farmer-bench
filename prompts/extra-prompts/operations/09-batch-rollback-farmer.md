@@ -33,10 +33,10 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `snapshotSessionMutable` deep-clones the grid store but holds `run` by reference, so seams that live only in `run.state` may survive a rollback. Specifically verify:
 
-- `src/farmbench/runner/dispatcher.ts#invokeBatch` — find its live callers; confirm it snapshots first, restores on the first failed step and breaks before running later calls.
+- `src/farmbench/runner/dispatcher.ts#invokeBatch` — find its live callers; confirm what it snapshots before running calls and whether any failed step still triggers a restore and skips later calls.
 - `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable` — confirm it deep-clones the grid store (`cloneGridStore`) but stores `run: session.run` by reference; enumerate exactly which seams are captured.
-- `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` — confirm it fully restores the captured watermarks and that `run` identity is not reverted.
-- `src/farmbench/runner/dispatcher.ts#invokeTool` — trace how a failing step's envelope propagates to `invokeBatch` so the failing tool actually triggers the restore branch.
+- `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` — confirm it fully restores the captured watermarks and reverts `run` to the snapshot reference; find its live callers (a published restore with no caller is a finding).
+- `src/farmbench/runner/dispatcher.ts#invokeTool` — trace how a failing step's envelope propagates to `invokeBatch` (the current loop applies calls independently; check whether anything still restores).
 - Compare mutable state before and after the failed batch **within the same `--seed 1` session**; do not substitute a fresh-run byte-for-byte comparison.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Which read exposes the restored work-order carry-over fields and grid raster snapshot (`GridTickSnapshot`) so the agent can confirm rollback; if no state/status surfaces the surviving seams, record that as an observability finding.

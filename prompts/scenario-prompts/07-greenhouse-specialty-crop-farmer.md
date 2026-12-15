@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -14,7 +14,7 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Specialty contracts; Direct channels; Forward contracts and collections; `lat.md/weather.md` — Field weather; Work windows.
 - `lat.md/environmental-systems.md` — Environmental readiness integration; `lat.md/finance.md` — Ledger; Night settlement.
 - `lat.md/tool-catalog.md` — Crop and animal expansion; Markets and logistics; `lat.md/tool-plumbing.md` — Work-order variants; `lat.md/tool-domains.md` — Registry groups; Work-order tools; Schema fallbacks; Argument normalization.
-- `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a protected-cultivation enterprise is supposed to be able to do.
 
@@ -75,5 +75,5 @@ Write results to `prompt_results/agent-readiness-v6/greenhouse-specialty-crop-fa
 
 New/relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`.
 Changed files: `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
-Resolved since audit: no GRH finding fully closed; do not re-report the fixed halves - `greenhouseDiseaseFactor` is now projected with sticky counts (GRH-03) and `transplantAlerts` is published by `tools/registry/greenhouse.ts` (GRH-05).
-Still open (High): GRH-01 - no fixed-seed protected-cultivation margin; structure/line capital and nightly energy repayment are unproven.
+Resolved since audit: GRH-03 - `greenhouseDiseaseFactor` is projected with sticky counts on `manage_greenhouse action=status`; GRH-05 - `transplantAlerts` is published by `tools/registry/greenhouse.ts`. Do not re-report these fixed halves.
+Still open (High): GRH-01 - no fixed-seed protected-cultivation margin; structure/line capital and nightly energy repayment are unproven. Also open (Low): nightly energy and scouting are silently waived when cash is short (GRH-06).

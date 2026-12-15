@@ -1,6 +1,7 @@
 import type { WeatherDayView, WeatherView } from '@/api/types.ts';
 import { asRecord } from '@/game/format.ts';
 
+// @lat: [[operator-dashboard#Web client#Components#Weather strip]]
 const MUTED = 'text-muted-foreground';
 const EST_TITLE =
   'Seeded forecast from the run stream - an estimate, not a settled reading.';

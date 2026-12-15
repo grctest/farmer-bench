@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseServeArgs } from '../src/serve-args.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#serve-args]]
 describe('serve argument parsing', () => {
   test('uses localhost defaults', () => {
     expect(parseServeArgs([])).toEqual({

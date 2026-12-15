@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Glossary]]
 export type GlossaryCategory =
   | 'crops'
   | 'animals'

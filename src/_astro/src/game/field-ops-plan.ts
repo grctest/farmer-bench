@@ -1,5 +1,6 @@
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Field operations plan]]
 /** Published stone-picker capacity from the equipment catalog (ac/h). */
 export const STONE_PICKER_ACRES_PER_HOUR = 3;
 

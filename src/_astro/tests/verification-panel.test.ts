@@ -9,6 +9,7 @@ import {
 } from '../src/game/verification-panel.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#verification-panel]]
 function record(
   id: string,
   fields: Record<string, string | number | boolean>,

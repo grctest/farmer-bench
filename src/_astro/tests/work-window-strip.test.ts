@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WorkWindowStrip } from '../src/components/game/work-window-strip.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#work-window-strip]]
 function render(element: ReturnType<typeof createElement>): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

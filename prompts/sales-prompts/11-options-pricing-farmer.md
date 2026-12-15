@@ -31,7 +31,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** option premium may be a flat catalog percentage with no underlying-price link, leaving marks and margin calls cosmetic. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** option premium now prices intrinsic plus time value from the engine close, but marks and short-option margin calls may still be cosmetic. Specifically verify:
 
 - `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit`, `#optionTimeValueCents` — is the premium intrinsic plus square-root time value or a flat catalog number (the named suspect seam)?
 - `src/farmbench/engine/options.ts#optionMarkValueCents`, `#optionMarginCallCents`, `#settleOptionPosition` — do marking, margin calls and settlement post real cash with live callers?

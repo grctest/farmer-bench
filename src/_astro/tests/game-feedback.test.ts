@@ -6,6 +6,7 @@ import {
   snapshotFromContext,
 } from '../src/game/feedback.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-feedback]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: { day: 3, phase: 'morning' },

@@ -14,6 +14,12 @@ import {
  * entry; a Contract screen with Programme, Seed, Production, Identity and
  * Settlement tabs; a malting-nitrogen card; a sprayer hygiene card; a delivery
  * calendar; journal lines and inbox notices.
+ *
+ * Analysis (Partially supported): the seed board is a real identity chain
+ * (SKU, purity, isolation, refuge, off-type, cleanout hours, licence, saved-seed
+ * hold) and the sprayer care card is thorough, but a specialty contract can
+ * only be settled, never signed, filed or read in the dashboard, and no screen
+ * shows the protein band the malting premium depends on.
  */
 const prompt = loadPrompt('scenario-prompts/25-identity-preserved-contract-grain-farmer.md');
 
@@ -31,7 +37,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no specialty programme card with its document checklist, seed SKUs and delivery dates before signing',
+      'gap: there is no specialty programme card - the programme id, premium, delivery window and shortfall rate appear only on the seed ticket after signing, so terms cannot be evaluated before committing',
     );
     await expect(office.getByText(/required documents/i)).toBeVisible();
   });
@@ -45,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records')).toBeVisible();
     test.fail(
       true,
-      'gap: no contract card carries its own delivery dates; specialty deliveries are absent from the shared deadline feed and from the card',
+      'gap: no contract card carries its own delivery dates - specialty deliveries are absent from the shared deadline feed and from every card',
     );
     await expect(office.getByText(/delivery date/i).first()).toBeVisible();
   });
@@ -56,10 +62,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crop desk')).toBeVisible();
+    // The seed board already tracks refuge against its requirement per lot.
+    await expect(office.getByText('Seed production')).toBeVisible();
+    await expect(
+      office.getByText(/No seed lots yet|Refuge /).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no seed-order control checks refuge, so a short order is never blocked with the exact acres needed',
+      'gap: no seed-order control checks refuge before ordering, so a short order is never blocked with the exact acres needed - the board only reports a shortfall after the fact',
     );
     await expect(office.getByText(/refuge acres/i)).toBeVisible();
   });
@@ -70,10 +80,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crop desk')).toBeVisible();
+    await expect(office.getByText('Seed production')).toBeVisible();
     test.fail(
       true,
-      'gap: the planting flow never binds a seed lot identity, and no attestation-vs-record distinction is shown',
+      'gap: seedLotId is an optional plant field and no contract selector ties planting to a programme - the UI never shows the seed lot identity being consumed instead of a typed attestation',
     );
     await expect(office.getByText(/seed lot identity/i)).toBeVisible();
   });
@@ -84,10 +94,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The Sprayer care card is thorough about hygiene state.
     await expect(office.getByText('Sprayer care')).toBeVisible();
     test.fail(
       true,
-      'gap: sprayer care shows hygiene state but no cleanout evidence is required before a spray or seed operation',
+      'gap: sprayer care reports hygiene state but no contract screen requires cleanout evidence before the next pass, and the cleanout hours are only a number on the seed board',
     );
     await expect(office.getByText(/cleanout evidence/i)).toBeVisible();
   });
@@ -96,14 +107,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
+    await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Program records')).toBeVisible();
+    await expect(office.getByText('Seed production')).toBeVisible();
     test.fail(
       true,
-      'gap: no identity gate row exists with an evidence source; a gate can therefore neither show "from record" nor refuse a typed pass',
+      'gap: the seed-board gates are framed around seed programmes - a malting contract\'s isolation, off-type and malting rows have no shared gate table with an evidence source, so a typed pass cannot be refused',
     );
-    await expect(office.getByText(/gate evidence/i)).toBeVisible();
+    await expect(office.getByText(/gate evidence|from record/i)).toBeVisible();
   });
 
   test('The settlement ticket separates premium, failed-lot discount and feed fallback.', async ({
@@ -117,7 +128,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no specialty settlement ticket, so premium, failed-lot discount and feed fallback are never separated',
+      'gap: there is no specialty settlement ticket - the specialty path is one label and the premium, failed-lot discount and feed fallback are never separate lines',
     );
     await expect(office.getByText(/failed-lot/i)).toBeVisible();
   });
@@ -145,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season view that reconciles the premium against every cost line of the identity chain',
+      'gap: there is no season view that reconciles the premium against every cost line of the identity chain - the season recap has no specialty block',
     );
     await expect(office.getByText(/season view/i)).toBeVisible();
   });
@@ -201,6 +212,8 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Crop desk')).toBeVisible();
+    // The Crops desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
       'gap: there is no Contract screen and no gate row to originate a dialog from, so Escape cannot return focus to one',

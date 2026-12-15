@@ -1,6 +1,6 @@
 # Prompt: The calf-piglet-product farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: catalog product coverage for young stock; beef-calf exists but no piglet product**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: catalog product coverage for young stock; beef-calf and piglet rows both exist and must settle to cash**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 
@@ -34,7 +34,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `speciesForLivestockProduct` may map only catalogued species, so a piglet sale silently no-ops or misroutes to the beef-calf row, while `gradeMultiplier` decorates a quote that settlement ignores. Specifically verify:
 
 - `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `#speciesForLivestockProduct` — is the species mapping exhaustive over live animals?
-- `src/farmbench/catalog/data/products/livestock.json` livestock rows — is there a `beef-calf` row and is there any piglet row? Record the missing coverage.
+- `src/farmbench/catalog/data/products/livestock.json` livestock rows — is there a `beef-calf` row and is there any piglet row? Record any missing coverage.
 - `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` — find its live callers; is it on the settlement path for animal products?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.

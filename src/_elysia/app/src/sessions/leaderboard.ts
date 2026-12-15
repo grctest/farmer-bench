@@ -13,6 +13,7 @@ import type {
   HumanLeaderboardView,
 } from '../protocol.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Records and leaderboard]]
 interface HumanIndexEntry {
   readonly runId: string;
   readonly participant?: string;

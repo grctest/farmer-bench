@@ -14,6 +14,7 @@ import {
 } from '../src/components/game/history-desk.tsx';
 import type { Resource } from '../src/hooks/use-resource.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#history-rollback]]
 const detail: SessionDetail = {
   session: {
     sessionId: 'session-1',

@@ -11,6 +11,7 @@ import {
   promptBudgetView,
 } from '../src/prompt-budget.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#prompt-budget]]
 /** A recorded day: deterministic no-op rounds so the loop advances phases. */
 function recordedDayScript() {
   return Array.from({ length: 24 }, () => () => ({

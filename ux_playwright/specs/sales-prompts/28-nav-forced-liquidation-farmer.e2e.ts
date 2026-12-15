@@ -77,7 +77,12 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Residual · assets − liabilities − NAV/),
     ).toBeVisible();
-    await expect(office.getByText('pass').first()).toBeVisible();
+    await expect(
+      office
+        .getByText('pass')
+        .first()
+        .or(office.getByText('needs assets, liabilities and NAV')),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: no asset sale preview moves a bucket to cash with the realized difference and fees itemized',

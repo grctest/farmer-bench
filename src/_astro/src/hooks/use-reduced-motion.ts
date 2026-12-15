@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { reduceMotionStore } from '@/state/ui-state';
 import { useStore } from './use-store';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
 /**
  * True when the player asked for less motion, either through the OS setting
  * or the dashboard's own preference. JS-driven animation must honour it the

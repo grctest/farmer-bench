@@ -49,5 +49,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`.
 - Relevant changed files: `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/finance-system.ts`.
 - Resolved since the matching audit: decay-to-lot write, catalog profile, harvest overlay and cool-clamp effect are resolved.
-- Remaining high-priority caveat: [Medium] consolidated observation has no produce row/projected grade and no paired lens exists.
+- Remaining high-priority caveat: [Medium] the storage slice has no projected produce grade and no paired lens exists.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/produce-holding-grade-decay-farmer/findings-and-fixes.md`.

@@ -1,5 +1,6 @@
 import type { Achievement } from './achievements';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Cosmetic rewards]]
 export interface CosmeticReward {
   readonly achievementId: string;
   /** What the player sees change; never a mechanical benefit. */

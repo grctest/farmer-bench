@@ -9,6 +9,7 @@ import { farmhandLine } from '@/game/voice';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Day recap dialog]]
 export type NightCloseState = 'done' | 'waiting' | 'blocked' | 'not published';
 
 export interface NightCloseRow {

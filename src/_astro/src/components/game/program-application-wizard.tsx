@@ -9,6 +9,7 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Program application wizard]]
 const ACTION = /program|certif|applic|enroll|verify|audit/i;
 const PREFILL = /program|application|certif|policy|contract/;
 

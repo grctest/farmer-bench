@@ -22,9 +22,9 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — can the agent see the forecast submission tools and any published intervals before planning a sale?
-2. **Forecast variables** — does `ForecastVariable` actually include a price variable, or only weather variables (the named suspect seam)?
+2. **Forecast variables** — does `ForecastVariable` include the `price` variable alongside the weather variables, and does a price forecast resolve against a real market close?
 3. **Submission** — does `createForecastSubmission` accept a price forecast with an interval and persist it with live callers?
-4. **Calibration** — does `forecastCalibrationReport` score price accuracy, or only weather-only outcomes?
+4. **Calibration** — does `forecastCalibrationReport` score price accuracy against the recorded nightly close as well as weather outcomes?
 5. **Price path link** — does `stepMarketPrices` produce the close that the forecast is supposed to predict?
 6. **Forecast-driven sale** — can the agent act on its forecast and realize a different sale price?
 7. **Caller-price rejection** — is a caller-supplied forecast price rejected in favour of the engine-derived close?
@@ -32,10 +32,10 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** forecast variables and skill scoring may be weather-only, so the documented price-forecast and forecast-driven-selling loop is absent. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** price forecasts are now a scored variable, but the score may never change an executed sale price. Specifically verify:
 
-- `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`, `#forecastCalibrationReport` — do forecast submissions and calibration score price, not just weather?
-- `src/farmbench/engine/info-state.ts#ForecastVariable` — does the union include a price variable, or is it weather-only (the named suspect seam)?
+- `src/farmbench/engine/marketing-plan.ts#createForecastSubmission`, `#forecastCalibrationReport` — do forecast submissions and calibration score price against the nightly close, not just weather?
+- `src/farmbench/engine/info-state.ts#ForecastVariable` — the union includes `price`; does `isPriceForecastVariable` gate a live scoring and sale path?
 - `src/farmbench/engine/markets.ts#stepMarketPrices` — does a real evening close exist for a price forecast to predict?
 - `src/farmbench/engine/info-network.ts` — are forecast variables actually surfaced to the agent through a live tool?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.

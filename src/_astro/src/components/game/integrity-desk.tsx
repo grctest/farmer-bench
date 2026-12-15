@@ -58,6 +58,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { LensLibrary } from './lens-library';
 
+// @lat: [[operator-dashboard#Web client#Components#Integrity desk]]
 type Scalar = string | number | boolean;
 type Entry = { readonly label: string; readonly value: Scalar };
 type Chain = readonly [label: string, kind: RegExp, links: readonly RegExp[]];

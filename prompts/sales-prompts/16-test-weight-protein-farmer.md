@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/harvest.ts#harvestGrade` — does it actually consume test weight and protein to set the lot grade?
 - `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` — find its live callers; does the premium reach a sale?
-- `src/farmbench/engine/crop-completion.ts#barleyProteinPctFromNitrogen` — is the result stored on the lot that gets sold?
+- `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` (folded into harvest by `src/farmbench/engine/crop-completion-harvest.ts`) — is the result stored on the lot that gets sold?
 - `src/farmbench/engine/yield.ts#yieldPotential` — is it calibrated with quality, not yield alone, on the sale path?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.

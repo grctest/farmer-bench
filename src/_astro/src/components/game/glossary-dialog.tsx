@@ -10,6 +10,7 @@ import {
 } from '@/game/glossary';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
+// @lat: [[operator-dashboard#Web client#Components#Farm handbook dialog]]
 export function GlossaryDialog({
   open,
   initialQuery = '',

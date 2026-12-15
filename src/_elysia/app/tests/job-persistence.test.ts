@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { loadJobHistory, saveJobHistory } from '../src/jobs/persistence.ts';
 import { JobRegistry } from '../src/jobs/registry.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#job-persistence]]
 describe('job history persistence', () => {
   test('round-trips bounded history and marks interrupted jobs failed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-job-history-'));

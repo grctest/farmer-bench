@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -98,4 +98,4 @@ Resolved (verified in current source; do not re-report as open):
 - C-01 is resolved: get_machinery_status publishes row.weeks and nextAvailableWeek.
 - H-01 and C-05 are resolved: the externalLaborAllowed gate and Night cash-affordability deferral/forfeiture are live.
 - C-03 is resolved: the hire hint uses per-candidate capacity context.
-Remaining caveat: dist-fuel (full one-way distance per load; two trucks double-charge) remains Medium; no runtime probe was performed.
+Remaining caveat: the distance/fuel double-charge is resolved (`distanceChargeCount: 1`, `fuelCents: 0`); Medium items remain (missing immediate crew-day drawdown persistence, next-week hint above the physical pool cap at trusted standing), plus low-severity observation and `contractorSpec` drift; no runtime probe was performed.

@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Release evidence]]
 /**
  * What the release panel can and cannot show for each V-gate.
  *

@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -10,8 +16,21 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * tank gauge; a machine tank list; a price board with the tier ladder; a
  * refuel dialog; a delivery queue; a shock banner; a burn ledger; a season
  * fuel report; suggestion cards and journal/inbox lines.
+ *
+ * Analysis (Partially supported): the Equipment desk already draws an honest
+ * yard gauge, tier ladder, delivery estimate and machine reserve list from
+ * published engine values, but there is no Fuel desk, delivery queue, burn
+ * ledger or season fuel report, the yard-delivery path is unreachable from the
+ * form (machine is required), and the tier ladder never shows the resulting
+ * unit price per break.
  */
 const prompt = loadPrompt('scenario-prompts/82-fuel-logistics-farmer.md');
+
+/** The farm office with the Equipment desk open. */
+async function equipmentDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Equipment');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,8 +41,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     // The yard shows a quoted price and a delivery fee...
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     await expect(office.getByText(/\/L quoted/).first()).toBeVisible();
@@ -39,15 +57,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // Capacity and the reserve floor are stated...
+    const office = await equipmentDesk(page);
+    // Capacity and the reserve rule are stated...
     await expect(office.getByText(/Yard tank \d+ \/ \d+ L/).first()).toBeVisible();
     await expect(office.getByText(/unreachable floor/).first()).toBeVisible();
     // ...but incoming litres are never shown.
     test.fail(
       true,
-      'gap: the gauge shows on-hand litres and capacity but not incoming litres; the reserve is explained in prose rather than labelled per machine',
+      'gap: the gauge shows on-hand litres and capacity but not incoming litres, and the reserve is a prose sentence rather than a labelled per-machine reserve line',
     );
     await expect(office.getByText(/incoming/i).first()).toBeVisible();
   });
@@ -56,8 +73,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     // The ladder and the delivery fee are published...
     await expect(office.getByText('Delivery ladder').first()).toBeVisible();
     await expect(office.getByText(/Delivery adds \d+¢\/L/).first()).toBeVisible();
@@ -73,12 +89,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the machine list only lists machines that have a tank; a machine without one is silently absent instead of labelled "no fuel tank"',
+      'gap: the machine list only lists machines that have a tank; a machine without one is silently absent, and refuel refuses it with POWER_UNIT_REQUIRED',
     );
     await expect(office.getByText(/no fuel tank/i).first()).toBeVisible();
   });
@@ -87,12 +102,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery queue or order action, so a delivery cannot post once, match the tank, or show a partial load',
+      'gap: there is no delivery queue - scheduled, in-transit and delivered loads with ETA, prepaid amount and state are rendered nowhere, so a delivery cannot post once or match the tank',
     );
     await expect(
       office.getByRole('region', { name: /delivery queue/i }),
@@ -103,12 +117,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/unreachable floor/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no work order shows a dry-tank pause, and there is no resume path back to the same order',
+      'gap: no work order shows a dry-tank pause, and there is no resume path back to the same order - a paused order only appears when the engine state already has one',
     );
     await expect(
       office.getByRole('button', { name: /resume/i }),
@@ -119,12 +132,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no shock banner, so a future price or shock end date has no surface on which to be honestly unavailable',
+      'gap: there is no shock banner with a window, multiplier or inventory cover, and the shock/macro split behind a diesel move is not published',
     );
     await expect(
       office.getByRole('region', { name: /shock/i }),
@@ -135,8 +147,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     // Litres carry their unit on the yard line...
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     // ...but machine rows lead with a raw machine id, and there is no refuel dialog.
@@ -144,21 +155,18 @@ test.describe(prompt.title, () => {
       true,
       'gap: machine tank rows print raw machine ids in mono and there is no refuel dialog to check for labelled machine choices',
     );
-    await expect(
-      office.getByRole('dialog', { name: /refuel/i }),
-    ).toBeVisible();
+    await expect(office.getByRole('dialog', { name: /refuel/i })).toBeVisible();
   });
 
   test('Litres are bounded by usable headroom with a default, grade defaults to the season, and the slider stops at the safe maximum with the reason stated.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refuel dialog, so litres have no bounds, default, grade or safe-maximum reason',
+      'gap: there is no refuel dialog - the refuel action requires machineId, so neither litres bounds, a default, a grade default nor a safe-maximum reason exists',
     );
     await expect(
       office.getByRole('spinbutton', { name: /litres/i }),
@@ -169,12 +177,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Delivery ladder/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refuel dialog, so current tank, incoming litres and cash are never shown beside a new order, and no cash-after deal is previewed',
+      'gap: there is no refuel dialog - the delivery review is one estimated total with no itemized litres x unit price + fee, no cash-after line and no incoming litres',
     );
     await expect(office.getByText(/cash after/i).first()).toBeVisible();
   });
@@ -183,12 +190,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no order can be placed, so there is no receipt with ordered versus delivered litres, no "Do another" and no cash reconciliation',
+      'gap: no order can be placed from the desk, so there is no receipt with ordered versus delivered litres, no "Do another" and no cash reconciliation',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -197,12 +203,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: every tank renders as a bare number, so an unmeasured tank would read as 0 L with no separate wording',
+      'gap: every tank renders as a bare number, so an unmeasured tank reads as 0 L with no separate wording',
     );
     await expect(office.getByText(/not measured/i).first()).toBeVisible();
   });
@@ -211,32 +216,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
       'gap: there is no refuel dialog to render at 360 px or axe-scan; only the Fuel card exists inside the office dialog',
     );
-    await expect(
-      office.getByRole('dialog', { name: /refuel/i }),
-    ).toBeVisible();
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
+    await expect(office.getByRole('dialog', { name: /refuel/i })).toBeVisible();
   });
 
   test('A test names the behaviour: an order larger than the tank headroom is clamped with the reason, and a rationed delivery posts cash for delivered litres only.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Equipment');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await equipmentDesk(page);
     // The delivery review already states the maximum and the tank after it...
-    await expect(office.getByText(/Max .* L · tank after/).first()).toBeVisible();
+    await expect(
+      office
+        .getByText(/Max .* L · tank after|Not published - no yard tank capacity/)
+        .first(),
+    ).toBeVisible();
     // ...but no order form enforces it and no rationed delivery reconciles cash.
     test.fail(
       true,
-      'gap: the maximum is a read-only line; there is no order form that clamps the litres with a reason, and no rationed delivery receipt reconciling cash to delivered litres',
+      'gap: the maximum is a read-only line - there is no order form that clamps the litres with a reason, and no rationed delivery receipt reconciling cash to delivered litres',
     );
     await expect(office.getByText(/rationed/i).first()).toBeVisible();
   });

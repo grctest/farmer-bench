@@ -20,6 +20,7 @@ import {
 } from '../src/game/integrity-plan.ts';
 import type { JournalEntry } from '../src/game/language.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#integrity-plan]]
 function record(
   kind: string,
   id: string,

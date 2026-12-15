@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Feedback juice]]
 export type JuiceMode = 'guided' | 'manual' | 'ai';
 export type JuiceLevel = 0 | 1 | 2 | 3;
 

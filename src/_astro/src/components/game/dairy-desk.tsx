@@ -16,6 +16,7 @@ import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
 import { SaleGateBanner } from './sale-gate-banner';
 
+// @lat: [[operator-dashboard#Web client#Components#Dairy desk]]
 const DAIRY_ACTION = /dairy|milk|cooler|tank|mastitis/i;
 const MUTED = 'text-muted-foreground';
 const EMPTY =

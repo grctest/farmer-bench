@@ -4,11 +4,11 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract.
+- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract (absent from this checkout).
 - `lat.md/information-programs.md#Sensors and subscriptions` — sensor catalog, noise bands and subscriptions.
 - `lat.md/catalog-domains.md#Water, sensors, and contracts` — sensor catalog authority and provenance.
 - `lat.md/events-markets.md#Market report rhythm` — report cadence and price advice.
@@ -68,6 +68,6 @@ New/renamed symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseM
 Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/info-economy.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/observe-alerts.ts`.
 Resolved in current source (do not re-report as open):
 - RESOLVED-S1/S2/S3 hold: `marketSensorMultiplier` is source-bound for farm-wide terminals and a fresh signal is capped at `ADVICE_SALE_PRICE_CAP_BPS`.
-- MD-03 drift is corrected: `sellAutomationAsset` is exposed at `tools/registry/operations.ts:932`.
+- MD-03 drift is corrected: `sellAutomationAsset` is exposed at `tools/registry/operations.ts:755`.
 - Purchase price derives from catalog cost and hidden price is never published.
-Remaining caveat: `duplicateActiveSensor` is exported but has no live caller in `buy_sensor`, so duplicate-install findings (MD-01/YM-02) still need re-verification; no runtime probe was performed.
+Remaining caveats: MT-01 (a field-bound farm-wide terminal is silently dead and blocks replacement), MT-02 (lifetime `MAX_SENSORS` cap over unpruned expired records), MT-03 (`quantity > 1` bypasses the duplicate guard) and MT-04 (bundled catalog omits the terminal and disagrees on prices) were still open in the matching audit; no runtime probe was performed.

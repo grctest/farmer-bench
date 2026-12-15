@@ -12,6 +12,7 @@ import {
   defaultChoice,
 } from '../src/game/action-catalog.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-catalog-matrix]]
 interface ReferenceSchema {
   readonly name: string;
   readonly domain: string;

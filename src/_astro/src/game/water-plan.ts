@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Water plan]]
 const LITRES_PER_ACRE_MM = 4_046.8564224;
 const LITRES_PER_ML = 1_000_000;
 

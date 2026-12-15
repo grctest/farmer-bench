@@ -6,6 +6,7 @@ import type { TurnContext } from '../src/api/types.ts';
 import { SprayerHygieneCard } from '../src/components/game/sprayer-hygiene-card.tsx';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#sprayer-hygiene-card]]
 function context(desks: Record<string, unknown> = {}): TurnContext {
   return {
     session: { day: 10, yearIndex: 0, horizonDays: 365, phase: 'morning' },

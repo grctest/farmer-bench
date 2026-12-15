@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { childEnvironment } from '../src/jobs/environment.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#jobs]]
 describe('child process environment', () => {
   test('keeps only allowlisted variables', () => {
     const env = childEnvironment('/data', {

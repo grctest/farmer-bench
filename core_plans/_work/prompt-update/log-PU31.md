@@ -1,0 +1,12 @@
+- prompts/plan-prompt/finance-01-operating-line.md | changed | Fixed absent lat.md map docs; TL-06 refinance duplicate-id guard now present, moved out of remaining caveats; OL-05 stays
+- prompts/plan-prompt/finance-02-term-loan.md | changed | Fixed absent lat.md map docs; TL-06 refinance guard resolved (ALREADY_REFINANCED); TL-05 evidence caveat stays
+- prompts/plan-prompt/finance-03-crop-insurance-policy.md | changed | Fixed absent lat.md map docs; RMA deadlines corrected 15/137/200 -> 74/196/227; CI-01/CI-02 resolved; CI-03/CI-04 remain
+- prompts/plan-prompt/finance-04-option-position.md | changed | Fixed absent lat.md map docs; OP-01 resolved (caller expiry rejected, floor/volatility/exercise echoed); OP-03 remains
+- prompts/plan-prompt/finance-05-futures-position.md | changed | Fixed absent lat.md map docs; futures constants, margin-cure symbols, settlement math and namedDeadlines verified current
+- prompts/plan-prompt/finance-06-forward-marketing-contract.md | changed | Fixed absent lat.md map docs; forward statuses, 0.8 fallback factor, settlement symbols and namedDeadlines verified current
+- prompts/plan-prompt/finance-07-collateral-lien.md | changed | Fixed absent lat.md map docs; sale-outlet count corrected 16 -> 17; LIEN-02/LIEN-04 caveats remain
+- prompts/plan-prompt/finance-08-flower-enterprise-budget.md | changed | Fixed absent lat.md map docs and absent lat.md/plan-prompts.md; stale "no flower enterprise/bunch revenue" premise replaced (flower contract, enterprise budget, demand cap and observation exist); FBE-03/FBE-06 resolved
+- prompts/plan-prompt/finance-09-warehouse-receipt.md | changed | Fixed absent lat.md map docs; receipt prefix/key/record and receipted-yard eligibility symbols verified; WR-03/WR-04 remain
+- prompts/plan-prompt/finance-10-emergency-microloan.md | changed | Fixed absent lat.md map docs; EM-04 same-day id reuse resolved via persisted sequence and repaid-id check; annualInterestBps=0 caveat stays
+- prompts/plan-prompt/finance-11-government-direct-credit.md | changed | Fixed absent lat.md map docs; GOV-01 duplicate disbursement now guarded by hasPendingCreditDisbursement; GOV-02..GOV-05 remain
+- prompts/plan-prompt/finance-13-coop-capital-call-and-default.md | changed | Fixed absent lat.md map docs; COOP-01/COOP-02/COOP-03/COOP-05 resolved (scheduled-call guard, per-year guard, deferral path, cross-year roll); COOP-04 remains

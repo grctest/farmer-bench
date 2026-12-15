@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -56,7 +56,7 @@ Walk every one of these export-meter-specific stages and decide whether the desc
 
 8. **Failure modes and recovery.** Enumerate no meter, a caller-supplied kWh, a duplicate settlement, a caller-supplied price, a grid outage, a lien-blocked payout and a missing enabling tool. Verify each rejection is specific, non-destructive and recoverable without minting cash.
 
-9. **Profit, invariants and repeatability.** Reconcile a fixed-seed 365-day export season from metered kWh × 0.5 × 8¢/kWh against the posted cash, repeat a second year to prove the meter and settlement history persist, and confirm that the optional `extendedSystems.power.availabilityFactor` NAV bucket is documented as neutral with no producer rather than silently credited. Report technical support and economics separately.
+9. **Profit, invariants and repeatability.** Reconcile a fixed-seed 365-day export season from metered kWh × 0.5 × 8¢/kWh against the posted cash, repeat a second year to prove the meter and settlement history persist, and confirm that the optional `extendedSystems.power.availabilityFactor` NAV bucket is priced only in its opt-in bucket rather than silently credited. Report technical support and economics separately.
 
 ## 4. Verify reality against intent in the codebase
 
@@ -88,4 +88,4 @@ Resolved (verified in current source; do not re-report as open):
 - F-PE-02 is resolved: get_power_status publishes exportQuote, gridExportShare, settlementDueDay, lastExportDay and enablingTool settle_power_export.
 - Double-credit, outage (GRID_DOWN) and lien-release gates are resolved in power-system.ts and diversification.ts.
 - Caller-supplied kWh/price is resolved: those args are echoed in ignoredArgs and powerExportQuoteCents reads the state meter.
-Remaining caveat: The field-conversion claim is withdrawn: ENERGY_TECHNOLOGIES is only [solar, wind] and no purchasable meter asset exists; no runtime probe was performed.
+Remaining caveat: the field-conversion claim is withdrawn - ENERGY_TECHNOLOGIES is only [solar, wind] and no purchasable meter asset exists - but the audit's Medium items remain source-visible: the export receivable is not priced into NAV and there is no settlement prompt or deadline. No runtime probe was performed.

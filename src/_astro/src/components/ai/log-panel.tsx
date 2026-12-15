@@ -1,6 +1,7 @@
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogLine } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Components#Log Panel]]
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'raw';
 
 export interface ParsedLogLine {

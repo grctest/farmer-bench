@@ -15,6 +15,7 @@ import {
   type ValiditySummary,
 } from '../src/components/play/evidence-card.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#evidence-card]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

@@ -14,6 +14,14 @@ import {
  * Where it appears (Guided Farm): the Processing desk with a "Today's run"
  * card, line cards, the cooler strip, the batch builder, the market stall and
  * the promise checklist; journal and inbox carry each batch and sale.
+ *
+ * Analysis (Partially supported): the processing spine is one of the strongest
+ * surfaces in the dashboard (line cards with capacity and aging clocks, a
+ * capacity planner, a guided batch wizard, the packhouse grade ladder and
+ * shelf clocks, a lot inspector and a read-only sale panel), but the cooler
+ * strip, promise checklist, comparable outlet cards and a processing-aware
+ * year-end recap are missing, and the batch preview defers labour and energy to
+ * "posted by the engine".
  */
 const prompt = loadPrompt('scenario-prompts/10-value-added-direct-marketing-farmer.md');
 
@@ -28,10 +36,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Processing lines', { exact: true })).toBeVisible();
+    await expect(office.getByText('Line capacity planner', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the batch builder has no preview naming the raw lot, kg consumed, expected finished kg, labor, energy, capacity and shelf-life date',
+      'gap: batchPreview computes kg and shelf life but prints "Cost: posted by the engine (labour + energy)" - labour and energy are never priced in the preview',
     );
     await expect(office.getByText(/expected finished/i)).toBeVisible();
     await expect(office.getByText(/shelf life/i)).toBeVisible();
@@ -43,10 +52,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Packhouse', { exact: true }).first()).toBeVisible();
+    await expect(office.getByText(/No graded lots in the cooler/)).toBeVisible();
     test.fail(
       true,
-      'gap: the cooler strip shows no per-lot days remaining, spoilage reason or disposal action',
+      'gap: there is no single cooler strip sorted by shelf life and no Move-to-cooler verb - finished lots are split between the packhouse list and storage structures',
     );
     await expect(office.getByText(/days remaining|days left/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /dispose/i })).toBeVisible();
@@ -58,10 +68,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: outlet cards show no spoilage or withdrawal state before the ticket, so a blocked lot can still look sellable',
+      'gap: outlet cards show no spoilage or withdrawal state before the ticket - the wizard offers channel buttons only after lot selection',
     );
     await expect(office.getByText(/spoiled|withdrawal/i).first()).toBeVisible();
   });
@@ -72,10 +82,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Buyers & elevator' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no side-by-side outlet comparison for one finished lot with engine prices and itemized fees',
+      'gap: the buyer board shows per-buyer net estimates but the same finished lot is never shown side by side across direct, CSA, hub, specialty and spot with fees and capacity',
     );
     await expect(office.getByText(/direct/i).first()).toBeVisible();
     await expect(office.getByText(/specialty/i).first()).toBeVisible();
@@ -87,10 +97,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Processing lines', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no promise checklist with a due date and protected delivery window per specialty document',
+      'gap: no promise checklist exists - identity preservation, cleanout, samples and delivery documents have no dated row and no link to the contract that needs them',
     );
     await expect(office.getByText(/delivery window/i)).toBeVisible();
   });
@@ -101,10 +111,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Processing lines', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no rejected-batch state is rendered that keeps the entered kg and lot while consuming nothing',
+      'gap: dialog validation keeps entered values, but no batch-specific duplicate-id or consumption receipt proves that a rejected batch consumed nothing',
     );
     await expect(office.getByText(/kept in the form|nothing was consumed/i)).toBeVisible();
   });
@@ -115,10 +125,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Packhouse', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no finished-lot tile whose provenance (source lots, line, batch id) can be inspected',
+      'gap: provenance lives in the line card oldest-batch inspector, not the lot tile - FinishedGoodView carries no batch or line id, so a second batch cannot be inspected',
     );
     await expect(office.getByText(/provenance/i)).toBeVisible();
   });
@@ -129,13 +139,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
       'gap: raw lots, lines, outlets and documents are not pickers labelled by product, grade and channel',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/grade/i).first()).toBeVisible();
   });
 
@@ -145,10 +154,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Packhouse', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the batch builder does not bound or unit-label kg, yield, hours, kWh or $, and has no "not published" state',
+      'gap: the batch builder does not bound or unit-label kg, yield, hours, kWh or $, and has no "not published" state for a missing engine value',
     );
     await expect(office.getByText(/not published/i)).toBeVisible();
   });
@@ -159,10 +168,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Line capacity planner', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the batch builder preview is missing lot, kg, yield, cost, capacity and shelf life, and batches end in the generic turn receipt',
+      'gap: the wizard preview omits labour and energy cost and the capacity after the run, and batches end in the generic turn receipt',
     );
     await expect(office.getByText(/capacity remaining|capacity after/i)).toBeVisible();
   });
@@ -189,10 +198,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Packhouse', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: neither the over-lot batch refusal nor the spoiled-lot block is rendered on the desk',
+      'gap: neither the over-lot batch refusal nor the spoiled-lot block is rendered with the reason and a recovery action',
     );
     await expect(office.getByText(/more raw kg than the lot holds/i)).toBeVisible();
     await expect(office.getByText(/past its shelf life/i)).toBeVisible();

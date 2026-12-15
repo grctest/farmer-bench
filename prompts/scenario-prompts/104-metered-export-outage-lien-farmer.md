@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -65,7 +65,7 @@ Write results to `prompt_results/agent-readiness-v6/metered-export-outage-lien-f
 
 New/relevant symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`.
 Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
-Resolved since audit: No prior folder/findings existed; cross-lens fixes re-verified as present: one authoritative `lienSaleGuard` on both export tool names, shared `power-system.ts` Night carry, and a one-time metered settlement guard.
+Resolved since audit: No prior folder/findings existed; cross-lens fixes re-verified as present: one authoritative `lienSaleGuard` on both export tool names, shared `power-system.ts` Night carry, and a one-time metered settlement guard; M104-01/M104-03 resolved (`reportGridOutage` normalizes `cause`; pledge/release notices use `nextCreditSequence`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Low) M104-01..03 - caller `cause` persisted verbatim, `generatorUsable` false without a live `generator_auto_transfer` asset, and pledge/lien notice ids keyed by array length.
+Still open: (Low) MEX-01 - `generatorUsable` accepts a generator with no `generator_auto_transfer` asset; MEX-02 - the export meter accrues while the grid is down; MEX-03 - the `power_export` lien branch is unreachable.

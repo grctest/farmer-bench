@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/compliance-trade.md` and `lat.md/information-programs.md` — acreage filings, program eligibility, spot checks, and payment dates.
 - `lat.md/crops.md`, `lat.md/crop-operations.md`, and `lat.md/scheduler.md` — leased-field production, work orders, water, and harvest.
 - `lat.md/state-model.md`, `lat.md/state-seams.md`, and `lat.md/invariants.md` — parcel tenure, lease records, field materialization, and obligations.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — current lease/land-auction ownership and remediation leads.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md` (absent from this checkout), `lat.md/remediation-state.md` (absent from this checkout), and `lat.md/code-quality-improvements.md` (absent from this checkout) — current lease/land-auction ownership and remediation leads.
 - `lat.md/season-workflows.md` — horizon and outcome comparability.
 
 Understand the difference between owned land value and leased possession, including which rent structures settle automatically and which require a public scheduling tool.
@@ -80,5 +80,5 @@ Write results to `prompt_results/agent-readiness-v6/pure-tenant-farmer/`, never 
 
 New/relevant symbols: `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`.
 Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/tools/registry/leases.ts`.
-Resolved since audit: none - all three tenant findings were re-verified as still present in this re-run; do not treat any as closed.
-Still open (Medium): F20-01 - `settle_crop_share` schedules kind `crop_share_settlement`, which `PAYABLE_SCHEDULED_KINDS` omits from the payable wall.
+Resolved since audit: F20-01 is resolved: `PAYABLE_SCHEDULED_KINDS` now includes `CROP_SHARE_KIND` (`crop_share_settlement`), so scheduled crop-share settlements appear on the payable wall.
+Still open: none reproduced by the matching audit; re-check the seven-stage loop against current source rather than assuming a defect.

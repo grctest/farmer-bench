@@ -11,6 +11,7 @@ import {
   restoreArgs,
 } from '../src/components/game/memory-notebook.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#memory-notebook]]
 const baseMemory: MemoryDeskView = {
   sections: [
     {

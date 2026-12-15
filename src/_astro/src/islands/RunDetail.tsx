@@ -34,6 +34,7 @@ import { useStore } from '@/hooks/use-store';
 import { money, shortTime, titleCase } from '@/lib/format';
 import type { RunTab } from '@/lib/route-query';
 
+// @lat: [[operator-dashboard#Web client#Islands and pages#Run detail screen]]
 const TABS: readonly RunTab[] = [
   'summary',
   'replay',

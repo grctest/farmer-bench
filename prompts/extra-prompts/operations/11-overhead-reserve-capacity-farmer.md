@@ -31,7 +31,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `get_action_capacity` reports crew/truck slots that ignore the per-phase overhead reserve and `schedulableCrewSlots`, so reported capacity disagrees with what the scheduler can actually bind. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `get_action_capacity` reports reserve-adjusted crew hours and slots, but it never nets bound operators or bound trucks, so reported capacity disagrees with what dispatch can actually bind. Specifically verify:
 
 - `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState` — find its live caller chain; is the reserve deducted from each phase's usable hours?
 - `src/farmbench/engine/scheduler/capacity.ts#availableCrewHours` — do reported crew hours match what the scheduler can bind?

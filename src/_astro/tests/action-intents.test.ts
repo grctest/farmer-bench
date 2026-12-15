@@ -10,6 +10,7 @@ import {
 } from '../src/game/action-intents.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-intents]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'act',

@@ -9,6 +9,7 @@ import {
   FieldStandCard,
 } from '../src/components/game/field-stand-card.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#field-stand-card]]
 function contextWith(fields: readonly unknown[]): TurnContext {
   return { fields } as unknown as TurnContext;
 }

@@ -196,7 +196,7 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await marketDesk(page);
-    await expect(office.getByText(/not a promise/i)).toBeVisible();
+    await expect(office.getByText(/not a promise/i).first()).toBeVisible();
     test.fail(
       true,
       'gap: there is no projector with estimate-labelled price drift and quality loss, and no sale receipt with a regraded value',

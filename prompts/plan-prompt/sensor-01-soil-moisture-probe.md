@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract.
+- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract (absent from this checkout).
 - `lat.md/information-programs.md#Sensors and subscriptions` — sensor catalog, noise bands and subscriptions.
 - `lat.md/catalog-domains.md#Water, sensors, and contracts` — sensor catalog authority and provenance.
 - `lat.md/precision-agronomy.md#Variable rate` — how a sensor reading reaches a zone action.
-- `lat.md/remediation-state.md#Economy, information and capacity` — information economics that must not be advisory-only.
+- `lat.md/remediation-state.md#Economy, information and capacity` — information economics that must not be advisory-only (absent from this checkout).
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.
 
@@ -69,7 +69,7 @@ Write results to `prompt_results/entity-readiness/sensor/soil-moisture-probe/` u
 New/renamed symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`.
 Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/info-economy.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/observe-alerts.ts`.
 Resolved in current source (do not re-report as open):
-- SM-01 is resolved: `publishedSensorNoiseMultiplier` is consumed at `sensor-irrigation.ts:58`, so the published 0.62 band reaches advice.
+- SM-01 is resolved: `publishedSensorNoiseMultiplier` is consumed at `sensor-irrigation.ts:214`, so the published 0.62 band reaches advice.
 - Catalog identity/price are authoritative and `sensorResidualCents('soil_probe')` is counted once in `computeNav`.
 - Field existence is validated in `buy_sensor` before cash moves.
-Remaining caveat: `duplicateActiveSensor` is exported but has no live caller in `buy_sensor`, so duplicate-install findings (MD-01/YM-02) still need re-verification; no runtime probe was performed.
+Remaining caveats: SMP-01/SMP-02 (expired probes and sensor drift never reach the irrigation band) and SMP-03 (`buy_sensor` checks `duplicateActiveSensor` once per call, so `quantity` up to 10 can still stack identical probes) were still open in the matching audit; no runtime probe was performed.

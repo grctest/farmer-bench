@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Deadline pin]]
 /** One deadline reduced to what the HUD can pin without guessing. */
 export interface DeadlinePin {
   readonly kind: string;

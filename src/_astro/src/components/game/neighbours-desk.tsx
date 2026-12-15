@@ -23,6 +23,7 @@ import { BuyerCard, receivablesByBuyer } from './buyer-card';
 import { CounterpartyPanel } from './counterparty-panel';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Neighbours desk]]
 type RowProps = {
   record: EntityRecordView;
   active: boolean;

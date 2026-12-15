@@ -1,5 +1,6 @@
 import type { GameInputKind, GameOption } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Action field metadata]]
 /**
  * Curated form metadata for the guided action dialogs.
  *

@@ -1,0 +1,12 @@
+- prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md | changed | Fixed absent lat.md docs; caveats refreshed to PK-10/PK-1/PK-8/PK-9/PK-7 (dropped stale "no max rate").
+- prompts/plan-prompt/input-03-lime.md | changed | Fixed absent lat.md docs; corrected "only catalog soil amendment" and lime pH mechanics; repaired malformed notes block (L-8/L-2/L-1/L-3/L-6).
+- prompts/plan-prompt/input-04-compost.md | changed | Fixed absent lat.md docs; compost is now a catalog row too; notes cite exported amendmentDurationDays/isActiveAmendment; caveats C-1/C-2/C-3/C-5/C-7.
+- prompts/plan-prompt/input-05-biochar.md | changed | Fixed absent lat.md docs; notes now cite exported amendmentDurationDays/isActiveAmendment; caveats B-1/B-2/B-3/B-4/B-8.
+- prompts/plan-prompt/input-06-biologicals.md | changed | Fixed absent lat.md docs; dropped "stacking is bounded" (BIO-2 prepaid path bypasses the record cap); caveats BIO-1..BIO-4/BIO-9.
+- prompts/plan-prompt/input-07-seed-and-varieties.md | changed | Fixed absent lat.md docs; counts updated to 17 seed-* + 2 plug-* SKUs / 13 varieties; realism seed_skus path moved; notes block repaired.
+- prompts/plan-prompt/input-08-crop-protection.md | changed | Fixed absent lat.md docs; nonexistent applySpray replaced with applySprayWorkOrder; notes block repaired (PRO-1/PRO-2/PRO-3/PRO-5/PRO-6).
+- prompts/plan-prompt/input-10-tmr-ration.md | changed | Fixed absent lat.md docs; notes block repaired; "stamp-based" switch claim corrected to the TMR-01 evasion caveat.
+- prompts/plan-prompt/input-11-mineral-mix-species-safety.md | changed | Fixed absent lat.md docs; notes block repaired (MIN-01/MIN-02/MIN-03).
+- prompts/plan-prompt/input-12-diesel.md | changed | Fixed absent lat.md docs; notes block repaired; caveats D-01/D-02/D-03/D-04/D-06.
+- prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md | changed | Fixed absent lat.md docs; stale "no flower SKUs/population rows" premise replaced with the plug-path gap; notes block repaired (FLW-01..FLW-05).
+- prompts/plan-prompt/land-01-home-place-40.md | changed | Fixed absent lat.md docs; realism zone paths moved under src/farmbench/engine/realism/; "no live caller" helper claim corrected (HP-03); caveats HP-01/HP-02/HP-04/HP-05.

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
 import { NurseryCard } from '../src/components/game/nursery-card.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#nursery-card]]
 function contextWith(overrides: Partial<TurnContext>): TurnContext {
   return {
     weather: {

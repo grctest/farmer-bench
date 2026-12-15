@@ -18,4 +18,6 @@ Enforced test specs grouped by suite; every leaf section requires a matching `@l
 - [[unit-season]] — orchestration, planning, manifests, and reports.
 - [[unit-tools]] — registry, handlers, schemas, and work orders.
 - [[unit-validity]] — gates, calibration, evidence, and errata.
+- [[unit-dashboard-server]] — Elysia operator-API tests.
+- [[unit-dashboard-web]] — Astro web-client tests.
 - [[unit]] — top-level architecture and cross-cutting tests.

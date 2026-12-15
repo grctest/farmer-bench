@@ -11,6 +11,7 @@ import {
 } from '../src/components/game/field-desk.tsx';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#field-companion]]
 function context(fields: readonly unknown[]): TurnContext {
   return {
     session: { day: 80, yearIndex: 0 },

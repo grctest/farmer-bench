@@ -1,6 +1,7 @@
 import { money } from '@/lib/format';
 import type { BuyerStandingView, SaleableLotView } from './desk-views';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Lot quality readout]]
 export type QualityTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface QualityLine {

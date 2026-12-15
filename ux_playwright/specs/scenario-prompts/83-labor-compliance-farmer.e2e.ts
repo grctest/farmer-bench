@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -10,8 +16,20 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * payroll card, PPE store and penalty ledger; the crew row's hazard and
  * coverage chips; suggestion cards ("Minimum-wage report due in 3 days");
  * journal and inbox results.
+ *
+ * Analysis (Partially supported): the People desk has an Employer obligations
+ * card and a payroll board with the deadline, wages due, withholding and
+ * overdue days, but there are no per-form filing cards, no PPE store, no
+ * sourced penalty ledger and no injury notice; the filing tool itself is not
+ * in the dashboard action catalog.
  */
 const prompt = loadPrompt('scenario-prompts/83-labor-compliance-farmer.md');
+
+/** The farm office with the People desk open. */
+async function peopleDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'People');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,12 +40,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Payroll board').first()).toBeVisible();
+    const office = await peopleDesk(page);
+    // The obligations card exists, with unfiled markers and a penalty total.
+    await expect(office.getByText('Employer obligations').first()).toBeVisible();
+    await expect(office.getByText('Unfiled markers').first()).toBeVisible();
+    await expect(office.getByText(/Penalties \$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no obligations list with one card per annual filing, so no filing shows its year, due date or late penalty',
+      'gap: there is no per-form filing card - filings are an aggregate "unfiled markers" line, so no form shows its year, due date or late penalty',
     );
     await expect(
       office.getByRole('region', { name: /obligations/i }),
@@ -38,12 +58,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Payroll board').first()).toBeVisible();
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Employer obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no filing can be made late, so no capped penalty posts and no follow-up charge can be shown to happen once',
+      'gap: file_labour_compliance has no catalog entry, so no filing can be made late - no capped penalty posts and no follow-up charge can be shown to happen once',
     );
     await expect(office.getByText(/capped/i).first()).toBeVisible();
   });
@@ -52,12 +71,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no PPE store with respirators, gloves, goggles or hearing protection, and no hazard factor to change.',
+      'gap: there is no PPE store with respirators, gloves, goggles or hearing protection, and ppeHazardFactor never reaches the crew chips - buy_ppe is only a generic form',
     );
     await expect(office.getByText(/PPE/).first()).toBeVisible();
   });
@@ -66,26 +84,26 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Payroll board shows a due badge and per-worker accrued/withheld columns, but no seven-day deadline rule and no workers-comp premium line before payment',
+      'gap: the Payroll board shows a due badge and per-worker accrued/withheld columns, but no seven-day deadline rule and no workers-comp premium line - the premium is only computed at settlement',
     );
-    await expect(office.getByText(/comp premium|workers. comp/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/comp premium|workers. comp/i).first(),
+    ).toBeVisible();
   });
 
   test('If a penalty is charged by two passes, both lines are visible with their sources.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Payroll board').first()).toBeVisible();
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Employer obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no penalty ledger, so a duplicate charge can never be shown as two linked lines with their sources',
+      'gap: the penalty ledger is one aggregate number, a count and the last night - no per-line source, date and amount rows, so a double charge cannot be shown as two linked lines',
     );
     await expect(office.getByText(/compliance pass/i).first()).toBeVisible();
   });
@@ -94,12 +112,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the People desk has no season summary reconciling penalties, injuries and compliance costs to cash and NAV',
+      'gap: there is no Employer season summary reconciling penalties, injuries and compliance costs to cash and NAV - the recap has labour rows without a NAV tie-out',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -110,8 +127,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
@@ -124,12 +140,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no payroll amount field, filing year select or PPE quantity input, so none can be bounded or defaulted',
+      'gap: there is no payroll amount field, filing year select or PPE quantity input on the desk, so none can be bounded, unit-labelled or defaulted',
     );
     await expect(
       office.getByRole('spinbutton', { name: /amount/i }),
@@ -140,12 +155,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no payroll preview: cash on hand, the deadline countdown and the late penalty never sit beside an amount field, and premium is not a line',
+      'gap: there is no payroll preview - cash on hand, the deadline countdown and the late penalty never sit beside an amount field, and premium is not a line before payment',
     );
     await expect(office.getByText(/cash on hand/i).first()).toBeVisible();
   });
@@ -154,12 +168,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no in-dialog receipt with `Do another` and no penalty ledger beside it',
+      'gap: the shared receipt exists for a generic action, but no `Do another` and no penalty ledger row beside it; a filing or PPE purchase has no desk entry at all',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -168,8 +181,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
@@ -182,30 +194,28 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
       'gap: there is no payroll dialog to render at 360 px or axe-scan; only the People desk exists inside the office dialog',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /payroll dialog/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 
   test('A test names the behaviour: a late filing posts one capped penalty, and a payroll paid in two parts posts two receipts summing to the balance.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no filing and no payment can be made, so neither one capped penalty nor two part-payment receipts can be observed',
+      'gap: no filing and no part-payment can be made from the desk, so neither one capped penalty nor two receipts summing to the balance can be observed',
     );
     await expect(office.getByText(/two receipts/i).first()).toBeVisible();
   });

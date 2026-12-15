@@ -10,6 +10,7 @@ import type { EntityRecordView } from '@/api/types.ts';
  * a value is absent the inspector says so instead of guessing.
  */
 
+// @lat: [[operator-dashboard#Web client#Game logic#Chain reaction map]]
 const DEFAULT_MAX_HOPS = 40;
 const DEFAULT_CHAIN_LIMIT = 24;
 

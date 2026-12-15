@@ -14,7 +14,7 @@ From these documents first, understand how the world, the four-phase clock, the 
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Run the named validity/perf harness `runPerformanceProfile` in `src/farmbench/validity/performance.ts` (and the `benchNightClose` bench) and read the sync and sharded close on the same synthetic input; there is no worker-count knob on the public tool surface, so do not assume one. Trace who calls each close path and whether either touches run state. The audit is not about whether the farm is broadly profitable; it is about whether the parity comparison is real, trustworthy and correctly published.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Run the named validity/perf harness `runPerformanceProfile` in `src/farmbench/validity/performance.ts` (and the `scripts/bench/parallel-bench.ts` bench) and read the sync and sharded close on the same synthetic input; there is no worker-count knob on the public tool surface, so do not assume one. Trace who calls each close path and whether either touches run state. The audit is not about whether the farm is broadly profitable; it is about whether the parity comparison is real, trustworthy and correctly published.
 
 ## 3. Trace the entire end-to-end operational loop
 
@@ -23,19 +23,19 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 1. **Orientation** — under `--seed 1`, trace which close path a run uses; confirm there is no tool that varies worker count.
 2. **Reference close** — capture `nightCloseSync` output and its `hashF32` fingerprint on a synthetic input.
 3. **Sharded close** — capture `nightCloseShardedInline` output on the same input; is it bit-identical, not merely within tolerance?
-4. **Single shard** — confirm whether `nightCloseShardedInline` hard-codes one shard, so a multi-worker parity claim would be untested.
-5. **Caller trace** — find live callers of both paths; are they reached only from bench/validity code, not the runner tick?
+4. **Single shard** — confirm the shard count is caller-selected (`input.shardCount ?? 1`), so a single-shard call would leave a multi-worker parity claim untested.
+5. **Caller trace** — find live callers of both paths; are they reached from the runner tick (the opt-in shard-parity notice) or only from bench/validity code?
 6. **Cell fingerprint** — compare `hashF32` digests from `referenceNightClose` across the two paths.
 7. **Run-state effect** — determine whether either close path mutates canonical run state at all, or is purely a benchmark computation.
 8. **Evidence and settlement** — does the harness publish a comparison of two real implementations with a trustworthy verdict, or is parity asserted without evidence?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `nightCloseShardedInline` hard-codes one shard and both paths are bench/validity-only, so a multi-worker parity claim may be untested. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** both close paths are bench/validity-only apart from the opt-in shard-parity notice, so a multi-worker parity claim may be untested in a default run. Specifically verify:
 
-- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline`, `#nightCloseSync` — find their live callers; confirm the sharded path fixes a single shard and that nothing reaches these from the runner.
+- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseShardedInline`, `#nightCloseSync` — find their live callers; confirm the sharded path's shard count is caller-selected and that nothing reaches these from the runner except the opt-in shard-parity notice (`src/farmbench/engine/spatial/grid-tick.ts#shardParityNoticeForEntry`).
 - `src/farmbench/engine/spatial/parallel/kernels.ts#referenceNightClose`, `#hashF32` — confirm this is the single authority both paths rely on for output and digest.
-- `src/farmbench/engine/spatial/io.ts#benchNightClose` — confirm this is a bench-only surface and identify its callers.
+- `scripts/bench/parallel-bench.ts` — confirm this is a bench-only surface and identify its callers.
 - `src/farmbench/validity/performance.ts` — confirm `runPerformanceProfile` actually computes sync and sharded closes on the same input, compares their values, and records a `grid_night_close` result.
 - Compare the two implementations directly on one input and report whether canonical run state is affected at all; drop any worker-count-via-tool or stateHash-across-close-path framing that the source cannot support.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.

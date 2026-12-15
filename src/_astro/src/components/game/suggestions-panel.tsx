@@ -9,6 +9,7 @@ import {
 import { GLOSSARY } from '@/game/glossary';
 import type { GameSuggestion } from '@/game/suggestions';
 
+// @lat: [[operator-dashboard#Web client#Components#Suggestions panel]]
 /** Hints shown before the rest fold away; the dock carries the top one. */
 const SHOWN = 4;
 

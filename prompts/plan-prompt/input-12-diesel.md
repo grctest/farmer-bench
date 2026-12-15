@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,8 +67,7 @@ Write results to `prompt_results/entity-readiness/input/diesel/` under `prompt_r
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` and `#COLD_START_UPSET_PCT` are current cold-weather machinery/burn authorities.
 - Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/tools/registry/machinery.ts`.
-- Resolved in audit: catalog price authority, volume-only tiers, one-time delivery posting with unique lot, burn authority with 5 L reserve and active-only shock expiry are all confirmed live.
+- Resolved in audit: catalog price authority, volume-only tiers, one-time delivery posting with a unique lot and active-only shock expiry are live; `dieselQuoteCentsPerL` derives price from catalog + shocks + market and no caller price enters a refuel/delivery tool.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-01 `fuelDeliveryCostCents` accepts an unvalidated sub-floor price (latent, not dispatcher-reachable); F-02 `refuelTank` silently clamps; F-03 economics not attributable.
-- Remaining caveat: - Verified present: `dieselQuoteCentsPerL` derives price from catalog + shocks + market; no caller price enters a refuel/delivery tool.
+- Remaining caveat: D-01 full-tank winter swap destroys litres; D-02 fractional shortfall throws a harness error; D-03 overfill silently truncated; D-04 burn priced with the delivery fee and bulk tier; D-06 economics not attributable.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

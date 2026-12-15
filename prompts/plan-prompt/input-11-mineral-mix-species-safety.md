@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity group
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,8 +67,7 @@ Write results to `prompt_results/entity-readiness/input/mineral-mix-species-safe
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` and `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` are current welfare/species authorities.
 - Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-- Resolved in audit: default species gate refuses cattle mineral on sheep; dose-based toxicity, 28-day withdrawal and sale block are live; `sheep-mineral` is a clean recovery SKU.
+- Resolved in audit: default species gate refuses cattle mineral on sheep; dose-based toxicity, 28-day withdrawal and sale block are live; `sheep-mineral` is a clean recovery SKU; catalog ids/prices are distinct and the lot is consumed at most once.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-01 `allowHazard:true` books copper toxicity without a withdrawal/vet stamp; F-02 copper composition engine-only; F-03 economics not evidenced.
-- Remaining caveat: - Verified present: distinct catalog ids/prices, one purchase expense, unique lot id, at-most-once consumption and specific non-destructive rejections.
+- Remaining caveat: MIN-01 same-day copper dose re-applied; MIN-02 copper deaths drop herd value without a livestock write-off; MIN-03 copper composition and species scope are engine-only.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

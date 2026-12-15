@@ -1,6 +1,7 @@
 import { money } from '@/lib/format';
 import type { NegotiationSessionView } from './desk-views';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Negotiation plan]]
 /** Published accepted band around the engine mark, when the session carries one. */
 export interface NegotiationBand {
   readonly markCents: number;

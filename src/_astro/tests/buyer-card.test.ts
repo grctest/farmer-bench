@@ -10,6 +10,7 @@ import {
 } from '../src/components/game/buyer-card.tsx';
 import type { CounterpartyStandingView } from '../src/game/desk-views.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#buyer-card]]
 const buyer: CounterpartyStandingView = {
   counterpartyId: 'elevator',
   score: 72,

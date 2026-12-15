@@ -3,6 +3,7 @@ import { money } from '@/lib/format';
 import { asRecord } from './format';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Processing plan]]
 export type ProcessingTone =
   | 'info'
   | 'success'

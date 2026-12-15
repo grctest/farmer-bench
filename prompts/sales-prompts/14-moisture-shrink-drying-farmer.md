@@ -35,10 +35,10 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/elevator.ts#elevatorScaleShrink` — is the shrink weight deducted from paid bushels on a live settlement path?
 - `src/farmbench/engine/elevator.ts#elevatorDryingFeeCents` — does the fee reach cash/receivables, or is it only reported?
-- `src/farmbench/engine/drying.ts#grainGradeAfterDrying` — find live callers; does drying actually regrade a sellable lot?
+- `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` (imported by `src/farmbench/engine/drying.ts`) — find live callers; does drying actually regrade a sellable lot?
 - `src/farmbench/engine/drying.ts#estimateDrying` — is it reachable from a tool before the sale, and does it feed the decision?
-- `src/farmbench/engine/harvest.ts#moistureDiscountCents` — check for zero live callers; an unused helper is a defect.
-- `src/farmbench/engine/harvest.ts#drydownMoisture` — is its result consumed by settlement or only displayed?
+- `src/farmbench/engine/harvest.ts#moistureDiscountCents` — its only caller is `moistureSettlementPreview` (`src/farmbench/engine/harvest.ts`) feeding the observation/logistics preview; does any settlement charge it?
+- `src/farmbench/engine/harvest.ts#drydownMoisture` (the calibrated field model is `src/farmbench/engine/crop-completion.ts#estimateHarvestMoisture`) — is its result consumed by settlement or only displayed?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

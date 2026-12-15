@@ -4,11 +4,11 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract.
+- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract (absent from this checkout).
 - `lat.md/information-programs.md#Sensors and subscriptions` — sensor catalog, noise bands and subscriptions.
 - `lat.md/catalog-domains.md#Water, sensors, and contracts` — sensor catalog authority and provenance.
 - `lat.md/precision-agronomy.md#Variable rate` — how a field reading reaches an action.
@@ -70,4 +70,4 @@ Resolved in current source (do not re-report as open):
 - RG-01 is resolved: `publishedSensorNoiseMultiplier` feeds irrigation advice instead of a separate 0.92 constant.
 - RG-02/RG-03 drift is corrected: public field scope matches the focus map and residual uses the installed public kind.
 - Field existence is validated before cash moves and the install id is unique.
-Remaining caveat: `duplicateActiveSensor` is exported but has no live caller in `buy_sensor`, so duplicate-install findings (MD-01/YM-02) still need re-verification; no runtime probe was performed.
+Remaining caveats: moisture scope has three disagreeing authorities, `get_sensors` advertises a per-focus multiplier it never returns, the 40-sensor cap counts expired records, and `quantity > 1` bypasses the duplicate-sensor guard; all were still open in the matching audit. No runtime probe was performed.

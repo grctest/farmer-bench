@@ -1,6 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Movement-certificate farmer - gameplay UX prompt
@@ -8,8 +15,31 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Where it appears (Guided Farm): the Programs desk with a Movement log; the
  * Certificate card; the Arrival checklist; the Standstill banner; the
  * Chain-audit panel; the sale ticket; the season summary.
+ *
+ * Analysis (Partially supported): the sale gate names a movement standstill,
+ * quarantine and a not-published certificate per herd, and the engine can
+ * already return premises IDs, certificates, standstill orders and a paged
+ * movement ledger, but no dashboard surface shows the movement log, the
+ * certificate card, the arrival checklist or the chain-audit evidence, and the
+ * movement verb itself is unreachable from Guided Farm.
  */
 const prompt = loadPrompt('scenario-prompts/74-movement-certificate-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page; it renders inside the office dialog. */
+async function herdPage(page: Page): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -20,28 +50,33 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'History' }).click();
+    // The History tab lists linked records only - no paged movement ledger.
+    await expect(
+      office.getByRole('region', { name: 'Linked records' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Movement log on the Programs desk, so it can have no cursor, count or certificate column',
+      'gap: the engine pages the movement ledger with certificates and a total, but no desk renders it - the History tab lists record links only, with no cursor or count',
     );
     await expect(
       office.getByRole('region', { name: /movement log/i }),
     ).toBeVisible();
+    await expect(office.getByText(/next page/i).first()).toBeVisible();
   });
 
   test('A movement action both records the movement and issues its certificate, and the UI says so.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('tablist', { name: 'Herd page sections' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement action on the Programs desk, so nothing records a movement together with its certificate',
+      'gap: manage_livestock is a covered tool, so no specialist entry exposes action=movement - there is no movement card or certificate issue, and the UI never says the two happen together',
     );
     await expect(
       office.getByRole('button', { name: /log a movement/i }),
@@ -52,28 +87,34 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate).toBeVisible();
+    await expect(gate.getByText('Movement standstill', { exact: true })).toBeVisible();
+    await expect(gate.getByText('Quarantine', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Standstill banner with a release day on the Programs desk; a standstill only surfaces as a sale-block sentence',
+      'gap: a standstill is only a gate row or header chip - there is no banner with the reason, the blocked actions and a release day beyond "N day(s) remaining"',
     );
     await expect(
       office.getByRole('region', { name: /standstill/i }),
     ).toBeVisible();
+    await expect(office.getByText(/release day|sales resume/i).first()).toBeVisible();
   });
 
   test('The six-day arrival standstill and the purchase-record requirement are state-derived and identical at every outlet.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Sale gate' }).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Arrival checklist, so the six-day standstill and purchase-record requirement are not shown per outlet',
+      'gap: there is no Arrival checklist - the six-day standstill reaches the player only as a tool-named inbox alert, and the purchase record is not shown per outlet',
     );
     await expect(
       office.getByRole('region', { name: /arrival checklist/i }),
@@ -84,12 +125,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Health' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Herd alerts' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no disease order or standstill banner exists to block a movement, and there is no movement form to reject non-destructively',
+      'gap: report_disease and standstill_status are tool-only with no catalog verb or field set, so there is no disease-order banner and no movement form whose rejection could be shown non-destructive',
     );
     await expect(
       office.getByRole('button', { name: /report a disease/i }),
@@ -100,12 +143,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'History' }).click();
+    await expect(
+      office.getByRole('region', { name: 'Linked records' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Chain-audit panel stating what evidence exists or whether a movement was sampled',
+      'gap: there is no chain-audit evidence view - record_chain_audit asks for a chain, a duty and a free-text evidence tool without showing what evidence exists, and no public action samples movement records (MV-02)',
     );
     await expect(
       office.getByRole('region', { name: /chain audit/i }),
@@ -116,26 +161,24 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no certificate history or retention cap is disclosed anywhere on the Programs desk',
+      'gap: the ledger keeps the last 256 rows while preserving the earliest purchase, and nothing on screen discloses that a certificate could be dropped',
     );
-    await expect(office.getByText(/retention/i)).toBeVisible();
+    await expect(office.getByText(/retention/i).first()).toBeVisible();
   });
 
   test('The season summary separates technical support from economic viability.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Programs desk has no movement-compliance season summary separating technical support from economic viability',
+      'gap: there is no movement-compliance season summary separating technical support from economic viability',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -146,12 +189,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('region', { name: 'Species header' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement card or premises picker on the Programs desk',
+      'gap: there is no movement card or premises picker - premisesId appears only inside a tool result, so a destination would be free text',
     );
     await expect(
       office.getByRole('combobox', { name: /premises/i }),
@@ -162,9 +206,10 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('region', { name: 'Species header' }),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: there is no movement head stepper with a unit, default or remaining head beside it',
@@ -178,23 +223,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    // The certificate row is honest today: not checked, with the sale-time check.
+    await expect(gate.getByText('Movement certificate', { exact: true })).toBeVisible();
+    await expect(gate.getByText('Not checked').first()).toBeVisible();
+    await expect(
+      gate.getByText(/engine checks it at sale time/i),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no certificate row or unreported checkbox exists, so neither the "not published" state nor the violation wording can be checked',
+      'gap: no movement form exists with an unreported option - the raw `unreported` argument has no curated label, warning or consequence copy',
     );
-    await expect(office.getByText(/not published/i)).toBeVisible();
+    await expect(
+      office.getByText(/unreported.*violation|violation/i).first(),
+    ).toBeVisible();
   });
 
   test('The review shows the movement record, destination, certificate and standstill before commitment, and ends in an in-dialog receipt.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('region', { name: 'Species header' }),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: there is no movement review stage or in-dialog receipt restating the record, destination, certificate and standstill',
@@ -208,13 +262,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Programs');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('tablist', { name: 'Herd page sections' }),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: there is no movement log or card to measure at 360 px, axe-scan, or close with Escape back to a log row',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await office.getByRole('button', { name: /movement/i }).first().click();
   });
 });

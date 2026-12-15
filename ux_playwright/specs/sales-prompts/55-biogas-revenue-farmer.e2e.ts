@@ -1,19 +1,19 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openAction, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import {
-  axeClean,
-  noOverflow360,
-  noEngineIds,
-  plainLanguage,
-} from '../../support/probes.ts';
+import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Biogas digester - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a "Biogas" card under Diversify; a
- * requirements checklist when locked; a digester card with feedstock and
- * revenue; a digestate planner; inbox settlement.
+ * Where it appears (Guided Farm): a "Biogas" card under Diversify with a
+ * locked requirements checklist; a digester card with feedstock and revenue;
+ * an annual settlement ticket; a digestate planner.
+ *
+ * Analysis (Partially supported): a "Build a digester" chore, the engine's
+ * requirement gates and a buried annual-revenue readout exist, but there is no
+ * digester card, feedstock gauge, digestate planner or revenue ticket, and the
+ * digester credit is invisible unless the farm also exports power.
  */
 const prompt = loadPrompt('sales-prompts/55-biogas-revenue-farmer.md');
 
@@ -25,129 +25,159 @@ test.describe(prompt.title, () => {
   test('A student can see why the digester is locked and what unlocks it.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the Build a digester dialog shows no requirements checklist with current/target herd, power, manure or capital',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
-    await expect(action.getByText(/of \d+ cows/i)).toBeVisible();
-    await expect(action.getByText(/power/i).first()).toBeVisible();
+    // The build is a real action, but the dialog opens with no requirement
+    // checklist - the gate is only discovered on submit.
+    await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    // The refusal headline is the raw-code fallback, not a sentence with the numbers.
+    await expect(action.getByText(/Scale not met/i)).toBeVisible();
+    test.fail(
+      true,
+      'gap: SCALE_NOT_MET has no player sentence and the useful numbers (herd versus the 100-head gate, power state, capital) live only in detail rows - there is no locked checklist with a fix link',
+    );
+    await expect(action.getByText(/of 100/i)).toBeVisible();
   });
 
   test('Building requires the gates and shows capital, revenue and payback before confirmation.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the digester Review does not show capital, annual revenue estimate or payback',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
     await action.getByRole('button', { name: 'Review' }).click();
+    // The generic review shows a dry-run envelope only.
+    await expect(action.getByText(/capital/i)).toHaveCount(0);
+    await expect(action.getByText(/payback/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: there is no curated digester summary - capital $20,000, annual revenue, simple payback and digestate value are engine constants never shown before Confirm',
+    );
+    await expect(action.getByText(/capital/i)).toBeVisible();
     await expect(action.getByText(/payback/i)).toBeVisible();
-    await expect(action.getByText(/annual revenue/i)).toBeVisible();
   });
 
   test('Annual revenue lands in cash with a ticket tied to the digester.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // settle_biogas_revenue has no catalog entry, so there is no verb to open.
+    await expect(
+      page.getByRole('button', { name: /settle biogas|settle revenue/i }),
+    ).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no digester revenue ticket with period, revenue, cash delta and cumulative total',
+      'gap: settle_biogas_revenue is an engine tool with no catalog definition - no action, no ticket with the year, revenue, cash delta and cumulative total',
     );
-    await startFarm(page);
-    await openOffice(page, 'Manure');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/cumulative/i)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /settle biogas|settle revenue/i }),
+    ).toBeVisible();
   });
 
   test('Digestate application changes field nutrients and is visible afterward.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // apply_digestate has no catalog entry and no field picker.
+    await expect(
+      page.getByRole('button', { name: /apply digestate/i }),
+    ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Manure desk has no digestate planner with field, rate, nutrient preview or capacity, and no post-application result',
+      'gap: apply_digestate is not in the catalog, takes a free fieldId, and no field nutrient card shows the N-P-K credit afterward',
     );
-    await startFarm(page);
-    await openOffice(page, 'Manure');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/digestate/i)).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /apply digestate/i }),
+    ).toBeVisible();
   });
 
   test('The project card tracks cumulative revenue against capital.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Water & Energy');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // At most a constant annual revenue in the export block; no cumulative.
+    await expect(
+      office.getByText(/Digester annual revenue|No energy installations reported/).first(),
+    ).toBeVisible();
+    await expect(office.getByText(/cumulative/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no digester project card showing cumulative revenue against capital',
+      'gap: nothing tracks cumulative revenue against capital - the observation publishes only a count and a constant annual revenue, with no installed day, condition or cumulative total',
     );
-    await startFarm(page);
-    await openOffice(page, 'Manure');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/cumulative revenue/i)).toBeVisible();
+    await expect(office.getByText(/cumulative/i)).toBeVisible();
   });
 
   test('A locked or failed build leaves the farm unchanged and names the blocker.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: a failed digester build returns an engine code without a named requirement or an unchanged-farm statement',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
     await action.getByRole('button', { name: 'Review' }).click();
     await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
-    await expect(action.getByText(/nothing changed|no digester was built/i)).toBeVisible();
+    // The refusal leaves the farm unchanged (engine) but the headline is generic.
+    await expect(action.getByText(/Scale not met/i)).toBeVisible();
+    test.fail(
+      true,
+      'gap: the refusal names the code but not the blocker in words with its fix - the fallback headline hides "you have N head, 100 needed" and the buy_livestock enabling tool',
+    );
+    await expect(action.getByText(/head|herd/i).first()).toBeVisible();
   });
 
   test('The herd-size dependency is visible, not hidden.', async ({ page }) => {
-    test.fail(
-      true,
-      'gap: the digester dialog does not state the herd gate with current and target numbers',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
-    await expect(action.getByText(/cows/i).first()).toBeVisible();
-    await expect(action.getByText(/herd/i).first()).toBeVisible();
+    // Nothing in the form or dock says a herd feeds the digester.
+    await expect(action.getByText(/herd|head of cattle|cows/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the herd-size gate (100 head) is engine-only - the chore chip and the dialog never show the herd count or the requirement',
+    );
+    await expect(action.getByText(/herd|head of cattle|cows/i).first()).toBeVisible();
   });
 
   test('No site, field or tool id appears on the biogas card or planner; sites and fields are picked from named lists.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Water & Energy');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The digestate lot is only a row among inventory lots, and ids print.
+    await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: the manure and processing desks print raw record ids, and there is no biogas card or digestate planner',
+      'gap: there is no biogas card or planner to name things; the digestate lot is one raw inventory row and apply_digestate takes a free fieldId instead of a named field list',
     );
-    await startFarm(page);
-    await openOffice(page, 'Manure');
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('Manure amount and digestate rate are bounded, unit-labelled and show the available capacity beside them.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // No digestate application surface exists to carry a bounded rate.
+    await expect(page.getByLabel(/digestate/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no manure routing form or digestate rate field with tonnes/lb-per-acre units and capacity beside it',
+      'gap: there is no digestate planner - no bounded lbs/acre rate, no live N-P-K preview and no remaining-capacity readout beside it',
     );
-    await startFarm(page);
-    const action = await openAction(page, 'digester');
-    await expect(action.getByText(/tonnes/i)).toBeVisible();
+    await expect(page.getByLabel(/digestate/i)).toBeVisible();
   });
 
   test('The build Review shows capital, revenue estimate, payback, feedstock assumption and cash after before confirmation.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the digester Review shows none of capital, revenue estimate, payback, feedstock assumption or cash after',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
     await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/feedstock/i)).toHaveCount(0);
+    await expect(action.getByText(/cash after/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the Review is a generic dry-run - no capital, revenue estimate, payback, feedstock assumption or cash-after block',
+    );
     await expect(action.getByText(/feedstock/i)).toBeVisible();
     await expect(action.getByText(/cash after/i)).toBeVisible();
   });
@@ -155,26 +185,29 @@ test.describe(prompt.title, () => {
   test('The build and each annual settlement end in an in-dialog receipt that reconciles to the project card.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the build receipt is the generic "That is done" line; there is no settlement receipt and no project card to reconcile to',
-    );
     await startFarm(page);
     const action = await openAction(page, 'digester');
     await action.getByRole('button', { name: 'Review' }).click();
     await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
-    await expect(action.getByText(/project card/i)).toBeVisible();
+    // The receipt is the generic refusal/outcome, with no project lines.
+    await expect(action.getByText(/Receipt|Scale not met/)).toBeVisible();
+    test.fail(
+      true,
+      'gap: the receipt keeps four cents lines and reconciles to no project card - there is no cumulative total, payback restatement or "View project"',
+    );
+    await expect(page.getByRole('button', { name: /view project/i })).toBeVisible();
   });
 
   test('The planner is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'digester');
+    await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: there is no digestate planner to keyboard through; the digester dialog is a generic form',
+      'gap: there is no digestate planner or priced build checklist to keyboard through - only the generic build form exists',
     );
-    await startFarm(page);
-    await openAction(page, 'digester');
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

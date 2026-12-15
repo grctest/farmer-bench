@@ -1,5 +1,5 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openAction, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -8,13 +8,19 @@ import {
 } from '../../support/probes.ts';
 
 /**
- * Root-crop storage specialist (potatoes and sugar beets) - gameplay UX
- * prompt
+ * Root-crop storage specialist (potatoes and sugar beets) - gameplay UX prompt
  *
  * Where it appears (Guided Farm): a Root Crop card on the farmstead map; a Root
  * desk with Field, Harvest, Storage, Lots and Sell tabs; suggestion cards ("Lot
  * P-3 has lost 4% and a grade - sell or move it"); journal lines and inbox
  * results.
+ *
+ * Analysis (Partially supported): the Storage desk already speaks root - it
+ * converts capacity between cwt and tonnes, shows clamp condition and root
+ * holding bands, and the lot passport reports storability and cumulative
+ * storage loss - but there is no Root card or desk, no Guided action stores or
+ * configures a root lot, and Night shrink and grade change are never posted as
+ * visible lines.
  */
 const prompt = loadPrompt('scenario-prompts/24-root-crop-storage-farmer.md');
 
@@ -37,16 +43,18 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/tare/i)).toBeVisible();
   });
 
-  test('Root storage capacity is in cwt, and a lot\'s occupancy converts correctly.', async ({
+  test("Root storage capacity is in cwt, and a lot's occupancy converts correctly.", async ({
     page,
   }) => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Structures already publish used / capacity with a free figure.
     await expect(office.getByText('Storage status')).toBeVisible();
+    await expect(office.getByText('Capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the opening structures report bushels; no root storage in cwt exists, so a root lot\'s occupancy cannot be converted or compared',
+      "gap: the opening structures report bushels, not cwt - rootCapacityEquivalent exists but no root lot or cwt structure exercises it, so a lot's occupancy cannot be converted or compared",
     );
     await expect(office.getByText(/cwt/).first()).toBeVisible();
   });
@@ -55,14 +63,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no root curing path at all, so the desk cannot show that grain bin preparation and drying are not required for it',
+      'gap: there is no root curing path at all - the only Guided storage verb is "Dry stored grain", and the root guidance that says to skip grain-style drying is buried in a hints drawer',
     );
-    await expect(office.getByText(/root curing/i)).toBeVisible();
+    // The only storage verb in the Guided catalog is the wrong one for roots.
+    const action = await openAction(page, 'dry-grain');
+    await expect(action.getByText(/Dry stored grain/i).first()).toBeVisible();
+    await expect(action.getByText(/root curing/i)).toBeVisible();
   });
 
   test('Storage conditions come from the structure, never from typed fields.', async ({
@@ -74,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no clamp condition or frost protection is shown as a structure property, and no typed storage-condition field exists to be replaced',
+      'gap: clamp condition is a read-only fact only when a lot exists - no screen shows it as a property chosen by the structure, and configure_root_store (which decides clampCondition and hold days) has no Guided form',
     );
     await expect(office.getByText(/clamp/i).first()).toBeVisible();
   });
@@ -88,9 +96,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no shrink line or grade-change line with a cause is posted on the desk; only stored lots and conditions are listed',
+      'gap: the passport shows a cumulative storageLossPct with no date, cause or rate, and no grade-change line is posted anywhere - a student cannot tell storage loss from a sale discount',
     );
     await expect(office.getByText(/shrink/i).first()).toBeVisible();
+    await expect(office.getByText(/grade change/i).first()).toBeVisible();
   });
 
   test('Sale applies the grade and storage adjustment, freight, lien and withdrawal gates, and rejects a caller price.', async ({
@@ -102,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Price board')).toBeVisible();
     test.fail(
       true,
-      'gap: no root sale ticket exists to apply grade and storage adjustments, freight, lien and withdrawal gates, or to reject a caller price',
+      'gap: the settlement preview has grade-discount, storage and freight labels, but there is no root sale ticket to apply them together with the lien and withdrawal gates or to reject a caller price',
     );
     await expect(office.getByText(/caller price/i)).toBeVisible();
   });
@@ -116,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season view reconciling storage capital, shrink, freight and sales',
+      'gap: the season recap has no storage capital, shrink, freight or root sale line, so the pile cannot be reconciled',
     );
     await expect(office.getByText(/season view/i)).toBeVisible();
   });
@@ -144,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no quantity, build-size or sell-amount control exists on the desk, so none is bounded, unit-labelled in cwt/t/$/cwt or defaulted',
+      'gap: there is no Guided build, store or sell control for roots, so quantity, build size and sell amount are neither bounded, unit-labelled in cwt/t/$/cwt nor defaulted',
     );
     await expect(
       office.getByRole('spinbutton', { name: /cwt|tonnes|quantity/i }),
@@ -160,7 +169,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no store or sell dialog for roots, so capacity and grade are never shown beside a choice and no in-dialog receipt exists',
+      'gap: store_root_crop has no Guided form, so capacity and grade are never shown beside the choice and no root in-dialog receipt exists',
     );
     await expect(office.getByText(/in-dialog receipt/i)).toBeVisible();
   });
@@ -172,6 +181,8 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Storage status')).toBeVisible();
+    // The Storage desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
       'gap: there is no Root desk and no lot row dialog to originate from, so Escape cannot return focus to one',
@@ -193,7 +204,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no bin shows a shrink reading at all, so a missing one is not distinguished from a measured one; the desk never prints "not measured" for shrink',
+      'gap: no bin shows a shrink reading at all, so a missing one is not distinguished from a measured one - the desk never prints "not measured" for shrink',
     );
     await expect(office.getByText(/shrink not yet measured/i)).toBeVisible();
   });

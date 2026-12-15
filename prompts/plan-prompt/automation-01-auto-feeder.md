@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -91,7 +91,7 @@ Write results to `prompt_results/entity-readiness/automation/auto-feeder/` under
 New/renamed symbols: `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is exported and live through `src/farmbench/tools/registry/operations.ts`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset` is called by `src/farmbench/engine/automation.ts` and wears condition each Night.
 Changed files: `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/operations.ts`.
 Resolved (verified in current source; do not re-report as open):
-- The stale "no resale/liquidation path for automation capital" finding (A-F3) is resolved by the live `sell_automation_asset` handler.
+- The stale "no resale/liquidation path for automation capital" finding (A-F3) is resolved by the live `sell_automation` handler.
 - The stale "condition never decays" finding is resolved: `useAutomationAsset` decrements condition and worn assets stop being returned by `assetForRule`.
 - The worn-out alert now names `service_automation` as the enabling tool, and provider schemas are generated closed objects, not empty.
-Remaining caveat: AF-03 (`applied` counts no-op notes as applied) and AF-04 (unbound feeder targets every herd) are still open. No runtime probe was performed.
+Remaining caveat: AF-03 and AF-04 are not reproducible in current source (`applied` is derived from `didWork`, which excludes every no-op note code, and an unlinked feeder idles with `AUTOMATION_NO_HERD`); the open items are the wear-cycle service re-billing (AF-M2) and the unbound/worn labour credit (AF-M1). No runtime probe was performed.

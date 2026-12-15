@@ -14,6 +14,14 @@ import {
  * Where it appears (Guided Farm): a Precision desk with Knowledge, Zones,
  * Imagery, Trials and Interventions tabs; the farm board with a zone overlay;
  * suggestion cards; journal lines and inbox results.
+ *
+ * Analysis (Partially supported): information is already a first-class desk
+ * (sensors, coverage, subscription shelf, advice inbox, forecast skill and
+ * strip trials), and the spatial projection is deep (zone table, grid layers,
+ * per-zone water factors), but there is no Precision desk, no freshness state
+ * on every source, no imagery or prescription preview, no per-zone rate plan,
+ * and no season reconciliation that separates information spend from harvest
+ * revenue.
  */
 const prompt = loadPrompt('scenario-prompts/08-precision-agronomy-farmer.md');
 
@@ -26,12 +34,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Sensors and the advice inbox are real cards with last-read data.
+    await office.getByRole('tab', { name: 'Sources & plans' }).click();
+    await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
+    await office.getByRole('tab', { name: 'Inbox', exact: true }).click();
+    await expect(office.getByText('Advice inbox', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Knowledge panel listing each source with its age and a fresh/stale chip',
+      'gap: freshness is ad hoc - sensors show last read and life left, subscriptions warn at 14 days and advice rows carry age, but trials and imagery have no age state and no unified Fresh/Aging/Stale chip with the decision it enables',
     );
     await expect(office.getByText(/days old|freshness/i)).toBeVisible();
   });
@@ -42,10 +54,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no zone-building refusal names the soil test and the precision-grid sampling mode',
+      'gap: the refusal is an engine message - the sampling mode is a raw engine argument with no curated choices and no surface names the soil test and precision-grid mode together',
     );
     await expect(office.getByText(/precision grid/i)).toBeVisible();
   });
@@ -56,10 +68,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no prescription preview with per-zone rate changes and the source reading date',
+      'gap: no imagery surface exists - apply_imagery_prescription is a specialist form and the per-zone rate chips have no renderer, so no preview lists the changes or the reading date',
     );
     await expect(office.getByText(/per-zone|zone rate/i)).toBeVisible();
   });
@@ -68,12 +80,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Skill & value' }).click();
+    await expect(
+      office.getByText('Reports, forecasts & trials', { exact: true }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no trial card with varieties, replicates, years elapsed and a confidence interval or no-estimate-yet state',
+      'gap: strip trials are one table row each with no varieties, years elapsed or plain-language interval, and no explicit "no estimate yet" state with its reason',
     );
     await expect(office.getByText(/no estimate yet/i)).toBeVisible();
   });
@@ -82,12 +97,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Sources & plans' }).click();
+    await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no sensor or subscription card shows cost, owner hours, expiry and latency',
+      'gap: the subscription shelf shows cost, term, noise and coverage, but buy_sensor has no guided verb and no card states owner hours, expiry and latency together',
     );
     await expect(office.getByText(/latency/i)).toBeVisible();
   });
@@ -98,10 +114,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Pests');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Pest & scouting records' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no intervention card shows a live effect, and no re-entry rejection preserves the form for a retry',
+      'gap: label and re-entry checks are engine-side and never displayed before confirm - a rejection appears after submit and the dialog does not keep the form open with the reason',
     );
     await expect(office.getByText(/re-entry/i)).toBeVisible();
   });
@@ -112,10 +130,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season reconciliation of information spend against harvest revenue with attribution marked unprovable',
+      'gap: there is no information-spend versus harvest-revenue card - the recap money rows are farm-wide and no attribution statement exists',
     );
     await expect(office.getByText(/information spend/i)).toBeVisible();
   });
@@ -126,13 +144,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
       'gap: there is no Precision desk, and fields, zones and sources are not pickers labelled by crop, zone and date',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/zone/i).first()).toBeVisible();
   });
 
@@ -142,10 +159,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no trial or zone readout renders a confidence interval as a range with units',
+      'gap: no trial or zone readout renders a confidence interval as a range with units - the interval is a table cell at best',
     );
     await expect(office.getByText(/confidence interval/i)).toBeVisible();
   });
@@ -154,12 +171,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Skill & value' }).click();
+    await expect(
+      office.getByText('Reports, forecasts & trials', { exact: true }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no trial or prescription dialog with cost, hours, duration, per-zone rates and source age before confirm, and no in-dialog receipt',
+      'gap: there is no trial or prescription dialog with the deal before confirm, and both end in the generic action receipt',
     );
     await expect(office.getByText(/source age/i)).toBeVisible();
   });
@@ -173,7 +193,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the prescription dialog needs a soil test and zones, and a fresh farm has neither; the zone map has no table alternative',
+      'gap: there is no prescription dialog (it needs a soil test and zones) and the zone board has no map view, only a table',
     );
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
@@ -186,7 +206,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
       'gap: neither the 1-year no-estimate state nor a stale-reading warning before prescription application is rendered',

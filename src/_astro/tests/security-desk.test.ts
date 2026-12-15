@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
 import { SecurityDesk } from '../src/components/game/security-desk.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#security-desk]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: {

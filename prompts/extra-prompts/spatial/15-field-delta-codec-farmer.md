@@ -39,7 +39,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta` — is this the shared deterministic codec used inside the field delta, or a separate bench-only path?
 - `src/farmbench/engine/spatial/io.ts#snapshotGrid`, `src/farmbench/persistence/grid-snapshots.ts#readLatestGridSnapshots` — do snapshot/restore and persisted read agree on one codec?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- The `get_grid_status` tool (`src/farmbench/tools/registry/observability.ts`) must expose snapshot ids, layer, dirty-chunk ids and checksums so a codec mismatch or lost chunk is observable in a seeded run.
+- The `get_grid_status` tool (`src/farmbench/tools/registry/grid.ts`) must expose snapshot ids, layer, dirty-chunk ids and checksums so a codec mismatch or lost chunk is observable in a seeded run.
 
 ## 5. Scope guardrails
 

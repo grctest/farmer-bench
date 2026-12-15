@@ -11,6 +11,7 @@ import {
   subscriptionStatus,
 } from '../src/game/sensor-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#sensor-plan]]
 const sensor = (overrides: Partial<EntityRecordView>): EntityRecordView => ({
   kind: 'sensor',
   id: 'S-1',

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a futu
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,7 +67,7 @@ Write results to `prompt_results/entity-readiness/seams/futures-margin-night-cal
 New/renamed symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`.
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
 Resolved in current source (do not re-report as open):
-- FMN-01 is resolved: `depositFuturesMargin` is exposed at `tools/registry/markets.ts:1145` with a published enabling tool and a three-day cure window.
+- FMN-01 is resolved: `depositFuturesMargin` is exposed at `tools/registry/markets.ts:1355` with a published enabling tool and a three-day cure window.
 - Audit resolved items hold: Night mark is once per position, `futuresMaintenanceFloorCents` is standing-aware, and balanced entries include an `accounts_payable` leg.
 - `settleExpiredFutures` removes settled positions so close and expiry cannot double-pay.
-Remaining caveat: CLN-01 (overnight distress-fee compounding) and the SM-03 NAV-delta mismatch were still open in the matching audits; re-verify. No runtime probe was performed.
+Remaining caveats: F1 (the cure deadline is day-scoped and can cross the year boundary), F2 (the position readout computes a different floor from the enforced one and names the wrong enabling tool) and F3 (a margin call survives a market recovery) were still open in the matching audit; re-verify. No runtime probe was performed.

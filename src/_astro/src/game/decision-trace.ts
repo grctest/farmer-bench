@@ -1,5 +1,6 @@
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Decision trace]]
 const EXACT_DOMAINS: Record<string, string> = {
   apply_manure: 'manure',
   assign_task: 'workers',

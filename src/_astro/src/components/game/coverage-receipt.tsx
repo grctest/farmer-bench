@@ -2,6 +2,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 
+// @lat: [[operator-dashboard#Web client#Components#Coverage receipt]]
 type WorkOrderView = TurnContext['workOrders'][number];
 
 /** One zone's worked share for an active zoned pass. */

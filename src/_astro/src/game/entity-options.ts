@@ -3,6 +3,7 @@ import type { EntityOption } from '@/components/forms/schema-form';
 import { asRecord } from './format.ts';
 import { waterSourceOptions } from './water-plan.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Entity options]]
 function pickString(
   record: Record<string, unknown>,
   keys: readonly string[],

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/enterprise-economics.md` — Upkeep, insurance, and lending; `lat.md/events-markets.md` — Markets and prices; Supply shocks and competitors.
 - `lat.md/state-model.md` — Core and extensions; Opening scenarios; NAV views; `lat.md/scoring.md` — NAV and outcomes; Single-authority valuation adjustments.
 - `lat.md/tool-catalog.md` — Money and risk; Machinery and labor; `lat.md/tool-plumbing.md` — System tool groups; Machinery and operations tools; `lat.md/tool-domains.md` — Registry groups; Result codes; Schema fallbacks; Argument normalization.
-- `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep; `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a land-expansion operation is supposed to be able to do.
 
@@ -80,4 +80,4 @@ Write results to `prompt_results/agent-readiness-v6/land-expansion-leasing-farme
 New/relevant symbols: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`.
 Changed files: `src/farmbench/engine/lender.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/leases.ts`.
 Resolved since audit: lease structure/rent/notice/termination and the fixed finance Night order are live; land-enterprise NAV double count removed in `scoring.ts#navCore`; automation service/power and credit-default consequences wired.
-Still open (Low): F11-01 - rent renegotiation is registered twice (`negotiate_lease` and `request_rent_renegotiation`).
+Still open: (Medium) LAND-02 - renegotiation is self-approved with a caller-shaped accepted rent; (Low) F11-01/LAND-01 - rent renegotiation is registered twice (`negotiate_lease` and `request_rent_renegotiation`).

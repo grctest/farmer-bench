@@ -21,7 +21,7 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — does a tool expose the four report days and the current phase clock before any sale is decided?
-2. **Rhythm enabling** — does `enableMarketRhythm` actually exist as a tool action, and is rhythm state on in a default `--seed 1` run?
+2. **Rhythm enabling** — does the `manage_markets action=enable` route call `enableMarketRhythm`, and is rhythm state on in a default `--seed 1` run?
 3. **Report schedule** — does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
 4. **Bounded step** — does `reportStepBps` produce a seeded step within the published band on each report day?
 5. **Nightly advance** — does `advanceMarketRhythmNight` have a live caller during the 365-day loop, or is rhythm state optional and off by default?

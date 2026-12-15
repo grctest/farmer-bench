@@ -22,7 +22,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 1. **Orientation** — does observation expose the run-level enforcement setting and whether the buyer requires delivery?
 2. **Flag source** — where is `deliveryEnforcementEnabled` set, and what is its default in a plain `--seed 1` run?
-3. **Sell branches** — do the `sell_spot` DELIVERY_REQUIRED and DEFERRED branches in markets.ts both exist and route correctly?
+3. **Sell branches** — do the `sell_spot` DELIVERY_REQUIRED and DEFERRED branches in markets-tool-sell-spot.ts both exist and route correctly?
 4. **Booking dependency** — when required, does the sale refuse to settle until a logistics booking and haul exist?
 5. **Settlement path** — does cash or a receivable post only at the delivered ticket, not at the offer?
 6. **Default-run probe** — in the default run, does `sell_spot` silently settle direct and skip delivery entirely?
@@ -34,7 +34,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `deliveryEnforcementEnabled` may default off, so the DELIVERY_REQUIRED branch of `sell_spot` is never evaluated and the default run silently settles direct. Specifically verify:
 
 - `src/farmbench/engine/market-system.ts#deliveryEnforcementEnabled` — find its live callers and the default the run uses.
-- `src/farmbench/tools/registry/markets.ts#sell_spot` — trace both the DELIVERY_REQUIRED and DEFERRED branches.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` — trace both the DELIVERY_REQUIRED and DEFERRED branches.
 - `src/farmbench/tools/registry/logistics.ts#schedule_delivery` — is the booking tool actually required by the enforced sale?
 - `src/farmbench/tools/registry/logistics.ts#haul_load` — does the enforced sale require a completed haul?
 - `src/farmbench/tools/registry/logistics.ts#settle_elevator` — is this the only settlement path when enforcement is on?

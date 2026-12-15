@@ -9,6 +9,7 @@ import {
   StandingChip,
 } from '../src/components/game/journal-panel.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#journal-panel]]
 function entry(overrides: Record<string, unknown> = {}): InboxEntryView {
   return {
     id: 'I-1',

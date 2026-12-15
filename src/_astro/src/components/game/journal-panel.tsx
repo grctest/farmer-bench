@@ -28,6 +28,7 @@ import {
 } from '@/game/office-links';
 import { money, shortHash, titleCase } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Farm journal]]
 type Tab = 'turns' | 'inbox' | 'alerts' | 'deadlines' | 'notices';
 type Filter = 'all' | 'crops' | 'animals' | 'money';
 

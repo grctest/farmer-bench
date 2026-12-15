@@ -17,6 +17,7 @@ import { money, titleCase } from '@/lib/format';
 import { ContractorBookingWizard } from './contractor-booking-wizard';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Contractor desk]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 type Row = { label: string; value: Scalar };

@@ -6,6 +6,7 @@ import {
   SCHEMA_VERSION,
 } from './protocol.ts';
 
+// @lat: [[operator-dashboard#Protocol and errors#Error mapping]]
 const STATUS_BY_CODE: Record<ApiErrorCode, number> = {
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,

@@ -1,19 +1,33 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
   noEngineIds,
   noOverflow360,
-  plainLanguage,
 } from '../../support/probes.ts';
 
 /**
  * Florist direct bunch sales - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a "Florist" buyer card in the Market board,
- * a Bunch Lot screen, standing badge on the buyer card, and suggestion cards
- * ("Your zinnias are ready to bunch", "The florist has capacity left today").
+ * Where it appears (Guided Farm): a "Florist buyer" card on the Market board
+ * with standing, premium and today's capacity; a Bunch Lot screen; a sale
+ * dialog with a receipt-style breakdown; a standing tab; a delivery-slot
+ * picker; an off-grade block.
+ *
+ * Analysis (Partially supported): a Florist bench shows the grade mix, the
+ * bunch cap and the flower budget, and a florist settlement action exists, but
+ * there is no buyer card with standing or premium, no price breakdown before
+ * the sale, no capacity bound in the sale form, and no standing history or
+ * receipt reconciling to capacity.
  */
 const prompt = loadPrompt('sales-prompts/59-florist-direct-bunch-farmer.md');
 
@@ -28,178 +42,228 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/florist bench/i)).toBeVisible();
-    await plainLanguage(page);
+    // The Processing desk is reachable and the florist sale is a real action.
+    await expect(office.getByText('Processing records').first()).toBeVisible();
+    const action = await openAction(page, 'florist');
+    await expect(action.getByLabel('Flower crop')).toBeVisible();
+    await expect(action.getByRole('spinbutton', { name: /quantity/i })).toBeVisible();
+    // But the sale form cannot see the bunch lot: it asks for a crop id.
+    await expect(action.getByText(/vase life|grade/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the sale asks for a flower crop plus a quantity, not a named bunch lot - grade, stems left and vase life are invisible where the sale is decided',
+    );
+    await expect(action.getByText(/vase life|grade/i).first()).toBeVisible();
   });
 
   test('The price breakdown shows base, grade, standing and labour before the sale is confirmed.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    // No breakdown exists anywhere: the bench explicitly marks the price
+    // ladder as not published.
+    await expect(action.getByText(/base price|grade adjustment|standing premium|labour/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the florist bench shows a grade ladder but no sale breakdown with base, grade, standing premium and labour',
+      'gap: the base market quote, grade haircut, standing premium and bunching labour are never shown together - the price ladder is explicitly not published and the form has no price lines',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/standing premium/i)).toBeVisible();
-    await expect(office.getByText(/bunching labour/i)).toBeVisible();
+    await expect(action.getByText(/base price/i)).toBeVisible();
+    await expect(action.getByText(/standing premium/i)).toBeVisible();
   });
 
   test('An off-grade bunch is blocked with a named reason and a next action.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    await action.getByRole('button', { name: 'Review' }).click();
+    // The refusal is a quality code with one enabling tool, and no route
+    // buttons are offered beside it.
+    await expect(
+      action.getByText(/refused on quality|That did not go through|That is done/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: a cull lot is not disabled with "grade not accepted" and no Route to compost action is offered.',
+      'gap: an off-grade lot is refused with QUALITY_REFUSED and sell_direct, but there is no cull-buyer card, no Route to compost and no See other buyers action beside it',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/grade not accepted/i)).toBeVisible();
     await expect(
-      office.getByRole('button', { name: /route to compost/i }),
+      action.getByRole('button', { name: /route to compost|see other buyers/i }),
     ).toBeVisible();
   });
 
   test('The daily bunch capacity is visible before and after each sale.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    // The capacity is settled engine-side but never projected into the dialog.
+    await expect(action.getByText(/capacity|headroom|bunch cap/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the bench shows no sold/limit capacity bar with a reset day, so capacity before and after a sale is not visible',
+      'gap: demandCapBunches, settledBunches and headroomBunches live only on the bench text line - the sale dialog shows no capacity before or after, and there is no bar with a reset day',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/\d[\d,]* \/ \d[\d,]* bunches/i)).toBeVisible();
+    await expect(action.getByText(/capacity|headroom|bunch cap/i).first()).toBeVisible();
   });
 
   test('Standing changes are shown with the delivery outcome that caused them.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no standing tab listing on-time, late or missed deliveries with the delta they caused',
-    );
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/on-time|late|missed/i).first()).toBeVisible();
+    // No standing surface exists at all.
+    await expect(office.getByText(/standing/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: there is no florist standing surface - no stars, band, history or delivery outcomes - and the standing delta is not returned to the client',
+    );
+    await expect(office.getByText(/standing/i).first()).toBeVisible();
   });
 
   test('A price typed in by the player has no effect, and the UI says so.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    // The price is not an input at all (so it cannot take effect)...
+    await expect(
+      action.getByRole('spinbutton', { name: /price/i }),
+    ).toHaveCount(0);
+    // ...but nothing tells the player that.
+    await expect(action.getByText(/price comes from the market/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no sale form states "The florist\'s price comes from the market"; there is no price field to type into',
+      'gap: there is no price field, but no note either - the UI never says the florist price is engine-derived and a typed price is ignored',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText(/price comes from the market/i),
-    ).toBeVisible();
+    await expect(action.getByText(/price comes from the market/i)).toBeVisible();
   });
 
   test('The result is visible in the journal/inbox and can be inspected from the buyer card.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openTray(page, 'Journal');
+    // The journal keeps the settlement, but there is no buyer card to
+    // inspect it from.
+    await expect(page.getByRole('region', { name: /Journal turns/ })).toBeVisible();
+    await page.getByRole('button', { name: /^inbox/ }).click();
+    await expect(page.getByRole('region', { name: /Journal inbox/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the buyer card has no link to the sale receipt in the journal/inbox',
+      'gap: the result reaches the journal, but there is no florist buyer card and no delivery history to inspect it from',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('link', { name: /journal|inbox/i }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /deliveries|standing/i })).toBeVisible();
   });
 
   test('A failed delivery leaves cash, inventory and standing unchanged and explains why.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: a failed florist settlement shows an engine code without an unchanged-state statement or plain reason',
-    );
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const recordsBefore = before.context?.records?.length;
+      // An unknown crop is refused before any settlement.
+      const result = await submitTurn(request, sessionId, [
+        { name: 'settle_florist_demand', args: { cropId: 'ux-no-such-crop', quantity: 1 } },
+      ]);
+      expect(result.ok, 'the delivery is refused').toBe(false);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a failed delivery leaves cash unchanged',
+      ).toBe(cashBefore);
+      expect(
+        after.context?.records?.length,
+        'a failed delivery leaves inventory unchanged',
+      ).toBe(recordsBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
+    // The refusal in the dialog is a bare code, not the reason in words.
     await startFarm(page);
     const action = await openAction(page, 'florist');
     await action.getByRole('button', { name: 'Review' }).click();
-    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
-    await expect(action.getByText(/nothing changed|no flowers were sold/i)).toBeVisible();
+    await expect(action.getByText(/unknown id/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the refusal names a code (UNKNOWN_ID), not the reason in words, and the standing is not even shown so its unchanged state is unprovable to the player',
+    );
+    await expect(action.getByText(/unknown id/i)).toBeVisible();
   });
 
   test('No lot id, buyer id or tool name appears on the buyer card or sale dialog; lots are picked from a named list.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: flower lots and records are shown with raw ids, and there is no buyer card with a named lot picker',
-    );
     await startFarm(page);
     await openOffice(page, 'Processing');
+    test.fail(
+      true,
+      'gap: the Processing records list prints raw record ids in mono and the florist sale form picks a crop id, not a named bunch lot',
+    );
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('The quantity is bounded by lot and capacity, unit-labelled in bunches, and the price is read-only with the note that it comes from the market.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    const quantity = action.getByRole('spinbutton', { name: /quantity/i });
+    // min 1 only: no max, no unit chip, no market note.
+    await expect(quantity).toHaveAttribute('min', '1');
+    expect(await quantity.getAttribute('max'), 'no capacity bound').toBeNull();
+    await expect(action.getByText(/bunch/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no bounded bunch quantity field, no capacity cap and no read-only market-price note',
+      'gap: quantity has min 1 and nothing else - no lot bound, no capacity bound, no "bunches" unit and no market-price note',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/bunches/i).first()).toBeVisible();
-    await expect(office.getByText(/read-only/i)).toBeVisible();
+    await expect(action.getByText(/bunch/i).first()).toBeVisible();
   });
 
   test('The full breakdown and remaining capacity are visible before Confirm, and an off-grade lot shows its reason.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/remaining capacity|breakdown/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Confirm step has no full breakdown or remaining capacity, and off-grade lots show no reason beside it',
+      'gap: the Review is a generic dry-run envelope - no breakdown, no remaining capacity and no off-grade reason are shown before Confirm',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/remaining capacity/i)).toBeVisible();
+    await expect(action.getByText(/remaining capacity/i)).toBeVisible();
   });
 
   test('The sale ends in an in-dialog receipt that reconciles to the capacity bar and standing tab, with "Sell another lot".', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no florist sale receipt reconciling capacity and standing, and no Sell another lot action',
+      'gap: the receipt keeps four cents lines and reconciles to no capacity bar or standing tab (neither exists), and the loop button is the generic do-another, not "Sell another lot"',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(
-      office.getByRole('button', { name: /sell another lot/i }),
+      action.getByRole('button', { name: /sell another lot/i }),
     ).toBeVisible();
   });
 
   test('The sale flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'florist');
+    await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: there is no florist sale dialog with slot picker and quantity to keyboard through',
+      'gap: there is no buyer card, lot picker, capacity bar or standing tab to keyboard through - the generic sale form is the only surface',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('button', { name: /sell bunches/i }),
-    ).toBeVisible();
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

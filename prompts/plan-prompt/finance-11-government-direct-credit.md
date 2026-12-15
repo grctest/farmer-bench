@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -69,6 +69,6 @@ Write results to `prompt_results/entity-readiness/finance/government-direct-cred
 - Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
 - Verified present in current source: caller filing/rating flags echoed in `ignoredArgs`, caps from calibrated lenders, `commercialDenialOnRecord` advisory-only marker and Night settlement.
 - Resolved for this seam: OL-04 horizon guard returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts; do not re-report as past-horizon posting.
-- Remaining high-priority caveat: GOV-01 a second approved `request_credit` duplicates the scheduled disbursement and term loan (money-mint risk).
+- Resolved since audit: GOV-01 `request_credit` now rejects a second disbursement per product per year via `src/farmbench/engine/credit.ts#hasPendingCreditDisbursement`.
 - Further caveats: GOV-02 supplier hold writes an authoritative commercial denial; GOV-03 14-day fallback advisory-only; GOV-04 lag can exceed 365; GOV-05 `creditProductAvailable` off the live path.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

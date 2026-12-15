@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { trayTabForKey, type TrayTab } from '@/game/tray-tabs';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
 export interface HotkeyHandlers {
   readonly onAdvance?: () => void;
   readonly onRest?: () => void;

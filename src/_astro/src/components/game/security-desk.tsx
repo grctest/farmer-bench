@@ -11,6 +11,7 @@ import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Security desk]]
 const SECURITY_RECORD = /control|alarm|patrol|security|camera|theft|incident/i;
 const SECURITY_TOOL =
   /security|patrol|alarm|control|camera|lock|lighting|infrastructure|gate/i;

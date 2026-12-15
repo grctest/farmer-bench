@@ -12,7 +12,7 @@
   },
   "scripts": {
     "farmbench": "bun src/farmbench/cli.ts",
-    "check": "bun run lint && bun run arch && bun run cycles && bun run file-size && bun run function-size && bun run types && bun run orphans && bun run unused-exports && bun run floating-promises && bun run catalog && bun run realities:check && bun run checklist:check && bun run security && bun run methodology:check && bun run api:check && bun run api:barrels && bun run check-budgets && bun run release-check && bun run reference:check && bun run test",
+    "check": "bun run lint && bun run arch && bun run cycles && bun run file-size && bun run function-size && bun run types && bun run orphans && bun run unused-exports && bun run floating-promises && bun run catalog && bun run realities:check && bun run checklist:check && bun run security && bun run methodology:check && bun run api:check && bun run api:barrels && bun run lat-coverage && bun run check-budgets && bun run release-check && bun run reference:check && bun run test",
     "file-size": "bun run scripts/check-file-length.ts",
     "lint": "biome check src/farmbench tests scripts",
     "types": "tsc --noEmit",
@@ -50,6 +50,7 @@
     "api:manifest": "bun run scripts/generate-api-manifest.ts",
     "api:check": "bun run scripts/generate-api-manifest.ts --check",
     "api:barrels": "bun run scripts/check-api-barrels.ts",
+    "lat-coverage": "bun run scripts/check-lat-coverage.ts",
     "function-size": "bun run scripts/check-function-length.ts",
     "dev": "bun run scripts/dev.ts",
     "serve": "bun run --cwd src/_elysia/app start",

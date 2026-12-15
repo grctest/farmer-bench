@@ -4,17 +4,17 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
 - `lat.md/machinery-labor.md` — Labor; Hiring, morale, and comp; Worker performance and coaching; Worker skill, authority, and standing rosters; Shop, parts and preventive maintenance.
 - `lat.md/scheduler.md` — Capacity; Scheduling loop; Carry-over and resume; Standing night automations; Supervisor hierarchy; Crew capacity caveat.
-- `lat.md/community-welfare.md` — Owner wellbeing; Owner work capacity; `lat.md/runner-internals.md` — Guards, limits, and validation; `lat.md/runner-scripts.md` — conduct and delegation quality.
+- `lat.md/community-welfare.md` — Owner wellbeing; Owner work capacity; `lat.md/runner-internals.md` — Guards, limits, and validation; `lat.md/runner-scripts.md` — Difficulty, conduct, and stewardship; Delegation and detection.
 - `lat.md/compliance-trade.md` — Employment compliance and PPE; `lat.md/environmental-systems.md` — Worker safety.
 - `lat.md/tool-catalog.md` — Machinery and labor; `lat.md/tool-plumbing.md` — System tool groups; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
 - `lat.md/crops.md` and `lat.md/livestock.md` — for the work being delegated; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Insurance and payroll; Tax and obligations.
-- `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a multi-foreman crew is supposed to be able to do.
 
@@ -77,5 +77,5 @@ Write results to `prompt_results/agent-readiness-v6/large-crew-multi-foreman-far
 
 New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
 Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/scheduler/capacity.ts`.
-Resolved since audit: CRE-02 - hired hands get worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED`; CRE-03 `spanLimit`/`foremanAllowlist` published; CRE-05 withholding disclosed through `failedReviewWithholdingCents`.
-Still open (High): CRE-01 - crew economics unproven; also CRE-04 (Medium) `labour_filing_unfiled:<year>:<id>` penalties are not surfaced in compliance status.
+Resolved since audit: CRE-02 - hired hands get worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED`; CRE-03 `spanLimit`/`foremanAllowlist` published; CRE-05 withholding disclosed through `failedReviewWithholdingCents`; CRE-04 - `get_labour_compliance_status` now publishes `unfiledMarkers` and `chargedUnfiledPenaltyCents`, and the labour observation carries the same markers with an enabling tool.
+Still open (High): CRE-01 - crew economics unproven; no fixed-seed crew margin shows added output covers wages. Also open (Medium): a foreman can delegate to any hand, `verify_task` silently defaults the reviewer to the task's foreman, and any outcome string other than "bad" is treated as "ok".

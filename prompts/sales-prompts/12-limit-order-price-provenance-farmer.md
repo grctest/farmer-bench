@@ -21,8 +21,8 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — does an observation tool expose limit/stop order tools and base prices with source attribution before any sale?
-2. **Order placement** — does `place_limit_order` merely record intent and return a notice, with no cash (the named suspect seam)?
-3. **Fill engine** — is there any live caller that fills a resting limit or stop order against the daily close?
+2. **Order placement** — does `place_limit_order` record intent only, with no cash at placement (the named suspect seam)?
+3. **Fill engine** — does `settleLimitOrdersNight` fill a resting limit order against the daily close with real cash?
 4. **Base prices** — do `BASE_PRICES_CENTS` and `DEFAULT_PRICE_PROFILES` come from catalog provenance or hard-coded literals?
 5. **Provenance registers** — do `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` actually back the quoted base prices, or are they dead data?
 6. **Caller-price rejection** — is a caller-supplied limit or base price rejected in favour of the engine quote?
@@ -31,9 +31,9 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** limit orders may record intent only and base prices may be untagged in both registers, leaving two documented surfaces dead. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** limit orders now fill at the Night close, but base prices may still be untagged in both registers. Specifically verify:
 
-- `src/farmbench/tools/registry/markets.ts#place_limit_order` — is it notice-only and intent-recording with no cash, and is a fill engine wired (the named suspect seam)?
+- `src/farmbench/tools/registry/markets.ts#place_limit_order` — is it intent-recording with no cash at placement, and is `settleLimitOrdersNight` wired as the fill engine (the named suspect seam)?
 - `src/farmbench/engine/markets.ts#BASE_PRICES_CENTS`, `#DEFAULT_PRICE_PROFILES` — are base prices hard-coded rather than sourced (the named suspect seam)?
 - `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` — is any provisional estimate actually used to quote base prices?
 - `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` — do source records back the engine's base price literals with live callers?

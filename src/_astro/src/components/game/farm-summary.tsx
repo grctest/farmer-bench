@@ -25,6 +25,7 @@ import { dayClockState } from './day-clock';
 import { SeasonJourney } from './season-journey';
 import { WeatherStrip } from './weather-strip';
 
+// @lat: [[operator-dashboard#Web client#Components#HUD and quests]]
 /** Four-segment phase strip: where the day is, and how many actions remain. */
 function PhaseStrip({
   phase,

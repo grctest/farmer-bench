@@ -1,6 +1,7 @@
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Farm delta feedback]]
 export interface FarmSnapshot {
   readonly day: number;
   readonly phase: string;

@@ -24,7 +24,7 @@ const prompt = loadPrompt('sales-prompts/23-certification-premium-farmer.md');
 async function certificationDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Certification');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Certification programs')).toBeVisible();
+  await expect(office.getByText('Certification programs').first()).toBeVisible();
   return office;
 }
 

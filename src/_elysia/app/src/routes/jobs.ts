@@ -12,6 +12,7 @@ import {
 import { queryString, readJsonBody } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
+// @lat: [[operator-dashboard#Jobs and live events#Job routes]]
 const JOB_STATUSES: readonly JobStatus[] = [
   'queued',
   'running',
@@ -25,6 +26,19 @@ function statusFilter(value: string | undefined): JobStatus | undefined {
   return JOB_STATUSES.includes(value as JobStatus)
     ? (value as JobStatus)
     : undefined;
+}
+
+/** Rejects jobs for key-backed providers that have no stored credential. */
+function requireProviderKey(
+  context: ServerContext,
+  provider: string | undefined,
+): void {
+  if (
+    (provider === 'openrouter' || provider === 'opencode') &&
+    context.providerKeys.get(provider) === undefined
+  ) {
+    throw badRequest(`${provider} requires a configured provider key`);
+  }
 }
 
 export function createJobRoutes(context: ServerContext) {
@@ -46,35 +60,11 @@ export function createJobRoutes(context: ServerContext) {
       ) {
         throw badRequest('The ai driver requires provider and model');
       }
-      if (
-        jobRequest.kind === 'run' &&
-        jobRequest.driver === 'ai' &&
-        jobRequest.provider === 'openrouter' &&
-        context.settings.openRouterApiKey === undefined
-      ) {
-        throw badRequest('openrouter requires a configured provider key');
+      if (jobRequest.kind === 'run' && jobRequest.driver === 'ai') {
+        requireProviderKey(context, jobRequest.provider);
       }
-      if (
-        jobRequest.kind === 'run' &&
-        jobRequest.driver === 'ai' &&
-        jobRequest.provider === 'opencode' &&
-        context.settings.opencodeApiKey === undefined
-      ) {
-        throw badRequest('opencode requires a configured provider key');
-      }
-      if (
-        jobRequest.kind === 'season' &&
-        jobRequest.provider === 'openrouter' &&
-        context.settings.openRouterApiKey === undefined
-      ) {
-        throw badRequest('openrouter requires a configured provider key');
-      }
-      if (
-        jobRequest.kind === 'season' &&
-        jobRequest.provider === 'opencode' &&
-        context.settings.opencodeApiKey === undefined
-      ) {
-        throw badRequest('opencode requires a configured provider key');
+      if (jobRequest.kind === 'season') {
+        requireProviderKey(context, jobRequest.provider);
       }
       const job = context.jobs.start(jobRequest);
       set.status = 202;

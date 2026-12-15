@@ -20,6 +20,7 @@ import {
   Timeline,
 } from '../src/components/common/game-ui.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-ui]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

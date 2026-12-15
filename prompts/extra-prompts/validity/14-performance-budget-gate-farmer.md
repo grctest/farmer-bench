@@ -31,14 +31,14 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a budget breach produces a profile, but `comparePerformanceProfile` has no production caller and performance is not a V1–V9 gate, so it cannot block a release. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `PERFORMANCE_BUDGETS` checks run only under `--self-check`, and performance is not a V1–V9 gate, so a budget breach cannot block `farmbench publish`. Specifically verify:
 
-- `src/farmbench/validity/performance.ts#checkBudget` — find its live callers; does a failing budget ever reach a release decision?
-- `src/farmbench/validity/performance.ts#PERFORMANCE_BASELINE` — is the committed baseline used by any gate, or only compared in tests?
-- `src/farmbench/validity/performance.ts#comparePerformanceProfile` — find its live callers; is it advisory-only outside tests?
+- `src/farmbench/validity/performance.ts#checkBudget` — trace its live callers; does the budget suite run anywhere in the release path?
+- `src/farmbench/validity/performance.ts#PERFORMANCE_BASELINE` — is the committed baseline used by any gate, or only compared by the performance script?
+- `src/farmbench/validity/performance.ts#comparePerformanceProfile` — trace its live callers; does its failure surface reach the release decision or only the profile output?
 - `src/farmbench/validity/calibration.ts#calibrationAcceptanceGate` — is its accept/reject decision wired into publication or only into a report?
 - `scripts/validity-gates.ts#runSelfCheck` — note `performance.pass` affects `pass`, but is `--self-check` run by release?
-- `scripts/release.ts#runReleaseWorkflow` — does `RELEASE_COMMANDS` include any performance or calibration gate?
+- `scripts/release.ts#runReleaseWorkflow` — does `RELEASE_COMMANDS` run the performance budget suite, or only `calibration-report` and the profile comparison?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `scripts/validity-gates.ts#runSelfCheck` `performance` field and the `comparePerformanceProfile` failures array — the agent must see a specific budget/baseline breach surface as a blocked release; an advisory profile with no gate is the finding.
 

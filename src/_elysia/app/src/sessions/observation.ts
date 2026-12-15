@@ -202,6 +202,7 @@ import { memoryDeskView } from './memory-desk.ts';
 import { collectEntityRecords } from './records.ts';
 import { listToolViews } from './tools.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Observation and desks]]
 const MAX_DEPTH = 12;
 
 /**

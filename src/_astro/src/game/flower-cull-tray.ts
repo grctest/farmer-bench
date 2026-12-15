@@ -1,5 +1,6 @@
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Flower cull tray]]
 /** One flower lot as the storage slice publishes it, narrowed for the tray. */
 export interface FlowerCullLot {
   readonly lotId: string;

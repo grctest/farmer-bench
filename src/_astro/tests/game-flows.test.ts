@@ -10,6 +10,7 @@ import {
   SettlementTicket,
 } from '../src/components/common/game-flows.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-flows]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

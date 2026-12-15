@@ -5,6 +5,7 @@ import {
   toolsFromJournal,
 } from '../src/game/achievements.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#achievements]]
 const journal = (calls: string[]) =>
   calls.map((entry, index) => ({
     id: String(index),

@@ -8,6 +8,7 @@ import {
   ticketWaterfall,
 } from '../src/game/settlement-preview.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#settlement-preview]]
 describe('settlement preview', () => {
   test('itemizes a quote and keeps the net row last', () => {
     const ticket = settlementPreview({

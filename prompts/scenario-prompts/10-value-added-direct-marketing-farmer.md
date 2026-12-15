@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -14,7 +14,7 @@ Focus especially on:
 - `lat.md/compliance-trade.md` — Food safety; Chain audit and verification; Records and logbooks; Specialty contracts and identity preservation; Application label checks.
 - `lat.md/livestock-systems.md` — Movement, processing, and reportables; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and structure wear; Tax and obligations.
 - `lat.md/tool-catalog.md` — Crop and animal expansion; Markets and logistics; Info, compliance, and systems; `lat.md/tool-plumbing.md` — Livestock sales and processing; System tool groups; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
-- `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a value-added/direct enterprise is supposed to be able to do.
 
@@ -76,5 +76,5 @@ Write results to `prompt_results/agent-readiness-v6/value-added-direct-marketing
 
 New/relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`.
 Changed files: `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/tools/registry/markets-specialty.ts`, `src/farmbench/engine/market-sale-paths.ts`.
-Resolved since audit: `record_isolation` has a live writer in `markets-specialty.ts`; `processValueAddedBatch` rejects duplicates with `DUPLICATE_BATCH`; shelf-life write-down posts a cash-neutral losses/inventory entry in `advanceProcessingNight`.
-Still open (High): F10-01 - the specialty outlet sells a spoiled `processed_*` lot because it checks only `finishedGoodSaleGate`.
+Resolved since audit: `record_isolation` has a live writer in `markets-specialty.ts`; shelf-life write-down posts a cash-neutral losses/inventory entry in `advanceProcessingNight`; F10-01 - `finishedGoodSaleGate` now returns `EXPIRED_PRODUCT` for a spoiled batch or an expired shelf life and is called by every finished-good outlet (the `DUPLICATE_BATCH` code no longer exists; the active-batch cap and monotonic `VAL-BATCH` sequence provide uniqueness).
+Still open: no High finding re-confirmed in current source; finished-good outlets still depend on lineage/withdrawal checks inside the same gate, so re-check any new outlet for parity.

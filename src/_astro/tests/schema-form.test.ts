@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SchemaForm } from '../src/components/forms/schema-form.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#schema-form]]
 function render(schema: Record<string, unknown>): Window {
   const markup = renderToStaticMarkup(
     createElement(SchemaForm, {

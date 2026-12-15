@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Harvest loss attribution]]
 const FIELD_KEY = /field|paddock|zone/i;
 const HARVEST_KIND = /lot|harvest|product|output/i;
 const HARVEST_FIELD =

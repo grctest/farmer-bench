@@ -31,7 +31,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** published accuracy, bias and lag may only decorate advice without changing any executed sale or reservation price. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** published accuracy, bias and lag now move a sale price only inside `ADVICE_SALE_PRICE_CAP_BPS`, so the seam is whether a delivered signal actually reaches the executed sale. Specifically verify:
 
 - `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `#adviceObservation` — do published accuracy, bias and lag drive a live signal with callers?
 - `src/farmbench/engine/info-network.ts#RUMOUR_RELIABILITY`, `#seededBriefingRumours` — do seeded rumours reach the agent with real reliability bands?

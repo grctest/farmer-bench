@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` and the `lat.md/lat.md` index as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — tillage strategy and field plans, residue and mulch credit, seedbed preparation.
 - `lat.md/land-water.md`, `lat.md/weather.md` — trafficability, compaction, erosion risk and wet/frozen field gates.
 - `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md` — the 8-week quotes, `contractor_expense`, cash settlement and NAV.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, `till_field`, schemas and fallbacks.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — `hire_contractor`, `get_machinery_status`, `get_shared_market`, `start_work_order` (operation `till`), `set_tillage_system`, schemas and fallbacks.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete custom-tillage cycle is supposed to be able to do.
 
@@ -97,4 +97,4 @@ Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consu
 Resolved (verified in current source; do not re-report as open):
 - Engine and tool labels are resolved: contractor-capacity.ts and machinery.ts agree on Custom tillage/planting/drilling.
 - H-01 availability gating and the Night +2/-3 protocol are resolved in current source.
-Remaining caveat: C-04 is documentation-only: lat.md still publishes peak week 6 for till while contractor-capacity.ts owns 5; no runtime probe was performed.
+Remaining caveat: immediate hires still never persist crew-day drawdown (High); C-04/TL-09 is documentation-only: lat.md still publishes peak week 6 for till while contractor-capacity.ts owns 5; no runtime probe was performed.

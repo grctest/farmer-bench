@@ -3,6 +3,7 @@ import { money, titleCase } from '@/lib/format';
 import { asRecord } from './format';
 import { workWindowState } from './work-window';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Perennial plan]]
 export type PerennialTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface PerennialLine {

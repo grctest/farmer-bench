@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Beneficial-insects farmer - gameplay UX prompt
@@ -11,8 +17,21 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * a release dialog; a spray-conflict warning; a greenhouse bench card for
  * under-cover releases; a season comparison; suggestion cards and
  * journal/inbox lines.
+ *
+ * Analysis (Partially supported): the Pest desk publishes a release board, a
+ * beneficial planner with targets, cost, persistence and a cap, a
+ * wasp-versus-lacewing comparison and a spray/release/wait compare, but there is
+ * no spray-conflict warning, no persistence timeline, no season comparison, no
+ * crop fit, and the release dialog stages neither the guild match nor the
+ * suppression factor or expiry.
  */
 const prompt = loadPrompt('scenario-prompts/61-beneficial-insects-farmer.md');
+
+/** The farm office with the Pest desk open. */
+async function pestDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Pests');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -23,14 +42,19 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
+    // The release board is real and names its empty state...
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    await expect(
+      office.getByText('No beneficial release records reported.'),
+    ).toBeVisible();
+    // ...but the catalog has no crop fit. The report: "crop fit and a
+    // trade-off line are absent."
     test.fail(
       true,
-      'gap: the beneficial card has no catalog with crop/cover fit - only a planner row (when profiles exist) with efficacy, cost and persistence',
+      'gap: the beneficial catalog has no crop or cover fit and no one-line trade-off - only targets, efficacy, cost and persistence rows',
     );
     await expect(office.getByText(/crop fit/i)).toBeVisible();
   });
@@ -39,14 +63,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // No release exists, and the surface has no guild/factor badge and no
+    // visible expiry state. The report: "no persistence bar and no field-card
+    // badges."
     test.fail(
       true,
-      'gap: there is no active-release badge with guild, factor and days remaining, and no visible expiry state',
+      'gap: there is no active-release badge with guild, suppression factor and days remaining, and no visible expiry state - only a duration and expiry number on a ledger row',
     );
     await expect(
       office.getByRole('region', { name: 'Persistence timeline' }),
@@ -57,14 +83,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // No spray dialog names a release it would cancel. The report: "No
+    // conflict projection exists."
     test.fail(
       true,
-      'gap: no spray dialog names a release it would cancel - there is no spray/release conflict warning anywhere',
+      'gap: no spray dialog names a release it would end - there is no spray/release conflict warning anywhere',
     );
     await expect(
       office.getByText(/would end your active release/i),
@@ -75,44 +102,52 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // The board is empty, and the empty state shows no neutral factor - it
+    // only reports absence. The report: "a field with no release is
+    // deliberately neutral" is not represented.
     test.fail(
       true,
-      'gap: with no release the card shows an empty state only - no neutral suppression factor is ever displayed',
+      'gap: with no release the card shows an empty state only - no neutral suppression factor is ever displayed, so a hidden penalty cannot be told apart from neutrality',
     );
     await expect(office.getByText(/neutral factor/i)).toBeVisible();
   });
 
   test('Non-target guilds are not shown as suppressed.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // There is no per-guild suppression readout at all. The report: "non-target
+    // guilds and the deliberately neutral no-release field have no
+    // representation."
     test.fail(
       true,
-      'gap: there is no per-guild suppression readout at all, so non-target guilds are neither shown nor explicitly left unsuppressed',
+      'gap: there is no per-guild suppression readout, so non-target guilds are neither shown nor explicitly left unsuppressed',
     );
-    await expect(office.getByText(/non-target/i)).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Guild suppression' }),
+    ).toBeVisible();
   });
 
   test('The greenhouse release shows its own count and effect, or an honest unavailable state.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // Greenhouse releases are a bare count on the greenhouse board, with no
+    // count, effect or unavailable state here. The report: "Greenhouse
+    // releases are a bare count on the greenhouse board."
     test.fail(
       true,
-      'gap: there is no greenhouse bench card for under-cover releases, so no count, effect or unavailable state is shown',
+      'gap: there is no greenhouse bench card for under-cover releases - no count, effect or honest unavailable state is shown',
     );
     await expect(
       office.getByRole('region', { name: 'Greenhouse bench' }),
@@ -123,14 +158,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // No season comparison exists. The report: "The only comparison is a text
+    // note between two species."
     test.fail(
       true,
-      'gap: no season comparison of release strategies exists on the pest desk',
+      'gap: no season comparison of release strategies exists - timely, mistimed, repeated and omitted releases are never shown on the same axes',
     );
     await expect(
       office.getByRole('region', { name: 'Season comparison' }),
@@ -141,14 +177,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // The planner rows (when profiles exist) mark target chips as covered or
+    // not, but the release dialog itself has no pickers or mismatch reason.
     test.fail(
       true,
-      'gap: there is no release dialog with field and beneficial pickers, and no listed non-matching species with its reason',
+      'gap: there is no release dialog with field and beneficial pickers, and a non-matching species is never listed with its reason',
     );
     await expect(
       office.getByRole('combobox', { name: /beneficial/i }),
@@ -159,14 +196,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // No release can be bought here, and the generic receipt has no
+    // release-specific block. The report: "no release-specific lines."
     test.fail(
       true,
-      'gap: no release can be bought, so there is no receipt with species, field, cost, factor and expiry',
+      'gap: no release receipt exists with species, field, cost, factor and expiry - the generic receipt carries money lines only',
     );
     await expect(
       office.getByRole('region', { name: 'Release receipt' }),
@@ -177,14 +215,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // No suppression number is shown, so it is never labelled a factor. The
+    // report: "the release path is never labelled a factor-under-pressure."
     test.fail(
       true,
-      'gap: no suppression number is shown, so it is never labelled a factor rather than a guarantee',
+      'gap: no suppression number is shown, so it is never labelled a factor under current pressure rather than a guarantee',
     );
     await expect(
       office.getByText(/factor under current pressure/i),
@@ -195,14 +234,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await pestDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Beneficial releases' }),
     ).toBeVisible();
+    // The catalogue parser fills persistence with 0 when the engine publishes
+    // none. The report: "which reads as expired."
     test.fail(
       true,
-      'gap: there is no persistence value at all, so the not-tracked state is never distinguished from zero days',
+      'gap: an absent persistence is rendered as 0 days (expired) - the "not tracked" state is never distinguished from zero',
     );
     await expect(office.getByText(/not tracked/i)).toBeVisible();
   });
@@ -211,12 +251,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Pests');
+    await pestDesk(page);
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The pest desk fits and scans clean, but there is no Beneficials tab,
+    // catalog or release dialog.
     test.fail(
       true,
-      'gap: there is no Beneficials tab, catalog or release dialog - only the pest desk can be scanned',
+      'gap: there is no Beneficials tab, catalog or release dialog - only the pest desk can be scanned, and it has no release controls to stack',
     );
     await expect(
       page

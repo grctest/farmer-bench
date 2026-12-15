@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/card';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Workforce panel]]
 const SHORTCUTS = [
   'hire_worker',
   'manage_workforce',

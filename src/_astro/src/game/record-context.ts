@@ -1,5 +1,6 @@
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Record context]]
 export interface RecordMetric {
   readonly label: string;
   readonly value: string | number | boolean;

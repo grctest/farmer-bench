@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Colostrum-and-neonatal farmer - gameplay UX prompt
@@ -10,8 +16,35 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * colostrum card (reserve litres, window countdown, calves waiting); the
  * Minerals card; the copper-risk card; the calving-assist card; the health
  * board; the season summary.
+ *
+ * Analysis (Partially supported): the Animals desk reports newborns, bedding
+ * and cold-wet risk, the mineral panel is a careful read-only
+ * copper/withdrawal/sale-gate projection, and Guided actions exist for colostrum
+ * feeding, birth assistance and copper assessment, but there is no newborn tray
+ * with the colostrum window, reserve or fed/missed counts, no mineral dosing
+ * flow with a pre-dose risk band, and no season survival summary.
  */
 const prompt = loadPrompt('scenario-prompts/67-colostrum-neonatal-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page and switch it to one tab. */
+async function herdPage(page: Page, tab?: string): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  await expect(office.getByText('Herd page').first()).toBeVisible();
+  if (tab !== undefined) {
+    await office.getByRole('tab', { name: tab, exact: true }).click();
+  }
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,18 +55,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    // The herd page publishes a maternity-style reading...
+    const office = await herdPage(page);
+    // The herd page exists, but the newborn count is a plain row and there is no
+    // tray. The report: "the desk shows a head count, so a calf cannot be fed by
+    // name and a missed calf cannot stay visible with its reason."
     await expect(office.getByText('Herd page').first()).toBeVisible();
-    // ...but there is no newborn tray with hours left or urgency sorting.
     test.fail(
       true,
-      'gap: the Animals desk has no newborn tray, so no calf row shows hours left in the colostrum window or sorts by urgency',
+      'gap: the Animals desk has no newborn tray - no calf row shows hours left in the colostrum window, sorts by urgency, or keeps a missed calf visible with its reason',
     );
     await expect(
       office.getByRole('region', { name: /newborn/i }),
@@ -44,16 +73,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
     await expect(office.getByText('Herd page').first()).toBeVisible();
+    // No colostrum card/feed sheet exists on the desk. The report: the status
+    // (window, reserve, fed, missed) exists in the engine but is not projected.
     test.fail(
       true,
-      'gap: there is no colostrum feed sheet, so litres per calf, calves covered, reserve after and a partial marker are never shown',
+      'gap: there is no colostrum feed sheet - litres per calf, calves covered, reserve after and a partial marker are never shown',
     );
     await expect(office.getByText(/litres per calf/i).first()).toBeVisible();
   });
@@ -62,21 +88,23 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await office.getByRole('tab', { name: 'Health' }).click();
-    // The mineral panel is on the Health tab...
+    const office = await herdPage(page, 'Health');
+    // The mineral panel is on the Health tab and is explicitly read-only...
+    const minerals = office.getByRole('region', { name: 'Mineral safety' });
+    await expect(minerals).toBeVisible();
     await expect(
-      office.getByRole('region', { name: 'Mineral safety' }),
+      minerals.getByText(
+        /Read-only engine projection: the copper limit, withdrawal and sale gate/,
+      ),
     ).toBeVisible();
-    // ...but it lists flags without a lot, quantity, cost or Night timestamp.
+    await expect(
+      minerals.getByText(/Flag source and age: Not published/),
+    ).toBeVisible();
+    // ...but it lists flags without a lot, quantity, cost or Night timestamp
+    // on a flag change.
     test.fail(
       true,
-      'gap: the Mineral safety panel joins deficiency flags into one string with no dosing lot, quantity, cost or Night timestamp on a flag change',
+      'gap: the Mineral safety panel joins flags into one string with no dosing lot, quantity, cost or Night timestamp on a flag change',
     );
     await expect(
       office.getByRole('region', { name: /mineral dose/i }),
@@ -87,16 +115,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await office.getByRole('tab', { name: 'Health' }).click();
+    const office = await herdPage(page, 'Health');
+    const minerals = office.getByRole('region', { name: 'Mineral safety' });
+    await expect(minerals).toBeVisible();
+    // The panel shows copper figures and the withdrawal/sale gate projection...
     await expect(
-      office.getByRole('region', { name: 'Mineral safety' }),
+      minerals.getByText(
+        /the copper limit, withdrawal and sale gate are settled by the engine/,
+      ),
     ).toBeVisible();
+    // ...but no risk band with a reason before a dose, and no toxic outcome
+    // with vet cost and deaths.
     test.fail(
       true,
       'gap: the Mineral safety panel shows copper figures but no read-only risk band with a reason before a dose, and no toxic outcome with vet cost, deaths and withdrawal',
@@ -108,42 +137,36 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
-    await office.getByRole('tab', { name: 'Lifecycle' }).click();
+    const office = await herdPage(page, 'Lifecycle');
     // The Lifecycle tab publishes the poultry batches...
     await expect(
       office.getByRole('region', { name: 'Poultry lifecycle' }),
     ).toBeVisible();
-    // ...but no calving-assist card with methods, fees and outcomes.
+    // ...but no calving-assist card with methods, fees and outcomes. The
+    // report: "no card or risk readout" for the assist action.
     test.fail(
       true,
-      'gap: the Lifecycle tab has no calving-assist card, so jack, vet and section methods never show their fees or dam/calf outcomes',
+      'gap: the Lifecycle tab has no calving-assist card - jack, vet and section fees and their dam/calf outcomes are never shown',
     );
-    await expect(
-      office.getByRole('button', { name: /assist/i }),
-    ).toBeVisible();
+    await expect(office.getByRole('button', { name: /assist/i })).toBeVisible();
   });
 
   test('Treated newborns and copper outcomes block the correct sale outlets with the release day named.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The herd board already states a withdrawal sale block with days left...
-    await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
-    await expect(
-      office.getByText(/day(\(s\))?s? remaining/i).first(),
-    ).toBeVisible();
-    // ...but it names no outlet and no release day.
+    const office = await herdPage(page, 'Sell');
+    // The ordered sale gate names its checks, including withdrawal...
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate).toBeVisible();
+    await expect(gate.getByText('Treatment withdrawal')).toBeVisible();
+    // ...but it names no outlet and no release day. The report: "the sale
+    // block is a single sentence with days remaining - it names no outlet and
+    // no release day, and does not attribute the block to a newborn or copper
+    // treatment."
     test.fail(
       true,
-      'gap: the sale block is a single sentence with days remaining - it names no outlet and no release day, and does not attribute the block to a newborn or copper treatment',
+      'gap: the sale block names no outlet and no release day, and does not attribute the block to a newborn or copper treatment',
     );
     await expect(office.getByText(/release day/i).first()).toBeVisible();
   });
@@ -152,8 +175,10 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
+    // The desk is a real surface, but nothing states whether colostrum posts
+    // cash. The report: "the engine records no ledger entry, but the UI is
+    // silent, not explicit."
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
@@ -168,11 +193,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
+    // The report: "no season summary of births, colostrum coverage, neonatal
+    // deaths and sale eligibility; the recap has a herd-value row only."
     test.fail(
       true,
       'gap: the Animals desk has no neonatal season summary separating technical support from economic viability',
@@ -186,14 +212,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
+    // The guided colostrum action exists, but its fields are generic: no
+    // bounded litres stepper with the reserve as max, and no calf picker from a
+    // tray. The report: "Guided action with calves and litres; generic dialog."
     test.fail(
       true,
-      'gap: there is no colostrum feed sheet, so litres are not a bounded stepper and calves cannot be picked by name from a tray',
+      'gap: there is no colostrum feed sheet - litres are not a bounded stepper with a unit and the reserve as max, and calves cannot be picked by name from a tray',
     );
     await expect(
       office.getByRole('spinbutton', { name: /litres/i }),
@@ -204,30 +232,34 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
+    // The report: "no reserve-after or hours" in the generic feed dialog, and
+    // no receipt keeps them.
     test.fail(
       true,
-      'gap: there is no feed sheet and no receipt, so calf names, litres and reserve before -> after are never kept until dismissed',
+      'gap: there is no feed sheet and no receipt - calf names, litres and reserve before -> after are never kept until dismissed',
     );
-    await expect(office.getByText(/before\s*(->|→)\s*after/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/before\s*(->|→)\s*after/i).first(),
+    ).toBeVisible();
   });
 
   test('A partial feed is labelled partial before confirmation, and a closed window states its alternative.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await animalsDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Animals', exact: true }),
     ).toBeVisible();
+    // The engine decides partials; the dialog cannot preview them. The
+    // report: "partial feeding is discovered in the result."
     test.fail(
       true,
-      'gap: there is no feed sheet, so a partial feed cannot be labelled before confirm and a closed window has no alternative on screen',
+      'gap: no feed sheet exists, so a partial feed cannot be labelled before Confirm and a closed window has no alternative on screen',
     );
     await expect(office.getByText(/partial/i).first()).toBeVisible();
   });
@@ -236,39 +268,40 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office
-      .getByRole('button', { name: /Open herd page for/ })
-      .first()
-      .click();
+    const office = await herdPage(page);
+    // The reserve meters exist with their labels...
     await expect(
       office.getByRole('region', { name: 'Reserve meters' }),
     ).toBeVisible();
+    // ...but an empty reserve renders as 0 kg / 0 L on hand with no "not
+    // published" state. The report: "a missing reserve value is read as zero
+    // litres - prevention: 'reserve not published' with the last reading's
+    // time."
     test.fail(
       true,
       'gap: an empty reserve renders as 0 kg / 0 L on hand with no "not published" state for a value the engine has not measured',
     );
-    await expect(office.getByText(/reserve not published/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/reserve not published/i).first(),
+    ).toBeVisible();
   });
 
   test('At 360 px the tray and feed sheet have no horizontal overflow, and axe reports no serious or critical violation on either.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Animals', exact: true }),
-    ).toBeVisible();
+    await animalsDesk(page);
+    await noOverflow360(page, { dialog: true });
+    // The desk fits at 360 px, but there is no newborn tray or feed sheet.
     test.fail(
       true,
       'gap: there is no newborn tray or feed sheet to measure at 360 px or axe-scan',
     );
     await expect(
-      office.getByRole('region', { name: /newborn/i }),
+      page
+        .getByRole('dialog', { name: 'Farm office' })
+        .getByRole('region', { name: /newborn/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
   });
 });

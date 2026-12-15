@@ -7,6 +7,7 @@ import { asRecord } from '@/game/format.ts';
 import { type DestinationSlotRow, destinationBoard } from '@/game/haul-plan';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Destination board]]
 const MUTED = 'text-muted-foreground';
 
 /**

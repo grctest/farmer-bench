@@ -34,7 +34,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/apiary-quality.ts#honeyGrade` — does grade respond to storage conditions rather than being fixed?
 - `src/farmbench/engine/apiary-quality.ts#dryStorageSuitability` — are the humidity/temperature suitability rules live?
-- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesStorage` — is the storage action routed and functional through the dispatcher?
+- `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage` — is the storage action routed and functional through the dispatcher?
 - `src/farmbench/engine/weather.ts#relativeHumidityForDay` — is daily humidity computed and connected to honey storage?
 - `src/farmbench/engine/apiary-quality.ts#harvestCapacity` — does extraction capacity actually gate the honey put into storage?
 - **Check the gap explicitly**: storage temperature and humidity appear to be caller-supplied defaults rather than wired to weather — confirm whether `relativeHumidityForDay` ever reaches `dryStorageSuitability`/`honeyGrade`, or whether weather has no effect on stored honey.
@@ -55,5 +55,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`.
 - Resolved since the matching audit: the profitable storage lens, weather→stored-honey chain, tool route and graded storage quality are resolved.
-- Remaining high-priority caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.
+- Remaining high-priority caveat: [Medium] `manageBeesStorage` still regrades and revalues lots from caller-supplied climate and broadcasts one climate to all colonies, and the food-safety residue read still checks a nonexistent apiary-level field.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/honey-humidity-storage-farmer/findings-and-fixes.md`.

@@ -1,0 +1,14 @@
+# Prompt update log — PU50
+
+- prompts/scenario-prompts/115-non-crop-asset-insurance-farmer.md | changed | reading list annotated (`agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent); `insurance-night.ts:241`→`268`; INS-01 resolved (evidence-derived loss day, caller `lossDay` echoed); INS-02 re-anchored to `inspectNonCropPolicy`, which has no tool/Night caller
+- prompts/scenario-prompts/119-supplier-standing-shock-hedger-farmer.md | changed | reading list annotated; SUP-01 resolved (`inputMarketQuote` now applies the standing factor and persisted stock cap, matching `placeInputOrder`)
+- prompts/scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md | changed | reading list/focus docs annotated; `Owner load and wellbeing`→`Owner workload and worker health`; F12-02 resolved (`shearWool` records the `shear` care task, stamping `lastShearYearIndex`/`lastShearDay` for `shearReliefActive`)
+- prompts/scenario-prompts/121-fsa-insolvency-recovery-farmer.md | changed | reading list annotated; `terminalSettlementPayout` re-anchored `finance/obligations-night.ts`→`scoring.ts`; FSA-01 narrowed (read-only `get_insolvency_status` now exists; terminal settlement still harness-only)
+- prompts/scenario-prompts/13-swine-pork-farmer.md | changed | reading list annotated; F13-01 verified open (`feedForGainKg` is only imported, no live caller)
+- prompts/scenario-prompts/14-aquaculture-fish-pond-farmer.md | changed | reading list annotated; F14-04 re-worded (`sell_fish` ignores caller `lotId` and sells FIFO across fish lots)
+- prompts/scenario-prompts/15-adaptive-strategy-switching-farmer.md | changed | reading list annotated; F15-02 verified open (livestock retirement drops herds without settling inventory, work orders or contracts)
+- prompts/scenario-prompts/16-risk-first-insurance-farmer.md | changed | reading list annotated; F16-02 resolved (`advanceIncidentsNight` charges per missed deadline up to `MAX_UNMITIGATED_LOSSES` with deadline once-keys)
+- prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md | changed | reading list annotated; F17-01 verified open (bearing ages apple 4, grape/peach 3, cherry 5 exceed the 365-day horizon)
+- prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md | changed | reading list annotated; F18-01 resolved (`retireDiversifiedEnterprise` discharges decommission liability against payables before clearing `energySites`)
+- prompts/scenario-prompts/19-integrated-two-enterprise-farmer.md | changed | reading list annotated; F19-02 verified open (head-day demand uses per-species constants, not live ration state)
+- prompts/scenario-prompts/20-pure-tenant-farmer.md | changed | reading list annotated; F20-01 resolved (`PAYABLE_SCHEDULED_KINDS` now includes `CROP_SHARE_KIND` = `crop_share_settlement`)

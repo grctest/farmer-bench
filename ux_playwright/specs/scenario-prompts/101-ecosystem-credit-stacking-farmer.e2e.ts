@@ -16,6 +16,12 @@ import {
  * three program cards, a claim map, an evidence timeline, a verification
  * wizard, a permanence ledger and a payment receipt; suggestion cards; journal
  * and inbox lines for every verification and clawback.
+ *
+ * Analysis (Partially supported): ecosystem records reach the Programs and
+ * Certification desks, a `Settle ecosystem credits` action exists, and
+ * easement clawback previews are already projected, but there is no Credits
+ * desk, claim map, evidence timeline, verification wizard, permanence ledger or
+ * credit payment receipt.
  */
 const prompt = loadPrompt('scenario-prompts/101-ecosystem-credit-stacking-farmer.md');
 
@@ -30,10 +36,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Programs desk has no claim map assigning a single owning program per logged action',
+      'gap: no component reads a program owner for a practice - the claim map is absent, so one action = one program is only taught by a refusal after the fact',
     );
     await expect(office.getByText(/claim map/i)).toBeVisible();
   });
@@ -44,10 +50,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no stale or hand-built evidence refusal with a reason and next action is rendered',
+      'gap: evidence is not first-class - the program timeline shows deadlines and consequences, not dated evidence rows with complete/missing/stale state and an age chip',
     );
     await expect(office.getByText(/stale/i)).toBeVisible();
   });
@@ -58,10 +64,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no program-year payment receipt and no already-paid refusal',
+      'gap: program-year is not a UI concept - there is no payment receipt with settled lines and no already-paid refusal',
     );
     await expect(office.getByText(/settled/i).first()).toBeVisible();
     await expect(office.getByText(/already been paid/i)).toBeVisible();
@@ -73,10 +79,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no permanence ledger shows a reversal clawback posted against the reserve',
+      'gap: permanence is invisible - the clawback projection exists for easements but no component reads it and there is no reserve ledger for credits',
     );
     await expect(office.getByText(/clawback/i)).toBeVisible();
   });
@@ -87,10 +93,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no re-enrollment card that starts a fresh program-year with the old receipt archived',
+      'gap: re-enrolling means the generic application form - no program card resets to a fresh year with the old receipt archived',
     );
     await expect(office.getByText(/re-enroll/i)).toBeVisible();
   });
@@ -101,10 +107,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: estimated credit ranges and settled receipts are not visually distinguished on the desk',
+      'gap: sales.ecosystem is untyped and dumped as a generic engine slice - no credit surface exists, so estimate and settled markers cannot be shown',
     );
     await expect(office.getByText(/estimated range/i)).toBeVisible();
   });
@@ -115,10 +121,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: credit readouts have no honest "unavailable" state for a value the engine cannot publish',
+      'gap: credit readouts have no honest "unavailable" state because no credit readout has been built',
     );
     await expect(office.getByText(/unavailable/i)).toBeVisible();
   });
@@ -129,13 +135,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
       'gap: there is no Credits desk, and programs, fields and program-years are not pickers labelled by name, crop and year',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/program year/i).first()).toBeVisible();
   });
 
@@ -145,7 +150,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
       'gap: no credit, acre or reserve number is marked estimate or settled, and a missing estimate is not distinguished from $0',
@@ -159,10 +164,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no verification wizard with a deal preview and an in-dialog receipt',
+      'gap: Settle ecosystem credits is a generic action with Field and Credit record inputs - no wizard reviews the cited records, the estimate range or the permanence window, and no credit receipt exists',
     );
     await expect(office.getByText(/permanence window/i)).toBeVisible();
   });
@@ -189,7 +194,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Programs');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
       'gap: no claim map enforces one owner per action and no program-year payment guard is shown',

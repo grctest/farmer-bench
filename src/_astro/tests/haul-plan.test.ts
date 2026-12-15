@@ -7,6 +7,7 @@ import {
   haulEstimate,
 } from '../src/game/haul-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#haul-plan]]
 const lot: SaleableLotView = {
   lotId: 'LOT-1',
   cropId: 'corn',

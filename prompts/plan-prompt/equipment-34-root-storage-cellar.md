@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these root-store-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, catalog and acquisition.** The store is created by `build_root_storage` or `storage.ts` as `ROOT-STORAGE-n` or `ROOT-STORE-n`, not by buying a catalog machine. Verify each creation path produces one unique, stable ID, that `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes both the build and the load actions in the storage domain with provider-visible schemas, and that the build debits real cash and owner hours. Check that repeated builds cannot mint duplicate IDs or free capacity, that the two prefixes are not competing aliases for the same store, and that inventory and occupancy start from persisted truth.
+1. **Identity, catalog and acquisition.** The store is created by `build_root_storage` or `storage.ts` as `ROOT-STORAGE-n` or `ROOT-STORE-n`, not by buying a catalog machine. Verify each creation path produces one unique, stable ID, that `src/farmbench/tools/registry/operations.ts#operationsToolEntries` exposes the build action (operations domain) and `src/farmbench/tools/registry/storage.ts#storageToolEntries` exposes the load actions (storage domain) with provider-visible schemas, and that the build debits real cash and owner hours. Check that repeated builds cannot mint duplicate IDs or free capacity, that the two prefixes are not competing aliases for the same store, and that inventory and occupancy start from persisted truth.
 
 2. **Capability and compatibility.** A root cellar holds tubers and roots, not grain: it uses cwt/t/short_ton weight units and `rootQuantityCwt`/`rootOccupancyCwt`, while `storageOverflowBu` is a bushel-denominated overflow signal. Verify the unit conversions are integer-safe and consistent, that a potato or sugar-beet lot is accepted while a grain lot is refused by a live gate rather than silently converted, and that the store's capacity is a persisted value read by the fill path. Check that `storageCapacityAvailable` cannot be bypassed by a caller-supplied weight and that the structure's crop scope is observable.
 
@@ -73,7 +73,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/tools/registry/storage.ts#storageToolEntries` — that `build_root_storage`/`ROOT-STORAGE-n`/`ROOT-STORE-n` creation is provider-visible with a matching schema and that cwt/t/short_ton, `rootQuantityCwt`, `rootOccupancyCwt` and `storageOverflowBu` are real persisted fields.
+- `src/farmbench/tools/registry/operations.ts#operationsToolEntries`, `src/farmbench/tools/registry/storage.ts#storageToolEntries` — that `build_root_storage` (operations domain)/`ROOT-STORAGE-n`/`ROOT-STORE-n` creation is provider-visible with a matching schema and that cwt/t/short_ton, `rootQuantityCwt`, `rootOccupancyCwt` and `storageOverflowBu` are real persisted fields.
 - `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` — that root capacity and holding clocks are enforced by live callers and cannot be bypassed by a caller-supplied quantity.
 - `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` — that cure/hold temperature, humidity and days degrade stored root quality and grade on the persisted lot.
 - `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` — that failed stores spoil faster, storm damage reaches condition, and frost/flood protection is reachable.
@@ -101,6 +101,6 @@ Resolved (verified in current source; do not re-report as open):
 - COMMON-06 (recommendationId absent from the closed buy_machine schema) is resolved: `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` admits it with the snake_case alias normalized.
 - COMMON-08 (lay-up is a silent Night no-op) is resolved: `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns explicit NO_COVERED_STORAGE/SHED_FAILED codes and posts one 8,500 c ledger line.
 - The "invariants only at effect/tick boundaries" claim is resolved: `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on post-invoke state from `src/farmbench/runner/dispatcher.ts`.
-- F-EQ-02 (odometer live only in the realism ruleset) is resolved: `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs in the unconditional Night pass in every ruleset.
+- F-EQ-02 (odometer live only in the realism ruleset) is resolved: `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs unconditionally on every phase in every ruleset.
 - The absent-root-helper claim is resolved: rootQuantityCwt, rootOccupancyCwt and storageOverflowBu have live storage and observation callers.
-Remaining caveat: RC-01 (build tool domain), RC-03 (cure timers are lot-day arithmetic) and RC-04 (failed-structure spoilage skips root stores) remain Medium; no runtime probe was performed.
+Remaining caveats: RC-05 (caller-reported cellar temperature/humidity drive decay) remains High; RC-03 (cure timers are lot-day arithmetic) and RC-04 (failed-structure spoilage skips root stores) remain Medium; no runtime probe was performed.

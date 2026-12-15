@@ -6,6 +6,7 @@ import {
   growthProgress,
 } from '../src/game/growth-stage.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#growth-stage]]
 describe('growth stage', () => {
   test('maps engine stage words onto bands, most advanced first', () => {
     expect(growthBand('maturity')).toBe('ready');

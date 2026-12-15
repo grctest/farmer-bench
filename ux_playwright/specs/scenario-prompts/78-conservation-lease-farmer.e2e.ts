@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -10,8 +16,22 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * parcel card with enrolled acres; an enrollment dialog; a duty calendar; a
  * clawback preview; a termination dialog; a payment history; an
  * opportunity-cost comparison; suggestion cards and journal/inbox lines.
+ *
+ * Analysis (Partially supported): the Land desk lists parcels, lease files,
+ * easement records and land deadlines with a guided lease-renewal wizard, and
+ * the engine already projects enrollments, duties, bands, clawback previews
+ * and enrolled-versus-croppable acres, but the Land-enterprise slice is only
+ * read as a KPI count, there is no Enterprises tab, duty calendar, clawback
+ * preview, termination flow or payment history, and honoring a duty is only
+ * reachable as a raw tool.
  */
 const prompt = loadPrompt('scenario-prompts/78-conservation-lease-farmer.md');
+
+/** The farm office with the Land desk open. */
+async function landDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Land');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,46 +42,43 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Land desk has no Enterprises tab and no enrollment dialog, so payment, restricted acres, duties and clawback are never stated together',
+      'gap: the enrollment dialog is a generic form - kind options, a free field choice and a bare acres number - with no payment band, restriction summary, duty dates or clawback terms before Confirm',
     );
     await expect(office.getByRole('dialog', { name: /enroll/i })).toBeVisible();
+    await expect(office.getByText(/restricted acres/i).first()).toBeVisible();
   });
 
   test('A conservation easement stops cropping on the enrolled acres and a hunting lease does not.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The Easements table exists on the desk...
+    const office = await landDesk(page);
+    // The Easements table is real, but it only lists encumbrances.
     await expect(office.getByText('Easements').first()).toBeVisible();
-    // ...but no enrollment states each kind's restriction.
     test.fail(
       true,
-      'gap: there is no enrollment to compare kinds; the Easements table lists encumbrances without a per-kind cropping restriction',
+      'gap: there is no enrollment to compare kinds - the easement rows show kind, acres, width and obligations but never "these acres stopped cropping", and the hunting-lease exception is not stated',
     );
     await expect(office.getByText(/no cropping/i).first()).toBeVisible();
+    await expect(office.getByText(/hunting lease/i).first()).toBeVisible();
   });
 
   test('Every duty has a due date, an acknowledgement state and a consequence.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The desk lists lease obligations...
+    const office = await landDesk(page);
+    // The desk lists lease obligations as deadline lines.
     await expect(office.getByText('Lease obligations').first()).toBeVisible();
-    // ...but with no acknowledgement state or consequence per duty.
     test.fail(
       true,
-      'gap: lease obligations are deadline lines only - no acknowledgement state and no consequence of a miss',
+      'gap: lease obligations are deadline lines only - no acknowledgement state and no consequence of a miss; honour_land_enterprise_duty is a registry tool with no calendar row',
     );
     await expect(office.getByText(/acknowledg/i).first()).toBeVisible();
   });
@@ -70,14 +87,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no termination dialog, so a clawback and the cash available are never previewed',
+      'gap: there is no termination dialog - terminate_land_enterprise is a tool and the projected clawback is never shown with the cash available before the act',
     );
     await expect(office.getByText(/clawback/i).first()).toBeVisible();
   });
@@ -86,32 +102,31 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no payment history and no statement that an annual payment is counted once in cash and NAV',
+      'gap: there is no payment history and no NAV attribution line - the land-enterprise KPI shows an enrollment count only',
     );
     await expect(
       office.getByRole('region', { name: /payment history/i }),
     ).toBeVisible();
+    await expect(office.getByText(/counted once/i).first()).toBeVisible();
   });
 
   test('The opportunity-cost comparison labels its crop estimate.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no opportunity-cost comparison of annual payment against crop contribution',
+      'gap: there is no opportunity-cost comparison of the annual payment against the crop contribution of the same acres',
     );
     await expect(office.getByText(/crop contribution/i).first()).toBeVisible();
   });
@@ -120,15 +135,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
-    // ...but no future payment or NAV attribution shows an unavailable state.
     test.fail(
       true,
-      'gap: future payment and NAV attribution have no surface at all, so their unavailable state cannot be shown',
+      'gap: future payment and NAV attribution have no surface at all, and absent money values are defaulted to 0 in the desk builder, so an honest unavailable state cannot be shown',
     );
     await expect(office.getByText(/not published|unavailable/i).first()).toBeVisible();
   });
@@ -137,14 +150,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no enrollment dialog with labelled kind and field choices',
+      'gap: there is no enrollment dialog with labelled kind and field choices - the kind picker and field picker exist only inside the generic action form',
     );
     await expect(
       office.getByRole('combobox', { name: /kind/i }),
@@ -155,14 +167,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no enrollment acres control, so no bounds, unit, default or live annual payment exists',
+      'gap: acres is a plain number with min 1 and no maximum from the field, and no live annual payment exists beside it',
     );
     await expect(office.getByRole('slider', { name: /acres/i })).toBeVisible();
   });
@@ -171,14 +182,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no kind picker, so no kind can be disabled with a reason and no payment band can read "not published"',
+      'gap: there is no kind picker, so no kind can be disabled with a reason; absent payment bands are filled with 0 by the desk builder, so a missing band reads $0',
     );
     await expect(office.getByText(/band not published/i).first()).toBeVisible();
   });
@@ -187,8 +197,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
@@ -203,8 +212,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Land');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await landDesk(page);
     await expect(
       office.getByRole('heading', { name: 'Land desk', exact: true }),
     ).toBeVisible();
@@ -212,10 +220,10 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no enrollment or termination dialog to measure at 360 px, axe-scan, or close with Escape and focus return to a parcel card',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /enrollment/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 });

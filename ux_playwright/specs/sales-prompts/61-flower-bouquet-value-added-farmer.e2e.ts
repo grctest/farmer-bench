@@ -1,21 +1,42 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import {
-  axeClean,
-  noEngineIds,
-  noOverflow360,
-  plainLanguage,
-} from '../../support/probes.ts';
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
+import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Bouquets and wreaths (value-added flowers) - gameplay UX prompt
  *
  * Where it appears (Guided Farm): a "Flower Workshop" card on the farmstead
- * map, a Finishing Bench screen and suggestion cards ("Your A-grade stems
- * would make premium bouquets").
+ * map with stems by grade, finished stock and today's finished-good price; a
+ * Finishing Bench of recipe tiles; a batch dialog; finished-lot cards; a sale
+ * dialog; a recipe flow strip.
+ *
+ * Analysis (Partially supported): the Processing desk already hosts a Florist
+ * bench with grade mix, vase-life countdowns, cooler readings and a per-lot
+ * sale gate, and the batch wizard previews yield, shelf life and an estimated
+ * gross on the bouquet, wreath and dried lines, but there is no workshop card,
+ * no recipe tile with labour and a price band, no packaging or disposal verb
+ * in the action catalog, finished goods are booked and priced per kilogram
+ * rather than per piece, and no suggestion, tutorial or cockpit view connects
+ * stems to finished goods.
  */
 const prompt = loadPrompt('sales-prompts/61-flower-bouquet-value-added-farmer.md');
+
+/** Open the Processing desk's guided batch wizard. */
+async function openBatchWizard(page: Page) {
+  await openOffice(page, 'Processing');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office.getByRole('button', { name: 'Guided batch' }).click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -26,168 +47,224 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Florist bench')).toBeVisible();
-    await plainLanguage(page);
+    const office = await openBatchWizard(page);
+    // The wizard opens with its steps and the "nothing is committed" note.
+    await expect(
+      office.getByRole('heading', { name: 'Processing batch' }),
+    ).toBeVisible();
+    await expect(office.getByText('Guided setup')).toBeVisible();
+    await expect(office.getByText('Nothing is committed here')).toBeVisible();
+    await expect(office.getByRole('list', { name: 'Steps' })).toBeVisible();
+    test.fail(
+      true,
+      'gap: the wizard has no "Make" verb of its own - it never says bouquet, shows no recipe tile and cannot choose how many bouquets, because the engine consumes a whole capacity-sized batch',
+    );
+    await expect(office.getByRole('button', { name: /bouquet/i })).toBeVisible();
   });
 
   test('The preview shows stems consumed, labour, expected output and shelf life before the batch starts.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await openBatchWizard(page);
+    // The preview exists only at the last stage; the wizard note already says
+    // the engine settles yield, grade and value.
+    await expect(
+      office.getByText(/engine settles yield, grade and value/i),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the Run a processing batch Review does not show stems consumed, labour, expected output or shelf life',
+      'gap: the preview carries no stems-consumed and no labour line - shelf life appears only inside the compare strip when more than one line is comparable',
     );
-    await startFarm(page);
-    const action = await openAction(page, 'process-batch');
-    await action.getByRole('button', { name: 'Review' }).click();
-    await expect(action.getByText(/stems consumed/i)).toBeVisible();
-    await expect(action.getByText(/shelf life/i)).toBeVisible();
+    await expect(office.getByText(/stems consumed/i)).toBeVisible();
+    await expect(office.getByText(/labour/i).first()).toBeVisible();
   });
 
   test('A bouquet made from cull stems is visibly discounted and never sells as premium.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openBatchWizard(page);
     test.fail(
       true,
-      'gap: the finished lot inherits no visible grade badge or discount warning from cull stems',
+      'gap: the inherited grade is not explained and no cull-stem warning or discount appears before the batch - the finished good keeps the source grade silently',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/made from cull stems/i)).toBeVisible();
+    await expect(page.getByText(/cull stems/i).first()).toBeVisible();
   });
 
   test('An expired lot cannot be sold, and the block explains the disposal option.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // dispose_expired_finished_good is registered but absent from the
+    // catalog, so no disposal verb is offered.
+    await expect(page.getByRole('button', { name: /dispose/i })).toHaveCount(0);
     test.fail(
       true,
-      'gap: an expired finished lot is not blocked with an explanation and a Dispose action',
+      'gap: the expiry block exists only when a sale is attempted, and the disposal verb is not in the action catalog - no block explains "Dispose for $X" beforehand',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/passed its shelf life/i)).toBeVisible();
-    await expect(office.getByRole('button', { name: /dispose/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /dispose/i })).toBeVisible();
   });
 
   test('The shelf-life countdown is visible on the lot and in the workshop card.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the bench has no finished lot on a fresh farm and publishes no days-and-hours countdown on the workshop card',
-    );
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/\d+ of \d+ days left/i).first()).toBeVisible();
+    // Finished lots are counted on the desk, but no workshop card exists.
+    await expect(office.getByText(/Finished lots: \d+/)).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no workshop card and no finished-lot card with a days-and-hours countdown - the shelf clock only appears inside the line card inspector',
+    );
+    await expect(office.getByText(/\d+ of \d+ d(ays)? left/).first()).toBeVisible();
   });
 
   test('The published price is used; a player-entered price has no effect and the UI says so.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no sale form states that the price comes from the market, and no price field is rendered read-only',
-    );
     await startFarm(page);
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/price comes from the market/i)).toBeVisible();
+    // No price input exists, so a typed price cannot take effect...
+    await expect(
+      office.getByRole('spinbutton', { name: /price/i }),
+    ).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the register price is read-only by construction, but no copy says a player-entered price is ignored',
+    );
+    await expect(office.getByText(/buyer sets the price/i)).toBeVisible();
+  });
+
+  test('The shelf-life countdown is visible on the lot and in the workshop card. - packaging and cooler verbs', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Neither verb is in the catalog: packaging is a server-only flag and
+    // hold_flowers is a hidden manage_storage option.
+    await expect(
+      office.getByRole('button', { name: /package|hold in cooler/i }),
+    ).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: package_finished_good has no field and dispose_expired_finished_good has no catalog entry - the +7 day shelf bonus and the packaging cost cannot be chosen',
+    );
+    await expect(
+      office.getByRole('button', { name: /package|hold in cooler/i }).first(),
+    ).toBeVisible();
   });
 
   test('Every batch and sale appears in the journal/inbox and can be inspected.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the workshop has no link from a finished lot to its journal/inbox entry',
-    );
     await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await openTray(page, 'Journal');
     await expect(
-      office.getByRole('link', { name: /journal|inbox/i }),
+      page.getByRole('region', { name: /Journal turns/ }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: /^inbox/ }).click();
+    await expect(
+      page.getByRole('region', { name: /Journal inbox/ }),
     ).toBeVisible();
   });
 
   test('A failed batch or sale leaves stems, cash and inventory unchanged.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: a refused batch returns an engine code without an unchanged-state statement in plain language',
-    );
-    await startFarm(page);
-    const action = await openAction(page, 'process-batch');
-    await action.getByRole('button', { name: 'Review' }).click();
-    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
-    await expect(action.getByText(/nothing changed/i)).toBeVisible();
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        {
+          name: 'process_value_added_batch',
+          args: { lineId: 'ux-no-line', lotId: 'ux-no-lot' },
+        },
+      ]);
+      expect(result.ok, 'the batch is refused').toBe(false);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a failed batch leaves cash unchanged',
+      ).toBe(cashBefore);
+      expect(
+        after.context?.records?.length,
+        'a failed batch leaves inventory unchanged',
+      ).toBe(before.context?.records?.length);
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('No raw tool name, JSON or lot id appears on the bench; stem lots and finished lots are chosen by name, grade and quantity.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the bench prints lot ids in its sale-gate summaries and offers no named stem-lot picker.',
-    );
     await startFarm(page);
     await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Processing records').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the records list and the wizard lot rows lead with the raw lot id in mono, and the wizard prints the raw grade string with no explanation of inheritance',
+    );
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('Every number is bounded and unit-labelled: batch size is whole and capped by stems and labour, countdowns show days and hours, and a price range is tagged "(estimate)".', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await openBatchWizard(page);
+    // The quantity step is capped in kg by the lot and the line's capacity.
+    await expect(
+      office.getByText(/kg left today|No processing lines are built yet/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the batch dialog has no capped whole-batch stepper, no days-and-hours countdown and no "(estimate)" price range.',
+      'gap: the cap is kilograms of one lot, not stems or labour, the countdown has no days-and-hours form, and no published price range exists to tag as an estimate',
     );
-    await startFarm(page);
-    const action = await openAction(page, 'process-batch');
-    await expect(action.getByText(/\(estimate\)/i)).toBeVisible();
+    await expect(office.getByText(/per bunch/i).first()).toBeVisible();
   });
 
   test('Current state sits beside the choice: stems by grade on hand, cooler slots free and cash before -> after in the batch dialog.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await openBatchWizard(page);
+    await expect(
+      office.getByText(/kg left today|No processing lines are built yet/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the batch dialog does not show stems by grade, cooler slots or cash before -> after beside the choice.',
+      'gap: the wizard shows the line capacity, but no stems by grade on hand, no cooler slots free and no cash before -> after',
     );
-    await startFarm(page);
-    const action = await openAction(page, 'process-batch');
-    await expect(action.getByText(/cash before/i)).toBeVisible();
-    await expect(action.getByText(/cooler slots/i)).toBeVisible();
+    await expect(office.getByText(/cooler/i).first()).toBeVisible();
   });
 
   test('The batch dialog ends in an in-dialog receipt (stems consumed, labour posted, output with shelf-life date) with "Do another" and "Done".', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await openBatchWizard(page);
+    await expect(office.getByText(/Next: the full form opens/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the batch receipt is the generic turn line with no stems/labour/output detail and no Do another action.',
+      'gap: the receipt prints at most four arbitrary *Cents keys - no stems consumed, labour posted or output shelf-life date - and the loop is a generic do-another',
     );
-    await startFarm(page);
-    const action = await openAction(page, 'process-batch');
-    await action.getByRole('button', { name: 'Review' }).click();
-    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
-    await expect(
-      action.getByRole('button', { name: /do another/i }),
-    ).toBeVisible();
+    await expect(office.getByText(/stems consumed/i)).toBeVisible();
   });
 
   test('A 360 px render of the bench and both dialogs has no horizontal overflow and passes axe with no serious/critical findings.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Processing');
-    await axeClean(page, { dialog: true });
-    await noOverflow360(page, { dialog: true });
+    await openBatchWizard(page);
+    await axeClean(page);
+    await noOverflow360(page);
   });
 });

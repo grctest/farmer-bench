@@ -7,14 +7,14 @@ You are auditing FarmBench for agentic readiness under **one narrow systems lens
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
 - `lat.md/validity-evidence.md#Baselines` — how a reference-year baseline is produced and which committed artifacts must be independently recomputed.
-- `lat.md/validity.md#Publication gates` — the gate that decides whether reference-year evidence is sufficient, and the deliberate absence of any profitability floor.
+- `lat.md/validity.md#Publication gates` — the gate that decides whether reference-year evidence is sufficient, and the 1-cent published floor that polices the `profitable` flag rather than requiring a profit.
 - `lat.md/scripts-and-tooling.md#Calibration and release` — where the reference-year drift check and the release workflow run.
 
 From these documents first, understand how the world, the four-phase clock, the relevant validity contract, and the repository's scripts and public tool surface are supposed to work, and what independent reference-year recomputation is supposed to guarantee.
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Generate the reference year from a committed seed via `scripts/reference-year.ts`, independently recompute its attempts with `scripts/reference-year-common.ts#computeReferenceAttempts`, and check drift with `scripts/check-reference-year.ts` — the evidence path, not a publish tool (publication runs through `scripts/release.ts#runReleaseWorkflow`). Confirm the documented absence of a profitability floor and check that numeric evidence fields are compared honestly rather than only the `profitable` boolean. The audit is not about whether the farm is broadly profitable; it is about whether reference-year recomputation is live, observable and honest.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Generate the reference year from a committed seed via `scripts/reference-year.ts`, independently recompute its attempts with `scripts/reference-year-common.ts#computeReferenceAttempts`, and check drift with `scripts/check-reference-year.ts` — the evidence path, not a publish tool (publication runs through `scripts/release.ts#runReleaseWorkflow`). Confirm the 1-cent published floor only polices the `profitable` flag (no minimum-profit rejection) and check that numeric evidence fields are compared honestly rather than only the `profitable` boolean. The audit is not about whether the farm is broadly profitable; it is about whether reference-year recomputation is live, observable and honest.
 
 ## 3. Trace the entire end-to-end operational loop
 
@@ -36,7 +36,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/validity/gates.ts#ReferencePolicyEvidence` — find its live callers; is this evidence recomputed from artifacts and does it gate any release decision?
 - `scripts/reference-year-common.ts#computeReferenceAttempts` — find its live callers; is it the single source of recomputed reference numbers?
 - `scripts/reference-year-common.ts#readReferenceArtifact` — is the committed artifact actually read and validated, not trusted as supplied?
-- `scripts/check-reference-year.ts` — name this as the evidence path; trace exactly which recorded fields are compared and confirm there is no profitability floor.
+- `scripts/check-reference-year.ts` — name this as the evidence path; trace exactly which recorded fields are compared and confirm there is no minimum-profit floor (the 1-cent floor only rejects a dishonest `profitable` flag).
 - Confirm any reported profitability constrains a release decision rather than only being displayed in prose.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Does the reference-year drift verdict surface as a gating status in `scripts/validity-gates.ts` / `scripts/release.ts#runReleaseWorkflow`, or only as console output from `scripts/check-reference-year.ts`?

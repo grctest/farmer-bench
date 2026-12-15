@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ToolView, TurnContext } from '../src/api/types.ts';
 import { buildGameActions } from '../src/game/action-catalog.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-catalog-emergency-nursery]]
 function tool(overrides: Partial<ToolView> & Pick<ToolView, 'name'>): ToolView {
   return {
     domain: 'operations',

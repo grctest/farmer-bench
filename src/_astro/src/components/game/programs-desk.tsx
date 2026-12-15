@@ -30,6 +30,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Programs desk]]
 const PROGRAM_KIND =
   /program|application|certif|lease|easement|policy|audit|chain|ecosystem/i;
 const PROGRAM_TOOL =

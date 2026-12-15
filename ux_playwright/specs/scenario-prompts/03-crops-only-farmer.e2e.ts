@@ -15,6 +15,14 @@ import {
  * readiness, storage, pass planner), the farm board field map, the season
  * wizard (plant -> tend -> harvest -> store -> sell), the grain-sale wizard,
  * the storage desk bin strip, suggestion cards, journal and inbox.
+ *
+ * Analysis (Partially supported): the Crop desk is a deep, honest
+ * single-farmer workspace with field stress and risk chips, a rotation verdict,
+ * a stone/weed pass planner, harvest readiness with labelled moisture, a bin
+ * strip and an estimate-first grain sale wizard, but the "season wizard" is
+ * only a two-step field/operation picker, there is no plant -> tend -> harvest
+ * -> store -> sell spine, no insurance-deadline step, and the desk is one long
+ * stack rather than a hierarchy.
  */
 const prompt = loadPrompt('scenario-prompts/03-crops-only-farmer.md');
 
@@ -29,10 +37,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Crop desk' }),
+    ).toBeVisible();
+    await expect(office.getByRole('button', { name: 'Guided season' })).toBeVisible();
     test.fail(
       true,
-      'gap: the Crops desk has no planting review that states the window position, soil-temperature gate or insurance deadline',
+      'gap: the season wizard has only Field and Operation steps - it never states the planting-window position, the soil-temperature gate or an insurance deadline before committing',
     );
     await expect(office.getByText(/soil temp|soil temperature/i)).toBeVisible();
     await expect(office.getByText(/insurance deadline/i)).toBeVisible();
@@ -44,12 +55,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Loss explanations are a real card, fed from alerts.
+    await expect(office.getByRole('heading', { name: 'Loss explanations' })).toBeVisible();
     test.fail(
       true,
-      'gap: the desk shows no yield-loss entry with a cause, magnitude and suggested response',
+      'gap: loss lines are free alert text with no structured cause, magnitude or suggested response, so a student cannot act on one',
     );
     await expect(office.getByText(/yield loss/i)).toBeVisible();
+    await expect(office.getByText(/suggested response|next step/i)).toBeVisible();
   });
 
   test('Harvest previews moisture, shrink, drying cost and storage risk.', async ({
@@ -58,10 +71,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // Readiness with a labelled moisture gauge is already there.
+    await expect(
+      office.getByRole('heading', { name: 'Harvest readiness' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no harvest preview with moisture, shrink, drying cost and storage risk',
+      'gap: the readiness panel shows moisture against the safe-storage band, but no expected shrink, drying cost or storage-risk preview exists before the harvest pass',
     );
     await expect(office.getByText(/shrink/i)).toBeVisible();
     await expect(office.getByText(/drying cost/i)).toBeVisible();
@@ -73,10 +89,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Storage');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Storage status' })).toBeVisible();
     test.fail(
       true,
-      'gap: the bin strip shows no value loss for a badly stored lot and no explanation on the bin card',
+      'gap: the bin strip shows a holding-window or heating badge at most - no value loss is shown and a bin without a moisture reading is dropped entirely, reading as dry rather than unmeasured',
     );
     await expect(office.getByText(/heating|lost value|value lost/i)).toBeVisible();
   });
@@ -87,10 +103,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale ticket with per-adjustment estimate and settled markers',
+      'gap: the sale wizard closes into the generic action form, so the ticket read before confirming and the receipt after settling are different surfaces - no per-adjustment estimate/settled markers exist',
     );
     await expect(office.getByText(/settled/i).first()).toBeVisible();
   });
@@ -99,12 +115,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Pests');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Pest & scouting records' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the spray flow does not show a pollinator hazard for a flowering crop near hives before confirmation',
+      'gap: the spray flow does not show a pollinator hazard for a flowering crop near hives before confirmation - no spray dialog joins the hive proximity with the flowering stage',
     );
     await expect(office.getByText(/hive|pollinator|bee/i).first()).toBeVisible();
   });
@@ -115,13 +133,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: the crop desk does not present field, lot and outlet choices as pickers labelled with crop, stage and buyer',
+      'gap: field, lot and outlet choices are not pickers labelled with crop, stage and buyer - records and lots are printed with monospace ids',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/crop/i).first()).toBeVisible();
   });
 
@@ -131,10 +148,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('heading', { name: /Bins & dryer/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the desk does not publish bounded, unit-labelled crop numbers and shows no "not measured" state for a missing reading',
+      'gap: the desk does not publish bounded, unit-labelled crop numbers, and a bin without a moisture reading is omitted instead of saying "not measured"',
     );
     await expect(office.getByText(/not measured/i)).toBeVisible();
   });
@@ -145,10 +162,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    // The wizard opens with its lot and channel steps.
+    await expect(office.getByRole('heading', { name: /Sell / })).toBeVisible();
+    await expect(office.getByRole('list', { name: 'Steps' })).toBeVisible();
+    await expect(office.getByText(/1\. Lot/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale wizard net/adjustment preview, and passes and sales end in the generic turn receipt',
+      'gap: the wizard builds a prefill and closes - it shows no net and no per-adjustment preview, and passes and sales end in the generic turn receipt',
     );
     await expect(office.getByText(/net/i).first()).toBeVisible();
   });
@@ -159,14 +180,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    test.fail(
-      true,
-      'gap: the sale wizard is not reachable from a fresh farm, so its keyboard path cannot be completed',
-    );
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    await expect(office.getByRole('heading', { name: /Sell / })).toBeVisible();
+    await expect(office.getByRole('list', { name: 'Steps' })).toBeVisible();
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
-    await expect(office.getByText(/sale wizard/i)).toBeVisible();
   });
 
   test('A test names the story: a spray inside the PHI is refused with the interval, and a sale with a moisture discount itemizes that discount.', async ({
@@ -175,7 +193,9 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(
+      office.getByRole('heading', { name: 'Harvest readiness' }),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: neither the PHI refusal with its interval nor an itemized moisture discount is rendered on the crop desk',

@@ -31,16 +31,16 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the rule-change, retention, and drift helpers have no production caller in report or release paths, so stale evidence can survive a rule change and a non-harness attempt can be replaced. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** rule-change rerun is enforced only by the release wrapper (not `farmbench publish` or the season report), the errata register's `requiresRerun` is advisory, and adapter drift is reachable only through conditional V12. Specifically verify:
 
-- `src/farmbench/validity/errata.ts#requiresRerunForRuleChange` — find its live callers; does any report or release path call it after a rule change?
-- `src/farmbench/validity/retention.ts#assertReplacementOnlyForHarnessError` — find its live callers; is replacement-only policy enforced outside tests?
-- `src/farmbench/validity/bundles.ts#detectAdapterDrift` — find its live callers; does adapter drift force a separate leaderboard entry?
+- `src/farmbench/validity/errata.ts#requiresRerunForRuleChange` — trace its live callers; is the rerun enforced in the publish gate and report write, or only in the release wrapper?
+- `src/farmbench/validity/retention.ts#assertReplacementOnlyForHarnessError` — trace its live callers; is replacement-only policy enforced on the report path, and does `sameSeed` actually compare seeds?
+- `src/farmbench/validity/bundles.ts#detectAdapterDrift` — its only path is `assertSameAdapterEntry` in V12's adapter branch; does adapter drift force a separate leaderboard entry anywhere else?
 - `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt` — confirm it rejects non-`harness_error` attempts and is reached via the public season API.
 - `src/farmbench/season/reports.ts#buildSeasonLeaderboard` — does it check drift/rerun before ranking manifests?
-- `scripts/release.ts#runReleaseWorkflow` — does any release step refuse stale evidence after a rule change?
+- `scripts/release.ts#runReleaseWorkflow` — does the rule-change rerun gate refuse stale evidence, and is the errata register consulted?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- `scripts/validity-gates.ts#runCollection` evidence and the leaderboard result — the agent must see a specific drift or replacement-policy violation surface as a blocked publication; a helper reachable only from tests is the finding.
+- `scripts/validity-gates.ts#runCollection` evidence and the leaderboard result — the agent must see a specific drift or replacement-policy violation surface as a blocked publication; a rule change that can still be republished through `farmbench publish` is the finding.
 
 ## 5. Scope guardrails
 

@@ -1,7 +1,7 @@
 /** Conversation accumulation, rendering and budget trimming for provider days. */
 
-import type { ToolEnvelope } from '../runner/dispatcher.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import type { ToolEnvelope } from '../runner/dispatcher.ts';
 import { boundToolResultData } from '../runner/dispatcher-transcript.ts';
 import { MAX_TOOL_RESULT_PREVIEW_CHARS } from '../runner/limits.ts';
 import {

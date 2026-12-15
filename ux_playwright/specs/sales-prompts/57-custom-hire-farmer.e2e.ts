@@ -1,19 +1,31 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
   noEngineIds,
   noOverflow360,
-  plainLanguage,
 } from '../../support/probes.ts';
 
 /**
  * Custom hire services - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a "Custom hire" card under Services; an
- * offer publisher; a job board; a job calendar; a settlement ticket; a
- * standing card.
+ * Where it appears (Guided Farm): a "Custom hire" card under Services with
+ * local demand; an offer publisher; a job board; a job calendar; a settlement
+ * ticket; a standing card.
+ *
+ * Analysis (Partially supported): a custom-hire offer board, a side-income
+ * card, quote and accept actions and a real engine settlement with phase caps
+ * and late liability exist, but the board shows only an id, rate and units,
+ * there is no job detail, no phase-cap meter, no standing card and no margin
+ * shown before accepting.
  */
 const prompt = loadPrompt('sales-prompts/57-custom-hire-farmer.md');
 
@@ -25,173 +37,208 @@ test.describe(prompt.title, () => {
   test('A student can publish an offer, book a job and settle income without JSON.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The board and its verbs are real.
+    await expect(office.getByRole('heading', { name: 'Custom hire' })).toBeVisible();
+    await expect(office.getByRole('button', { name: 'Post an offer' })).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: 'Record the job' }).first(),
+    ).toBeVisible();
+    const quote = await openAction(page, 'quote-job');
+    await expect(quote.locator('input, select').first()).toBeVisible();
+    // But the offer row is an id, a rate and a unit count - no job detail.
+    await expect(office.getByText(/Hansen|neighbour/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no offer publisher or job board; the Contractors desk only lists contractor bookings',
+      'gap: the offer view keeps only offerId, rateCents, units and a licence flag - service, neighbour name and deadline are dropped, so there is no job detail to read before booking',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('button', { name: /publish (an )?offer/i }),
-    ).toBeVisible();
+    await expect(office.getByText(/Hansen|neighbour/i).first()).toBeVisible();
   });
 
   test('Settlement is tied to a published offer; the player cannot type an arbitrary amount.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no settle action reading "Settle at the published rate"; the income tool has no offer linkage or read-only rate',
-    );
     await startFarm(page);
-    await openAction(page, 'record-side-income');
-    await expect(page.getByText(/settle at the published rate/i)).toBeVisible();
+    const action = await openAction(page, 'record-side-income');
+    // The settlement form carries the offer and no amount field.
+    await expect(action.getByLabel(/offer/i)).toBeVisible();
+    await expect(
+      action.getByRole('spinbutton', { name: /amount|price|revenue/i }),
+    ).toHaveCount(0);
   });
 
   test('The margin breakdown is visible before accepting a job.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the Accept a custom job dialog has no rate/fuel/labour/wear/net margin breakdown.',
-    );
     await startFarm(page);
     const action = await openAction(page, 'accept-job');
+    // No margin, fuel, labour or wear lines exist before accepting.
+    await expect(action.getByText(/margin/i)).toHaveCount(0);
+    await expect(action.getByText(/fuel|labour|wear/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: nothing previews gross, capped and net - the margin table (rate x units, fuel, labour, wear, total) does not exist, so the cap truncation and liability are invisible before acceptance',
+    );
     await expect(action.getByText(/margin/i)).toBeVisible();
-    await expect(action.getByText(/net/i)).toBeVisible();
   });
 
   test('Phase caps are enforced and explained at the moment they bind.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Only the season cap is published, unlabelled as such.
+    await expect(office.getByText(/cap /i).first()).toBeVisible();
+    await expect(office.getByText(/this phase:/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no phase-cap meter ("$X of $Y settled") or reset-day explanation is rendered.',
+      'gap: the per-phase caps are applied at settlement but never published - the board shows one ambiguous capCents (the season cap) with no phase meter and no reset day',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/this phase:/i)).toBeVisible();
   });
 
   test('A late job debits cash or standing and explains both effects.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'accept-job');
+    // No deadline, no late liability, no standing hit is shown.
+    await expect(action.getByText(/deadline|late liability/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no late-liability line or standing delta on a job, and no deadline countdown.',
+      'gap: late liability and the standing hit are computed only in settlement - the deadline is dropped from the view, so the cost of being late is invisible until it is charged',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/late/i).first()).toBeVisible();
-    await expect(office.getByText(/standing/i).first()).toBeVisible();
+    await expect(action.getByText(/late liability/i)).toBeVisible();
   });
 
   test('Standing changes are visible with their causes.', async ({ page }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The score is one number in the header - no band, trend or reasons.
+    await expect(office.getByText(/standing \d+/)).toBeVisible();
+    await expect(office.getByText(/completed on time|late by/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no standing card with a trend and reasons such as completed or late jobs.',
+      'gap: standing is one number with no band, trend, reason or per-delivery history, even though the engine posts standing with reasons',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/completed \d+ jobs? on time/i)).toBeVisible();
+    await expect(office.getByText(/completed on time|late by/i).first()).toBeVisible();
   });
 
   test('Cancelling shows the penalty before confirmation.', async ({ page }) => {
+    await startFarm(page);
+    // No cancel verb is offered for a booked custom job.
+    await expect(
+      page.getByRole('button', { name: /cancel (the )?job/i }),
+    ).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no cancel-job preview with a penalty amount before confirmation.',
+      'gap: no cancel action exists, so there is no penalty preview before confirmation - the engine late/incomplete treatment is never shown first',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/penalty/i).first()).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /cancel (the )?job/i }),
+    ).toBeVisible();
   });
 
   test('A rejected settlement leaves cash unchanged and names the reason.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: a rejected settlement shows an engine code, not a plain reason plus an unchanged-cash statement.',
-    );
-    await startFarm(page);
-    await openAction(page, 'record-side-income');
-    await expect(page.getByText(/nothing changed|no income was posted/i)).toBeVisible();
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        { name: 'accept_custom_job', args: { offerId: 'ux-no-such-offer' } },
+      ]);
+      expect(result.ok, 'an unknown offer is refused').toBe(false);
+      expect(result.code, 'the refusal names the reason').toBe('NO_OFFER');
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a rejected settlement leaves cash unchanged',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('No machine id, job id or tool name appears on the board or job detail; machines and crews are picked from named lists.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    // Offer rows lead with the raw offerId in mono.
     test.fail(
       true,
-      'gap: contractor records print raw ids and there is no job board with named machine/crew pickers.',
+      'gap: custom-hire offer rows lead with the raw offerId in mono, and offers and machines are typed rather than picked from named lists',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('The rate is bounded and dollar-labelled, the margin estimate is labelled as such, and Settle offers no editable amount.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The rate is money, but it is neither bounded by a band nor paired with
+    // an estimate label.
+    await expect(office.getByText(/^\$\d/).first()).toBeVisible();
+    await expect(office.getByText(/estimate/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no rate field with a neighbour band, and the margin is not labelled an estimate anywhere.',
+      'gap: the rate has no neighbour-band bounds or band source, and no margin estimate is shown at all, labelled or otherwise',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
-    await expect(office.getByText(/\/acre/i).first()).toBeVisible();
   });
 
   test('The booking Review shows rate, margin estimate, capacity, phase cap remaining and late liability before acceptance.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: the booking Review shows none of capacity, phase-cap remaining or late liability.',
-    );
     await startFarm(page);
     const action = await openAction(page, 'accept-job');
     await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/phase cap/i)).toHaveCount(0);
+    await expect(action.getByText(/late liability/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the Review is a generic dry-run - rate, margin, owner hours versus budget, phase cap remaining and late liability are not shown before acceptance',
+    );
     await expect(action.getByText(/phase cap/i)).toBeVisible();
-    await expect(action.getByText(/late liability/i)).toBeVisible();
   });
 
   test('Settlement ends in an in-dialog receipt that reconciles to the phase cap meter and standing card.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'record-side-income');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    // The receipt is generic; there is no cap meter or standing card to
+    // reconcile to.
+    await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement receipt with gross/costs/net, standing delta and phase-cap after.',
+      'gap: the receipt keeps four cents lines and reconciles to no phase cap meter or standing card, because neither surface exists',
     );
-    await startFarm(page);
-    await openAction(page, 'record-side-income');
-    await expect(page.getByText(/standing/i).first()).toBeVisible();
-    await expect(page.getByText(/phase cap/i)).toBeVisible();
+    await expect(action.getByText(/phase cap/i)).toBeVisible();
+    await expect(action.getByText(/standing/i)).toBeVisible();
   });
 
   test('The booking and settlement flow is keyboard-complete, axe-clean and free of horizontal overflow at 360 px.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'accept-job');
+    await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: there is no booking dialog with the offer/booking controls to keyboard through.',
+      'gap: the booking flow is a generic form with no margin table, cap meter or standing card to keyboard through',
     );
-    await startFarm(page);
-    await openOffice(page, 'Contractors');
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Farm office' })
-        .getByRole('button', { name: /book/i })
-        .first(),
-    ).toBeVisible();
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

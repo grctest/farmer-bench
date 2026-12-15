@@ -1,5 +1,6 @@
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Tool labels]]
 const READ_VERBS: Readonly<Record<string, string>> = {
   get: 'Check',
   list: 'Check',

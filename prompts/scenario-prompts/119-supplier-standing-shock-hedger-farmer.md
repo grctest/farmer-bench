@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/supplier-standing-shock-hedg
 
 New/relevant symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
 Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/finance-system.ts`.
-Resolved since audit: No prior folder; `rationedSupplyQuantity`, `supplyShockPriceMultiplier`, `withSupplierSettlementStanding`, `getInputSupplierReputationScore`, hold/clear tools and shock expiry were re-opened, and standard-run shocks are now enabled via `runConfig.shockFrequencyMultiplier`.
+Resolved since audit: No prior folder; `rationedSupplyQuantity`, `supplyShockPriceMultiplier`, `withSupplierSettlementStanding`, `getInputSupplierReputationScore`, hold/clear tools and shock expiry were re-opened, standard-run shocks are now enabled via `runConfig.shockFrequencyMultiplier`, and SUP-01 is resolved: `inputMarketQuote` now applies `inputAvailability` with `supplierScore / 100` and the persisted `inputMarket.stock` cap, matching `placeInputOrder`.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) SUP-01 - `inputMarketQuote` advertises 100% of the category cap while `placeInputOrder` applies 0.8 + 0.2 x standing and the persisted stock cap.
+Still open: none reproduced in current source; re-check the five-stage loop rather than assuming a defect.

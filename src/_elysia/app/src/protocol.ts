@@ -9,6 +9,7 @@ import {
 } from '../../../farmbench/providers/job-limits.ts';
 import { PROVIDER_IDS, type ProviderId } from './benchmark.ts';
 
+// @lat: [[operator-dashboard#Protocol and errors#Protocol shapes]]
 export type { ProviderId };
 
 export const SCHEMA_VERSION = 1 as const;
@@ -89,15 +90,24 @@ export interface HealthView {
   };
 }
 
+/** Browser-safe credential state for one provider; never carries the key. */
+export interface ProviderKeyView {
+  readonly configured: boolean;
+  readonly masked: string | null;
+  readonly source: 'environment' | 'dashboard' | null;
+}
+
+/** Credential state for every provider managed from the dashboard. */
+export interface ProviderKeysView {
+  readonly openrouter: ProviderKeyView;
+  readonly opencode: ProviderKeyView;
+}
+
 export interface ConfigView {
   readonly dataDir: string;
   readonly seedMode: SeedMode;
   readonly logLevel: LogLevel;
-  readonly providerConfigured: {
-    readonly openrouter: boolean;
-    readonly opencode: boolean;
-    readonly ollama: boolean;
-  };
+  readonly providerKeys: ProviderKeysView;
   readonly ollamaBaseUrl: string;
   readonly opencodeBaseUrl: string;
   readonly maxParallelRuns: number;
@@ -893,6 +903,12 @@ const ProviderIdSchema = Type.Unsafe<ProviderId>({
   type: 'string',
   enum: [...PROVIDER_IDS],
 });
+
+/** Body for adding or replacing a dashboard-managed provider key. */
+export const ProviderKeySetSchema = Type.Object(
+  { key: Type.String({ minLength: 1, maxLength: 4_096 }) },
+  { additionalProperties: false },
+);
 
 export const JobRequestSchema = Type.Union([
   Type.Object(

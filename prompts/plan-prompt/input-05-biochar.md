@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `bio
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/biochar/` under `prompt
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/soil.ts#coverFractionForField` and `#nitrateLeachingKgHa` are live soil-effect authorities for long-duration amendments.
 - Changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/agronomy.ts`.
-- Resolved in audit: long-duration expiry no longer shrinks — `amendmentDurationDays`/`amendmentEndOrdinal` in `src/farmbench/engine/soil-amendments.ts#amendmentEndOrdinal` preserve the 730-day record.
+- Resolved in audit: long-duration expiry no longer shrinks — `src/farmbench/engine/soil-amendments.ts#amendmentDurationDays` and `#isActiveAmendment` preserve the 730-day record.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-- Remaining caveat: F-01 duplicated price authority; F-02 no inventory-consuming application; F-03 no window gate; F-04 alert enabling-tool name drift; F-05 latent N-credit bound.
+- Remaining caveat: B-1 unregistered `OUT_OF_WINDOW` rejection (harness error); B-2 expired records never pruned; B-3 economics not evidenced; B-4 duplicated price authority; B-8 schema over-advertisement.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

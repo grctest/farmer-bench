@@ -77,5 +77,5 @@ Write results to `prompt_results/agent-readiness-v6/chicken-farmer/`, never to a
 
 New/relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
 Changed files: `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-Resolved since audit: CHK-02 - one `set_eggs` call plans up to 12 batches with `batchesPlanned`/`expectedPlacementDays`; caller-forged husbandry skill ignored; unified `livestockSaleGate` and head/value write-down on every outlet.
-Still open (High): CHK-01 - no fixed-seed layer/broiler-only margin; the mixed reference driver is unprofitable on seeds 1-3 and no runtime probe was run.
+Resolved since audit: one `set_eggs` call plans up to 12 batches with `batchesPlanned`/`expectedPlacementDays`; caller-forged husbandry skill ignored; unified `livestockSaleGate` and head/value write-down on every outlet.
+Still open (High): no fixed-seed layer/broiler-only margin (the mixed reference driver is unprofitable on seeds 1-3 and no runtime probe was run); forced molt is net-negative with no lay reset after recovery; registering the layer program is economically dominated by the unregistered baseline.

@@ -1,10 +1,10 @@
 # Prompt: weed seedbank (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the `weed seedbank` (a 0–1 soil seedbank that grows, is controlled and is suppressed by cover)**. The question is whether **this one weed mechanism** is simulated end to end: its live dynamics (`advanceWeedSeedbank` uses growth `(escaped ? 0.06 : 0.01)×days`, control `−0.18`, cover `−0.05×days`, clamped 0..1, and is called from `agronomy.ts`), its advisory boundary (`projectWeedSeedbank` is a multi-season advisory wrapper with no production caller), the tool and cost decision, cross-season persistence and observation.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `weed seedbank` (a 0–1 soil seedbank that grows, is controlled and is suppressed by cover)**. The question is whether **this one weed mechanism** is simulated end to end: its live dynamics (`advanceWeedSeedbank` uses growth `(escaped ? 0.06 : 0.01)×days`, control `−0.18`, cover `−0.05×days`, clamped 0..1, and is called from `agronomy.ts`), its advisory boundary (`projectWeedSeedbank` is a multi-season advisory wrapper consumed only by status readers, never settlement), the tool and cost decision, cross-season persistence and observation.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,7 +44,7 @@ Walk every one of these weed system-specific stages and decide whether the descr
 
 2. **Dynamics and live callers.** Verify `advanceWeedSeedbank` (growth `(escaped ? 0.06 : 0.01)×days`, control `−0.18`, cover `−0.05×days`, clamped 0..1) has a live caller in `agronomy.ts` and changes persisted soil state.
 
-3. **Advisory separation.** Verify `projectWeedSeedbank` is a multi-season advisory wrapper with no production caller and report that gap; do not credit a projection as settlement.
+3. **Advisory separation.** Verify `projectWeedSeedbank` is a multi-season advisory wrapper whose only callers are status/advisory readers (`observe-alerts.ts`, `tools/registry/observability.ts`) and report that boundary; do not credit a projection as settlement.
 
 4. **Control decision and economics.** Verify `weedToolDecision` and `WEED_TOOL_ECONOMICS` (weeder 800¢/ac 0.4 h, hoe 1,400¢/ac 0.6 h, herbicide 2,800¢/ac 0.1 h) choose a legal, stage-appropriate tool from state and charge the published cost through a real work order.
 
@@ -78,10 +78,10 @@ Write results to `prompt_results/entity-readiness/weeds/weed-seedbank/` under `p
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
+New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/application-constraints.ts#weedPassChargeCents`, `src/farmbench/engine/pests.ts#pestTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
 Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy.ts`.
 Resolved in current source (do not re-report as open):
-- WD-03 drift is corrected: `projectWeedSeedbank` is a live advisory reader on `get_field_status`, not a dead helper, and stays out of settlement by design.
+- WD-03 drift is corrected: `projectWeedSeedbank` is a live advisory reader on `get_storage_status` and in `observe-alerts.ts`, not a dead helper, and stays out of settlement by design.
 - `advanceWeedSeedbank` has a live Night writer in `agronomy.ts` and seedbank state is bounded 0..1.
 - `resistanceFactorAfterSpray` has two production callers and resistance gates spraying.
 Remaining caveat: `projectWeedSeedbank` remains an advisory status reader by design (WD-03) and economics were not runtime-probed.

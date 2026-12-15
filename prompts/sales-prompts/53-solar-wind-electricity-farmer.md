@@ -1,6 +1,6 @@
 # Prompt: The solar-wind-electricity farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: flat annual contracted energy revenue with capital and decommission liability, no weather link**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: contracted-floor energy revenue linked to seasonal solar/wind resource, with capital and decommission liability**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 

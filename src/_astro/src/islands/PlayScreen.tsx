@@ -47,6 +47,7 @@ import {
   seedVisibilityStore,
 } from '@/state/ui-state';
 
+// @lat: [[operator-dashboard#Web client#Islands and pages#Play workspace screen]]
 const SESSION_EVENTS = [
   'session_started',
   'turn_requested',

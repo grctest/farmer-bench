@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -41,9 +41,9 @@ Walk every one of these beneficial release-specific stages and decide whether th
 
 1. **Identity and profile.** The beneficial is `parasitic_wasp` (Parasitic wasp, 0.4 efficacy, 2,600¢ release, 25-day persistence, targets corn_rootworm). Verify `BENEFICIAL_PROFILES` loads `parasitic_wasp`, `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`, `MIN_SUPPRESSION = 0.4` and that `scout_field`/scouting expose the profile from state.
 
-2. **Release action and cost.** Verify the release tool charges 2,600¢ from a persisted input lot, writes a dated release with its target pest and 25-day window, enforces the six-release cap, and that a rejected release posts no cash or inventory.
+2. **Release action and cost.** Verify the release tool charges the per-acre band (2,600¢ × field acres) and decrements a matching persisted input lot when one is available, writes a dated release with its target pest and 25-day window, enforces the six-release cap, and that a rejected release posts no cash or inventory.
 
-3. **Suppression math and the live seam.** Verify `beneficialSuppression` is defined in `src/farmbench/engine/beneficials.ts` and is reached by `agronomy.ts#cropRelevantBeneficialSuppression` and `beneficialFieldFactor`, which do reach `fieldPestQuality`; do not repeat the stale claim that `beneficialFieldFactor` is only a read-only scouting helper. Check the release's provisional efficacy band from `BENEFICIAL_PROFILES` and require its provenance to be visible.
+3. **Suppression math and the live seam.** Verify `beneficialSuppression` is defined in `src/farmbench/engine/beneficials.ts` and reaches settlement through `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression` and `src/farmbench/engine/agronomy.ts#fieldPestSuppression` into `fieldPestQuality`; `beneficialFieldFactor` is the scouting/release-view read, so do not credit it as the settlement path. Check the release's provisional efficacy band from `BENEFICIAL_PROFILES` and require its provenance to be visible.
 
 4. **Pest interaction.** Verify a live release against corn_rootworm actually reduces the relevant pest pressure and improves the harvested quality or yield, and that the effect survives a second field with no release as a control.
 
@@ -62,7 +62,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 Specifically verify:
 
 - `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES`, `#MAX_BENEFICIAL_RELEASES_PER_FIELD`, `#MIN_SUPPRESSION`, `#beneficialSuppression` — that `parasitic_wasp` is a bounded, priced release.
-- `src/farmbench/engine/agronomy.ts#cropRelevantBeneficialSuppression`, `#fieldPestSuppression`, `src/farmbench/engine/beneficials.ts#beneficialFieldFactor` — that the live path reaches settlement and the scouting helper is advisory.
+- `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression`, `src/farmbench/engine/agronomy.ts#fieldPestSuppression`, `src/farmbench/engine/beneficials.ts#beneficialFieldFactor` — that the live path reaches settlement and the scouting helper is advisory.
 - `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that tools, expiry and state survive the tick.
 
 ## 5. Scope guardrails
@@ -80,8 +80,8 @@ Write results to `prompt_results/entity-readiness/beneficials/parasitic-wasp/` u
 New/renamed symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` is now exported (0.4) and `src/farmbench/engine/beneficials.ts#beneficialProvenanceId` is live through `src/farmbench/tools/registry/field-work.ts#release_beneficials`; the handler now returns `releaseId`, `lotId` and `provenanceId`.
 Changed files: `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
 Resolved (verified in current source; do not re-report as open):
-- The stale `beneficialFieldFactor`-only/dead-settlement-path claim is resolved: `fieldPestSuppression` reaches `fieldPestQuality` through `cropRelevantBeneficialSuppression`.
+- The stale dead-settlement-path claim is resolved: `fieldPestSuppression` reaches `fieldPestQuality` through `cropRelevantBeneficialSuppression`; `beneficialFieldFactor` remains a view/scouting read.
 - BEN-03 (private `MIN_SUPPRESSION`), BEN-07 (provenance never exposed) and BEN-09/BEN-10 (missing `releaseId`; duplicate release charged again) are resolved: the constant is exported, provenance and id are returned, and the handler rejects same-day duplicates.
 - `lotId`/`lot_id` is now forwarded as `options` and admitted by the generated schema; suppression is floored by `Math.max(MIN_SUPPRESSION, 1 - efficacy)`.
 
-Remaining caveat: BEN-02 is only partially resolved for `parasitic_wasp` - lot selection is now wired, but no `beneficial:` product row exists in the catalog, so the release path stays cash-only; BEN-04 (`scout_field` omits active releases) may also remain. No runtime probe.
+Remaining caveat: the `beneficial:parasitic_wasp` product row now exists in `bee_supply.json`, so the lot path is reachable and `scout_field` publishes active releases; the per-acre band charged against a per-each input lot price and the year-boundary window clamp remain Low. No runtime probe was performed.

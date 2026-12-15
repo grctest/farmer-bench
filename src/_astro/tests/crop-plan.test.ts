@@ -12,6 +12,7 @@ import {
   rotationHint,
 } from '../src/game/crop-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#crop-plan]]
 describe('fieldStress', () => {
   test('flags cold soil, low water, blocked traffic and compaction', () => {
     const chips = fieldStress({

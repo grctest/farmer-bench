@@ -24,7 +24,7 @@ const prompt = loadPrompt('sales-prompts/25-identity-preserved-settlement-farmer
 async function cropsDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Crops');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Seed production')).toBeVisible();
+  await expect(office.getByText('Seed production').first()).toBeVisible();
   return office;
 }
 

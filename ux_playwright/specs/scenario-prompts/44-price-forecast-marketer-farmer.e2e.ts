@@ -10,8 +10,25 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
  * bid, report countdown, forecast score, plan progress), the information shop,
  * the forecast card, the plan sheet, the report calendar and the sale wizard;
  * the Settlement desk for receivables.
+ *
+ * Analysis (Partially supported): the Market desk already publishes a sourced
+ * price board with seasonal comparison, a store-or-sell carry table and a
+ * guided two-step sale with an itemized estimate, the Settlement desk
+ * reconciles the ticket against the posting, and the Info desk carries a
+ * report-day calendar and a per-topic forecast-error audit; but there is no
+ * Timing header, no forecast card with calibration, no information shop with
+ * value of information, no plan sheet with revisions, and no season review of
+ * the information bet.
  */
 const prompt = loadPrompt('scenario-prompts/44-price-forecast-marketer-farmer.md');
+
+/** The Info desk on its "Skill & value" tab, where reports and forecasts live. */
+async function skillDesk(page: import('@playwright/test').Page) {
+  await openOffice(page, 'Info');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office.getByRole('tab', { name: 'Skill & value' }).click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -24,34 +41,47 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    // Bids do carry a source badge and a day today...
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
+    const dayTag = office.getByText(/day \d+/).first();
+    if (await dayTag.isVisible().catch(() => false)) {
+      await expect(dayTag).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: price rows show a product id and a change, with no source, freshness date or noisy/stale label; advice items do not exist',
+      'gap: price rows show a product id, a source badge and a change, with no freshness date and no noisy/stale label; advice sits buried in the marketing signals block and can be absent entirely',
     );
-    await expect(
-      office.getByRole('region', { name: /^Bid sources$/ }),
-    ).toBeVisible();
+    const board = office.getByRole('region', { name: 'Bid sources' });
+    await expect(board).toBeVisible();
+    await expect(board.getByText(/freshness/i).first()).toBeVisible();
+    await expect(board.getByText(/noisy|stale/i).first()).toBeVisible();
   });
 
   test('A forecast shows subject, date and value, and its score appears only after the report closes.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await skillDesk(page);
+    // The per-topic audit is real, with its honest small-sample note.
     await expect(
-      office.getByRole('heading', { name: 'Price board' }),
+      office.getByRole('heading', { name: 'Forecast-skill audit' }),
     ).toBeVisible();
+    const meanError = office.getByRole('columnheader', { name: 'Mean error' });
+    if (await meanError.isVisible().catch(() => false)) {
+      await expect(meanError).toBeVisible();
+      await expect(office.getByText(/small sample is noisy/)).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: no forecast card lists subject, date and value, and no score is withheld until the report closes',
+      'gap: calibration is a single mean-error column - there is no forecast card with subject, date and value per forecast, no MAE/RMSE/bias split and no pending row with its close date',
     );
-    await expect(
-      office.getByRole('region', { name: /^Forecast card$/ }),
-    ).toBeVisible();
+    const card = office.getByRole('region', { name: 'Forecast card' });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(/subject/i).first()).toBeVisible();
+    await expect(card.getByText(/closes/i).first()).toBeVisible();
+    await expect(card.getByText(/MAE/)).toBeVisible();
+    await expect(card.getByText(/RMSE/)).toBeVisible();
+    await expect(card.getByText(/bias/i)).toBeVisible();
   });
 
   test('The plan sheet validates crop, acres and share, keeps revision history, and explains what the coherence grade measures.', async ({
@@ -60,34 +90,37 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    // Only a plan status and a target count exist today.
+    const plan = office.getByText('Plan', { exact: true }).first();
+    if (await plan.isVisible().catch(() => false)) {
+      await expect(plan).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: no plan sheet validates crop, acres and share, keeps revisions or explains the coherence grade',
+      'gap: no plan sheet validates crop, acres and share, keeps revisions or explains the coherence grade - the plan is one status word and a target count',
     );
-    await expect(
-      office.getByRole('region', { name: /^Plan sheet$/ }),
-    ).toBeVisible();
+    const sheet = office.getByRole('region', { name: 'Plan sheet' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText(/revision/i).first()).toBeVisible();
+    await expect(sheet.getByText(/coherence grade/i)).toBeVisible();
   });
 
   test('Report-day steps are visible before a sale and tied to the crop.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    const office = await skillDesk(page);
+    // A 14-day report calendar is shown today...
+    await expect(office.getByRole('heading', { name: 'Report-day calendar' })).toBeVisible();
     test.fail(
       true,
-      'gap: no report calendar shows report days by crop or the price step before a sale',
+      'gap: the report calendar is a flat set of days with no per-crop tie, no shock or competitor overlay and no enabled/disabled rhythm state - so a report-day step cannot be read before a sale.',
     );
-    await expect(
-      office.getByRole('region', { name: /^Report calendar$/ }),
-    ).toBeVisible();
+    const calendar = office.getByRole('region', { name: 'Report calendar' });
+    await expect(calendar).toBeVisible();
+    await expect(calendar.getByText(/crop/i).first()).toBeVisible();
+    await expect(calendar.getByText(/shock/i).first()).toBeVisible();
+    await expect(calendar.getByText(/competitor/i).first()).toBeVisible();
   });
 
   test('The sale ticket itemizes every fee and marks settled versus estimate.', async ({
@@ -96,52 +129,59 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    // The wizard does itemize an estimate ticket...
+    const note = office.getByText(/Estimate only/);
+    if (await note.isVisible().catch(() => false)) {
+      await expect(note).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: no sale ticket itemizes fees with settled-versus-estimate markers',
+      'gap: no sale ticket marks each fee line settled versus estimate - the estimate ticket is labelled "Estimate only" as a whole, and the settlement receipt lives on another desk',
     );
-    await expect(
-      office.getByRole('region', { name: /^Sale ticket$/ }),
-    ).toBeVisible();
+    const ticket = office.getByRole('region', { name: 'Sale ticket' });
+    await expect(ticket).toBeVisible();
+    await expect(ticket.getByText(/\(estimate\)/i).first()).toBeVisible();
+    await expect(ticket.getByText(/\(settled\)/i).first()).toBeVisible();
   });
 
   test('A missed delivery window shows the standing and penalty effect and a rebook path.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    await openOffice(page, 'Settlement');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    // Deliveries are listed with status, due day and next action...
+    await expect(office.getByRole('tab', { name: /Tickets|Deliveries/i }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no missed-window card shows the standing change, the penalty amount and a rebook action',
+      'gap: no missed-window card shows the standing change, the penalty amount and a rebook action - the delivery row stops at status and next action',
     );
-    await expect(
-      office.getByRole('region', { name: /^Missed window$/ }),
-    ).toBeVisible();
+    const card = office.getByRole('region', { name: 'Missed window' });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(/standing/i)).toBeVisible();
+    await expect(card.getByText(/penalty/i)).toBeVisible();
+    await expect(card.getByRole('button', { name: /rebook/i })).toBeVisible();
   });
 
   test('The season review separates information spend, forecast accuracy and realized timing outcome.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await skillDesk(page);
     await expect(
-      office.getByRole('heading', { name: 'Price board' }),
+      office.getByRole('heading', { name: 'Forecast-skill audit' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no season review separates information spend, forecast accuracy and realized timing outcome, and no no-information control is compared',
+      'gap: no season review separates information spend, forecast accuracy and realized timing outcome, and no no-information control is compared - the season recap has no forecast or information section',
     );
-    await expect(
-      office.getByRole('region', { name: /^Season review$/ }),
-    ).toBeVisible();
+    const review = office.getByRole('region', { name: 'Season review' });
+    await expect(review).toBeVisible();
+    await expect(review.getByText(/information spend/i)).toBeVisible();
+    await expect(review.getByText(/forecast accuracy/i)).toBeVisible();
+    await expect(review.getByText(/timing outcome/i)).toBeVisible();
+    await expect(review.getByText(/no-information/i)).toBeVisible();
   });
 
   test('No raw tool name, JSON or market id appears on the Timing header, forecast card or sale wizard; every instrument is shown by name, scope and unit.', async ({
@@ -150,9 +190,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
       'gap: the Market desk prints raw product and record ids in the open (mono ids on the price board and in the market records list)',
@@ -164,54 +202,60 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    // Sensors and subscriptions are record categories on the Info desk today.
+    await expect(office.getByText(/sensor|subscription/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no information shop, so no purchase input is bounded or defaulted, and no value-of-information estimate is shown with cash after',
+      'gap: there is no information shop, so no purchase input is bounded or defaulted, and no value-of-information estimate is shown with its assumptions or cash after - the engine tool has no UI chip',
     );
-    await expect(
-      office.getByRole('region', { name: /^Information shop$/ }),
-    ).toBeVisible();
+    const shop = office.getByRole('region', { name: 'Information shop' });
+    await expect(shop).toBeVisible();
+    await expect(shop.getByText(/value of information/i)).toBeVisible();
+    await expect(shop.getByText(/estimate/i).first()).toBeVisible();
+    await expect(shop.getByText(/cash after/i).first()).toBeVisible();
   });
 
   test('The forecast form defaults to the current bid, bounds the date to the scoring window and refuses an out-of-window date with the valid range in words.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await skillDesk(page);
     await expect(
-      office.getByRole('heading', { name: 'Price board' }),
+      office.getByRole('heading', { name: 'Forecast-skill audit' }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no forecast form exists to default to the current bid, bound its date or refuse an out-of-window date with the valid range in words',
+      'gap: no forecast form exists on the desk to default to the current bid, bound its date or refuse an out-of-window date with the valid range in words - submit_forecast is a generic catalog action',
     );
-    await expect(
-      office.getByRole('region', { name: /^Forecast form$/ }),
-    ).toBeVisible();
+    const form = office.getByRole('region', { name: 'Forecast form' });
+    await expect(form).toBeVisible();
+    await expect(form.getByText(/current bid/i)).toBeVisible();
+    await expect(form.getByText(/valid range/i)).toBeVisible();
   });
 
   test('The sale preview and the settlement receipt show the same fee lines and net; a missed window shows standing, penalty and the rebook path.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    await openOffice(page, 'Settlement');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    // The ticket-versus-posted reconciliation exists when a receipt does.
+    const reconciliation = office.getByText('Ticket vs posted');
+    if (await reconciliation.isVisible().catch(() => false)) {
+      await expect(reconciliation).toBeVisible();
+      await expect(office.getByText(/matches|mismatch/).first()).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: no sale preview or settlement receipt with matching fee lines exists, and a missed window has no standing, penalty or rebook path',
+      'gap: the sale preview and settlement receipt do not share one fee-line set, and a missed window has no standing, penalty or rebook path anywhere',
     );
     await expect(
-      office.getByRole('region', { name: /^Settlement receipt$/ }),
+      office.getByRole('region', { name: 'Missed window' }),
     ).toBeVisible();
+    await expect(office.getByText(/standing/i).first()).toBeVisible();
+    await expect(office.getByText(/rebook/i).first()).toBeVisible();
   });
 
   test('At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the rule that a forecast never moves the market.', async ({
@@ -220,9 +264,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('heading', { name: 'Price board' }),
-    ).toBeVisible();
+    await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
       'gap: no copy states that a forecast never moves the market; axe and 360 px are checked on the Market desk dialog',

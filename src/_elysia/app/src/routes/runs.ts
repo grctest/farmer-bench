@@ -66,6 +66,7 @@ import {
   buildValiditySummary,
 } from '../validity-summary.ts';
 
+// @lat: [[operator-dashboard#Read-only evidence routes#Run, season and lens routes]]
 const MAX_RUNS_PAGE = 200;
 const MAX_REPLAY_PAGE = 500;
 const MAX_TRANSCRIPT_PAGE = 200;

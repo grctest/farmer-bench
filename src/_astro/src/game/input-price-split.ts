@@ -1,5 +1,6 @@
 import type { InboxEntryView } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Input price split]]
 /** Where an input price row's numbers come from, never inferred. */
 export type InputPriceSource = 'catalog base' | 'tool readout';
 

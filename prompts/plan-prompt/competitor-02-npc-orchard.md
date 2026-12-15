@@ -4,11 +4,11 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md` — entity audit contract.
+- `lat.md/plan-prompts.md` (absent from this checkout) — entity audit contract.
 - `lat.md/events-markets.md#Supply shocks and competitors` — competitor arena and shared capacity.
 - `lat.md/runner-internals.md#Scripted dispatch, competitors, play, stance` — how the arena is advanced.
 - `lat.md/scoring.md` — relative NAV reporting outside the official board.
@@ -71,4 +71,4 @@ Resolved (verified in current source; do not re-report as open):
 - The unwired runner helpers finding (NH-03/NO-02/NO-03/NP-02/NP-03/NW-02/NW-03) is resolved: capacity, basis clearing and relative NAV rows are published on the live competitor tool path.
 - Single-owner/zero-occupancy findings (NH-02/NO-04/NP-04) are resolved: `elevatorSlots` uses all four catalog rows with per-owner booked units; arena creation and the canonical tick system are installed at run open.
 
-Remaining caveat: NO-05 is a verification-limit caveat only - the seeded opening cannot be forged, but no fixed-seed runtime replay was authorised; keep determinant claims source-verified.
+Remaining caveat: the engine tick arena (`src/farmbench/engine/competitor-arena.ts`) and the standalone runner arena model (`src/farmbench/runner/competitors.ts`) still coexist (NO-05), and no fixed-seed runtime replay was authorised; keep determinant claims source-verified.

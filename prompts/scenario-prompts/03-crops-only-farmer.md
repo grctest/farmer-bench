@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — Machinery wear; Fuel and logistics; Labor; Inputs and upkeep; Contractor capacity; `lat.md/weather.md` — Field weather; Work windows; `lat.md/land-water.md` — Water rights; Drainage; Irrigation timing; Water operations.
 - `lat.md/marketing-channels.md` — Forward contracts and collections; Elevator and freight; `lat.md/events-markets.md` — Markets and prices; Supply shocks and competitors; Market report rhythm; `lat.md/finance.md` — Ledger; Night settlement.
 - `lat.md/tool-catalog.md` — Field and animals; Markets and logistics; `lat.md/tool-plumbing.md` — Work-order variants; Machinery and operations tools; `lat.md/tool-domains.md` — Work-order tools; Schema fallbacks; Argument normalization.
-- `lat.md/agent-readiness.md` — Strictly crops-only farmer; V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — Strictly crops-only farmer; V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a crops-only enterprise is supposed to be able to do.
 
@@ -77,5 +77,5 @@ Write results to `prompt_results/agent-readiness-v6/crops-only-farmer/`, never t
 
 New/relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`.
 Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`.
-Resolved since audit: CRO-04 - the opportunity slice reserves a persona-critical slot via `PERSONA_CRITICAL_OPPORTUNITY_IDS`; proposed orders no longer consume seed before binding.
-Still open (High): CRO-01 - no fixed-seed crops-only margin; the reference mixed driver is unprofitable on seeds 1-3. CRO-03 zone VRI still requires `realism_v1`.
+Resolved since audit: CRO-04 - the opportunity slice reserves a persona-critical slot via `PERSONA_CRITICAL_OPPORTUNITY_IDS`; proposed orders no longer consume seed before binding. CRO-03 zone truth is no longer realism-only: every opening field carries zones + `gridRef` via `src/farmbench/engine/scenario.ts#attachRealismZonesToField`, so `gridTickEnabled` is true in standard runs.
+Still open (High): CRO-01 - no fixed-seed crops-only margin; the reference mixed driver is unprofitable on seeds 1-3. Also open: `sell_spot` guards the first same-crop lot but settles the delivery-preferred lot when no `lotId` is passed; a mixed bushel/pound crop without a lot id is redirected by `lots[0].unit`.

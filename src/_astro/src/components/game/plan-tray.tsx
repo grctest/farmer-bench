@@ -11,6 +11,7 @@ import {
 import type { GamePlan } from '@/game/plan';
 import { planCallCount, planRounds } from '@/game/plan';
 
+// @lat: [[operator-dashboard#Web client#Components#Plan tray]]
 export function PlanTray({
   plan,
   preview,

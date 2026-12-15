@@ -30,12 +30,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `ForecastVariable` is weather-only, so price forecasts cannot be submitted or scored even though `marketing-channels.md#Marketing plans` promises price forecast calibration. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** two exported `ForecastVariable` types share a name (`info-state.ts` includes `price`; `weather.ts` is weather-only), so a price forecast may be submitted through the wrong type or scored without a realized market close even though `marketing-channels.md#Marketing plans` promises price forecast calibration. Specifically verify:
 
 - `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` — find its live caller chain; are intervals real and consumed?
 - `src/farmbench/engine/weather.ts#ForecastInterval` — does it carry the documented bounds and variable identity?
 - `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` — which variables does it actually score?
-- `src/farmbench/engine/info-state.ts#ForecastVariable` — is its scope weather-only, and does that block price forecast submission?
+- `src/farmbench/engine/info-state.ts#ForecastVariable` (price-inclusive) and `src/farmbench/engine/weather.ts#ForecastVariable` (weather-only) — which type does the submission path use, and can a price forecast be scored?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — does the agent see the relevant state and enabling tools before it acts?
 

@@ -1,0 +1,2 @@
+v6:98b0fbf8bd6588bdc3cf08e20bfeb6ce56271659
+{"path":"src/_astro/src/hooks/use-event-stream.ts","symbols":[{"name":"UseEventStreamOptions","kind":"interface","startLine":5,"endLine":9,"signature":"interface UseEventStreamOptions {"},{"name":"useEventStream","kind":"function","startLine":11,"endLine":32,"signature":"function useEventStream(options: UseEventStreamOptions): {"}],"timings":{"readMs":2.0505919999995967,"hashMs":0.025100000002566958,"cacheReadMs":2.381906999999046,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.38434500000221306}}

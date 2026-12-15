@@ -19,6 +19,7 @@ import { type Resource, useResource } from '@/hooks/use-resource';
 import { money, shortTime } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
 
+// @lat: [[operator-dashboard#Web client#Components#History desk]]
 type HistoryTab =
   'transcript' | 'prompt-budget' | 'timeline' | 'chains' | 'inbox' | 'rollback';
 

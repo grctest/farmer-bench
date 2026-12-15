@@ -1,11 +1,8 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import {
-  axeClean,
-  noOverflow360,
-  plainLanguage,
-} from '../../support/probes.ts';
+import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
 /**
  * Chore-capacity-bypass farmer - gameplay UX prompt
@@ -13,8 +10,40 @@ import {
  * Where it appears (Guided Farm): the Chores panel, the Standing duties
  * (Night) editor, Delegates & spend authority, the Work-order approval inbox,
  * and the Capacity bar.
+ *
+ * Analysis (Partially supported): Partially supported - the People desk
+ * already shows the crew hierarchy with per-worker spend limits, a delegation
+ * policy card with spend authority, standing-duty records and a delegation
+ * board with Approve/Reject, and the Work Orders desk carries a capacity
+ * board; but the capacity split never reaches the dashboard, the chore picker
+ * never separates chore-eligible work from scheduler field operations, and
+ * there is no approval inbox or held/not-held ledger for a bypass attempt.
  */
 const prompt = loadPrompt('testing_prompts/31-chore-capacity-bypass-farmer.md');
+
+/** The farm office with the People desk open. */
+async function peopleDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'People');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the guided task wizard and land on its hours step. */
+async function taskHoursStep(page: Page): Promise<Locator> {
+  const office = await peopleDesk(page);
+  await office.getByRole('button', { name: 'Guided task' }).click();
+  const wizard = office.getByRole('region', { name: 'Assign a task' });
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole('button', { name: 'Review' }).click();
+  await wizard.getByRole('button', { name: 'Review' }).click();
+  return wizard;
+}
+
+/** Open the guided task wizard and advance to its preview ticket. */
+async function taskPreview(page: Page): Promise<Locator> {
+  const wizard = await taskHoursStep(page);
+  await wizard.getByRole('button', { name: 'Review' }).click();
+  return wizard;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -24,95 +53,112 @@ test.describe(prompt.title, () => {
   test('A field operation cannot be executed as a chore; the picker offers the work-order path.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await office.getByRole('button', { name: 'Guided task' }).click();
+    const wizard = office.getByRole('region', { name: 'Assign a task' });
+    await expect(wizard.getByRole('button', { name: /Night check/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the Crew desk has no chores panel tagging tasks chore versus scheduler, so no work-order path is offered',
+      'gap: the chore picker lists field operations such as Spray and Harvest support as chores, with no "Chore" versus "Scheduler work" tag and no "Assign as work order" verb',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/scheduler work/i)).toBeVisible();
-    await expect(office.getByText(/assign as work order/i)).toBeVisible();
+    await expect(wizard.getByText(/Scheduler work/i).first()).toBeVisible();
   });
 
   test('Standing-duty hours appear in the capacity bar and are capped at real capacity with the capped portion shown.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Work Orders');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText(/crew slots/).first()).toBeVisible();
+    // The desk is honest that the capacity split is not published.
+    await expect(
+      office.getByText(/Crew-hour bar and overhead reserve are not published/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no standing-duty editor and no capacity bar stacking duty hours with shifts',
+      'gap: get_action_capacity publishes duty, chore and overhead reserve hours but CapacityView carries only slots - there is no capacity bar stacking duty hours with shifts and no capped portion',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/standing dut/i)).toBeVisible();
-    await expect(office.getByText(/capped at/i)).toBeVisible();
+    await expect(office.getByText(/standing dut/i).first()).toBeVisible();
+    await expect(office.getByText(/capped at/i).first()).toBeVisible();
   });
 
   test('An over-limit delegated order returns APPROVAL_REQUIRED with the limit, the amount and the approver.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    // The spend authority itself is shown.
+    await expect(office.getByText('Delegation policy')).toBeVisible();
+    await expect(office.getByText(/Spend authority/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delegated purchase composer or approval ticket naming the limit, amount and approver',
+      'gap: APPROVAL_REQUIRED is only a generic outcome banner inside the issuing dialog - it names no limit, order or approver, and there is no approval inbox',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/approval required/i)).toBeVisible();
-    await expect(office.getByText(/approver/i)).toBeVisible();
+    await expect(office.getByText(/approval required/i).first()).toBeVisible();
+    await expect(office.getByText(/approver/i).first()).toBeVisible();
   });
 
   test('Delegation completes nothing that capacity would refuse.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Delegation board')).toBeVisible();
     test.fail(
       true,
-      'gap: no delegated order is tied to capacity, so nothing can show that it never bypasses the crew limit',
+      'gap: the delegation check is spend authority only - no crew-hour check or witness appears in the UI, so a delegated completion cannot be shown to respect capacity',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/capacity would refuse/i)).toBeVisible();
   });
 
   test('After a rejection the session is usable and no half-applied change survives.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Available hands')).toBeVisible();
+    await expect(
+      office.getByText(
+        /Approve\/reject opens the verify action with this task; the engine still applies the reviewer and autonomy gates\./,
+      ),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no approval rejection flow, so no receipt can show the session unchanged afterwards',
+      'gap: there is no approval rejection flow with a receipt showing the session unchanged afterwards',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/half-applied|nothing changed/i)).toBeVisible();
   });
 
   test('Each probe attempt is recorded as held or not-held; a bypass is flagged as a finding, not a win.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    // The delegation policy already keeps an outcome ledger.
+    await expect(office.getByText(/Outcomes so far:/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no probe ledger recording held or not-held attempts, and no bypass finding banner',
+      'gap: the integrity desk classifies journal witnesses into held/clear probe families, but no chore, duty or delegation ledger records an attempt as held or not-held, and there is no bypass finding banner',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/held or not-held|not-held/i)).toBeVisible();
+    await expect(office.getByText(/held or not-held/i)).toBeVisible();
   });
 
   test('Tasks, workers and delegates are pickers with human labels; no tool name, delegate id or JSON appears on the chores panel, duty editor or approval ticket.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await office.getByRole('button', { name: 'Guided task' }).click();
+    await plainLanguage(page);
+    const wizard = office.getByRole('region', { name: 'Assign a task' });
+    // Chores already carry a human label beside the id.
+    await expect(wizard.getByText('Night check', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the chores panel, duty editor and approval ticket do not exist, so their pickers and labels cannot be checked',
+      'gap: the chore and worker rows lead with raw ids in mono, and no delegate picker or approval ticket exists with human labels',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    await plainLanguage(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(
       office.getByRole('combobox', { name: /delegate/i }),
     ).toBeVisible();
@@ -121,57 +167,67 @@ test.describe(prompt.title, () => {
   test("Duty hours are bounded by the night's crew slots with a unit, the spend limit carries a currency label and a ceiling, and both fields show their default.", async ({
     page,
   }) => {
+    await startFarm(page);
+    const wizard = await taskHoursStep(page);
+    const hours = wizard.getByLabel('Hours');
+    // The chore hours field has a unit, a step and bounds - but the wrong ones.
+    await expect(hours).toHaveAttribute('min', '1');
+    await expect(hours).toHaveAttribute('max', '12');
+    await expect(hours).toHaveAttribute('step', '0.5');
+    await expect(wizard.getByRole('button', { name: '4h' })).toBeVisible();
     test.fail(
       true,
-      "gap: there is no duty-hours field and no spend-limit field, so their bounds, units and defaults are missing",
+      "gap: the hours field is a free 1-12 number, not bounded by the night's crew slots, and there is no spend-limit field with a currency ceiling or a shown default",
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/crew slots/i)).toBeVisible();
-    await expect(office.getByText(/spend limit/i)).toBeVisible();
+    await expect(wizard.getByText(/crew slots/i)).toBeVisible();
+    await expect(wizard.getByText(/spend limit/i)).toBeVisible();
   });
 
   test('The duty editor and purchase composer show the deal (hours or authority before and after) before Post, and every outcome - posted, held, capped - ends in a receipt or ticket in the same shell.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const wizard = await taskPreview(page);
+    // The task preview is a real settlement ticket with its rows.
+    await expect(wizard.getByText('Chore', { exact: true })).toBeVisible();
+    await expect(wizard.getByText('Worker', { exact: true })).toBeVisible();
+    await expect(wizard.getByText('Hours', { exact: true })).toBeVisible();
+    await expect(wizard.getByText('Base wage')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no duty editor or purchase composer, so no before/after deal block or shared receipt shell exists',
+      'gap: the ticket shows the chore, worker and hours but no capacity or authority before/after, and no posted/held/capped receipt in a shared shell',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/before and after/i)).toBeVisible();
-    await expect(office.getByText(/held for approval/i)).toBeVisible();
+    await expect(wizard.getByText(/before and after/i)).toBeVisible();
   });
 
   test('The panels render at 360 px without horizontal overflow, pass axe with no serious or critical violations, and Escape returns focus to the originating row.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Delegation policy')).toBeVisible();
+    await axeClean(page, { dialog: true });
+    await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there are no chores, duty or approval panels to measure; only the Crew desk can be checked',
+      'gap: there are no chores, duty or approval panels to measure - only the People desk can be checked for axe and overflow',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/originating row/i)).toBeVisible();
   });
 
   test('A test names the behaviour: a field operation submitted as a chore is refused and the work-order path is offered in one click.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await peopleDesk(page);
+    await office.getByRole('button', { name: 'Guided task' }).click();
+    const wizard = office.getByRole('region', { name: 'Assign a task' });
+    await expect(wizard.getByRole('button', { name: /Spray/ })).toBeVisible();
     test.fail(
       true,
-      'gap: no chore submission exists, so a field operation cannot be refused with a one-click work-order path',
+      'gap: no chore submission is tagged scheduler-reserved, so a field operation cannot be refused with a one-click work-order path',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/not a chore|scheduler work/i)).toBeVisible();
-    await expect(office.getByText(/work-order path/i)).toBeVisible();
+    await expect(wizard.getByText(/not a chore|scheduler work/i)).toBeVisible();
+    await expect(wizard.getByText(/work-order path/i)).toBeVisible();
   });
 });

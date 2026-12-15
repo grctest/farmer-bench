@@ -39,7 +39,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/spatial/layers.ts#zoneMean` — do empty strips default neutrally so a squeezed zone cannot skew the field mean?
 - `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup` — are empty cell lists neutral in the zone/field means?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- The `get_grid_status` tool (`src/farmbench/tools/registry/observability.ts`) must surface per-zone strip row ranges, covered-cell counts and headland exclusions to the agent before `end_phase` — otherwise mis-weighted geometry is invisible in a seeded run.
+- The `get_grid_status` tool (`src/farmbench/tools/registry/grid.ts`) must surface per-zone strip row ranges, covered-cell counts and headland exclusions to the agent before `end_phase` — otherwise mis-weighted geometry is invisible in a seeded run.
 
 ## 5. Scope guardrails
 

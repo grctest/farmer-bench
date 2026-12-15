@@ -48,6 +48,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/observe-alerts.ts`.
-- Resolved since the matching audit: the gain/decay constants, paddock validation and readouts, and the FEC→drench→withdrawal programme are live; no prior finding was resolved.
-- Remaining high-priority caveat: [High] persisted paddock parasite load still has no priced consequence in the herd tick.
+- Resolved since the matching audit: nightly rest decay and the herd-tick consequence (intake, health, realized loss, mortality) are live, as are the gain/decay constants, paddock validation/readouts and the FEC→drench→withdrawal programme.
+- Remaining high-priority caveat: [Medium] load gain still uses planned animal-days, the FEC draw ignores the paddock load, drench never lowers pasture load, and no paired grazing lens exists.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/graze-rest-parasite-load-farmer/findings-and-fixes.md`.

@@ -50,6 +50,7 @@ import type { DeskProps } from './desk-types';
 import { FieldConditionCard } from './field-stand-card';
 import { PestTriageWizard } from './pest-triage-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Pest desk]]
 const PEST_KIND =
   /pest|weed|scout|trap|beneficial|wildlife|disease|pressure|forecast|threshold/i;
 const PEST_TOOL =

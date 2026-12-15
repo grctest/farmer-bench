@@ -1,5 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Competitor board]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 

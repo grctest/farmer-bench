@@ -24,6 +24,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { MemoryNotebook } from './memory-notebook';
 
+// @lat: [[operator-dashboard#Web client#Components#Info desk]]
 const INFO_KIND =
   /sensor|station|probe|subscription|forecast|trial|advice|consult|information|market_data|weather/i;
 const INFO_TOOL =

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from './use-reduced-motion';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
 /**
  * Eases a number from its previous value to the next one. The displayed value
  * always ends on the settled number, and reduced motion jumps straight there.

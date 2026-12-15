@@ -10,6 +10,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the PPE store, the heat card, the bin-entry checklist and the compliance
  * calendar; map badges for hot fields and tired crews; journal and inbox
  * results.
+ *
+ * Analysis (Not supported): the People desk is a strong crew, certification,
+ * payroll and coverage surface, but the safety programme has no home: there is
+ * no Safety desk or crew safety board, no PPE store (only a `buy_ppe` catalog
+ * action and a rejection message), no heat card, no bin-entry checklist, no
+ * incident or workers' comp record on the desk, and no season safety record.
  */
 const prompt = loadPrompt('scenario-prompts/46-worker-safety-ppe-farmer.md');
 
@@ -45,9 +51,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no PPE store - no stock, no hazard coverage and no injury-risk line anywhere on the People desk',
+      'gap: there is no PPE store - no stock, no hazard coverage and no injury-risk line anywhere on the People desk; buy_ppe is only a catalog action and PPE appears only in a rejection message',
     );
-    await expect(office.getByRole('region', { name: 'PPE store' })).toBeVisible();
+    const store = office.getByRole('region', { name: 'PPE store' });
+    await expect(store).toBeVisible();
+    await expect(store.getByText(/stock/i).first()).toBeVisible();
+    await expect(store.getByText(/hazard/i).first()).toBeVisible();
+    await expect(store.getByText(/injury risk/i).first()).toBeVisible();
   });
 
   test('Heat exposure shows a rotation or rest action before injury.', async ({
@@ -57,11 +67,19 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Crew roster')).toBeVisible();
+    // Each crew card does carry a fatigue band today...
+    const card = office.getByRole('article', { name: /crew card$/ }).first();
+    if (await card.isVisible().catch(() => false)) {
+      await expect(card.getByText(/fatigue/i).first()).toBeVisible();
+    }
     test.fail(
       true,
-      'gap: there is no heat card with a temperature, strain hours, rotation or rest action',
+      'gap: there is no heat card with a temperature, strain hours, rotation or rest action - fatigue is a 0-100 badge with a band',
     );
-    await expect(office.getByRole('region', { name: 'Heat card' })).toBeVisible();
+    const heat = office.getByRole('region', { name: 'Heat card' });
+    await expect(heat).toBeVisible();
+    await expect(heat.getByText(/°|C,/).first()).toBeVisible();
+    await expect(heat.getByRole('button', { name: /rotate|rest/i }).first()).toBeVisible();
   });
 
   test('Bin entry requires every gate and records a denied entry honestly.', async ({
@@ -75,9 +93,12 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no bin-entry checklist - no oxygen reading, crust, harness or observer gate, and no denied-entry record',
     );
-    await expect(
-      office.getByRole('region', { name: 'Bin-entry checklist' }),
-    ).toBeVisible();
+    const checklist = office.getByRole('region', { name: 'Bin-entry checklist' });
+    await expect(checklist).toBeVisible();
+    for (const gate of ['Oxygen', 'Crust', 'Harness', 'Observer']) {
+      await expect(checklist.getByText(gate)).toBeVisible();
+    }
+    await expect(checklist.getByText(/denied/i)).toBeVisible();
   });
 
   test("Incidents and workers' comp claims appear in the record and in cash.", async ({
@@ -89,9 +110,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
-      "gap: there is no incident log and no workers' comp claim line on the People desk or in cash",
+      "gap: there is no incident log and no workers' comp claim line on the People desk or in cash - an injury is only a badge and a coverage-gap detail",
     );
-    await expect(office.getByRole('region', { name: 'Incident log' })).toBeVisible();
+    const log = office.getByRole('region', { name: 'Incident log' });
+    await expect(log).toBeVisible();
+    await expect(log.getByText(/claim/i).first()).toBeVisible();
+    await expect(log.getByText(/pending|\$/i).first()).toBeVisible();
   });
 
   test('Payroll and filings show deadlines and penalties.', async ({ page }) => {
@@ -103,9 +127,10 @@ test.describe(prompt.title, () => {
       true,
       'gap: the payroll board has no due date, and filings have no deadlines or penalties; there is no compliance calendar',
     );
-    await expect(
-      office.getByRole('region', { name: 'Compliance calendar' }),
-    ).toBeVisible();
+    const calendar = office.getByRole('region', { name: 'Compliance calendar' });
+    await expect(calendar).toBeVisible();
+    await expect(calendar.getByText(/due/i).first()).toBeVisible();
+    await expect(calendar.getByText(/penalty/i).first()).toBeVisible();
   });
 
   test('Workers, certificates, PPE items and lots are pickers with human labels; no raw id or tool name appears on the safety board, store or bin checklist.', async ({
@@ -119,9 +144,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no safety board, PPE store or bin-entry checklist, so no worker/certificate/PPE picker exists; records are addressed by raw engine ids',
     );
-    await expect(
-      office.getByRole('combobox', { name: /ppe item/i }),
-    ).toBeVisible();
+    await expect(office.getByRole('combobox', { name: /ppe item/i })).toBeVisible();
   });
 
   test('PPE quantity is bounded and defaulted to the shortfall, with unit cost, total and cash after shown before confirm.', async ({
@@ -135,7 +158,10 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no PPE purchase dialog with a bounded quantity, a shortfall default, unit cost, total or cash after',
     );
-    await expect(office.getByRole('spinbutton', { name: /ppe quantity/i })).toBeVisible();
+    const quantity = office.getByRole('spinbutton', { name: /ppe quantity/i });
+    await expect(quantity).toBeVisible();
+    await expect(quantity).toHaveAttribute('max');
+    await expect(office.getByText(/cash after/i).first()).toBeVisible();
   });
 
   test('An unmeasured bin-entry gate is shown as unmeasured and blocks entry - it never defaults to pass.', async ({
@@ -164,8 +190,10 @@ test.describe(prompt.title, () => {
       'gap: no gated task is surfaced on the People desk, so the missing certificate, its fee and closing course are never named',
     );
     await expect(
-      office.getByText(/missing certificate|not certified/i),
+      office.getByText(/missing certificate|not certified/i).first(),
     ).toBeVisible();
+    await expect(office.getByText(/\$\d/).first()).toBeVisible();
+    await expect(office.getByText(/course/i).first()).toBeVisible();
   });
 
   test('At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the refused bin entry with its failed gate.', async ({
@@ -173,12 +201,12 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await openOffice(page, 'People');
-    await axeClean(page, { dialog: true });
-    await noOverflow360(page, { dialog: true });
     test.fail(
       true,
       'gap: there is no bin-entry refusal to name - no gate is rendered, measured or refused',
     );
+    await axeClean(page, { dialog: true });
+    await noOverflow360(page, { dialog: true });
     await expect(
       page
         .getByRole('dialog', { name: 'Farm office' })

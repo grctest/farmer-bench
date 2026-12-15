@@ -9,6 +9,7 @@ import {
   PreviewTicket,
 } from '../src/components/play/preview-ticket.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#preview-ticket]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

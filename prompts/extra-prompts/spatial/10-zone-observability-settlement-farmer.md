@@ -14,7 +14,7 @@ From these documents first, understand how the world, the four-phase clock, the 
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Under a `realism_v1` run (zones/VRA are not available under `standard`), plant and harvest a multi-zone field through the tools and drive the named zone helpers from a small `bun` probe, then compare per-zone crop state and notices before and after. The audit is not about whether the farm is broadly profitable; it is about whether the zonal lifecycle and exactly-once settlement are live, observable and correct. Keep this distinct from `observability/08` (zone alert paging) and `operations/06` (zone commit composition): the focus here is zonal crop state and skipped-zone notices.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this farm and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. Under a `realism_v1` run (the only ruleset; zones and VRA are always available on zoned fields), plant and harvest a multi-zone field through the tools and drive the named zone helpers from a small `bun` probe, then compare per-zone crop state and notices before and after. The audit is not about whether the farm is broadly profitable; it is about whether the zonal lifecycle and exactly-once settlement are live, observable and correct. Keep this distinct from `observability/08` (zone alert paging) and `operations/06` (zone commit composition): the focus here is zonal crop state and skipped-zone notices.
 
 ## 3. Trace the entire end-to-end operational loop
 
@@ -43,7 +43,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 ## 5. Scope guardrails
 
-Keep scope focused on agentic farming operations and system functionality — the farmer's home life and post-death succession planning are out of scope. Do not audit zone alert paging or zone commit composition as separate concerns, and do not frame zones or VRA as available under standard rules. The lens is whether the zonal crop lifecycle and exactly-once settlement are live, observable and correct.
+Keep scope focused on agentic farming operations and system functionality — the farmer's home life and post-death succession planning are out of scope. Do not audit zone alert paging or zone commit composition as separate concerns, and do not frame zones or VRA as an optional ruleset feature. The lens is whether the zonal crop lifecycle and exactly-once settlement are live, observable and correct.
 
 ## 6. Deliverables
 

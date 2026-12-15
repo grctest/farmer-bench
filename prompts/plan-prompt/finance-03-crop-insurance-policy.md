@@ -1,10 +1,10 @@
 # Prompt: crop insurance policy (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines)**. The question is whether **this one instrument** is simulated end to end: terms and eligibility (`createInsurancePolicy` deadlines days 15/137/200 and `preventedPlantingCents` factor 0.55), the opening and pricing math (`indemnityCents` is live at settlement and in `finance/insurance-night.ts`), nightly deadlines, covenant and lien gates, reputation consequences, observation and settlement.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines)**. The question is whether **this one instrument** is simulated end to end: terms and eligibility (`createInsurancePolicy` deadlines days 74/196/227 and `preventedPlantingCents` factor 0.55), the opening and pricing math (`indemnityCents` is live at settlement and in `finance/insurance-night.ts`), nightly deadlines, covenant and lien gates, reputation consequences, observation and settlement.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these financial instrument-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and terms.** The instrument is `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines). Verify its terms are catalog-/state-derived (`createInsurancePolicy` deadlines days 15/137/200 and `preventedPlantingCents` factor 0.55) and exposed by `get_insurance_status` with state-derived values; a caller-supplied rate, price, premium or deadline is a finding.
+1. **Identity and terms.** The instrument is `crop insurance policy` (Crop insurance, a per-crop policy with notice and claim deadlines). Verify its terms are catalog-/state-derived (`createInsurancePolicy` deadlines days 74/196/227 and `preventedPlantingCents` factor 0.55) and exposed by `get_insurance_status` with state-derived values; a caller-supplied rate, price, premium or deadline is a finding.
 
 2. **Opening and eligibility.** Verify the opening tool checks the published eligibility and capacity gates, charges or credits cash once, records the position with a unique id and dates, and that a rejected opening posts nothing.
 
@@ -85,8 +85,7 @@ Write results to `prompt_results/entity-readiness/finance/crop-insurance-policy/
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` is the live settlement pricer for policy indemnity.
 - Changed files: `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/insurance.ts`.
-- No audit finding is resolved: CI-01 through CI-04 all reproduced at audit time and were re-checked here.
+- Resolved since audit: CI-01 deadlines now publish 74/196/227 from `src/farmbench/engine/calibrated-finance.ts#RMA_DEADLINES`; CI-02 the fraud fine posts its cash shortfall to payables instead of skipping.
 - Verified present in current source: catalog-bound premium/coverage, live indemnity, fraud notice, appeal/denial, premium billing, covenant/lien gates and balanced ledger.
-- Remaining high-priority caveat: CI-01 prompt deadlines 15/137/200 are legacy fallbacks; the live tool publishes 74/196/227.
-- Further caveats: CI-02 fraud fine skipped when cash is short; CI-03 economics not evidenced; CI-04 adjuster standing-neutral.
+- Remaining high-priority caveat: CI-03 economics not evidenced; CI-04 adjuster standing-neutral.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`.
 - Relevant changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-views.ts`.
-- Resolved since the matching audit: the 'no live caller' hypothesis is false again, the two-danger payload issue is resolved and the thermal counterfactual is present.
-- Remaining high-priority caveat: [Medium] danger booleans carry no enabling tool and delivery remains observation-only.
+- Resolved since the matching audit: the 'no live caller' hypothesis is false (the indices run in the tick, readouts and breeding) and the thermal counterfactual is present.
+- Remaining high-priority caveat: [Medium] two heat-danger rules still disagree (the fixed THI-80 rule is never used for heat), danger booleans carry no enabling tool and delivery remains observation-only.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/thermal-index-early-warning-farmer/findings-and-fixes.md`.

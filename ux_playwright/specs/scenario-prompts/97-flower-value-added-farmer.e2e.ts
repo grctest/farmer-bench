@@ -1,16 +1,25 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Flower value-added farmer (bouquets, wreaths, dried stems) - gameplay UX
  * prompt
  *
- * Where it appears (Guided Farm): a Workshop desk with a **Lines panel** (each
- * line's id, capacity, condition), a **Batch builder** (input lot, product,
- * quantity, expected output), a **Shelf-life board** of finished lots, a
- * **Sales counter**, and a **Lineage drawer** per lot. Suggestion cards,
- * journal and inbox.
+ * Where it appears (Guided Farm): a Workshop desk with a Lines panel (each
+ * line's id, capacity, condition), a Batch builder (input lot, product,
+ * quantity, expected output), a Shelf-life board of finished lots, a Sales
+ * counter, and a Lineage drawer per lot. Suggestion cards, journal and inbox.
+ *
+ * Analysis (Partially supported): bouquet, wreath and dried-flower lines exist
+ * with capital, daily capacity, yield ratios and dated shelf life, the
+ * Processing desk shows line capacity, batch aging clocks, a one-hop lot
+ * inspector, a read-only sale panel, packing-line comparisons and the florist
+ * bench, and Night applies the expiry haircut exactly once; but there is no
+ * packaging control, no lineage drawer to the raw stem lot or field, no
+ * shelf-life board, no outlet acceptance view and no flower-workshop
+ * orientation.
  */
 const prompt = loadPrompt('scenario-prompts/97-flower-value-added-farmer.md');
 
@@ -26,13 +35,14 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Processing lines').first()).toBeVisible();
+    // The guided batch wizard opens from the desk.
+    await office.getByRole('button', { name: 'Guided batch' }).click();
+    await expect(office.getByText('Processing batch').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no batch builder exists whose preview states the one-time input consumption; batches are started from a generic action form',
+      'gap: the wizard caps the quantity at the lot and the remaining capacity, but no preview line states the input lot is consumed exactly once - the note says only that the engine settles yield, grade and value',
     );
-    await expect(office.getByText(/consumed once|input consumed/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/consumed once|input consumed/i).first()).toBeVisible();
   });
 
   test('A finished lot is minted with a unique id, a positive quantity and a shelf-life date.', async ({
@@ -44,11 +54,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the finished-lot row publishes a lot id and quantity but no shelf-life date, and no minting receipt exists',
+      'gap: the batch aging clock publishes days to expiry per line, but no finished-lot row carries a shelf-life date, and no minting receipt exists',
     );
-    await expect(office.getByText(/shelf[- ]life date|expires? (on|day)/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/shelf[- ]life date|expires? (on|day)/i).first()).toBeVisible();
   });
 
   test('Every finished lot shows days remaining and an expiry date, and packaging changes its state.', async ({
@@ -60,11 +68,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no shelf-life board shows days remaining with an expiry date per finished lot, and packaging is not a state change on the lot',
+      'gap: there is no shelf-life board of finished lots and no packaging control - the guided form exposes only line and lot, and the packaged boolean is not projected on the wire',
     );
     await expect(
       office.getByRole('heading', { name: /Shelf-life board/i }),
-    ).toBeVisible({ timeout: 1_000 });
+    ).toBeVisible();
+    await expect(office.getByText(/packag/i).first()).toBeVisible();
   });
 
   test('Spoilage happens once per lot with a notice and a loss line, and a spoiled lot cannot be re-sold.', async ({
@@ -76,11 +85,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no spoilage notice or loss line is published per expired lot, and no spoiled lot can be offered for sale to be refused',
+      'gap: Night applies the haircut once and notifies the inbox, but the board shows no per-lot spoilage notice with a loss amount, and no spoiled lot can be offered for sale to be refused',
     );
-    await expect(office.getByText(/spoiled|spoilage/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/spoiled|spoilage/i).first()).toBeVisible();
+    await expect(office.getByText(/loss/i).first()).toBeVisible();
   });
 
   test('Sale outlets reject spoiled or untraceable goods with a reason and never accept a typed price.', async ({
@@ -92,11 +100,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no outlet list exists that rejects a spoiled or untraceable lot with a reason, and no price field is shown as read-only',
+      'gap: the read-only sale panel shows a register price and a lien gate but no outlet acceptance list, and no price field is shown as read-only with a rejection reason for a spoiled or untraceable lot',
     );
-    await expect(office.getByText(/set by the market|engine-settled/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/set by the market|engine-settled/i).first()).toBeVisible();
   });
 
   test('The lineage drawer reaches a raw stem lot from any finished lot.', async ({
@@ -108,11 +114,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no lineage drawer exists linking a finished lot back through its batch to a raw stem lot',
+      'gap: the lot inspector stops one hop at the source lot - there is no drawer chain to the raw stem lot and the field, and get_lot_provenance is a Manual-only read tool',
     );
     await expect(
       office.getByRole('heading', { name: /Lineage/i }),
-    ).toBeVisible({ timeout: 1_000 });
+    ).toBeVisible();
   });
 
   test('Line capacity, cost and condition are visible before a batch starts.', async ({
@@ -122,13 +128,92 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Processing lines').first()).toBeVisible();
+    // A fresh farm has no line, so the card shows its honest empty state; the
+    // line card publishes used/capacity, cost and condition once one exists.
+    await expect(
+      office.getByText(/No processing lines built|Line cards are awaiting/i).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no line card publishes capacity, cost and condition together before a batch; there is no batch start control on the desk',
+      'gap: no processing line exists yet on a fresh farm, so the capacity, cost and condition the line card publishes cannot be read before a batch',
     );
-    await expect(office.getByText(/condition/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/of \d+ kg today/i).first()).toBeVisible();
+    await expect(office.getByText(/condition/i).first()).toBeVisible();
+  });
+
+  test('No raw tool name, JSON or id appears on the Lines panel, batch builder or Sales counter; lots and lines are picked from named rows.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Processing lines').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: line and lot rows lead with raw ids in monospace and there is no named-row picker for lots or lines',
+    );
+    await expect(
+      office.getByRole('combobox', { name: /lot|line/i }),
+    ).toBeVisible();
+  });
+
+  test('The batch preview shows input consumed once, expected output, cost, capacity and shelf life before it starts, and the receipt shows the finished lot and its expiry.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office.getByRole('button', { name: 'Guided batch' }).click();
+    await expect(office.getByText('Processing batch').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the wizard preview lists line capacity and warnings but no one-time input consumption, no expected output and no output shelf life, and the generic receipt has no shelf-life date line',
+    );
+    await expect(office.getByText(/expected output/i).first()).toBeVisible();
+  });
+
+  test('A disabled line or outlet carries its reason in visible text, and an unknown shelf life is labelled, not shown as fresh.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Processing lines').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: no disabled line or outlet is rendered with its reason, and an unknown shelf life has no label - a lot without one simply omits it',
+    );
+    await expect(office.getByText(/shelf life not published/i).first()).toBeVisible();
+  });
+
+  test('The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Processing lines').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the Farm office stays open on Escape (only its Close button closes it), and the batch dialog this criterion names has no axe-checked receipt stage',
+    );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
+    await expect(office.getByText('Processing batch').first()).toBeVisible();
+  });
+
+  test('A test names the spoilage rule: an expired lot is haircut once, is never re-sold, and leaves one loss line.', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Processing');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Processing lines').first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the engine applies the 60% haircut once at Night, but no expired lot can be advanced from the desk, so the one-time haircut, the re-sale refusal and the single loss line cannot be exercised or shown',
+    );
+    await expect(office.getByText(/haircut/i).first()).toBeVisible();
   });
 
   test('Each stage (orientation, raw supply, lines, batching, shelf life, sales, lineage) has a player-facing surface with an enabling action.', async ({
@@ -144,85 +229,6 @@ test.describe(prompt.title, () => {
     );
     await expect(
       office.getByRole('heading', { name: /Sales counter/i }),
-    ).toBeVisible({ timeout: 1_000 });
-  });
-
-  test('No raw tool name, JSON or id appears on the Lines panel, batch builder or Sales counter; lots and lines are picked from named rows.', async ({
-    page,
-  }) => {
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Processing lines').first()).toBeVisible();
-    test.fail(
-      true,
-      'gap: line and lot rows lead with raw ids in monospace and there is no named-row picker for lots or lines',
-    );
-    await expect(office.getByText(/named rows/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
-  });
-
-  test('The batch preview shows input consumed once, expected output, cost, capacity and shelf life before it starts, and the receipt shows the finished lot and its expiry.', async ({
-    page,
-  }) => {
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Processing lines').first()).toBeVisible();
-    test.fail(
-      true,
-      'gap: no batch preview exists with input consumed once, expected output, cost, capacity and shelf life, and no receipt shows the finished lot with its expiry',
-    );
-    await expect(office.getByText(/expected output/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
-  });
-
-  test('A disabled line or outlet carries its reason in visible text, and an unknown shelf life is labelled, not shown as fresh.', async ({
-    page,
-  }) => {
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Processing lines').first()).toBeVisible();
-    test.fail(
-      true,
-      'gap: no disabled line or outlet is rendered with its reason, and an unknown shelf life has no label - lots without a shelf life simply omit it',
-    );
-    await expect(office.getByText(/shelf life not published/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
-  });
-
-  test('The desk is keyboard-complete with Escape and focus return, axe-clean (no serious/critical), and free of horizontal overflow at 360 px.', async ({
-    page,
-  }) => {
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Processing lines').first()).toBeVisible();
-    await page.keyboard.press('Escape');
-    test.fail(
-      true,
-      'gap: the Farm office stays open on Escape (only its Close button closes it), and the batch dialog this criterion names does not exist',
-    );
-    await expect(office).toBeHidden({ timeout: 1_000 });
-  });
-
-  test('A test names the spoilage rule: an expired lot is haircut once, is never re-sold, and leaves one loss line.', async ({
-    page,
-  }) => {
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Processing lines').first()).toBeVisible();
-    test.fail(
-      true,
-      'gap: no expired lot can be advanced a night, so the one-time haircut, the re-sale refusal and the single loss line cannot be exercised',
-    );
-    await expect(office.getByText(/haircut/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    ).toBeVisible();
   });
 });

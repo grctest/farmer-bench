@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` and the `lat.md/lat.md` index as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -93,9 +93,9 @@ Run one prompt at a time so results do not overwrite one another or the generic,
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` and `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays` are exported planting-gate authorities.
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (exported but currently without a caller) and `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays` are planting-gate helpers.
 Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/crop-zones.ts`
 Resolved (verified in current source; do not re-report as open):
 - The externalLaborAllowed availability gate and Night +2/-3 settlement are resolved.
 - C-03 is resolved: the hire hint uses per-candidate capacity context rather than reusing the requested week.
-Remaining caveat: No High or Critical finding is open; misaligned-row and operator-availability gates remain Medium; no runtime probe was performed.
+Remaining caveat: immediate hires still never persist crew-day drawdown (High); misaligned-row and operator-availability gates remain Medium; no runtime probe was performed.

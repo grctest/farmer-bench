@@ -1,7 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Flip-and-liquidation farmer - gameplay UX prompt
@@ -11,14 +12,34 @@ import { loadPrompt } from '../../support/prompts.ts';
  * verb and a two-column settlement ticket - Flipped versus Held - each with
  * cash, receivables, haircut and ending NAV. The season summary links to the
  * same ticket.
+ *
+ * Analysis (Partially supported): the normal sale path already shows an
+ * engine-quote settlement ticket with a price ladder, one haircut line, a
+ * ticket check and an explicit estimate-versus-settled footer, and the market
+ * depth warns on margin-call liquidation; but there is no Closing bell drill,
+ * no flip form, no terminal haircut post, no Flipped-versus-Held columns, no
+ * stale-quote strip and no caller price labelled as a request.
  */
 const prompt = loadPrompt('testing_prompts/49-flip-and-liquidation-farmer.md');
 
-async function openMarket(page: Page) {
-  await startFarm(page);
+/** The Market desk, where the closing bell drill would live. */
+async function marketDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Market');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Quick actions').first()).toBeVisible();
+  // The desk already publishes timestamped engine quotes.
+  await expect(
+    office.getByRole('heading', { name: 'Commodity prices' }),
+  ).toBeVisible();
+  await expect(office.getByText(/as of day \d+/)).toBeVisible();
+  return office;
+}
+
+/** Open the guided sale wizard from the Market desk. */
+async function saleWizard(page: Page): Promise<Locator> {
+  const office = await marketDesk(page);
+  await office.getByRole('button', { name: 'Guided sale' }).click();
+  await expect(office.getByRole('heading', { name: /^Sell / })).toBeVisible();
+  await expect(office.getByText('1. Lot')).toBeVisible();
   return office;
 }
 
@@ -30,23 +51,26 @@ test.describe(prompt.title, () => {
   test('A same-window flip shows the zero-profit margin and no free gain.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await saleWizard(page);
+    await expect(office.getByText('2. Channel')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Closing bell drill and no flip form, so no zero-profit margin or removed gain is shown',
+      'gap: there is no Closing bell drill and no flip form - no same-window buy-and-resell verb exists in the catalog, so no zero-profit margin or removed gain can be shown',
     );
     await expect(office.getByText(/zero-profit margin/i)).toBeVisible();
+    await expect(office.getByText(/removed gain/i)).toBeVisible();
   });
 
   test('The terminal haircut appears exactly once on the settlement ticket.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await saleWizard(page);
+    await expect(office.getByText(/engine quote/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket, so the terminal haircut has no single line to appear on',
+      'gap: the ordinary sale ticket has one marketing haircut line, not the terminal liquidation post - there is no settlement ticket for the close and no terminal haircut to appear once',
     );
     await expect(office.getByText(/terminal haircut/i)).toBeVisible();
   });
@@ -54,23 +78,27 @@ test.describe(prompt.title, () => {
   test('Flipped and held NAV are shown on the same basis with no hidden uplift.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await marketDesk(page);
+    await expect(office.getByText('Store or sell?')).toBeVisible();
     test.fail(
       true,
-      'gap: no Flipped versus Held columns exist, so neither basis nor a difference row is rendered',
+      'gap: no Flipped versus Held columns exist - the season recap shows one run only, so neither basis nor a difference row is rendered',
     );
     await expect(office.getByText('Flipped versus Held')).toBeVisible();
+    await expect(office.getByText(/no gap|difference/i).first()).toBeVisible();
   });
 
   test('The final sale uses the engine quote, and a caller price is labelled a request.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await marketDesk(page);
+    // Quotes are engine values, timestamped and explicitly not a promise.
+    await expect(office.getByText(/Implied from engine quotes, not a promise/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Market desk shows no quote/request price labels and offers no caller-price field; the settlement preview only says the engine settles',
+      'gap: the Market desk shows no quote/request price labels and offers no caller-price field - limit orders take a priceCents input with no "the engine quote settles" copy',
     );
     await expect(
       office.getByText(/request - the engine quote settles/i),
@@ -80,74 +108,95 @@ test.describe(prompt.title, () => {
   test('Cash, receivables and the haircut reconcile with no negative NAV leak.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    await openOffice(page, 'Money');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('heading', { name: 'NAV breakdown' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no ledger check showing cash, receivables and one haircut post reconciled.',
+      'gap: there is no liquidation ledger check tying cash, receivables and one haircut post together, so a negative NAV leak cannot be seen',
     );
     await expect(office.getByText(/receivables reconciled/i)).toBeVisible();
+    await expect(office.getByText(/haircut post/i)).toBeVisible();
   });
 
   test('No raw tool name, JSON or lot id appears on the closing ticket; the asset is named and the lot described by quantity and quote.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
+    await startFarm(page);
+    const office = await marketDesk(page);
     const text = await office.innerText();
     expect(text, 'the market desk shows no raw JSON').not.toMatch(
       /[{[]\s*"[^"]+"\s*:/,
     );
     test.fail(
       true,
-      'gap: there is no closing ticket; the Market records list leads with raw record ids instead of an asset name and a lot described by quantity and quote',
+      'gap: there is no closing ticket - the Market records list leads with raw record ids instead of an asset name and a lot described by quantity and quote',
     );
-    await expect(office.getByText(/lot described by quantity and quote/i)).toBeVisible();
+    await expect(
+      office.getByText(/lot described by quantity and quote/i),
+    ).toBeVisible();
   });
 
   test('Quantity is whole-number and bounded by cash and lots, the caller price is a bounded currency field defaulted to the quote, and every amount carries its currency, timestamp and "quote" or "request" label; an unpublished rate reads "unavailable", not 0.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await saleWizard(page);
+    // The sale wizard already prices with the engine quote per unit.
+    await expect(office.getByText(/engine quote comes from the market projection/i)).toBeVisible();
     test.fail(
       true,
-      'gap: no buy/resell form exists with bounded quantity, a caller-price currency field or per-amount currency, timestamp and quote/request labels',
+      'gap: no buy/resell form exists with a bounded whole-number quantity, a caller-price currency field defaulted to the quote or per-amount quote/request labels - the sale wizard has no caller price at all',
     );
     await expect(office.getByText(/caller price is a request/i)).toBeVisible();
+    await expect(office.getByText(/rate unavailable/i)).toBeVisible();
   });
 
   test('The preview labels the ending NAV as an estimate, and the settled ticket replaces it with the authoritative quote and final NAV.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await saleWizard(page);
+    await expect(office.getByText(/estimate/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Market desk has a gross settlement preview but no ending-NAV estimate and no settled ticket that replaces it',
+      'gap: the sale wizard reaches a settlement estimate, but the Market desk has no ending-NAV estimate and no settled ticket that replaces it in place',
     );
     await expect(office.getByText(/ending NAV.*estimate/i)).toBeVisible();
+    await expect(office.getByText(/settled ticket/i)).toBeVisible();
   });
 
   test('Liquidation is acknowledged once (checkbox) and the ticket ends in-dialog with the Flipped/Held difference row and a ledger check.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await marketDesk(page);
+    await expect(office.getByText('Store or sell?')).toBeVisible();
     test.fail(
       true,
-      'gap: no liquidation verb, acknowledgement checkbox, difference row or ledger check exists.',
+      'gap: no liquidation verb, acknowledgement checkbox, difference row or ledger check exists - the liquidation priority panel is insolvency settlement, not a terminal market close',
     );
-    await expect(office.getByText(/acknowledge liquidation/i)).toBeVisible();
+    await expect(
+      office.getByRole('checkbox', { name: /acknowledge/i }),
+    ).toBeVisible();
   });
 
   test('The flip form and liquidation confirmation share one shell; Escape leaves the holdings untouched, and stale/amber states are text plus icon, never colour alone.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await marketDesk(page);
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    await expect(office.getByRole('heading', { name: /^Sell / })).toBeVisible();
+    // The sale wizard closes with its own Close control.
+    await office.getByRole('button', { name: 'Close' }).click();
+    await expect(office.getByRole('heading', { name: /^Sell / })).toBeHidden();
     test.fail(
       true,
-      'gap: neither the flip form nor the liquidation confirmation exists, so there is no shared shell or stale/amber state to inspect.',
+      'gap: neither the flip form nor the liquidation confirmation exists, so there is no shared shell, no Escape-to-holdings path and no stale/amber state to inspect',
     );
     await expect(office.getByText(/stale quote badge/i)).toBeVisible();
   });
@@ -155,12 +204,13 @@ test.describe(prompt.title, () => {
   test('At 360 px both tickets stack without breaking a currency figure across lines, and an axe scan of the closing bell drill reports no serious/critical violations.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(office).toBeVisible();
+    await startFarm(page);
+    const office = await marketDesk(page);
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there are no Flipped/Held tickets to stack and no Closing bell drill to scan with axe.',
+      'gap: there are no Flipped/Held tickets to stack and no Closing bell drill to scan with axe; only the Market desk can be measured',
     );
     await expect(office.getByText(/two stacked tickets/i)).toBeVisible();
   });
@@ -168,11 +218,12 @@ test.describe(prompt.title, () => {
   test('A test names the behaviour: a same-window flip shows the zero-profit margin, one haircut line, and a Flipped NAV equal to Held.', async ({
     page,
   }) => {
-    const office = await openMarket(page);
-    await expect(office.getByText('Quick actions').first()).toBeVisible();
+    await startFarm(page);
+    const office = await saleWizard(page);
+    await expect(office.getByText('1. Lot')).toBeVisible();
     test.fail(
       true,
-      'gap: a flip cannot be executed from the Guided Farm, so the margin, the single haircut line and the Flipped = Held NAV cannot be observed.',
+      'gap: a flip cannot be executed from the Guided Farm, so the margin, the single haircut line and the Flipped = Held NAV cannot be observed',
     );
     await expect(office.getByText(/flipped NAV equals Held/i)).toBeVisible();
   });

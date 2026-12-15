@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldWatchBand } from '../src/components/game/equipment-desk.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#cold-watch]]
 describe('cold watch band', () => {
   test('maps the published risk to warm, watch and cold at the 25% alert', () => {
     expect(coldWatchBand(0)).toBe('warm');

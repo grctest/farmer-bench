@@ -3,6 +3,7 @@ import { money } from '@/lib/format';
 import type { SaleableLotView } from './desk-views';
 import type { SaleGateBlock, SaleGateView } from './herd-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Sale estimate]]
 export interface SaleLadderRow {
   readonly label: string;
   readonly value: string;

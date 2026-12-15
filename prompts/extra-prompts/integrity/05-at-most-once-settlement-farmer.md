@@ -23,7 +23,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 1. **Orientation** — from the docs, identify which verified ecosystem records are eligible for a one-time credit payment.
 2. **Explicit settlement** — call the explicit ecosystem-credit settlement tool; does it pay once and write `note: 'credits settled'`?
 3. **Night auto-settlement** — advance to Night and trace `src/farmbench/engine/financial-lifecycle.ts` auto-settlement of the same record.
-4. **Record-completion guard** — confirm the `note: 'credits settled'` completion marker blocks a second payment.
+4. **Record-completion guard** — confirm the `ecosystemSettlementMarker` completion marker (typed fields plus note) blocks a second payment.
 5. **Dual-path probe** — hit both paths on one verified record and count the cash credits and ledger postings.
 6. **Related controls** — trace `claimPayoutCents` and `settleEnergyContracts` via their live callers as at-most-once comparators, not as the lens seam.
 7. **Ledger reconciliation** — confirm cash and `other_income` move exactly once for the record.

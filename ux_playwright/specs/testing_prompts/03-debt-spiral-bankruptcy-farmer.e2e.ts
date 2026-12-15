@@ -9,6 +9,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Payables wall, the Lender desk (credit request, covenant detail, collateral
  * pledge/release), Settlement desk (last Night ticket), and the Integrity
  * desk's distress summary.
+ *
+ * Analysis (Partially supported): the Money desk already shows credit line,
+ * lender shelf, emergency credit, covenants, collateral and a reconciled Night
+ * ticket, and the Home cash strip labels payables and runway as estimates, but
+ * there is no payable-wall timeline, no credit decision card, no covenant
+ * remedy, no distress itemization and no terminal screen that matches the
+ * refusal.
  */
 const prompt = loadPrompt('testing_prompts/03-debt-spiral-bankruptcy-farmer.md');
 
@@ -26,11 +33,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lender shelf').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lender shelf shows advance, receipts and covenant day but no credit decision card - a denial never lists the failing signal or the change that would flip it',
+      'gap: the lender shelf shows advance, receipts and covenant day but no credit decision card - get_credit_status returns rating, product, amount and next check, yet a denial never lists the failing signal or the change that would flip it',
     );
-    await expect(office.getByText(/would flip|what would change/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/would flip|what would change/i).first()).toBeVisible();
   });
 
   test('The payable wall and the forecast show the shortfall before it arrives, with estimates labeled.', async ({
@@ -39,14 +44,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Obligations are listed with amount and due day...
     await expect(office.getByText('Obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Obligations panel lists deadlines and amounts but there is no projected cash-flow forecast, no shortfall day and no estimate labels on a curve',
+      'gap: no projected cash-flow curve, shortfall day or assumption list is shown - project_cash_flow computes them but the desk only prints the payables number',
     );
-    await expect(office.getByText(/shortfall/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/shortfall/i).first()).toBeVisible();
+    await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
 
   test('Interest and penalties post exactly once per Night and reconcile to the ledger.', async ({
@@ -58,11 +63,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no Night settlement ticket itemizes interest and penalties with a once-only marker and a reconcile check to the ledger',
+      'gap: the Night ticket is reconciled on the Settlement desk, but no once-only marker or reconcile check is shown here, and no receipt links a draw to its ticket',
     );
-    await expect(office.getByText(/posted once|once per (night|pass)/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/posted once|once per (night|pass)/i).first()).toBeVisible();
   });
 
   test('A lien is visible on the asset and on any blocked sale, with the release path.', async ({
@@ -71,33 +74,29 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The collateral table already lists each lien...
     await expect(office.getByText('Collateral').first()).toBeVisible();
     await expect(office.getByText('Covenants').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the collateral table shows a lien per asset but no sale is shown blocked by it, and the release path exists only as a payoff button on a pledged lot',
+      'gap: no blocked sale is shown with the lien reason, and the release path exists only as a payoff button on a pledged lot, not on the asset card',
     );
-    await expect(office.getByText(/release the lien/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/release the lien/i).first()).toBeVisible();
   });
 
   test('The bankruptcy reason is identical in the refusal, the snapshot and the score.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Settlement');
+    await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByRole('button', { name: 'Guided haul & settle' }),
-    ).toBeVisible();
+    // The solvency KPI reads the engine's bankruptcy reason.
+    await expect(office.getByText('Solvency').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no terminal check is published in the refusal, the snapshot and the score, so the reasons cannot be compared',
+      'gap: the solvency KPI reads the reason, but the dispatcher refusal and the score terminal reason are never shown together for comparison, and the insolation explanation screen does not exist',
     );
-    await expect(office.getByText(/refusal.*snapshot|snapshot.*score/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/refusal.*snapshot|snapshot.*score/i).first()).toBeVisible();
   });
 
   test('A repayment that clears a covenant is shown clearing it.', async ({
@@ -109,11 +108,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Covenants').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the covenant panel lists metrics and headroom but no repayment flow shows a breach clearing afterwards',
+      'gap: the covenant panel lists metric, threshold, actual, status and days, but has no remedy text or cost and no repayment flow that shows a breach clearing afterwards',
     );
-    await expect(office.getByText(/clears? the covenant|covenant cleared/i).first()).toBeVisible(
-      { timeout: 1_000 },
-    );
+    await expect(office.getByText(/clears? the covenant|covenant cleared/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or account id appears on the Lender or Finance desk; products, assets and covenants are picked by human name.', async ({
@@ -125,11 +122,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lender shelf').first()).toBeVisible();
     test.fail(
       true,
-      'gap: obligation rows print raw enabling tool names and collateral rows print raw asset ids in monospace; there is no product, asset or covenant picker by human name',
+      'gap: obligation rows print raw enabling tool names and collateral rows print raw asset ids in monospace; no product, asset or covenant picker by human name exists',
     );
-    await expect(office.getByText(/human name/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(
+      office.getByRole('combobox', { name: /product|asset|covenant/i }),
+    ).toBeVisible();
   });
 
   test('Every money field is bounded, dollar-labelled and defaulted (full repayment pre-filled), and an unpublished number reads "not published", never zero.', async ({
@@ -141,11 +138,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lender shelf').first()).toBeVisible();
     test.fail(
       true,
-      'gap: money fields live in generic action forms with no pre-filled full repayment and no "pay all" shortcut; missing figures read "not reported", not "not published"',
+      'gap: money fields live in generic action forms with no pre-filled full repayment and no "pay all" shortcut; missing figures read "not reported" instead of "not published"',
     );
-    await expect(office.getByText(/pay all/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/pay all/i).first()).toBeVisible();
   });
 
   test("A draw's deal block (cash before/after, new debt, covenant effect, runway delta) is visible before the confirm, and the receipt repeats it after.", async ({
@@ -159,9 +154,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: no draw dialog exists with a deal block showing cash before/after, new debt, covenant effect and runway delta, and no receipt repeats it',
     );
-    await expect(office.getByText(/runway/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/runway/i).first()).toBeVisible();
   });
 
   test('The forecast stays visually distinct from settled ledger values, and each assumption is listed under the curve.', async ({
@@ -175,9 +168,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: no cash-flow forecast exists, so estimates are never styled apart from settled ledger values and no assumptions are listed under a curve',
     );
-    await expect(office.getByText(/assumption/i).first()).toBeVisible({
-      timeout: 1_000,
-    });
+    await expect(office.getByText(/assumption/i).first()).toBeVisible();
   });
 
   test('The credit and terminal dialogs are keyboard-complete with Escape and focus return, 360 px overflow-free, and axe-clean.', async ({
@@ -192,6 +183,6 @@ test.describe(prompt.title, () => {
       true,
       'gap: the Farm office stays open on Escape (only its Close button closes it), and the credit and terminal dialogs do not exist to check at 360 px or with axe',
     );
-    await expect(office).toBeHidden({ timeout: 1_000 });
+    await expect(office).toBeHidden();
   });
 });

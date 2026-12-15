@@ -1,5 +1,6 @@
 import { persistentAtom } from '@nanostores/persistent';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
 type Theme = 'light' | 'dark' | 'system';
 export type LaunchMode = 'none' | 'human' | 'ai' | 'game';
 type Density = 'comfortable' | 'compact';

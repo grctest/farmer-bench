@@ -14,6 +14,13 @@ import {
  * Block screen with Profile, Care, Yield, Sell, Exit and Season tabs; an
  * orchard calendar; suggestion cards ("The prune window closes in 5 days");
  * journal lines and inbox alerts.
+ *
+ * Analysis (Partially supported): the Perennial desk already has a block
+ * board, per-block bearing and crop-load reads, wrap-around window alerts, a
+ * vintage timeline separate from fruit lots, and prune/thin/harvest verbs; but
+ * there is no profile comparison, no establishment flow with a payback
+ * warning, no sell passport with a lien chip, no exit preview and no perennial
+ * season reconciliation.
  */
 const prompt = loadPrompt('scenario-prompts/17-perennial-orchard-vineyard-farmer.md');
 
@@ -31,9 +38,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no profile comparison; with no block established the hub only says to establish one, with no years-to-bearing, cost, training factor or payback warning',
+      'gap: there is no profile comparison - with no block established the hub only says to establish one, with no years-to-bearing, establishment cost, training factor or payback-beyond-season chip',
     );
     await expect(office.getByText(/years to bearing/i)).toBeVisible();
+    await expect(office.getByText(/training/i)).toBeVisible();
+    await expect(office.getByText(/beyond this season/i)).toBeVisible();
   });
 
   test('Establishing a block changes NAV and blocks annual planting on that field.', async ({
@@ -42,6 +51,8 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Perennials');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The desk is honest about the empty stand and still shows its board.
+    await expect(office.getByText('Block board')).toBeVisible();
     await expect(
       office.getByText(
         'No perennial block reported. Establish one to start an orchard, vineyard or strawberry stand.',
@@ -49,9 +60,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no block can be established from the hub, so neither the NAV change nor the annual-planting exclusion on the field is shown',
+      'gap: establishment is only a generic quick action - there is no crop choice, training system, capital or NAV-created preview, and the annual-planting exclusion on the field is never shown',
     );
     await expect(office.getByText(/annual planting/i)).toBeVisible();
+    await expect(office.getByText(/NAV/i).first()).toBeVisible();
   });
 
   test('Prune and thin are once-per-year and window-gated, with an overdue alert.', async ({
@@ -60,12 +72,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Perennials');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Window alerts handle the wrap-around spans; with no block there is no
+    // care stamp to gate.
     await expect(office.getByText('Window alerts')).toBeVisible();
     test.fail(
       true,
-      'gap: with no block there are no prune or thin actions to gate; the Window alerts panel only lists what the engine reports and carries no overdue care alert of its own',
+      'gap: with no block there are no prune or thin actions to gate - the Window alerts panel lists engine spans but carries no per-block care stamp or overdue care alert',
     );
     await expect(office.getByText(/already pruned|already thinned/i)).toBeVisible();
+    await expect(office.getByText(/overdue/i).first()).toBeVisible();
   });
 
   test('Recorded yield history is visibly separate from harvested lots.', async ({
@@ -74,13 +89,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Perennials');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Two separate panels, from two separate projections.
     await expect(office.getByText('Vintage timeline')).toBeVisible();
     await expect(office.getByText('Fruit lots')).toBeVisible();
     test.fail(
       true,
-      'gap: the vintage timeline and fruit lots are two panels but neither labels recorded yield as advisory history versus inventory; with no records both show empty states only',
+      'gap: the vintage timeline and the fruit lots are separate panels but neither is labelled advisory history versus inventory - a recorded yield score still reads like a harvested lot',
     );
     await expect(office.getByText(/advisory/i)).toBeVisible();
+    await expect(office.getByText(/inventory/i).first()).toBeVisible();
   });
 
   test('A juvenile block cannot be harvested and states when it will bear.', async ({
@@ -92,9 +109,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no juvenile block exists to refuse a harvest, and the hub names no first-harvest year; the bearing-year refusal is only wired for an established block',
+      'gap: no juvenile block exists to refuse a harvest, and the hub names no first-harvest year - the disabled Harvest reason hardcodes "year 4 or later" instead of the crop profile',
     );
     await expect(office.getByText(/first harvest/i)).toBeVisible();
+    await expect(office.getByText(/year \d/i).first()).toBeVisible();
   });
 
   test('Selling enforces the lien gate and shows the settled price when a caller price is rejected.', async ({
@@ -106,9 +124,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fruit lots')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sell surface for fruit on the desk and no lien chip; a caller-price rejection with the settled price is never shown',
+      'gap: the fruit lot shows a product id, quantity and value only - there is no sell passport with a lien chip, settled grade price or caller-price rejection path',
     );
     await expect(office.getByText(/settled price/i)).toBeVisible();
+    await expect(office.getByText(/lien/i).first()).toBeVisible();
   });
 
   test('Removing a block releases the field, posts salvage and leaves no residual NAV.', async ({
@@ -120,9 +139,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no exit action exists without a block, so field release, salvage posting and residual NAV are not shown',
+      'gap: remove_perennial_block is a registry tool with no Exit panel - no salvage estimate, field release summary or "NAV that will disappear" line is rendered',
     );
     await expect(office.getByText(/salvage/i)).toBeVisible();
+    await expect(office.getByText(/residual NAV/i)).toBeVisible();
   });
 
   test('The season view separates cash from both NAV bases.', async ({
@@ -134,7 +154,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: the desk has no season view and shows no NAV basis at all, so cash cannot be compared against both NAV bases',
+      'gap: the desk has no season view and shows no NAV basis at all (a NAV/resale line appears only when a record field happens to match), so cash cannot be compared against both NAV bases',
     );
     await expect(office.getByText(/NAV basis|NAV bases/i)).toBeVisible();
   });
@@ -147,7 +167,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: the desk prints record ids in monospace and the Quick actions only offer tools; there is no field or block picker showing a human name with acres and bearing year',
+      'gap: block ids print in monospace and the phenology strip repeats them, while the Quick actions only offer tools - there is no field or block picker showing a human name with acres and bearing year',
     );
     await plainLanguage(page);
     await expect(office.getByRole('combobox', { name: /block/i })).toBeVisible();
@@ -162,9 +182,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no yield-score, crop-load or sale-quantity control exists without a block, and no figure is marked measured versus estimated',
+      'gap: no yield-score, crop-load or sale-quantity control exists without a block, and no weight or price figure is marked measured versus estimated',
     );
     await expect(office.getByText(/crop load/i)).toBeVisible();
+    await expect(office.getByText(/estimated/i).first()).toBeVisible();
   });
 
   test('The establish and sell dialogs show current state (years to bearing, lien) next to the choice and the full deal before commitment.', async ({
@@ -176,7 +197,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no establish or sell dialog for perennials, so years to bearing and lien state are never shown beside a choice or in a deal preview',
+      'gap: there is no establish or sell dialog for perennials - years to bearing and lien state never sit beside a choice and no deal block precedes confirmation',
     );
     await expect(office.getByText(/deal before/i)).toBeVisible();
   });
@@ -188,9 +209,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Perennials');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Block board')).toBeVisible();
+    // The Perennial desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
-      'gap: there is no Block screen and no perennial action receipt; 360 px and axe have only the Perennial desk to run against',
+      'gap: there is no Block screen with its own tabs and no perennial action receipt - the desk only has stacked panels',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

@@ -4,6 +4,7 @@
  * de-duplicates the published rows, it never invents a severity.
  */
 
+// @lat: [[operator-dashboard#Web client#Game logic#Alert ordering]]
 const SEVERITY_RANK: Record<string, number> = {
   critical: 0,
   high: 1,

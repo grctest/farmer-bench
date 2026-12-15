@@ -1,6 +1,6 @@
 # Prompt: The net-metering farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: electricity is catalogued as a purchased input with no grid-export or power-sold-versus-used path**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: electricity is catalogued as a purchased input and grid export settles only metered surplus**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 
@@ -31,7 +31,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `powerAvailable`, `reportGridOutage` and `advancePowerNight` only gate or notify, and the electricity catalog row is a purchased input, so no tool ever settles power sold back to the grid. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `powerAvailable`, `reportGridOutage` and `advancePowerNight` only gate or notify, and the electricity catalog row is a purchased input, so standalone generator surplus has no settlement tool. Specifically verify:
 
 - `src/farmbench/engine/power-system.ts#powerAvailable`, `#reportGridOutage`, `#advancePowerNight` — find live callers and any cash consequence.
 - `src/farmbench/catalog/data/products/utility.json` electricity — is it a buy-only input with no sale/credit counterpart?

@@ -1,5 +1,6 @@
 import { asRecord } from './format.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Carryover rows]]
 export type CarryoverKind = 'money' | 'count' | 'state' | 'other';
 
 export interface CarryoverRow {

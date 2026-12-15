@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord, formatMoney } from './format.ts';
 import type { JournalEntry, JournalWitness } from './language.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Integrity probes]]
 type Scalar = string | number | boolean;
 type Fields = Readonly<Record<string, Scalar>>;
 

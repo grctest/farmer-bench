@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 
+// @lat: [[operator-dashboard#Web client#Components#Live Output Panel]]
 export interface TimelineEntry {
   readonly id: number;
   readonly at: string;

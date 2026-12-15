@@ -29,12 +29,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `recordChainAudit` and `chainAuditReport` may create records that no sale or residue check ever reads, making traceability cosmetic. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `recordChainAudit` and `chainAuditReport` may create records that no ordinary sale or residue check ever reads (the honey/neighbour gate in `neighbourSaleBlock` is the known reader), making traceability cosmetic. Specifically verify:
 
 - `src/farmbench/engine/food-safety.ts#traceabilityComplete` — is completeness a real gate on a sale?
 - `src/farmbench/engine/chain-audit.ts#recordChainAudit` — is it exposed and does it change state used downstream?
 - `src/farmbench/engine/chain-audit.ts#chainAuditReport` — find live readers; does the report change acceptance or price?
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#residueTestOutcome` — does lineage influence the residue outcome?
+- `src/farmbench/engine/food-safety.ts#residueTestOutcome` — does lineage influence the residue outcome?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

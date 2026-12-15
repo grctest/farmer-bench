@@ -4,6 +4,7 @@ import {
   urgentDeadlineCount,
 } from '../src/game/deadline-pin.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#deadline-pin]]
 describe('hud deadline pin', () => {
   test('pins the nearest dated deadline, late ones first', () => {
     const pin = nearestDeadline([

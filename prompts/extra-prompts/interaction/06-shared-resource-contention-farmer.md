@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/contractor-capacity.ts#bookContractor` — find its live caller chain; does it reject or shrink bookings that would exceed the remaining pool?
 - `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` — is this the authoritative available pool, and does it reflect prior bookings' drawdown each week?
-- `src/farmbench/tools/registry/machinery.ts#contractorContext` — does it accumulate bookings and feed the drawdown into `bookContractor` on the live tool path?
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts#contractorContext` — does it accumulate bookings and feed the drawdown into `bookContractor` on the live tool path?
 - `src/farmbench/engine/contractor-capacity.ts#cancellationPenaltyCents` and `#CONTRACTOR_CANCELLATION_PCT` — is one penalty rule applied uniformly to all enterprises?
 - For every helper the docs name, find its live callers: a published function with no `live caller` is a defect to record.
 - Observation check: does the agent's status view surface the shared pool, per-week booked share and cancellation penalty, plus the contractor booking tool, before it commits capacity?

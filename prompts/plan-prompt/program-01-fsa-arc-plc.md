@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -49,7 +49,7 @@ Walk every one of these FSA program-specific stages and decide whether the descr
 
 5. **Night posting and once-only settlement.** Verify `postFsaArcPlc` runs at Night (`finance/lending-night.ts`) and pays at most once per year with a rejection code on a duplicate claim.
 
-6. **Live path versus advisory.** Verify `crpEnrollmentEffects` has no production caller if source confirms it, and that any doc claiming `allocateExtendedPrograms` routes through it is flagged as stale.
+6. **Live path versus advisory.** Verify `crpEnrollmentEffects` has a production caller (`enroll_crp` in `src/farmbench/tools/registry/leases.ts`), and that any doc claiming `allocateExtendedPrograms` routes through it is flagged as stale.
 
 7. **Observation and alerts.** Verify `get_programs` and `buildObservation` disclose eligibility, enrolled acres, report and payment deadlines and the next enabling tool.
 
@@ -77,10 +77,10 @@ Write results to `prompt_results/entity-readiness/programs/fsa-arc-plc/` under `
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/events.ts#activeHazardCount`.
+New/renamed symbols: `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/tax.ts#recordedTaxElectionAssetClass`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
 Resolved in current source (do not re-report as open):
-- FA-01 is resolved: `fsaElectionDayFor` recovers the recorded election day instead of using the current day.
-- FA-03 drift is resolved: `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX` and `recordedTaxElectionAssetClass`.
-- The 'no production caller for `crpEnrollmentEffects`' premise is stale; `postFsaArcPlc` is wired in `finance/lending-night.ts`.
-Remaining caveat: EQIP rate/cost findings (EQ-01/EQ-02) and acre-year stacking gates (EB-01/EW-01) were still open in the matching audits; re-verify before closing. No runtime probe was performed.
+- `fsaElectionDayFor` recovers the recorded election day instead of using the current day.
+- `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX` and `recordedTaxElectionAssetClass`.
+- `crpEnrollmentEffects` has a production caller (`enroll_crp` in `src/farmbench/tools/registry/leases.ts`) and `postFsaArcPlc` is wired at Night in `finance/lending-night.ts`.
+Remaining caveats: FA-01 (ARC benchmark price is still caller-supplied through `record_arc_benchmark`) and FA-02 (the payment limit is applied per crop, not as a shared per-person cap) remain high-priority; FA-03/FA-06 observation gaps were still open in the matching audit. No runtime probe was performed.

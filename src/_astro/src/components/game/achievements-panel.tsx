@@ -9,6 +9,7 @@ import {
 import type { Achievement } from '@/game/achievements';
 import { cosmeticFor } from '@/game/cosmetics';
 
+// @lat: [[operator-dashboard#Web client#Components#Milestones panel]]
 export function AchievementsPanel({
   achievements,
 }: {

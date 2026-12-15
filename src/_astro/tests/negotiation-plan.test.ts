@@ -7,6 +7,7 @@ import {
   negotiationResponse,
 } from '../src/game/negotiation-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#negotiation-plan]]
 function session(
   patch: Partial<NegotiationSessionView> = {},
 ): NegotiationSessionView {

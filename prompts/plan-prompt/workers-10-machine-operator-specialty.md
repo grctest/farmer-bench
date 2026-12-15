@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow working role
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these machine-operator-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, role and reachability.** Verify `WORKER_SPECIALTIES.machine_operator` is a distinct production specialty with `minSkill = 0.6` and description "Field and harvest machinery", that it is loadable and provider-visible, and that `manage_workforce` can hire or assign it. Check that the worker is a `WorkerState` with a unique ID and specialty field, that `workerAvailable` gates it, and that no alias collapses machine_operator into a generic field worker, a spray hand or a contractor. Confirm the role is reachable in the opening state without caller-forged qualifications or hidden prerequisites.
+1. **Identity, role and reachability.** Verify `WORKER_SPECIALTIES.machine_operator` is a distinct production specialty with `minSkill = 0.6` and description "Field and harvest machinery", that it is loadable and provider-visible, and that `manage_workforce` can hire or assign it. Check that the worker is a `WorkerState` with a unique ID and a specialty recorded on the worker seam (`WorkerSeamState`), that `workerAvailable` gates it, and that no alias collapses machine_operator into a generic field worker, a spray hand or a contractor. Confirm the role is reachable in the opening state without caller-forged qualifications or hidden prerequisites.
 
 2. **Best and worst working conditions and assignment.** Good conditions are a serviceable machine in good condition, a matched header, adequate fuel above the 5 L reserve, a trafficable field and a qualified, rested operator on a standing duty. Worst conditions are a grounded machine below condition 40, a cold-start or winter lay-up state, mud, a mismatched header, low fuel, low skill or an operator already at capacity. Verify the assignment path reads `SPECIALTY_FOR_OPERATION`, machine condition, weather and worker state before binding, and that assigning under bad conditions is rejected or penalised rather than silently accepted.
 
@@ -96,7 +96,7 @@ Write results to `prompt_results/entity-readiness/workers/machine-operator-speci
 New/renamed symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`.
 Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/community.ts`.
 Resolved in current source (do not re-report as open):
-- MO-04 is resolved: `scheduler/machine-capability.ts` is a shared pre-bind/activation gate returning `COLD_START_REFUSED`/`MACHINE_LAID_UP`/`FUEL_EMPTY` with enabling tools.
+- Cold-start, lay-up and fuel gates are shared pre-bind/activation gates in `scheduler/machine-capability.ts` returning `COLD_START_REFUSED`/`MACHINE_LAID_UP`/`FUEL_EMPTY` with enabling tools.
 - Combine setting-window consumers are live in `machinery.ts` with persisted loss.
 - `workWindowGateForOrder` is the exported order-level work-window authority.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveat: MO-01..MO-05 were still OPEN in the matching audit (skill not modulating breakdown, advisory contractor fallback, seam-only role-free specialty, hire-market/wage-band drift, Night duty hours). No runtime probe was performed.

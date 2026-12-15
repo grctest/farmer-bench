@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { farmhandLine } from '../src/game/voice.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#voice]]
 describe('farmhand voice', () => {
   test('is deterministic for a day and phase', () => {
     const first = farmhandLine({ day: 2, phase: 'morning' });

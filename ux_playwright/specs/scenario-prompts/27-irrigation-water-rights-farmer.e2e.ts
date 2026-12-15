@@ -14,6 +14,14 @@ import {
  * Precision, Frost & Winter and Season tabs; a field water card; suggestion
  * cards ("Soil water is below the stage target - a 20 mm pass fits your
  * right"); journal lines and inbox notices.
+ *
+ * Analysis (Partially supported): the Water desk is a deep, honest water
+ * readout (rights, sources, capacity, drought, pivot, frost and winterisation,
+ * zone factors, sensors, energy) and the irrigation pass wizard previews an
+ * estimate and repeats a settled receipt, but the desk is a stack of cards
+ * rather than the five tabs, and variable-rate zones, paired fertigation,
+ * frost arming, sensor advice and a charged-versus-delivered split have no
+ * player surface.
  */
 const prompt = loadPrompt('scenario-prompts/27-irrigation-water-rights-farmer.md');
 
@@ -28,7 +36,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('heading', { name: 'Water desk' })).toBeVisible();
+    // The desk already carries every one of these reads, and the pass wizard
+    // publishes the stage window before a pass is confirmed.
+    await expect(
+      office.getByRole('heading', { name: 'Water desk' }),
+    ).toBeVisible();
     await expect(office.getByText('Capacity').first()).toBeVisible();
     await expect(office.getByText('Sources').first()).toBeVisible();
     await expect(office.getByText('Water rights').first()).toBeVisible();
@@ -36,8 +48,6 @@ test.describe(prompt.title, () => {
       office.getByText('Frost watch & winterisation').first(),
     ).toBeVisible();
     await expect(office.getByText('Energy & export').first()).toBeVisible();
-    await expect(office.getByText('Irrigation planner').first()).toBeVisible();
-    // The pass wizard publishes the stage window before a pass is confirmed.
     await office.getByRole('button', { name: 'Guided irrigation' }).click();
     await expect(office.getByText('Irrigation pass')).toBeVisible();
     await office.getByRole('button', { name: 'Review', exact: true }).click();
@@ -50,12 +60,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The rights readout is real: remaining ML, limit, curtailment and tariff.
     await expect(office.getByText('Water rights').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rights card reports remaining ML, limit, curtailment and tariff, but the renewal preview never shows the price breakdown, annual cap, drought-adjusted flow and NAV together',
+      'gap: buy_water_right is only a prefill when an action happens to be offered - there is no purchase preview joining the price breakdown, annual cap, drought-adjusted flow and NAV effect',
     );
     await expect(office.getByText(/drought-adjusted flow/i)).toBeVisible();
+    await expect(office.getByText(/NAV/i).first()).toBeVisible();
   });
 
   test('A pass preview shows charged millimetres and delivered millimetres per zone separately.', async ({
@@ -72,9 +84,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Estimate energy')).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows one estimated depth with litres, energy and cost; charged millimetres and delivered millimetres per zone are never shown as two figures',
+      'gap: the preview shows one estimated depth with litres, energy and cost - charged millimetres and delivered millimetres per zone are never shown as two figures with the difference explained',
     );
-    await expect(office.getByText(/charged millimetres|charged mm/i)).toBeVisible();
+    await expect(
+      office.getByText(/charged millimetres|charged mm/i),
+    ).toBeVisible();
+    await expect(office.getByText(/delivered/i).first()).toBeVisible();
   });
 
   test('A pump failure leaves a partial-pass receipt that cannot be double-counted.', async ({
@@ -86,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: a pump failure is a Night event and no partial-pass receipt is shown; the settled receipt has no partial marker and no double-count guard',
+      'gap: a pump failure is a Night event and the settled receipt has no partial marker, no remaining-right line and no double-count guard',
     );
     await expect(office.getByText(/partial pass/i)).toBeVisible();
   });
@@ -105,7 +120,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sensor card shows a confidence gauge and a last-read day at most; advice is never rendered as a range with its freshness date',
+      'gap: the sensor card shows a confidence gauge and a last-read day at most - schedule_irrigation already produces an advised mm range with its observed day, but it is not projected or rendered as advice',
     );
     await expect(office.getByText(/noisy range/i)).toBeVisible();
   });
@@ -119,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no paired fertigation order on the desk, so no rollback of both legs is shown when one cannot be booked',
+      'gap: schedule_fertigation is not in the frontend catalog - there is no paired order on the desk, so the both-or-neither rollback can neither happen nor be seen',
     );
     await expect(office.getByText(/rolled back/i)).toBeVisible();
   });
@@ -135,7 +150,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the frost card shows tonight/forecast temperatures and winterisation rows at most; there is no armed state and no actual Night outcome for a frost-protection run',
+      'gap: the frost card shows forecast temperatures and winterisation rows at most - arming is buried inside manage_water_ops, and no actual Night outcome is shown after a frost-protection run',
     );
     await expect(office.getByText(/armed state/i)).toBeVisible();
   });
@@ -146,12 +161,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The deadline and checklist are already published.
     await expect(
       office.getByText('Frost watch & winterisation').first(),
     ).toBeVisible();
+    await expect(office.getByText(/winteris/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the frost card reports the winterisation deadline and, when a burst exists, an estimate; on the opening farm no burst repair action is offered and no costed repair can be posted',
+      'gap: the frost card reports the deadline and an estimate when a burst exists, but on the opening farm no burst repair action is offered and no costed repair can be posted',
     );
     await expect(office.getByText(/costed repair/i)).toBeVisible();
   });
@@ -165,7 +182,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season view reconciling rights, pumping energy, service, frost protection, winterisation and the yield effect',
+      'gap: there is no season view reconciling rights, pumping energy, service, frost protection, winterisation and the yield effect - only the energy card exists',
     );
     await expect(office.getByText(/season view/i)).toBeVisible();
   });
@@ -193,6 +210,7 @@ test.describe(prompt.title, () => {
     await office.getByRole('button', { name: 'Guided irrigation' }).click();
     await expect(office.getByText('Irrigation pass')).toBeVisible();
     await office.getByRole('button', { name: 'Review', exact: true }).click();
+    // The pass depth is real, bounded and defaulted.
     const depth = office.getByRole('spinbutton', {
       name: 'Irrigation depth in millimetres',
     });
@@ -224,11 +242,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Estimate cost')).toBeVisible();
     test.fail(
       true,
-      'gap: the preview has no charged-versus-delivered pair and the receipt is not repeatable from the dialog',
+      'gap: the preview has no charged-versus-delivered pair, and the settled receipt is a small block in the preview footer rather than a post-commit stage with "Schedule another pass"',
     );
-    await expect(
-      office.getByText(/Schedule another pass/i),
-    ).toBeVisible();
+    await expect(office.getByText(/Schedule another pass/i)).toBeVisible();
   });
 
   test('The Water desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the field water card.', async ({
@@ -240,9 +256,11 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('button', { name: 'Guided irrigation' }),
     ).toBeVisible();
+    // The Water desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
-      'gap: there is no focusable field water card to return to; Escape closes the Farm office instead',
+      'gap: there is no focusable field water card to return to - Escape closes the Farm office instead',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

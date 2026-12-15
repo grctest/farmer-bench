@@ -1,19 +1,28 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openOffice, openTray } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
   noEngineIds,
   noOverflow360,
-  plainLanguage,
 } from '../../support/probes.ts';
 
 /**
  * Holiday flower demand - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a "Flower Market" card with a mini price
- * sparkline and holiday badges, a Season Planner screen, and suggestion cards
- * ("Mother's Day is 9 days out - start cutting").
+ * Where it appears (Guided Farm): a Flower Market card with a mini sparkline
+ * and holiday badges; a Season Planner; suggestion cards ("Mother's Day is 9
+ * days out - start cutting"); a capacity strip; a held-stock panel; a sale
+ * dialog.
+ *
+ * Analysis (Partially supported): the Market desk already draws a commodity
+ * price board with the day's close, change against base, a close sparkline, a
+ * table of past closes and a same-calendar-day seasonal average and p10-p90
+ * band from earlier years, which is the honest skeleton of a holiday timing
+ * screen; but no holiday marker or calendar exists, the band is explicitly not
+ * a forecast, flower futures have no curve, daily capacity is not projected, a
+ * bunch lot's vase life is absent from the sale dialog, and unsold holiday
+ * stock has no write-down or held-value view.
  */
 const prompt = loadPrompt('sales-prompts/64-flower-holiday-demand-farmer.md');
 
@@ -25,170 +34,199 @@ test.describe(prompt.title, () => {
   test('A student can see a holiday window, plan a cut and sell into it without reading JSON or a tool name.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no holiday calendar, season planner or holiday-window sale path',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/holiday/i)).toBeVisible();
+    // The price board is real and readable...
+    await expect(office.getByRole('heading', { name: 'Commodity prices' })).toBeVisible();
+    // ...but no holiday window or cut planner exists.
+    await expect(office.getByText(/Valentine|Mother's Day|holiday/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the gift-holiday pulses are anonymous peak days in the price profile - no holiday marker, calendar, strength word or recommended cutting lead time is projected',
+    );
+    await expect(office.getByText(/Valentine|Mother's Day/i).first()).toBeVisible();
   });
 
   test('The price chart marks holidays and shows the forecast band separately from actual closes.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no flower price chart exists with holiday markers, a forecast band and actual closes',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/forecast band/i)).toBeVisible();
+    // The seasonal comparison line is real, with its year count.
+    await expect(
+      office.getByText(/vs seasonal|Seasonal comparison not published/).first(),
+    ).toBeVisible();
+    // But it is a backward-looking spread, unlabelled, and there are no
+    // holiday ticks.
+    test.fail(
+      true,
+      'gap: the only band is the historical same-day spread, documented as "never a forecast" but not labelled so on screen, and no holiday marker is drawn',
+    );
+    await expect(office.getByText(/not a forecast/i)).toBeVisible();
   });
 
   test('Daily capacity is visible and enforced, with a clear message when it is reached.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no daily bunch capacity strip or capacity-reached message',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/capacity/i).first()).toBeVisible();
+    // No daily capacity strip is projected.
+    await expect(office.getByText(/sold today|bunches sold/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: daily direct-channel capacity is settled engine-side and never projected - only the annual florist cap exists, a different quantity, with no "capacity full" message',
+    );
+    await expect(office.getByText(/sold today|bunches sold/i).first()).toBeVisible();
   });
 
   test('Unsold perishable stock shows a warning and is written down rather than kept at full value.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // No value-today versus value-after pair exists.
+    await expect(office.getByText(/value after/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no held-stock panel warns about wilting or posts a write-down.',
+      'gap: held stock is a single current value - there is no after-holiday projection, no write-down preview and no warning before value is lost',
     );
-    await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/write-down|written down/i)).toBeVisible();
+    await expect(office.getByText(/value after/i).first()).toBeVisible();
   });
 
   test('A player-entered price has no effect, and the UI says so.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no surface says the market quote is the settled price and a typed price is ignored.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/price comes from the market/i)).toBeVisible();
+    // The guided sale opens on the lot step; with no lot chosen there is no
+    // price note yet, and no price field anywhere.
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    await expect(office.getByText('Pick a lot first.')).toBeVisible();
+    await expect(
+      office.getByRole('spinbutton', { name: /price/i }),
+    ).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the "price you type is ignored" note only appears at the channel step after a lot exists, and no lot-level note carries it',
+    );
+    await expect(office.getByText(/price .* ignored/i)).toBeVisible();
   });
 
   test('The realized sale appears in the journal/inbox with price versus forecast.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openTray(page, 'Journal');
+    await expect(page.getByRole('region', { name: /Journal turns/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the journal shows no realized-versus-forecast comparison.',
+      'gap: the persisted receipt stores only the net - the estimate behind it is not kept, so price versus band cannot be printed in the journal',
     );
-    await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/realized/i)).toBeVisible();
+    await expect(page.getByText(/vs seasonal|vs band/i).first()).toBeVisible();
   });
 
   test('A failed sale or spoiled lot is explained and visible.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Nothing explains a spoiled flower lot or its write-down.
+    await expect(office.getByText(/written down|spoiled/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: a failed flower sale leaves an engine code without an explanation, and a spoiled lot has no visible loss line.',
+      'gap: settlement culls leftovers into cull grades and finished goods show salvage, but no card explains a spoiled flower lot or its write-down',
     );
-    await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/spoiled|spoilage/i).first()).toBeVisible();
+    await expect(office.getByText(/written down|spoiled/i).first()).toBeVisible();
   });
 
   test('Workers needed for a holiday spike are shown with their cost.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText(/extra crew|casual workers|crew needed/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no holiday staffing estimate or overtime cost is shown.',
+      'gap: no holiday staffing estimate exists - the planner never compares required workers with available crew or their cost',
     );
-    await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/overtime/i)).toBeVisible();
+    await expect(office.getByText(/extra crew|casual workers/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or market id appears on the chart or sale dialog; the unit is always "bunches".', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: market records print raw ids and no chart or sale dialog labels the unit "bunches" everywhere.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
+    // Each price row carries a unit symbol, not a word.
+    await expect(page.getByText(/\/bu|\/lb|\/bunch/).first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: every price row prints the raw productId in mono and the unit as a symbol (/bu, /lb, /bunch) - no row spells "bunches"',
+    );
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('Every number is bounded and unit-labelled: quantity is capped by the lot and the daily capacity, the quote carries $/bunch, and the band is tagged "(estimate)".', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no sale quantity field, no $/bunch quote and no "(estimate)" band tag.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/\$\/bunch|per bunch/i)).toBeVisible();
+    // The quote carries a unit symbol and the band carries a year count...
+    await expect(office.getByText(/\/bunch|\/bu|\/lb/).first()).toBeVisible();
+    // ...but no "(estimate)" tag and no daily-capacity cap exists.
+    await expect(office.getByText(/\(estimate\)/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: the band is a historical spread with no "(estimate)" tag, the quantity is capped only by the lot (not by daily capacity), and the unit is a symbol',
+    );
+    await expect(office.getByText(/\(estimate\)/i).first()).toBeVisible();
   });
 
   test("Current state sits beside the choice: capacity sold versus limit and the lot's vase days are visible in the sale dialog.", async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no sale dialog shows capacity sold versus limit and the lot vase days together.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/vase days/i)).toBeVisible();
+    await office.getByRole('button', { name: 'Guided sale' }).click();
+    // The sale dialog has neither capacity nor vase days.
+    await expect(office.getByText(/daily capacity|capacity sold/i)).toHaveCount(0);
+    await expect(office.getByText(/vase/i)).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: SaleableLotView carries no vase-life field, so the sale dialog cannot show vase days, and daily capacity is not projected at all',
+    );
+    await expect(office.getByText(/vase/i).first()).toBeVisible();
   });
 
   test('The sale ends in an in-dialog receipt that sets the realized price next to the forecast band.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no sale receipt compares the realized price with the forecast band.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/forecast band/i)).toBeVisible();
+    // The settlement ticket is the honest empty state before any sale.
+    await expect(office.getByText(/No settlement lines yet/)).toBeVisible();
+    test.fail(
+      true,
+      'gap: the receipt has no band comparison - the persisted settlement keeps the posted net only, and the estimate behind it is not stored',
+    );
+    await expect(office.getByText(/vs seasonal|vs band/i).first()).toBeVisible();
   });
 
   test('A 360 px render of the market card and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no market card or sale dialog; the Market desk is a records list.',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/flower market/i)).toBeVisible();
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

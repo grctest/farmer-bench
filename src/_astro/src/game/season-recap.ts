@@ -6,6 +6,7 @@ import { amendmentProfileViews, nutrientAdviceViews } from './input-plan';
 import { explainCode, type JournalCategory } from './language.ts';
 import { irrigationSettlement } from './water-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Season recap]]
 export type RecapRowState =
   'settled' | 'estimated' | 'reported' | 'not reported';
 

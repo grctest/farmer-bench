@@ -13,6 +13,7 @@ import { createRunRoutes } from './routes/runs.ts';
 import { createSeasonRoutes } from './routes/seasons.ts';
 import { createSessionRoutes } from './routes/sessions.ts';
 
+// @lat: [[operator-dashboard#Server composition#App and context]]
 export interface ServerAppOptions {
   readonly tokenSecret?: string;
 }

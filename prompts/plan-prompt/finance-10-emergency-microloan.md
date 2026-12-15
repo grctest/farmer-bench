@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -70,5 +70,6 @@ Write results to `prompt_results/entity-readiness/finance/emergency-microloan/` 
 - Resolved since audit: EM-01 — the draw handler calls the distress predicate and returns `NOT_ELIGIBLE` with `enablingTool:'get_insolvency_status'` for a solvent farm.
 - Resolved since audit: EM-02 — the draw response now publishes `periodRatePct`, `periodDays`, `annualEquivalentPct`/`Bps` and `interestChargedPerPeriodCents`.
 - Verified present: cap, once-per-period accrual, Night wiring, due-day servicing, remembered default and NAV debt bucket.
-- Remaining caveat: EM-04 same-day id reuse after repayment; `annualInterestBps` still reads 0 on the loan row despite the derived fields.
+- Resolved since audit: EM-04 the draw id includes a persisted sequence and refuses ids of repaid loans (`src/farmbench/engine/finance.ts`).
+- Remaining caveat: `annualInterestBps` still reads 0 on the loan row despite the derived fields.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

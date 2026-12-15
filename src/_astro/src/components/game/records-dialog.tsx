@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
+// @lat: [[operator-dashboard#Web client#Components#Records dialog]]
 export function RecordsDialog({
   open,
   records,

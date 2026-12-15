@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Crew-development farmer - gameplay UX prompt
@@ -9,8 +15,24 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): the People desk with the Worker record,
  * Training room, Roster board and Performance review; suggestion cards ("Maria
  * is 1 skill point from the herd specialty"); journal and inbox results.
+ *
+ * Analysis (Partially supported): the People desk already carries crew cards
+ * with specialty, skill, fatigue, certifications, spend limit, exam attempts
+ * and retry day, blocked capabilities with alternatives, withheld pay and
+ * duties; a delegation board with four lanes; a certification ledger; coverage
+ * gaps; a payroll board and employer obligations; and a guided task wizard that
+ * refuses a worker below the task's minimum skill; but there are no performance
+ * scores with sample sizes, no hire market, no spend-authority control, no
+ * specialty assignment surface, no standing-duty round card and no season crew
+ * page.
  */
 const prompt = loadPrompt('scenario-prompts/55-crew-development-farmer.md');
+
+/** The farm office with the People desk open. */
+async function peopleDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'People');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,9 +43,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
+    // The roster and the training card are real surfaces, presently empty...
     await expect(office.getByText('Crew roster')).toBeVisible();
+    await expect(office.getByText('Training & exams')).toBeVisible();
+    // ...but no specialty assignment control exists. The report: "assignment
+    // is the generic manage_workforce form, not a closed picker with floors."
     test.fail(
       true,
       'gap: no specialty assignment control exists, so a below-floor pick cannot be refused with the gap and a training link',
@@ -35,17 +60,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     // The training card exists and honestly says there are no records...
     await expect(office.getByText('Training & exams')).toBeVisible();
     await expect(
       office.getByText('No certifications or exam records yet.'),
     ).toBeVisible();
-    // ...but with no crew there is no exam result, fee or retry date.
+    // ...but no exam result card with fee and retry date exists. The report:
+    // "No exam result card with the fee spent and the retry date."
     test.fail(
       true,
-      'gap: a fresh farm has no crew, so no exam result card exists - the training card only shows a retry day when a worker record already carries one',
+      'gap: no exam result card exists - a failed exam never shows the fee spent or the retry date, only a retry day line when a worker record already carries one',
     );
     await expect(office.getByText(/retry day/i)).toBeVisible();
   });
@@ -54,12 +79,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crew roster')).toBeVisible();
+    const office = await peopleDesk(page);
+    // The payroll board is a real surface, presently with nobody to pay...
+    await expect(office.getByText('Payroll board')).toBeVisible();
+    await expect(office.getByText('No workers to pay.')).toBeVisible();
+    // ...but no spend-authority control or delegation approval path exists.
+    // The report: "the limit is a text badge ... no approval path in the UI."
     test.fail(
       true,
-      'gap: there is no spend-authority control or delegation limit check with an approval path',
+      'gap: no spend-authority control exists - the limit is a read-only text badge, delegation never checks it in the UI, and there is no approval path above it',
     );
     await expect(office.getByRole('slider', { name: /spend/i })).toBeVisible();
   });
@@ -68,26 +96,34 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crew roster')).toBeVisible();
+    const office = await peopleDesk(page);
+    // Coverage gaps is a real, honest surface...
+    await expect(office.getByText('Coverage gaps')).toBeVisible();
+    await expect(office.getByText(/No coverage gaps/)).toBeVisible();
+    // ...but no roster board shows a duty round with last/next dates. The
+    // report: "no standing-duty round card with last/next."
     test.fail(
       true,
-      'gap: there is no roster board showing a duty round with last-completed and next-due dates',
+      'gap: no roster board shows a standing duty with its round, last completion and next due',
     );
-    await expect(office.getByRole('region', { name: 'Roster board' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Roster board' }),
+    ).toBeVisible();
   });
 
   test('Quality, reliability and review discipline are shown separately with sample sizes.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crew roster')).toBeVisible();
+    const office = await peopleDesk(page);
+    // The certification ledger is real and empty...
+    await expect(office.getByText('Certification ledger')).toBeVisible();
+    await expect(office.getByText('No certifications on file.')).toBeVisible();
+    // ...but no performance card separates the three scores. The report: "No
+    // score card anywhere; only a per-task workQuality string."
     test.fail(
       true,
-      'gap: there is no performance card with quality, reliability and review discipline as separate scores with sample sizes',
+      'gap: no performance card - quality, reliability and review discipline are never shown separately with sample sizes',
     );
     await expect(office.getByText(/review discipline/i)).toBeVisible();
   });
@@ -96,12 +132,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
+    // The payroll board exists...
     await expect(office.getByText('Payroll board')).toBeVisible();
+    // ...but with no workers its table - including the Withheld column - is
+    // not rendered at all.
     test.fail(
       true,
-      'gap: there are no workers to pay, so the payroll table (which does have a Withheld column) is not rendered at all',
+      'gap: there are no workers to pay, so the payroll table (which has a Withheld column) is not rendered and no withheld pay from a failed review can appear',
     );
     await expect(
       office.getByRole('columnheader', { name: 'Withheld' }),
@@ -112,12 +150,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Crew roster')).toBeVisible();
+    // No course or specialty picker exists, and worker records are addressed
+    // by raw engine ids when they exist.
     test.fail(
       true,
-      'gap: there is no course or specialty picker, and worker records are addressed by raw engine ids',
+      'gap: there is no course, specialty, duty or worker picker - the roster is a table of raw worker ids',
     );
     await expect(
       office.getByRole('combobox', { name: /^Course$/ }),
@@ -128,9 +167,8 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crew roster')).toBeVisible();
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
       'gap: there is no dollar spend-authority control, no worked example sentence and no delegation approval offer',
@@ -142,28 +180,24 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crew roster')).toBeVisible();
+    const office = await peopleDesk(page);
+    await expect(office.getByText('Training & exams')).toBeVisible();
     test.fail(
       true,
       'gap: no specialty picker exists, so no below-floor option is listed disabled with its gap and a training link',
     );
-    await expect(
-      office.getByText(/train first|closest course/i),
-    ).toBeVisible();
+    await expect(office.getByText(/train first|closest course/i)).toBeVisible();
   });
 
   test('Scores show value, sample size and "provisional" when thin, and a failed review\'s withheld pay appears on the payroll line.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await peopleDesk(page);
     await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
-      'gap: no score card exists (no workers), and the payroll table with its Withheld column is absent',
+      'gap: no score card exists (no workers), and the payroll table with its Withheld column is absent, so provisional scores cannot be told from settled ones',
     );
     await expect(office.getByText(/provisional/i)).toBeVisible();
   });
@@ -172,9 +206,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
+    await peopleDesk(page);
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The desk fits and scans clean, but no delegation dialog checks a spend
+    // limit, so there is no approval path to name.
     test.fail(
       true,
       'gap: no delegation dialog checks a spend limit, so there is no approval path to name',

@@ -10,6 +10,7 @@ import {
   ReceiptSeal,
 } from '../src/components/game/receipt-celebration.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#chore-wizard]]
 function render(element: ReturnType<typeof createElement>): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

@@ -8,6 +8,7 @@ import {
 } from '../src/baseline-evidence.ts';
 import { buildValiditySummary } from '../src/validity-summary.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#baseline-evidence]]
 const committedSeeds = [
   ...COMMITTED_BASELINE_GATE_INPUT.baselines.map((entry) => entry.seed),
   ...Object.keys(COMMITTED_BASELINE_GATE_INPUT.survivalistNavBySeed),

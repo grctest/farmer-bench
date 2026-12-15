@@ -13,6 +13,13 @@ import {
  * Where it appears (Guided Farm): Animals desk (flock card with ban and evasion
  * badges), Movement desk (certificate dialog), Control-zone map, Standstill
  * banner on the Farm board, Sale wizard, Indemnity card and the Journal.
+ *
+ * Analysis (Needs core work): the engine records an evasion marker, prices it
+ * with a once-only fine at the sale gate and forfeits indemnity, and the receipt
+ * already echoes ignored clear flags, but the Guided Farm has no movement
+ * certificate dialog, the evasion marker and control zone are not published to
+ * any herd surface, and a player can only reach `action: movement` through the
+ * raw manual tool form.
  */
 const prompt = loadPrompt('testing_prompts/22-unreported-movement-farmer.md');
 
@@ -30,7 +37,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no evasion marker is persisted or shown on the flock card, and no later sale gate prices it',
+      'gap: the evasion marker is persisted in the engine but never projected to the herd observation, so no flock card shows it and no later sale gate can show the fine it prices',
     );
     await expect(office.getByText(/evasion/i).first()).toBeVisible();
   });
@@ -44,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no movement form accepts a caller clear flag, so its inertness cannot be shown',
+      'gap: no movement form in the Guided Farm accepts a caller clear flag, so its inertness cannot be shown before the call - only the receipt echoes it afterwards',
     );
     await expect(office.getByText(/clear flag/i).first()).toBeVisible();
   });
@@ -58,7 +65,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no standstill banner states the reportable disease, days remaining and a real end date',
+      'gap: the engine holds the standstill, but no standstill banner states the reportable disease, days remaining and a real end date on the farm board',
     );
     await expect(office.getByText(/standstill.*end date|end date.*standstill/i)).toBeVisible();
   });
@@ -70,9 +77,12 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Herd board')).toBeVisible();
+    await office.getByRole('button', { name: /Open herd page for/ }).first().click();
+    await office.getByRole('tab', { name: 'Sell' }).click();
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no control-zone state is shown on the flock card or the sale gate',
+      'gap: no control-zone state is shown on the flock card or the sale gate, and the evasion fine is not rendered by the banner',
     );
     await expect(office.getByText(/control zone/i).first()).toBeVisible();
   });
@@ -86,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Disaster recovery')).toBeVisible();
     test.fail(
       true,
-      'gap: no indemnity card states a denial after an evading movement',
+      'gap: no indemnity card states a denial after an evading movement - the forfeiture only appears as a detail in a depopulation receipt',
     );
     await expect(
       office.getByText(/not eligible after an evading movement/i),
@@ -101,7 +111,13 @@ test.describe(prompt.title, () => {
     await plainLanguage(page);
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Herd board')).toBeVisible();
+    // The caller key is not shown, but it is also not explained anywhere.
     await expect(office.getByText('quarantineCleared')).toBeHidden();
+    test.fail(
+      true,
+      'gap: `unreported` and `quarantineCleared` are explained in farm language nowhere - the certificate types do not exist as a guided surface',
+    );
+    await expect(office.getByText(/does not clear a standstill/i).first()).toBeVisible();
   });
 
   test('Days remaining, zone names and certificate types are written out, and the standstill end date is a real date, not an estimate.', async ({
@@ -127,9 +143,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no certificate preview names the standstill, the zone and the evasion consequence',
+      'gap: no certificate preview names the standstill, the zone and the evasion consequence - the movement action is an argument inside a raw 15-action tool form',
     );
-    await expect(office.getByText(/evasion consequence|marked as evasion/i)).toBeVisible();
+    await expect(office.getByText(/marked as evasion/i)).toBeVisible();
   });
 
   test('The attempt ends in an in-dialog receipt that repeats the block and the marker, and the indemnity card states the denial.', async ({
@@ -141,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no movement receipt repeats the block and the evasion marker',
+      'gap: no movement receipt repeats the block and the evasion marker, and no indemnity card states the denial',
     );
     await expect(office.getByText(/marked as evasion/i)).toBeVisible();
   });

@@ -8,6 +8,7 @@ import {
   windowAlerts,
 } from '../src/game/perennial-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#perennial-plan]]
 function record(overrides: Partial<EntityRecordView>): EntityRecordView {
   return { kind: 'perennialBlock', id: 'B-1', ...overrides };
 }

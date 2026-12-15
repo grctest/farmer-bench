@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a corn
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Crop entities` — crop entity audit contract.
+- `lat.md/plan-prompts.md#Crop entities` (absent from this checkout) — crop entity audit contract.
 - `lat.md/crops.md#Crop quality and rotation memory` — quality, rotation memory and carry-over.
 - `lat.md/land-water.md#Crop history and rotation` — field history and rotation rules.
 - `lat.md/nutrient-herd-detail.md#Timing and retention` — nutrient timing and retention across seasons.
-- `lat.md/entity-readiness-implementation.md#Scope of the changes` — what cross-cutting entity fixes were implemented.
+- `lat.md/entity-readiness-implementation.md#Scope of the changes` (absent from this checkout) — what cross-cutting entity fixes were implemented.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.
 
@@ -73,5 +73,5 @@ Resolved (verified in current source; do not re-report as open):
 - `MULCH_BONUS_CROPS` is in `timing-curves.ts` and consumed at harvest; grain handling resolves to the correct crop profile rather than a missing-profile default.
 
 New symbols: `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` is live from `src/farmbench/engine/crop-completion-harvest.ts`; `src/farmbench/engine/strip-trials.ts#stripTrialAlerts` and `src/farmbench/engine/strip-trials.ts#stripTrialYearReady` are newly exported.
-Resolved additionally: `withFieldHistory` bounds history to four rows, `settleCropNutrientsAtHarvest` debits corn removal and banks the soybean legume credit, and `FINAL_PLANTING_DAYS` merges canonical RMA profiles.
-Remaining caveat: CS-01 (continuous-corn 5/10/15% penalty has no live harvest caller), CS-02 (no absolute legume bonus) and CS-03 (dedupe helper has no external caller) are still open; no runtime probe was performed.
+Resolved additionally: `withFieldHistory` bounds history to four rows, the harvest path debits corn removal through `settleCropNutrientsAtHarvest` and banks the soybean legume credit, the continuous-corn 5/10/15% ladder is live via `harvestedYield(..., { fieldHistory, cropId })`, and `FINAL_PLANTING_DAYS` merges canonical RMA profiles.
+Remaining caveat: the rotation establishment quality (`plantingRotationQuality`/`withPlantingHistoryQuality`) has no production caller, the flat 40 lb/ac legume credit is decoupled from the settled N balance, and a same-year cover-crop row is replaced by the cash crop in field history; no runtime probe was performed.

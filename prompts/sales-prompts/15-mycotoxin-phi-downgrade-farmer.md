@@ -25,7 +25,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 3. **Mycotoxin risk** — find live callers of `mycotoxinRiskIndex`; does wet holding raise a risk that reaches grading?
 4. **Grade downgrade** — confirm `GRADE_DISCOUNTS` is applied to the settled price of a downgraded lot.
 5. **Traceability** — check `traceabilityComplete`; does an incomplete chain change acceptance, or only emit a notice?
-6. **Residue test** — invoke `residueTestOutcome` through the public livestock sale surface; does a failure reject or reprice the lot?
+6. **Residue test** — invoke the residue screen through its public surfaces (`run_residue_test`, and `residueTestAcrossLots` inside the livestock sale path); does a failure reject or reprice the lot?
 7. **Avoidance payoff** — compare a compliant harvest and a wet-held harvest under `--seed 1`; the penalty must cost real money.
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
@@ -34,10 +34,10 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `mycotoxinRiskIndex` and `traceabilityComplete` may be computed and displayed while sample grade and residue penalties never touch settlement. Specifically verify:
 
 - `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` — find live callers; does risk change grade or payment?
-- `src/farmbench/engine/crop-completion.ts#phiViolated` — is the violation enforced at harvest or only recorded?
-- `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` — does a downgraded lot actually pay less?
+- `src/farmbench/engine/crop-completion-harvest.ts#phiViolated` (set in `applyHarvestCompletion`, reached from `src/farmbench/engine/crop-completion.ts`) — is the violation enforced at harvest or only recorded?
+- `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` (canonical table lives in `src/farmbench/engine/grade-discounts.ts`) — does a downgraded lot actually pay less?
 - `src/farmbench/engine/food-safety.ts#traceabilityComplete` — is completeness a gate on buyer acceptance or merely advisory?
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#residueTestOutcome` — is the tool exposed and does a failure change a sale?
+- `src/farmbench/engine/food-safety.ts#residueTestOutcome` (exposed as `run_residue_test` in `src/farmbench/tools/registry/food-safety-residue-lab.ts`; the sale path screens via `residueTestAcrossLots`) — is the tool exposed and does a failure change a sale?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

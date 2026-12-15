@@ -1,17 +1,34 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { noEngineIds } from '../../support/probes.ts';
+import {
+  axeClean,
+  noOverflow360,
+  plainLanguage,
+} from '../../support/probes.ts';
 
 /**
  * NPC-competitor benchmark farmer - gameplay UX prompt
  *
  * Where it appears (Guided Farm): a Neighbour board on the farmstead map with
  * competitor cards, a shared-capacity strip, a rank card labelled "relative,
- * unofficial", and a route-around suggestion; contention chips on elevator
- * and contractor forms; journal lines when a slot is taken.
+ * unofficial", and a route-around suggestion; contention chips on elevator and
+ * contractor forms; journal lines when a slot is taken.
+ *
+ * Analysis (Partially supported): the Neighbours desk already publishes an
+ * unofficial NAV table, pooled elevator capacity with NPC owner shares and
+ * tight-week prose, but nothing says the competitors are scripted, there is no
+ * rank, no contention on a booking form and no route-around, and the arena
+ * summary `get_competitors` already computes never reaches a Guided surface.
  */
 const prompt = loadPrompt('scenario-prompts/109-npc-competitor-benchmark-farmer.md');
+
+/** The farm office dialog opened on the Neighbours desk. */
+async function neighboursDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Neighbours');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,132 +38,151 @@ test.describe(prompt.title, () => {
   test('Competitors are labelled scripted and expose no private farm state.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(
+      office.getByText('Neighbour standings (unofficial)', { exact: true }),
+    ).toBeVisible();
+    // Only published figures are tabled: NAV, standing, band - no private state.
+    await expect(office.getByRole('table').first()).toBeVisible();
     test.fail(
       true,
-      'gap: competitor records are listed with standing and NAV, but nothing labels them "scripted" and there is no statement that no private farm state is exposed',
+      'gap: every competitor row reads like an ordinary neighbour - there is no "scripted" label and no provenance on the row',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/scripted/i)).toBeVisible();
+    await expect(office.getByText(/scripted/i).first()).toBeVisible();
   });
 
   test('Relative rank is labelled unofficial and is absent from the official board.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await neighboursDesk(page);
+    // The unofficial separation is already stated in words.
     await expect(
-      office.getByText(/Neighbour standings \(unofficial\)/),
+      office.getByText(
+        'Relative NAV is context only, never part of the official score.',
+      ),
     ).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no relative rank ordinal, no field size and no basis or as-of date - the table only shows "vs my NAV"',
+    );
     await expect(
-      office.getByText(/never part of the official score/i),
+      office.getByText(/relative rank, not an official score/i),
     ).toBeVisible();
   });
 
   test('A contended slot shows who holds it and a documented alternative.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(office.getByText('Shared capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no contention chip on the elevator or contractor forms naming the holder, and no route-around drawer with alternatives',
+      'gap: tight-week tips end in prose ("Book early or try another outlet") - no row names the NPC holder of a slot with a next opening, and no alternative is prefilled',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/held by NPC farms/i)).toBeVisible();
+    await expect(office.getByText(/next free/i).first()).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /alternatives/i }).first(),
+    ).toBeVisible();
   });
 
   test('Arena state is deterministic under replay and resets for a new season.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(
+      office.getByText('Neighbour standings (unofficial)', { exact: true }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no arena view or season reset control in the UI, so replay determinism and a new-season reset cannot be observed',
+      'gap: the arena is not explained - the desk never says the season opens a fresh arena or that competitors reset, and no arena summary is published to a Guided surface',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/new season/i)).toBeVisible();
+    await expect(office.getByText(/new season|next season/i)).toBeVisible();
   });
 
   test('If contractor contention is published but not applied, the UI says so instead of implying a wait.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(office.getByText('Shared capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: contractor contention is not published on the neighbour board at all, and no "advisory" label distinguishes published from applied capacity',
+      'gap: no chip or note marks NPC contractor contention as advisory - the broker gap is only a footnote and npcContractorCapacityPct is read by no component',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/advisory/i)).toBeVisible();
+    await expect(office.getByText(/advisory/i).first()).toBeVisible();
   });
 
   test('No tool name, JSON or competitor id on the arena; competitors are named with a "scripted" label.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await plainLanguage(page);
     test.fail(
       true,
-      'gap: competitor rows fall back to raw record ids and carry no "scripted" label; there is no arena surface',
+      'gap: there is no arena card, and competitor rows are not named with a "scripted" label - the table falls back to raw record ids where no label exists',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    await noEngineIds(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/scripted/i)).toBeVisible();
+    await expect(office.getByText(/scripted/i).first()).toBeVisible();
   });
 
   test('Every number is bounded and unit-labelled: load within truck and stored bushels, slots, hours and dollars, with tabular figures.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    // Dollars are printed as money in tabular figures on the standings table.
+    await expect(office.getByText(/\$\d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no booking form to bound a load against truck and stored bushels; the board only lists standing and NAV',
+      'gap: there is no booking form with a load bounded by truck and stored bushels, and no slots/hours strip with units - only NAV dollars exist',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/bushels/i)).toBeVisible();
+    await expect(office.getByText(/bushels?/i).first()).toBeVisible();
+    await expect(office.getByText(/\bhours?\b/i).first()).toBeVisible();
   });
 
   test('The deal is visible before commitment: slots left, holders, wait, cost and alternatives before booking.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(office.getByText('Shared capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the booking preview with slots left, holders, wait, cost and alternatives does not exist',
+      'gap: no booking preview names slots left, holders, wait, cost and alternatives together - the elevator queue is only a table and the contractor wizard shows a bare remaining-capacity percent',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/slots left/i)).toBeVisible();
+    await expect(office.getByText(/wait/i).first()).toBeVisible();
   });
 
   test('The booking ends in-dialog with the slot or queue position and the rank change labelled unofficial.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await neighboursDesk(page);
+    await expect(office.getByText('Shared capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no booking receipt shows a slot or queue position with an unofficial rank change',
+      'gap: no booking receipt keeps the slot or queue position with a rank change labelled unofficial - rank does not exist yet',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/queue position/i)).toBeVisible();
+    await expect(office.getByText(/relative, unofficial/i)).toBeVisible();
   });
 
   test('360 px has no horizontal overflow and axe is clean; a test names that the relative rank never enters the official board.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await neighboursDesk(page);
+    await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: the arena and its booking dialog do not exist, and the official board is not rendered in the UI, so the relative-rank separation cannot be named there',
+      'gap: there is no relative rank to keep out of the official board, and the Neighbours desk has not been shown axe-clean',
     );
-    await startFarm(page);
-    await openOffice(page, 'Neighbours');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/official board/i)).toBeVisible();
+    await axeClean(page, { dialog: true });
+    await expect(page.getByText(/official board/i)).toBeVisible();
   });
 });

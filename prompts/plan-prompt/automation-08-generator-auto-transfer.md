@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,13 +44,13 @@ Walk every one of these automation asset-specific stages and decide whether the 
 
 2. **Purchase and scale gate.** Trace `buyAutomationAsset`: it must reject `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS`, mint id `AUTO-ASSET-<n>`, post `equipment`/`cash` once, and (where applicable) call `installGenerator`. Verify the minimum 0 acres is computed from real herd/field state and that a failed purchase posts nothing.
 
-3. **Rule setup and enabling tools.** Verify `set_automation` with `AUTOMATION_RULE_KINDS` (`irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`) and `assetForRule` bind `generator_auto_transfer` to its rule `security`, that an unbound rule is reported as an intent, and that the agent is told the exact enabling tool to buy/service the matching asset.
+3. **Rule setup and enabling tools.** Verify `set_automation` with `AUTOMATION_RULE_KINDS` (`irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`, `set_milking`) and `assetForRule` bind `generator_auto_transfer` to its rule `security`, that an unbound rule is reported as an intent, and that the agent is told the exact enabling tool to buy/service the matching asset.
 
 4. **Night execution and the advisory trap.** Verify `runNightAutomations` (default seed `'farmbench'`) calls the rule only when a serviced, powered asset exists; otherwise it must emit `no_execution_seam` with `AUTOMATION_RULE_ADVISORY` and change no state. Confirm an advisory-only rule is not silently counted as a working loop.
 
 5. **Effect on persisted state.** Verify `applyAutomationEffect` executes the `generator_auto_transfer` branch: `installGenerator(20 kW, 200 L)` is called and the effect itself stays notice-only. The effect must mutate real inventory, herd, lot, condition or field state (or, for `security_camera`/`generator_auto_transfer`, be honestly reported as notice-only with an indirect seam such as `theftDeterrenceFactor`), not just publish a message.
 
-6. **Condition decay and service.** Verify `useAutomationAsset` decrements condition by 1 per executed night and returns undefined when worn out, `serviceAutomationAsset` restores to 100 at `160,000`¢, `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert, and that a worn-out asset stops executing until serviced.
+6. **Condition decay and service.** Verify `useAutomationAsset` decrements condition by 1 per executed night and returns undefined when worn out, `serviceAutomationAsset` restores to 100 at `automationRepairCostCents` (annual maintenance × condition restored, so at most `160,000`¢), `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert, and that a worn-out asset stops executing until serviced.
 
 7. **Power and load.** Verify `automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and `powerAvailable` gate `0` kW against the grid or generator, that a grid outage with insufficient backup returns `power_unavailable`, and that the agent can see the load and the next enabling tool (`buy_automation`, `service_automation`, `report_grid_outage`).
 
@@ -70,7 +70,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES`, `#MAX_AUTOMATION_ASSETS`, `#scaleFor`, `#buyAutomationAsset` — that `generator_auto_transfer` is a bounded, purchasable, scale-gated capital asset.
+- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES`, `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS`, `#scaleFor`, `#buyAutomationAsset` — that `generator_auto_transfer` is a bounded, purchasable, scale-gated capital asset.
 - `src/farmbench/engine/automation-assets.ts#useAutomationAsset`, `#serviceAutomationAsset`, `#automationLoadKw`, `#automationLoadWithinBackup`, `#assetForRule` — that condition, service and power gates are live with exact constants.
 - `src/farmbench/engine/automation.ts#runNightAutomations`, `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` — that the `generator_auto_transfer` branch actually executes at Night and changes real state, or is honestly reported as advisory/notice-only.
 - `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`, `#advancePowerNight`, `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` — that power gating and the exposed tools agree and settle once.
@@ -88,10 +88,10 @@ Write results to `prompt_results/entity-readiness/automation/generator-auto-tran
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported and consumed by `src/farmbench/tools/registry/infrastructure.ts`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset` and `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` are live.
+New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported and consumed by `src/farmbench/tools/registry/infrastructure.ts`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset` and `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` are live; `src/farmbench/engine/automation-profiles.ts` owns `AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES` and `AUTOMATION_POWER_KW` (re-exported by `automation-assets.ts`).
 Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/infrastructure.ts`, `src/farmbench/tools/registry/operations.ts`.
 Resolved (verified in current source; do not re-report as open):
-- G-F1 (transfer-switch condition never decays) is resolved: `useAutomationAsset` is called from `src/farmbench/engine/automation.ts` and decrements condition each Night.
+- G-F1 (transfer-switch condition never decays) is resolved: `useAutomationAsset` is called from `src/farmbench/engine/automation.ts` and decrements condition on each executed Night (a carried outage for this switch).
 - The worn-out/service-due alerts now carry `service_automation` as the enabling tool, and reserve alarms have live callers in operations and observation views.
 - Registration power/fuel values are published constants rather than inline literals; A-F1 and A-F3 are resolved.
 Remaining caveat: no High or Critical finding remains verified open; no runtime probe was performed.

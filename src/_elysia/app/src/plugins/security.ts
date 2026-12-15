@@ -4,6 +4,7 @@ import { Elysia } from 'elysia';
 import { forbidden, unauthorized } from '../errors.ts';
 import type { AuthContext, HttpSet, RequestContext } from '../http.ts';
 
+// @lat: [[operator-dashboard#Server composition#Security and static serving]]
 export interface SecurityOptions {
   readonly host: string;
   readonly port: number;

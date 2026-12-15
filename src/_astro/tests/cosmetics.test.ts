@@ -8,6 +8,7 @@ import {
   STARTING_TITLE,
 } from '../src/game/cosmetics.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#cosmetics]]
 function achievement(id: string, earned = true): Achievement {
   return { id, label: id, hint: id, earned };
 }

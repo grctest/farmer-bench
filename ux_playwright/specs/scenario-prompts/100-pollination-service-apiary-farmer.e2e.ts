@@ -16,6 +16,12 @@ import {
  * the farmstead map; a Contracts tab with Offers, Active, History and Standing;
  * a bloom strip per field; a colony reservation list; suggestion cards, journal
  * lines and inbox results.
+ *
+ * Analysis (Partially supported): an Apiary desk exists with Hives, Bloom,
+ * Forage, Pollination and Siting tabs plus a farmstead tile, but pollination is
+ * the weakest tab: contracts are a bare record list, there are no offers, no
+ * reserved-versus-free colony split, no booking-fee versus full-fee ticket, and
+ * no standing history.
  */
 const prompt = loadPrompt('scenario-prompts/100-pollination-service-apiary-farmer.md');
 
@@ -30,10 +36,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Pollination', exact: true }).click();
+    await expect(office.getByText('Pollination overlap', { exact: true })).toBeVisible();
+    await expect(office.getByText('No pollination contract records.')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Pollination offer card with field, bloom window, required hives, reserved colonies and fee',
+      'gap: there is no offers list - the Pollination tab shows overlap rows and id/label contract records only, with no field, fee or "10 living colonies; 6 required" fit line',
     );
     await expect(office.getByText(/bloom window/i)).toBeVisible();
     await expect(office.getByText(/reserved/i)).toBeVisible();
@@ -45,10 +53,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText(/No hives yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: no colony list marks reserved hives with the contract and end date, and no honey action shows them unavailable',
+      'gap: there is no reservation model in the UI - ApiaryHive has no contract link or end date, so a committed hive looks exactly like a free one and honey actions are not visibly blocked',
     );
     await expect(office.getByText(/reserved until/i)).toBeVisible();
   });
@@ -59,10 +67,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery-miss card showing the booking-fee outcome and the standing change',
+      'gap: there is no delivery-miss card - the booking-fee fallback and the standing change are engine keys that nothing in the dashboard reads',
     );
     await expect(office.getByText(/booking fee/i)).toBeVisible();
     await expect(office.getByText(/standing/i).first()).toBeVisible();
@@ -74,10 +82,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Pollination', exact: true }).click();
+    await expect(office.getByText('Pollination overlap', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket that separates the booking fee from the full pollination fee.',
+      'gap: there is no apiary settlement ticket - booking-fee engine keys are never read and the generic settlement board covers sale receipts only',
     );
     await expect(office.getByText(/full pollination fee/i)).toBeVisible();
   });
@@ -88,10 +97,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Winter high risk', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: a colony death is not linked to the contract it risks, so no contract-risk card appears',
+      'gap: colony deaths are not tied to a contract - the hive simply disappears from needs or shows a standard need chip, with no "contract short" row and no Replace action',
     );
     await expect(office.getByText(/contract risk/i)).toBeVisible();
   });
@@ -102,10 +111,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await office.getByRole('tab', { name: 'Pollination', exact: true }).click();
+    await expect(office.getByText('No pollination contract records.')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refusal for a second contract on a field already contracted for the same bloom',
+      'gap: offers are accepted inside the generic manage_bees form, so no surface refuses a second contract on a field already contracted for the same bloom',
     );
     await expect(office.getByText(/already has a contract/i)).toBeVisible();
   });
@@ -116,13 +126,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
+    await office.getByRole('tab', { name: 'Pollination', exact: true }).click();
     test.fail(
       true,
-      'gap: there is no Pollination board, and offers, fields and contracts are not pickers labelled by crop, bloom window and fee',
+      'gap: there is no Pollination board, and contract records print raw ids in monospace rather than pickers labelled by crop, bloom window and fee',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/pollination/i).first()).toBeVisible();
   });
 
@@ -132,10 +142,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // The header already counts hives.
+    await expect(office.getByText(/^Hives: \d+$/)).toBeVisible();
     test.fail(
       true,
-      'gap: no accept form publishes bounded hive numbers or a fee marked booking or full',
+      'gap: no accept form publishes bounded hive numbers or a fee marked booking or full - the hive count field is not limited to living unreserved colonies',
     );
     await expect(office.getByText(/\/hive/i)).toBeVisible();
   });
@@ -146,10 +157,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no accept dialog with hives reserved, fee, fallback and standing risk, and no in-dialog receipt',
+      'gap: there is no accept dialog with hives reserved, fee, fallback and standing risk, and no in-dialog receipt - acceptance is a generic form',
     );
     await expect(office.getByText(/fallback/i)).toBeVisible();
   });
@@ -163,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the accept dialog needs a living colony and an open offer, and a fresh farm has neither',
+      'gap: the accept dialog needs a living colony and an open offer, and a fresh farm has neither; the apiary tablist also lacks arrow/Home/End keys',
     );
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
@@ -176,7 +187,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
       'gap: reserved colonies are not separated from free ones, and a field can take a second contract for the same bloom',

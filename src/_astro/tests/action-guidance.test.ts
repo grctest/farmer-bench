@@ -7,6 +7,7 @@ import {
 } from '../src/game/action-catalog.ts';
 import { actionSummaryLines } from '../src/game/action-summary.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-guidance]]
 function tool(overrides: Partial<ToolView> & Pick<ToolView, 'name'>): ToolView {
   return {
     domain: 'inputs',

@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
+// @lat: [[operator-dashboard#Path safety and redaction#Run references]]
 const MAX_SEGMENT_LENGTH = 128;
 const MAX_RUN_REF_LENGTH = 1024;
 

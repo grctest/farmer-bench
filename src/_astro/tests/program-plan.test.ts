@@ -13,6 +13,7 @@ import {
 import type { GameActionView } from '../src/game/types.ts';
 import { money } from '../src/lib/format.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#program-plan]]
 function record(
   kind: string,
   id: string,

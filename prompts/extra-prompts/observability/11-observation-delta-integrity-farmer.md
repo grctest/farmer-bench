@@ -31,12 +31,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `observationDelta` has no live caller in `src/` — only `tests/unit/tools/leakage.test.ts` — and its deltas derive from a capped notice list and full counts that can disagree, so a phantom delta or a suppressed real change can make an agent act on stale or invented state. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `observationDelta` is live only through the dispatcher's `get_observation` delta path (`src/farmbench/runner/dispatcher-transcript.ts`), `mode` is not in the published `get_observation` schema, and its deltas derive from a capped notice list and full counts that can disagree, so a phantom delta or a suppressed real change can make an agent act on stale or invented state. Specifically verify:
 
-- `src/farmbench/engine/observe.ts#observationDelta` — find its live callers; a published helper reached only from tests is a defect.
+- `src/farmbench/engine/observe.ts#observationDelta` — find its live callers (the dispatcher delta path is one); a published helper reached only from tests is a defect.
 - `src/farmbench/engine/observe.ts#ObservationDelta` — does every emitted field reconcile with the full `Observation` contract?
 - `src/farmbench/engine/observe.ts#noticeCountDelta` — derived from full `state.notices.length` while `changes.notices` comes from the last-100 slice.
-- `src/farmbench/engine/observe.ts#financeDelta` — check whether the `navCents ?? 0` fallback fabricates a movement when one side is undefined.
+- `src/farmbench/engine/observe.ts#financeDelta` — check whether an absent NAV on one side is indistinguishable from an unchanged NAV, and whether a cash delta can appear with no posting evidence.
 - `src/farmbench/engine/observe.ts#buildObservation` — confirm the cap/count asymmetry the delta must reconcile.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - The agent must see `noticeCountDelta`, `workOrderCountDelta` and `financeDelta` in `get_observation` that reconcile to the visible `changes` sets, so a suppressed work-order/notice change or an invented cash/NAV movement can never drive an action.

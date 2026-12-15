@@ -2,6 +2,7 @@ import { money } from '@/lib/format';
 import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Automation plan]]
 export type AutomationScalar = string | number | boolean;
 export type AutomationFields = Readonly<Record<string, AutomationScalar>>;
 

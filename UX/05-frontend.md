@@ -245,10 +245,11 @@ Command palette (`Ctrl/Cmd+K`):
 
 ### 5.8 Settings
 
-- Read-only configuration from the server.
+- Provider keys: masked status, add/replace, and delete for OpenRouter and opencode.
+- Read-only configuration from the server (paths, seed mode, log level, base URLs, concurrency).
 - Display preferences: theme (light/dark/system), density, event rail default, number format.
 - Seed visibility preference for local views.
-- No secret editing. A note explains that provider keys come from the environment.
+- Keys are stored on the server and never returned in full; the browser never stores them.
 
 ## 6. Component inventory
 

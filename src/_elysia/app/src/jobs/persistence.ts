@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { JobKind, JobStatus } from '../protocol.ts';
 
+// @lat: [[operator-dashboard#Jobs and live events#Job persistence and progress]]
 /** One job record as persisted across server restarts (logs are not kept). */
 export interface PersistedJob {
   readonly jobId: string;

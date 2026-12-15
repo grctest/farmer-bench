@@ -14,6 +14,12 @@ import {
  * desk with Field, Windrows, Lots, Labs, Budget and Sell tabs; the weather
  * strip; suggestion cards ("Rain in 2 days - bale the curing windrow"); journal
  * lines and inbox results.
+ *
+ * Analysis (Partially supported): mowing, raking, baling and selling exist,
+ * and the Equipment desk already shows windrow moisture, quality, rain risk,
+ * cure advice and forage lots with heating risk, but there is no Forage card
+ * or desk, no lab test surface for RFV, no head-day budget, and the lot's
+ * tested RFV never reaches the sale screen.
  */
 const prompt = loadPrompt('scenario-prompts/23-forage-hay-enterprise-farmer.md');
 
@@ -40,26 +46,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Harvest readiness')).toBeVisible();
+    // The windrow and lot sections already live in the Equipment desk, with
+    // moisture against the safe target once a windrow exists.
+    await expect(
+      office.getByText('No windrows curing. Mow alfalfa or a cover mix to start one.'),
+    ).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no windrow card with moisture against a bale-ready band, and no too-wet warning before a bale confirm',
+      'gap: the windrow ingredients are scattered (status, moisture vs target, quality, rain hits, cure advice) with no single "bale now / too wet" verdict and no too-wet warning in the bale confirm',
     );
-    await expect(office.getByText(/bale-ready/i)).toBeVisible();
+    await expect(office.getByText(/bale-ready|bale now|too wet/i)).toBeVisible();
   });
 
   test('Baling creates both the provenance lot and the ordinary hay lot with unique ids.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Bins & dryer')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
+    await expect(office.getByText('No baled forage on hand.')).toBeVisible();
     test.fail(
       true,
-      'gap: no bale action exists, so neither a provenance lot nor an ordinary hay lot is minted with ids',
+      'gap: a bale shows only a kg/moisture/quality lot line - there is no provenance (cutting, field, bale day) and no evidence of the paired provenance and ordinary hay lots',
     );
     await expect(office.getByText(/provenance/i)).toBeVisible();
   });
@@ -68,12 +80,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Bins & dryer')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
     test.fail(
       true,
-      'gap: no forage test exists, so a pending chip with an expected day, the RFV result and the revaluation line are all missing',
+      'gap: the engine models test cost, turnaround, pending tests and RFV revaluation, but there is no frontend test action, no pending chip with an expected day and no RFV display',
     );
     await expect(office.getByText(/expected day/i)).toBeVisible();
   });
@@ -87,12 +99,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no forage budget exists showing head count, daily allowance and cover days for the home herd',
+      'gap: the Ration card shows the herd ration, but cover days are explicitly withheld because daily consumption is not published beside the reserve - there is no head-day budget',
     );
     await expect(office.getByText(/cover days/i)).toBeVisible();
   });
 
-  test('Sale uses the lot\'s identity, applies the RFV adjustment, enforces the lien and rejects a caller price.', async ({
+  test("Sale uses the lot's identity, applies the RFV adjustment, enforces the lien and rejects a caller price.", async ({
     page,
   }) => {
     await startFarm(page);
@@ -101,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Price board')).toBeVisible();
     test.fail(
       true,
-      'gap: no hay sale ticket exists to apply an RFV adjustment, enforce a lien or reject a caller price',
+      "gap: sell_forage applies tested RFV and ignores a caller price in the engine, but no hay sale ticket shows the lot identity, the RFV adjustment or the lien gate",
     );
     await expect(office.getByText(/RFV adjustment/i)).toBeVisible();
   });
@@ -110,12 +122,12 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Bins & dryer')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
     test.fail(
       true,
-      'gap: no spoilage line with a cause and date is shown for stored forage',
+      'gap: a stored lot warns of heating and combustion risk, but no spoilage line with a quantity, cause and date is shown',
     );
     await expect(office.getByText(/spoilage loss/i)).toBeVisible();
   });
@@ -129,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no forage season view reconciling seed, work, storage, tests, feed and sales',
+      'gap: the season recap has only a forage reserve row - there is no cuttings/tests/feed/sales reconciliation',
     );
     await expect(office.getByText(/season/i).first()).toBeVisible();
     await expect(office.getByText(/reconcil/i).first()).toBeVisible();
@@ -143,7 +155,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: raw product and record ids are printed in monospace, and there is no lot passport disclosure holding them',
+      'gap: raw field, product and record ids are printed in monospace, and there is no lot passport disclosure holding them back',
     );
     await plainLanguage(page);
     await expect(office.getByText(/lot passport/i)).toBeVisible();
@@ -169,9 +181,9 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Harvest readiness')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
     test.fail(
       true,
       'gap: there is no bale or sell dialog for forage, so no band/RFV state, cash before/after or repeatable receipt is shown',
@@ -183,9 +195,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crop desk')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
+    // The Equipment desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
       'gap: there is no Forage desk and no windrow or lot control to originate a dialog from, so Escape cannot restore focus to one',
@@ -202,9 +216,9 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Crops');
+    await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Crop desk')).toBeVisible();
+    await expect(office.getByText('Forage lots')).toBeVisible();
     test.fail(
       true,
       'gap: no pending RFV chip and no sale ticket exist, so the never-quote-an-adjusted-price-before-the-result rule cannot be named',

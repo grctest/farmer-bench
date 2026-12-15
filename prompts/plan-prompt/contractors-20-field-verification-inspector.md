@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -97,4 +97,4 @@ Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consu
 Resolved (verified in current source; do not re-report as open):
 - H-1 is resolved: verificationFieldsFor computes openIssue over the crop year and clears an ISSUE only when a later same-workOrderId record carries reworkComplete.
 - Eight check kinds, effect-data comparison, rework and the clean-audit credit are live and durable.
-Remaining caveat: verify_field bypasses capacity with a STANDALONE-AUDIT work order and the docs undercount check kinds; no runtime probe was performed.
+Remaining caveat: VER-01 remains High (calibration_check cannot detect an overdue calibration); verify_field bypasses capacity with a STANDALONE-AUDIT work order and the docs undercount check kinds; no runtime probe was performed.

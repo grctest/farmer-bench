@@ -14,6 +14,13 @@ import {
  * Plan and Season tabs; the field card with soil and rotation strips;
  * suggestion cards ("The cover is 3 days from its termination credit"); journal
  * lines and inbox results.
+ *
+ * Analysis (Partially supported): the field and crop desks publish tillage,
+ * residue, amendment and rotation state, the amendment drawer is a real
+ * capped-effect surface with duration, and the cover-mix row prints its
+ * termination window, but there is no Soil desk, no cover planting or
+ * termination action in the Guided catalog, no tillage policy explanation or
+ * refusal card, and no plan-versus-ledger variance.
  */
 const prompt = loadPrompt('scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md');
 
@@ -28,10 +35,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The field conditions panel is real and the tillage chip lives there.
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no tillage policy card; at most a per-field Tillage chip appears when the engine publishes a tillage system, and nothing shows it persisting across operations',
+      'gap: there is no tillage policy card - at most a per-field Tillage chip appears when the engine publishes a tillage system, and nothing shows residue, fuel, wear or compaction effects or persistence across operations',
     );
     await expect(office.getByText(/tillage policy/i)).toBeVisible();
   });
@@ -45,9 +53,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: no till-order refusal exists, and no refusal offers the two valid paths (change the policy, or terminate the cover)',
+      'gap: tillageConflictReason surfaces only as a rejected form - there is no refusal card naming the policy with two buttons, "Change tillage policy" and "Terminate the cover instead"',
     );
     await expect(office.getByText(/terminate the cover/i)).toBeVisible();
+    await expect(office.getByText(/change tillage policy/i)).toBeVisible();
   });
 
   test('A cover shows its age, minimum termination age and a nitrogen-credit range labelled as an estimate.', async ({
@@ -59,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop guide')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cover panel showing age against the minimum termination age or a nitrogen-credit range labelled estimate',
+      'gap: there is no cover panel - the cover-mix row shows only a window start and end, with no age against INTERCROP_MIN_TERMINATION_AGE_DAYS (30) and no nitrogen-credit range labelled estimate',
     );
     await expect(office.getByText(/minimum termination age/i)).toBeVisible();
   });
@@ -70,10 +79,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The drawer publishes slot use and duration when a profile exists.
     await expect(office.getByText('Amendments', { exact: true })).toBeVisible();
+    await expect(
+      office.getByText(/slots|Not published - no field reports an amendment profile/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the Amendments drawer reports applied profiles and days left at most; the cost of an application and the remaining cap are not shown before applying',
+      'gap: the Amendments drawer reports applied profiles and days left, but the cost of an application and the remaining cap are not shown before applying, and no link goes from an amendment to its visible effect',
     );
     await expect(office.getByText(/cap remaining/i)).toBeVisible();
   });
@@ -87,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: the Crops desk has no plan-versus-actual view, so assumptions and ledger actuals are not separated and an unattributable variance has no honest state',
+      'gap: there is no plan-versus-actual view - "your assumptions" and "ledger actual" are never two columns, and an unattributable variance has no honest unavailable state',
     );
     await expect(office.getByText(/your assumptions/i)).toBeVisible();
   });
@@ -98,11 +111,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Rotation history is already well served.
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     await expect(office.getByText('Rotation & calendar')).toBeVisible();
     test.fail(
       true,
-      'gap: rotation history is shown, but the rotation quality effect is not explained in the planting flow',
+      'gap: rotation history is shown, but the rotation quality effect is not repeated at the planting form where the decision is made',
     );
     await expect(office.getByText(/quality effect/i)).toBeVisible();
   });
@@ -116,7 +130,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lot passport on the desk attributing harvest effects to cover and amendments',
+      'gap: the lot passport attributes pest and disease stress only - there is no cover or amendment attribution on a harvested lot',
     );
     await expect(office.getByText(/lot passport/i)).toBeVisible();
   });
@@ -130,12 +144,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: no Soil season view exists to reconcile cover seed, amendments, field work and sale',
+      'gap: no Soil season view exists - the season recap has no soil row and nothing reconciles cover seed, amendments, field work and sale',
     );
     await expect(office.getByText(/season view/i)).toBeVisible();
   });
 
-  test('No raw species, amendment or tool id is shown on the Soil desk; names are the catalog\'s player labels.', async ({
+  test("No raw species, amendment or tool id is shown on the Soil desk; names are the catalog's player labels.", async ({
     page,
   }) => {
     await startFarm(page);
@@ -143,7 +157,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: the desk prints raw product and record ids in monospace instead of only the catalog player labels',
+      'gap: the desk prints raw field, product and record ids in monospace instead of only the catalog player labels',
     );
     await plainLanguage(page);
     await expect(office.getByText(/player label/i)).toBeVisible();
@@ -158,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no amendment rate control exists on the desk, so the rate is neither bounded by the cap nor unit-labelled or defaulted',
+      'gap: the amendment rate is a generic form field - it is not shown bounded by the remaining cap with a kg/ha or lb/ac unit chip or a species default',
     );
     await expect(
       office.getByRole('spinbutton', { name: /rate/i }),
@@ -174,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no termination dialog and the amendment path reuses the generic action form, with no credit range labelled estimate and no dedicated receipt',
+      'gap: there is no termination dialog and the amendment path reuses the generic action form - no credit range labelled estimate, no cap-after line and no dedicated receipt',
     );
     await expect(office.getByText(/in-dialog receipt/i)).toBeVisible();
   });
@@ -186,9 +200,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Crops');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Crop desk')).toBeVisible();
+    // The Crops desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
-      'gap: there is no Soil desk and no field card dialog to originate from, so Escape cannot return focus to one',
+      'gap: there is no Soil desk and no field card dialog to originate from, so Escape cannot return focus to one - it closes the Farm office',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
@@ -207,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: no nitrogen-credit range labelled estimate is rendered anywhere; only a settled N kg/ha badge appears after an amendment is applied',
+      'gap: no nitrogen-credit range labelled estimate is rendered anywhere - only a settled N kg/ha badge appears after an amendment is applied',
     );
     await expect(office.getByText(/nitrogen credit/i)).toBeVisible();
   });

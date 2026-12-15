@@ -6,6 +6,7 @@ import type { ToolView, TurnContext } from '../src/api/types.ts';
 import { PeopleDesk } from '../src/components/game/people-desk.tsx';
 import { buildGameActions } from '../src/game/action-catalog.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#owner-day-side-income]]
 function tool(overrides: Partial<ToolView> & Pick<ToolView, 'name'>): ToolView {
   return {
     domain: 'finance',

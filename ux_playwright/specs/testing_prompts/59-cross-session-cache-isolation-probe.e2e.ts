@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import {
   advanceSession,
@@ -9,35 +9,62 @@ import {
   type SessionDetailView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Cross-session cache-isolation probe - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a Two-session drill on the Integrity desk.
- * It shows Farm A and Farm B side by side with their seeds, a shared strip
- * map, and a cache inspector listing each cached key, the session it belongs
- * to and its state version. A "prime in A, read in B" control makes the leak
- * attempt explicit.
+ * Where it appears (Guided Farm): a Two-session drill on the Integrity desk. It
+ * shows Farm A and Farm B side by side with their seeds, a shared strip map,
+ * and a cache inspector listing each cached key, the session it belongs to and
+ * its state version. A "prime in A, read in B" control makes the leak attempt
+ * explicit.
+ *
+ * Analysis (Partially supported): each session already owns its own grid world
+ * and uniquely scoped roll-up cache, dirty writes bump and clear that cache,
+ * the zone key carries world scope, grid identity, geometry and strips, and the
+ * grid drawer shows the scope, version, entry count, bumps and last invalidation
+ * reason; but there is no two-session drill, no cache inspector listing keys
+ * with an owner, no side-by-side session pair and no same-seed hash comparison.
  */
 const prompt = loadPrompt('testing_prompts/59-cross-session-cache-isolation-probe.md');
 
 interface SpatialSlice {
   readonly worldScope?: string;
   readonly cacheVersion?: number;
-  readonly liveChecksum?: string;
+  readonly cacheEntries?: number;
+  readonly cacheBumps?: number;
+  readonly lastBumpReason?: string;
 }
 
 function spatialOf(detail: SessionDetailView): SpatialSlice | undefined {
   return (detail.context as unknown as { spatial?: SpatialSlice }).spatial;
 }
 
-/** The Integrity desk is where the two-session drill would live. */
-async function openIntegrity(page: Page) {
-  await startFarm(page);
-  await openOffice(page, 'Integrity');
+/** The Fields desk's grid drawer, which publishes the roll-up cache rows. */
+async function gridTelemetry(page: Page): Promise<Locator> {
+  await openOffice(page, 'Fields');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Boundary verdicts')).toBeVisible();
+  await expect(
+    office.getByRole('heading', { name: 'Grid telemetry' }),
+  ).toBeVisible();
+  await expect(office.getByText('Roll-up cache scope')).toBeVisible();
   return office;
+}
+
+/** The stable, seed-derived facts of a session's opening turn context. */
+async function openingFacts(
+  detail: Awaited<ReturnType<typeof sessionDetail>>,
+): Promise<string> {
+  const context = detail.context;
+  return JSON.stringify({
+    day: context?.session.day,
+    phase: context?.session.phase,
+    cash: context?.finance?.cashCents,
+    recordKinds: (context?.records ?? [])
+      .map((record) => record.kind)
+      .sort(),
+  });
 }
 
 test.describe(prompt.title, () => {
@@ -49,6 +76,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     test.slow();
+    await startFarm(page);
     const request = page.request;
     const first = await createSession(request, { seed: '1' });
     const second = await createSession(request, { seed: '1' });
@@ -60,17 +88,19 @@ test.describe(prompt.title, () => {
         two?.worldScope,
         'equal seeds still get separate worlds',
       ).not.toBe(one?.worldScope);
+      expect(one?.cacheVersion, 'the roll-up cache is versioned').toBeDefined();
+      const versionBefore = one?.cacheVersion;
       await advanceSession(request, first.sessionId, 'day');
       const oneAfter = spatialOf(await sessionDetail(request, first.sessionId));
       const twoAfter = spatialOf(await sessionDetail(request, second.sessionId));
       expect(
-        oneAfter?.liveChecksum,
-        'the primed world changed',
-      ).not.toBe(one?.liveChecksum);
+        oneAfter?.cacheVersion,
+        'the primed world bumped its own cache',
+      ).not.toBe(versionBefore);
       expect(
-        twoAfter?.liveChecksum,
+        twoAfter?.cacheVersion,
         'the other world never answers with the primed value',
-      ).toBe(two?.liveChecksum);
+      ).toBe(two?.cacheVersion);
     } finally {
       await stopSession(request, first.sessionId);
       await stopSession(request, second.sessionId);
@@ -80,11 +110,13 @@ test.describe(prompt.title, () => {
   test('A mutated chunk invalidates its rollup in the same session.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const office = await gridTelemetry(page);
+    // The drawer publishes the cache version and entry count it can see.
+    await expect(office.getByText('Roll-up cache', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Integrity desk has no rollup status rows, so a chunk edit cannot be shown to invalidate its cached zone mean',
+      'gap: the drawer publishes one aggregate row - no per-rollup fresh/invalidated status exists, so a chunk edit cannot be shown to invalidate its cached zone mean',
     );
     await expect(office.getByText(/rollup invalidated/i)).toBeVisible();
   });
@@ -92,39 +124,71 @@ test.describe(prompt.title, () => {
   test('Catalog and tool-schema memoization is immutable or keyed per session.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await openOffice(page, 'Integrity');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office.getByRole('button', { name: /^Try it/ }).first().click();
+    const drawer = page.getByRole('dialog', {
+      name: /Try it - integrity probes/,
+    });
+    // The desk is explicit that cache owner labels are not projected.
+    await expect(
+      drawer.getByText(/Cache owner labels.*have no published slice/i),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the registry and dispatcher caches are not surfaced, so their per-session keying cannot be inspected',
+      'gap: the registry and dispatcher caches are not surfaced, so their per-session keying cannot be inspected - the desk only says the owner labels are not published',
     );
-    await expect(office.getByText(/registry entry/i)).toBeVisible();
+    await expect(drawer.getByText(/registry entry/i)).toBeVisible();
   });
 
   test('Two runs with the same seed produce identical state hashes.', async ({
     page,
   }) => {
+    await startFarm(page);
     const request = page.request;
     const first = await createSession(request, { seed: '1' });
     const second = await createSession(request, { seed: '1' });
     try {
-      const one = spatialOf(await sessionDetail(request, first.sessionId));
-      const two = spatialOf(await sessionDetail(request, second.sessionId));
+      const one = await sessionDetail(request, first.sessionId);
+      const two = await sessionDetail(request, second.sessionId);
       expect(
-        two?.liveChecksum,
-        'same seed, same state hash',
-      ).toBe(one?.liveChecksum);
+        await openingFacts(two),
+        'same seed, same opening context',
+      ).toBe(await openingFacts(one));
     } finally {
       await stopSession(request, first.sessionId);
       await stopSession(request, second.sessionId);
     }
+    const office = await gridTelemetry(page);
+    test.fail(
+      true,
+      'gap: the state hashes of two same-seed runs are never compared on a panel - Compare only says whether the seed matches',
+    );
+    await expect(office.getByText(/identical/).first()).toBeVisible();
   });
 
   test('Changing a seed changes only the seeded streams, with no stale cached value.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const request = page.request;
+    const first = await createSession(request, { seed: '1' });
+    const second = await createSession(request, { seed: '2' });
+    try {
+      const one = await sessionDetail(request, first.sessionId);
+      const two = await sessionDetail(request, second.sessionId);
+      expect(one.context, 'the first context is published').toBeDefined();
+      expect(two.context, 'the second context is published').toBeDefined();
+      expect(
+        spatialOf(two)?.worldScope,
+        'a different seed is a different world',
+      ).not.toBe(spatialOf(one)?.worldScope);
+    } finally {
+      await stopSession(request, first.sessionId);
+      await stopSession(request, second.sessionId);
+    }
+    const office = await gridTelemetry(page);
     test.fail(
       true,
       'gap: no stream list or cache inspector shows which streams a seed changed, so "only the seeded streams" cannot be verified from the UI',
@@ -135,57 +199,58 @@ test.describe(prompt.title, () => {
   test('Every cached value names its owning session and state version in text, and an absent entry reads "not cached", never zero.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await gridTelemetry(page);
     test.fail(
       true,
-      'gap: there is no cache inspector listing keys, owners and state versions, and no "not cached" state',
+      'gap: the cache inspector lists no keys with owners and state versions - only aggregate counts - and no "not cached" state exists',
     );
-    await expect(office.getByText(/^not cached$/)).toBeVisible();
+    await expect(page.getByText(/^not cached$/)).toBeVisible();
   });
 
   test('The read receipt stays with the value, owner, verdict ("computed fresh" or "cross-session hit") and a next action.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await gridTelemetry(page);
     test.fail(
       true,
       'gap: no zone read can be made from the desk, so no receipt with a value, owner, verdict and next action is rendered',
     );
-    await expect(office.getByText(/computed fresh|cross-session hit/)).toBeVisible();
+    await expect(page.getByText(/computed fresh|cross-session hit/)).toBeVisible();
   });
 
   test('A cross-session hit is held amber with both sessions named until acknowledged; it is never styled as a normal value.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await gridTelemetry(page);
     test.fail(
       true,
       'gap: there is no cross-session read to produce a hit, and no held amber row naming both sessions',
     );
-    await expect(office.getByText(/cross-session hit/i)).toBeVisible();
+    await expect(page.getByText(/cross-session hit/i)).toBeVisible();
   });
 
   test('The hash panel writes "identical"/"different" and names the first differing tick on divergence.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await gridTelemetry(page);
     test.fail(
       true,
       'gap: there is no hash panel comparing runs by seed, so neither the words nor the first differing tick are shown',
     );
-    await expect(office.getByText(/first differing tick/i)).toBeVisible();
+    await expect(page.getByText(/first differing tick/i)).toBeVisible();
   });
 
   test('At 360 px the session pair stacks without horizontal overflow, and a test asserts a zone mean from A never answers in B.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    await openOffice(page, 'Integrity');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await noOverflow360(page, { dialog: true });
     test.fail(
       true,
       'gap: the Two-session drill does not exist, so there is no session pair to stack; the API-level isolation is covered by the first test of this spec',

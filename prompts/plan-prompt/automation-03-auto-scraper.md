@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -93,5 +93,5 @@ Changed files: `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engin
 Resolved (verified in current source; do not re-report as open):
 - A-F2 (Medium, worn-out alert told the agent to buy a replacement) is resolved: both alert kinds now name `service_automation`.
 - A-F1 (empty/partial provider schema) is resolved by generated closed schemas plus fallback keys; A-F3 (no cash resale) is resolved by the live `sellAutomationAsset` handler.
-- `autoScraping` multiplies persisted herd manure by 0.6 on the live Night path; annual maintenance and still-required labour post once/nightly.
+- `autoScraping` moves the scraped share of the herd manure pool into manure storage through `removeManureFromPool` with a balanced mass ledger on the live Night path (no manure is destroyed); annual maintenance and still-required labour post once/nightly.
 Remaining caveat: no High or Critical finding remains verified open for this entity. Unbound assets record `no_enabled_rule` rather than executing; no runtime probe was performed.

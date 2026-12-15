@@ -6,6 +6,7 @@ import {
   type TelemetrySnapshot,
 } from '@/game/telemetry';
 
+// @lat: [[operator-dashboard#Web client#Components#Telemetry card]]
 /**
  * Development-only view of the local session instrumentation. Re-reads when
  * `refreshKey` changes; nothing here is sent off the machine.

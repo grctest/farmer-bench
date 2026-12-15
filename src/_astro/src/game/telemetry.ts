@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Local telemetry]]
 /**
  * Local, per-session instrumentation for the validation pass. Counters live in
  * localStorage only; nothing is sent anywhere. The point is to answer "did the

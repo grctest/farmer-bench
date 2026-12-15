@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
@@ -15,8 +16,28 @@ import {
  * Apiary screen with Hives, Colonies, Bloom, Contracts, Honey, Sell and History
  * tabs; a hive card with strength and mite chips; suggestion cards, journal
  * lines, inbox results and the daily chore list.
+ *
+ * Analysis (Partially supported): the Apiary desk is a genuine five-tab apiary
+ * surface with a hive card, need chips, bloom windows, forage gauges,
+ * pollination overlap and a map tile, but the mite count is a bare engine
+ * number with no inspection recency, the Honey and Contracts tabs the prompt
+ * asks for do not exist, extraction and harvest are indistinguishable in the
+ * UI, and no apiary term is in the glossary.
  */
 const prompt = loadPrompt('scenario-prompts/06-honey-farmer.md');
+
+/** The farm office with the Apiary desk open. */
+async function apiaryDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Apiary');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open one Apiary tab by its exact player label. */
+async function apiaryTab(page: Page, tab: string): Promise<Locator> {
+  const office = await apiaryDesk(page);
+  await office.getByRole('tab', { name: tab, exact: true }).click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -27,12 +48,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    // The desk exists with its five real tabs and an honest empty hive list.
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
+    await expect(
+      office.getByText('No hives yet. Place a hive near bloom to start a forage record.'),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the Honey tab does not separate an extraction plan ("no lot created") from the Evening harvest that mints a lot',
+      'gap: extraction planning and the Evening harvest are one undifferentiated button list - no surface says "this creates no lot", and there is no Honey tab to show the reduced colony honey beside the missing lot',
     );
     await expect(office.getByText(/no lot created/i)).toBeVisible();
     await expect(office.getByText(/harvest in the evening/i)).toBeVisible();
@@ -42,26 +66,27 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    // Withdrawals are at least counted in the header.
+    await expect(office.getByText('Withdrawals', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the treat flow shows no honey-withdrawal days or supers affected before the treatment is applied',
+      'gap: the treat flow is the generic action form - the withdrawal appears only after it exists, and no dialog previews supers affected or the withdrawal end date before applying',
     );
-    await expect(office.getByText(/withdrawal/i)).toBeVisible();
+    await expect(office.getByText(/withdrawal/i).first()).toBeVisible();
   });
 
   test('A contract offer shows field, bloom window, hives required and the booking-fee fallback before acceptance.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryTab(page, 'Pollination');
+    // The pollination tab is real, with overlap and contract cards.
+    await expect(office.getByText('Pollination overlap', { exact: true })).toBeVisible();
+    await expect(office.getByText('No pollination contract records.')).toBeVisible();
     test.fail(
       true,
-      'gap: the Contracts tab shows no offer card with field, bloom window, required hives and a booking-fee fallback',
+      'gap: there is no Contracts tab and no offer card - contract records are twelve id/label rows with no field, bloom window, required hives, fee or booking-fee fallback',
     );
     await expect(office.getByText(/bloom window/i)).toBeVisible();
     await expect(office.getByText(/booking fee/i)).toBeVisible();
@@ -71,27 +96,23 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByText('Honey (kg)', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Sell tab shows no oversupply, carryover or buyer-standing read before a lot is sold',
+      'gap: there is no Sell tab and no buyer-capacity or lot-hold surface - oversupply, carryover and standing are scattered hive facts at best',
     );
     await expect(office.getByText(/oversupply/i)).toBeVisible();
     await expect(office.getByText(/carryover/i)).toBeVisible();
   });
 
-  test('A colony loss states its cause and the stores left.', async ({
-    page,
-  }) => {
+  test('A colony loss states its cause and the stores left.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByText('Winter high risk', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no colony-loss card names the cause and the stores left',
+      'gap: winter loss is a risk chip, never a cause-and-stores card, and the season recap never counts losses',
     );
     await expect(office.getByText(/colony loss|winter loss/i)).toBeVisible();
   });
@@ -100,12 +121,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByText('Honey (kg)', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest preview does not check honey-house storage capacity before minting a lot',
+      'gap: the harvest is the same filtered action list as extraction - no preview checks honey-house storage capacity before minting a lot',
     );
     await expect(office.getByText(/storage capacity|capacity left/i)).toBeVisible();
   });
@@ -114,15 +134,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
+    const office = await apiaryDesk(page);
     test.fail(
       true,
-      'gap: hive, lot and buyer choices are not pickers labelled by strength, grade and channel',
+      'gap: hive, lot and buyer choices are not pickers labelled by strength, grade and channel - contracts and colony records render ids in monospace',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/strength/i).first()).toBeVisible();
   });
 
@@ -130,12 +148,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByText('Honey (kg)', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the hive cards render no mite count at all, so a never-inspected hive cannot say "not inspected" instead of 0',
+      'gap: an uninspected hive silently drops the mite row, so absence reads as zero - the mite figure has no unit (mites per 100 bees) and no inspection date',
     );
     await expect(office.getByText(/not inspected/i)).toBeVisible();
   });
@@ -144,12 +161,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: the treat, harvest and contract dialogs end in the generic action receipt without the deal lines (withdrawal, lot or fee, cash after)',
+      'gap: the treat, harvest and contract dialogs are the generic action dialog and receipt - no deal lines (withdrawal, lot or fee, cash after) are previewed',
     );
     await expect(office.getByText(/cash after/i)).toBeVisible();
   });
@@ -158,12 +174,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await apiaryDesk(page);
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the treat dialog needs a colony on the farm, and a fresh farm has none',
+      'gap: the treat dialog needs a colony on the farm, and a fresh farm has none - and the apiary tablist has no arrow/Home/End key handling',
     );
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
@@ -174,9 +189,8 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Apiary');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    const office = await apiaryDesk(page);
+    await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
       'gap: there is no extraction plan action that states "no lot created", and no separate Evening harvest action that mints a lot',

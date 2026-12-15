@@ -1,7 +1,13 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
-import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import { loadPrompt } from '../../support/prompts.ts';
 
 /**
  * Herd-work-day farmer - gameplay UX prompt
@@ -10,8 +16,37 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Sessions, Weigh, Drench, Fridge, Condition and History tabs; a session queue
  * card; suggestion cards ("FEC is high in Mob 3 - drench day suggested");
  * journal lines and inbox results.
+ *
+ * Analysis (Partially supported): the herd board already shows the vaccine
+ * fridge temperature, excursion count and efficacy, the open herd-work sessions
+ * with their day, cost and herd, and drench resistance per herd, and Manual
+ * offers schedule, weigh, trim and drench actions that the engine runs from a
+ * qualified operator with seeded weigh readings and a derived FEC; but there is
+ * no Muster Yard, no weigh readout with sample size, no FEC decision card with
+ * a skip choice, no product gate row, no resistance before/after, no condition
+ * series and no session history.
  */
 const prompt = loadPrompt('scenario-prompts/54-herd-work-day-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the first herd's page and switch it to one tab. */
+async function herdPage(page: Page, tab?: string): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  await expect(office.getByText('Herd page').first()).toBeVisible();
+  if (tab !== undefined) {
+    await office.getByRole('tab', { name: tab, exact: true }).click();
+  }
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,26 +57,38 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    // The Herd work card publishes the fridge and efficacy aggregates and
+    // says when no session is open...
+    await expect(office.getByText('Herd work').first()).toBeVisible();
+    await expect(office.getByText(/Fridge -?\d/)).toBeVisible();
+    await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
+    await expect(office.getByText('No open herd-work sessions.')).toBeVisible();
+    // ...but a session has no status, and a booking shows no price first. The
+    // report: "price is shown only after booking in the session list; no
+    // work-order versus muster statement."
     test.fail(
       true,
-      'gap: there is no session queue card - no kind, price, day or booked/active/done status is shown',
+      'gap: no session queue card - a session shows no booked/active/done status, the price appears only after booking, and nothing says whether it queues a work order',
     );
-    await expect(office.getByRole('region', { name: 'Sessions' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Sessions' }),
+    ).toBeVisible();
   });
 
   test('Weighing updates the average from the engine and labels the sample size.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page, 'Home');
+    await expect(
+      office.getByRole('region', { name: 'Condition gauge' }),
+    ).toBeVisible();
+    // No weigh session readout exists. The report: "no surface shows the
+    // engine average, sample size, previous average or the change."
     test.fail(
       true,
-      'gap: there is no weigh session readout - no engine average and no sample size is labelled',
+      'gap: no weigh session readout - the engine average, the sample size, the previous average and the change are never shown',
     );
     await expect(office.getByText(/sample size/i)).toBeVisible();
   });
@@ -50,18 +97,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office.getByRole('button', { name: 'Herd page' }).click();
-    await office.getByRole('tab', { name: 'Health' }).click();
-    // Withdrawal clocks really are on the health tab...
+    const office = await herdPage(page, 'Health');
+    // Withdrawal clocks really are on the Health tab...
     await expect(
       office.getByRole('region', { name: 'Withdrawal clocks' }),
     ).toBeVisible();
     // ...but no drench decision card shows FEC, product gate or resistance.
+    // The report: "the UI shows no FEC, no skip, no approval row, no
+    // withdrawal, no resistance delta."
     test.fail(
       true,
-      'gap: the health tab has withdrawal clocks only - no drench card with FEC evidence, product approval gate or resistance before/after',
+      'gap: the Health tab has withdrawal clocks only - no drench card with the FEC evidence, product approval gate, withdrawal or resistance before/after',
     );
     await expect(office.getByRole('region', { name: 'Drench' })).toBeVisible();
   });
@@ -70,12 +116,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page, 'Health');
+    await expect(
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
+    ).toBeVisible();
+    // No drench decision surface exists, so a missing FEC is never labelled.
+    // The report: the engine "refuses without one" but the UI never says the
+    // drench would be blind.
     test.fail(
       true,
-      'gap: no drench decision surface exists, so a missing FEC is never labelled as a blind decision',
+      'gap: no drench decision surface exists, so a missing FEC is never labelled as a blind decision with a sample-first action',
     );
     await expect(office.getByText(/blind/i)).toBeVisible();
   });
@@ -84,12 +134,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    // The card shows the fridge temperature, excursion count and efficacy...
+    await expect(office.getByText(/Fridge -?\d/)).toBeVisible();
+    await expect(office.getByText(/Excursions \d+/)).toBeVisible();
+    await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
+    // ...but no excursion minutes, no log and no power action. The report:
+    // "Three aggregate badges; no log, no source label, no service action."
     test.fail(
       true,
-      'gap: there is no fridge card with temperature, excursion minutes, efficacy and a service-power action',
+      'gap: the fridge is three aggregate badges - no excursion minutes, no reading source, no cold-chain log and no power/service action',
     );
     await expect(office.getByRole('region', { name: 'Fridge' })).toBeVisible();
   });
@@ -98,28 +152,36 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText('Herd work').first()).toBeVisible();
+    // The session list only shows sessions that exist. The report: "No
+    // charge id or 'no session booked' state in the UI."
     test.fail(
       true,
-      'gap: no session card reconciles a charge against the queue, so a charged-but-unqueued session is never surfaced',
+      'gap: no session card reconciles a charge against the queue - the list shows only sessions that exist, so a charged-but-unqueued session is never surfaced',
     );
     await expect(office.getByText(/charged, not queued/i)).toBeVisible();
   });
 
   test('Withdrawal propagates to every sale outlet.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office.getByRole('button', { name: 'Herd page' }).click();
-    await office.getByRole('tab', { name: 'Health' }).click();
+    const office = await herdPage(page, 'Health');
+    // The withdrawal clocks and the sale gate's withdrawal check exist...
     await expect(
       office.getByRole('region', { name: 'Withdrawal clocks' }),
     ).toBeVisible();
+    await expect(
+      office
+        .getByRole('region', { name: 'Sale gate' })
+        .first()
+        .getByText('Treatment withdrawal'),
+    ).toBeVisible();
+    // ...but no outlet is shown as blocked by it. The report: "no withdrawal
+    // chip on the session or the muster header, so a drench's sale consequence
+    // is not visible at the yard."
     test.fail(
       true,
-      'gap: withdrawal is a clock inside the health tab; no sale outlet is shown as blocked by it',
+      'gap: withdrawal is a clock inside the Health tab and one gate row - no sale, cull, processing, auction or delivery outlet is listed as blocked by it',
     );
     await expect(office.getByText(/every outlet|all outlets/i)).toBeVisible();
   });
@@ -128,12 +190,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText('Herd work').first()).toBeVisible();
+    // There is no Muster Yard with herd, session-kind or product pickers.
+    // The report: "Herd work is one card on the Animals desk."
     test.fail(
       true,
-      'gap: there is no Muster Yard with herd, session-kind or product pickers, and records are addressed by raw engine ids',
+      'gap: there is no Muster Yard with herd, session-kind or product pickers, and herd records are addressed by raw engine id',
     );
     await expect(
       office.getByRole('combobox', { name: /^Product$/ }),
@@ -144,12 +207,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText('Herd work').first()).toBeVisible();
+    // The report: "price is shown only after booking in the session list;
+    // no work-order versus muster statement."
     test.fail(
       true,
-      'gap: there is no booking form with a bounded day, a shown price, or a statement of whether it queues a work order',
+      'gap: no booking form shows a bounded session day or the price before booking, and nothing states whether the session queues a work order or records a muster only',
     );
     await expect(
       office.getByRole('spinbutton', { name: /session day/i }),
@@ -160,12 +224,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page, 'Home');
+    await expect(office.getByText('Herd page').first()).toBeVisible();
+    // The report: the engine seeds the reading but "no surface shows the
+    // engine average, sample size, previous average or the change".
     test.fail(
       true,
-      'gap: there is no weigh card at all - no engine average, no sample size and no settled-for-this-session label',
+      'gap: no weigh card - the engine average is not shown, the sample size is not labelled, and there is no "settled for this session" state',
     );
     await expect(office.getByText(/settled for this session/i)).toBeVisible();
   });
@@ -174,12 +239,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await herdPage(page, 'Health');
+    await expect(
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
+    ).toBeVisible();
+    // No drench receipt combines the evidence, withdrawal, resistance and
+    // queue state.
     test.fail(
       true,
-      'gap: no drench receipt combines FEC evidence, withdrawal, resistance before/after and the queue state',
+      'gap: no drench receipt combines the FEC evidence (or blind), withdrawal, resistance before/after and the charge-versus-queue state',
     );
     await expect(
       office.getByRole('region', { name: 'Drench receipt' }),
@@ -190,9 +258,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
+    await animalsDesk(page);
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    // The desk fits and scans clean, but nothing distinguishes a charge from
+    // a queued session.
     test.fail(
       true,
       'gap: nothing distinguishes a charge from a queued session, so there is no charge-without-queue surface to name',

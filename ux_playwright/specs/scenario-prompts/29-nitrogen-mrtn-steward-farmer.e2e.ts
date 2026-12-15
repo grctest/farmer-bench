@@ -1,7 +1,7 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { noEngineIds } from '../../support/probes.ts';
+import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Nitrogen-MRTN steward farmer - gameplay UX prompt
@@ -11,6 +11,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * uptake curve and a harvest export receipt; suggestion cards when a test is
  * pending or a timing window closes; journal and inbox lines for every
  * application.
+ *
+ * Analysis (Partially supported): the nitrogen readout is genuinely deep
+ * (MRTN band, rotation credits, sufficiency word, pH and lime, soil pools and
+ * daily flux, manure and compost), but it is scattered across the Crop, Manure
+ * and Finance desks with no Nitrogen desk, no timing card, no mass-balance
+ * table, no unit toggle, and a credit stack that never says which credits were
+ * subtracted.
  */
 const prompt = loadPrompt('scenario-prompts/29-nitrogen-mrtn-steward-farmer.md');
 
@@ -80,6 +87,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Crop desk' }),
     ).toBeVisible();
+    // The mix is real today: soil N in lb/ac and pools in kg/ha on one desk.
+    await expect(office.getByText(/lb\/ac/).first()).toBeVisible();
+    await expect(office.getByText(/kg\/ha/).first()).toBeVisible();
     test.fail(
       true,
       'gap: lb/ac and kg/ha are mixed across the desk (soil N in lb/ac, the nitrogen pool in kg/ha) with no unit toggle and no single unit system',
@@ -200,6 +210,8 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no Nitrogen desk and no field N card to return focus to; the Crop desk dialog is the surface checked instead',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /^Field N card$/ }),
     ).toBeVisible();

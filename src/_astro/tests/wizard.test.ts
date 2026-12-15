@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { initialWizard, wizardReducer } from '../src/game/wizard.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#wizard]]
 describe('wizard model', () => {
   test('advances through steps and lands on preview', () => {
     let state = initialWizard(2);

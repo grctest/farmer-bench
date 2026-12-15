@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
 - `lat.md/crops.md#Greenhouse climate and IPM` — protected propagation and climate.
 - `lat.md/crops.md#Crop development` — stand establishment from plugs.
-- `lat.md/plan-prompts.md#Crop entities` — crop entity audit contract.
+- `lat.md/plan-prompts.md#Crop entities` (absent from this checkout) — crop entity audit contract.
 - `lat.md/enterprise-economics.md#Varieties and soil grading` — variety and vigor authority.
-- `lat.md/agent-readiness.md#V3 findings remediation (current implemented state)` — transplant wiring fixes to re-verify.
+- `lat.md/agent-readiness.md#V3 findings remediation (current implemented state)` (absent from this checkout) — transplant wiring fixes to re-verify.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 
@@ -65,7 +65,7 @@ Write results to `prompt_results/agent-readiness-v6/transplant-nursery-farmer/` 
 
 New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`.
 Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
-Resolved since audit: Planting hand-off is live through `createPlantingWorkOrder` (a consumed batch becomes a real work order, no direct-seed substitution); `replantRecommended` counts as a failed stand; `TRANSPLANT_CROPS` gained flower crops.
+Resolved since audit: Planting hand-off is live through `createPlantingWorkOrder` (a consumed batch becomes a real work order, no direct-seed substitution); `replantRecommended` counts as a failed stand; `TRANSPLANT_CROPS` gained flower crops; F102-01 - `TransplantBatchState` now has `healthPct`, `advanceTransplantNight` updates it from nursery disease pressure, `useTransplantBatch` banks `transplantHealthPct`, and crop completion multiplies stand population by it. The prompt's "no health field" and "only scales a bonus" are stale.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F102-01 - `transplantWeatherFactor` only scales a ≤2.5% bonus and `TransplantBatchState` has no health field, so a frost-killed plug still establishes a full-value crop.
+Still open: (Low) F102-02 - `useTransplantBatch` does not reject a zero-health batch, so it can be planted into a fully paid work order; the weather factor still spans only 0.9-1.0, so a cold night discounts but never kills a batch.

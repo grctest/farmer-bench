@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
 
+// @lat: [[operator-dashboard#Web client#Components#Winter wheat card]]
 const MUTED = 'text-muted-foreground';
 const MONTHS = [
   'Jan',

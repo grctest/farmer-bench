@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,7 +67,7 @@ Write results to `prompt_results/entity-readiness/programs/grazing-disaster-aid/
 New/renamed symbols: `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
 Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
 Resolved in current source (do not re-report as open):
-- Audit resolved items hold: grazing has distinct rate/pool/documents from feed aid and event-kind membership is enforced.
-- Dedupe by kind/event/field/year and once-only Night settlement are live.
+- Grazing has its own rate and pool, and event-kind membership is enforced on the claim path.
+- Dedupe by kind/event/field/year (`disasterAidDedupeKey`) and once-only `grantReceiptsNight` settlement are live.
 - `REPLANT_SEED_UNITS`/`REPLANT_YIELD_FACTOR` and `applyReplantFieldCompletion` back the post-disaster replant seam.
-Remaining caveat: GD-01 (ungated `apply_grant`) and GD-04 (double-recovery cap) were still open in the matching audit; re-verify.
+Remaining caveats: GD-01 (a second filing replaces the first and can launder the 30-day notice) and GD-02 (recovery cap bypassed across buckets and by later insurance) were still open, with GD-03..GD-09 (lag clamped to day 365, self-attested document ids, hidden active events, feed document required for grazing, raw caller acres, aid-event allowlist gap, duplicated rate/pool) still open in the matching audit; re-verify. No runtime probe was performed.

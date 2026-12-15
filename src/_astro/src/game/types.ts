@@ -1,5 +1,6 @@
 import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Game types]]
 export type GameVerb =
   | 'crops'
   | 'forage'

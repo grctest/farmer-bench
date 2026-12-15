@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -94,4 +94,4 @@ Resolved (verified in current source; do not re-report as open):
 - RM-01 (formerly High, no `set_milking` rule authority) is resolved: `AUTOMATION_RULE_KINDS` admits it, `set_automation` validates it and `runNightAutomations` executes it.
 - Condition wear/service and the 6 kW power gate are live, and the stale "no resale path" claim is resolved by `sellAutomationAsset`.
 - `get_automation_status` and observation views call the asset helpers live; the "test-only callers" claim is refuted.
-Remaining caveat: RM-02 (effect is a stamp, not a milk-production change) and RM-03 (`applied` still counts no-ops) are still open. No runtime probe.
+Remaining caveat: RM-02 (effect is a stamp, not a milk-production change) and RM-03/RM-M1 (`autoMilking` stamps dry and zero-head herds and always reports work) are still open. No runtime probe.

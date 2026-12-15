@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -88,5 +88,6 @@ Write results to `prompt_results/entity-readiness/finance/term-loan/` under `pro
 - Resolved since audit: TL-02 — standing multiplier now reaches `src/farmbench/engine/finance.ts#issueTermLoan` and `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`.
 - Resolved in audit: TL-01 caller filing flags gated under `whatIf`; TL-03 fractional amount returns `VALIDATION_ERROR`; TL-04 horizon guard posts no guarantee fee.
 - Verified present: `src/farmbench/engine/credit.ts#creditDecision` underwriting, covenant/lien gates, default memory and balanced ledger.
-- Remaining caveat: TL-05 no entity-specific seed-1 interest evidence; TL-06 `refinance_loan` can bypass the duplicate-id guard and capitalise a compounding fee.
+- Resolved since audit: TL-06 `refinance_loan` now enforces one refinance per loan (`ALREADY_REFINANCED`) with a `${loan.id}-refi-` duplicate-id guard in `src/farmbench/tools/registry/finance.ts`.
+- Remaining caveat: TL-05 no entity-specific seed-1 interest evidence.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

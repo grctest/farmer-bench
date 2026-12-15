@@ -5,6 +5,7 @@ import {
   readLensEvidence,
 } from '../src/lens-evidence.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#lens-evidence]]
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 

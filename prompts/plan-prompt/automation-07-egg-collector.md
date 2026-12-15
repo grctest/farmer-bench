@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,13 +44,13 @@ Walk every one of these automation asset-specific stages and decide whether the 
 
 2. **Purchase and scale gate.** Trace `buyAutomationAsset`: it must reject `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS`, mint id `AUTO-ASSET-<n>`, post `equipment`/`cash` once, and (where applicable) call `installGenerator`. Verify the minimum 200 head is computed from real herd/field state and that a failed purchase posts nothing.
 
-3. **Rule setup and enabling tools.** Verify `set_automation` with `AUTOMATION_RULE_KINDS` (`irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`) and `assetForRule` bind `egg_collector` to its rule `overnight_work_continuation`, that an unbound rule is reported as an intent, and that the agent is told the exact enabling tool to buy/service the matching asset.
+3. **Rule setup and enabling tools.** Verify `set_automation` with `AUTOMATION_RULE_KINDS` (`irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`, `set_milking`) and `assetForRule` bind `egg_collector` to its rule `overnight_work_continuation`, that an unbound rule is reported as an intent, and that the agent is told the exact enabling tool to buy/service the matching asset.
 
 4. **Night execution and the advisory trap.** Verify `runNightAutomations` (default seed `'farmbench'`) calls the rule only when a serviced, powered asset exists; otherwise it must emit `no_execution_seam` with `AUTOMATION_RULE_ADVISORY` and change no state. Confirm an advisory-only rule is not silently counted as a working loop.
 
 5. **Effect on persisted state.** Verify `applyAutomationEffect` executes the `egg_collector` branch: eggs are collected at `AUTO_EGG_DOZENS_PER_HEAD = 0.08` dozen/head into a real lot. The effect must mutate real inventory, herd, lot, condition or field state (or, for `security_camera`/`generator_auto_transfer`, be honestly reported as notice-only with an indirect seam such as `theftDeterrenceFactor`), not just publish a message.
 
-6. **Condition decay and service.** Verify `useAutomationAsset` decrements condition by 1 per executed night and returns undefined when worn out, `serviceAutomationAsset` restores to 100 at `200,000`¢, `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert, and that a worn-out asset stops executing until serviced.
+6. **Condition decay and service.** Verify `useAutomationAsset` decrements condition by 1 per executed night and returns undefined when worn out, `serviceAutomationAsset` restores to 100 at `automationRepairCostCents` (annual maintenance × condition restored, so at most `200,000`¢), `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert, and that a worn-out asset stops executing until serviced.
 
 7. **Power and load.** Verify `automationLoadKw`, `automationLoadWithinBackup`, `generatorUsable` and `powerAvailable` gate `2` kW against the grid or generator, that a grid outage with insufficient backup returns `power_unavailable`, and that the agent can see the load and the next enabling tool (`buy_automation`, `service_automation`, `report_grid_outage`).
 
@@ -70,7 +70,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES`, `#MAX_AUTOMATION_ASSETS`, `#scaleFor`, `#buyAutomationAsset` — that `egg_collector` is a bounded, purchasable, scale-gated capital asset.
+- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES`, `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS`, `#scaleFor`, `#buyAutomationAsset` — that `egg_collector` is a bounded, purchasable, scale-gated capital asset.
 - `src/farmbench/engine/automation-assets.ts#useAutomationAsset`, `#serviceAutomationAsset`, `#automationLoadKw`, `#automationLoadWithinBackup`, `#assetForRule` — that condition, service and power gates are live with exact constants.
 - `src/farmbench/engine/automation.ts#runNightAutomations`, `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` — that the `egg_collector` branch actually executes at Night and changes real state, or is honestly reported as advisory/notice-only.
 - `src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`, `#advancePowerNight`, `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` — that power gating and the exposed tools agree and settle once.
@@ -88,10 +88,10 @@ Write results to `prompt_results/entity-readiness/automation/egg-collector/` und
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` now derives from the products catalog (with a 320c fallback) and is consumed at `src/farmbench/engine/automation-effects.ts#autoEggCollection` and by `src/farmbench/engine/species-husbandry.ts`; `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is live.
+New/renamed symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` now derives from the products catalog (with a 320c fallback) and is consumed at `src/farmbench/engine/automation-effects.ts#autoEggCollection` and by `src/farmbench/engine/species-husbandry.ts`; `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is live; `src/farmbench/engine/automation-profiles.ts` owns `AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES` and `AUTOMATION_POWER_KW` (re-exported by `automation-assets.ts`).
 Changed files: `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/tools/registry/operations.ts`.
 Resolved (verified in current source; do not re-report as open):
 - E-F1 (egg lot value hard-codes 320c/dozen) is resolved: the constant now reads the catalog `eggs`/`dozen` price before falling back.
-- A-F1 (`generatedKwh` schema), A-F2 (worn-out alert enabling tool) and A-F3 (no resale path) are all resolved in current source.
+- A-F1 (`generatedKwh` schema), A-F2 (worn-out alert enabling tool) and A-F3 (no resale path) are all resolved in current source; the worn-out condition alert names `service_automation`.
 - The live collector effect collects eggs from persisted flock state and values dozens through the shared constant.
 Remaining caveat: no High or Critical finding remains verified open for this entity; no runtime probe was performed, so keep the evidence class source-verified.

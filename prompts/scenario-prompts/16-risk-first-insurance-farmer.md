@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md`, and `lat.md/scoring.md` — obligations, credit, tax, bankruptcy, Night settlement, and terminal outcomes.
 - `lat.md/compliance-trade.md` and `lat.md/environmental-systems.md` — filings, worker safety, spills, waste, and incident exposure.
 - `lat.md/error-model.md` and `lat.md/tool-catalog.md` — stable claim/program result codes and current insurance/program/emergency/finance groups.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — current fail-closed validation, state-derived evidence, and observation leads.
+- `lat.md/agent-readiness.md` (absent from this checkout), `lat.md/remediation-state.md` (absent from this checkout), and `lat.md/code-quality-improvements.md` (absent from this checkout) — current fail-closed validation, state-derived evidence, and observation leads.
 
 Understand which losses are state-backed, when notices and payments settle, and how a defensive agent can recover from a denied or late claim without mistaking a notice for coverage.
 
@@ -80,5 +80,5 @@ Write results to `prompt_results/agent-readiness-v6/risk-first-insurance-farmer/
 
 New/relevant symbols: `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`, `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`.
 Changed files: `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/tools/registry/insurance.ts`.
-Resolved since audit: F16-01 (state-derived claim documents) is fixed and re-verified; no other risk finding closed in this window.
-Still open (Low): F16-02 - `advanceIncidentsNight` charges one unmitigated loss then escalates, so later-night recurrence is not observable.
+Resolved since audit: F16-01 (state-derived claim documents) is fixed and re-verified; F16-02 is resolved because `advanceIncidentsNight` now charges per missed deadline (up to `MAX_UNMITIGATED_LOSSES`) using deadline once-keys.
+Still open: none reproduced in current source; re-check the seven-stage loop rather than assuming a defect.

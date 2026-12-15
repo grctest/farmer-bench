@@ -49,5 +49,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_MAX_CENTS_PER_NIGHT`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`.
 - Relevant changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/observe-alerts.ts`.
 - Resolved since the matching audit: notice-only loss, the oilseed threshold in the loss predicate and alert publication are resolved.
-- Remaining high-priority caveat: [High] the observation readout still uses the grain gate for oilseed and the Night predicate hardcodes 25 C.
+- Remaining high-priority caveat: [High] the Night predicate still falls back to a provisional 25 C for lots without a recorded grain temperature.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/silo-heating-warm-wet-grain-farmer/findings-and-fixes.md`.

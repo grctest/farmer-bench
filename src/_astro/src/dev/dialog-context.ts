@@ -1,5 +1,6 @@
 import type { ToolView, TurnContext } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
 /**
  * Synthetic context for the dev dialog harness. Every value is made up: the
  * harness exists so Playwright can screenshot and audit real dialogs without a

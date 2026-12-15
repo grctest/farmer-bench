@@ -1,5 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Office links]]
 export interface MentionSource {
   readonly source: string;
   readonly text: string;

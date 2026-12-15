@@ -35,11 +35,11 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/spatial/layers.ts#LAYER_NAMES` — is this the authoritative allocation list, and does every name get a buffer? Find its live callers.
 - `src/farmbench/engine/spatial/layers.ts#QUALITY_CHANNELS` — are all channels advanced by the tick accumulators and persisted?
-- `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS` — is the `LAYER_NAMES.length + QUALITY_CHANNELS.length + 3` count only for the LOD estimate, not the real persisted inventory?
+- `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS` — is the `LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2` count only for the LOD estimate, not the real persisted inventory?
 - `src/farmbench/engine/spatial/grid.ts#hashCells` — does the checksum cover the full layer list when grid-tick commits a night?
 - `src/farmbench/engine/spatial/io.ts#snapshotGrid`, `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots` — do snapshots iterate every layer and channel rather than moisture alone?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- The `get_grid_status` tool (`src/farmbench/tools/registry/observability.ts`) must surface the per-field checksum and all layer/channel values (paged) so a missing layer is observable in a seeded run.
+- The `get_grid_status` tool (`src/farmbench/tools/registry/grid.ts`) must surface the per-field checksum and all layer/channel values (paged) so a missing layer is observable in a seeded run.
 
 ## 5. Scope guardrails
 

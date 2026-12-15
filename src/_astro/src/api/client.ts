@@ -12,6 +12,7 @@ import type {
   LensEvidenceView,
   LogLine,
   PreviewResult,
+  ProviderKeysView,
   ProviderModelsView,
   ReplayPage,
   ReplayStateView,
@@ -34,6 +35,7 @@ import type {
   VerifyRunView,
 } from './types.ts';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
 const TOKEN_KEY = 'farmbench:operator-token';
 
 export class ApiClientError extends Error {
@@ -137,6 +139,16 @@ function jsonBody(value: unknown): string {
 export const api = {
   getHealth: () => request<HealthView>('/health'),
   getConfig: () => request<ConfigView>('/config'),
+  setProviderKey: (provider: string, key: string) =>
+    request<{ providerKeys: ProviderKeysView }>(
+      `/config/provider-keys/${encodeURIComponent(provider)}`,
+      { method: 'PUT', body: jsonBody({ key }) },
+    ),
+  deleteProviderKey: (provider: string) =>
+    request<{ providerKeys: ProviderKeysView }>(
+      `/config/provider-keys/${encodeURIComponent(provider)}`,
+      { method: 'DELETE' },
+    ),
   getCatalog: () => request<CatalogView>('/catalog'),
   listProviderModels: (provider: string, refresh = false) =>
     request<ProviderModelsView>(

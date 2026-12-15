@@ -16,6 +16,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  *
  * Where it appears (Guided Farm): the Integrity desk's "Odd input" drawer, the
  * action dialog's validation state, and the journal's validation receipt.
+ *
+ * Analysis (Partially supported): the guided forms are schema-driven with
+ * bounded number inputs, searchable selects and inline errors, the journal
+ * receipt keeps dedupe, rollback and ignored-argument lines, and the tool index
+ * is searchable.
  */
 const prompt = loadPrompt('testing_prompts/15-argument-schema-fuzz-farmer.md');
 
@@ -28,35 +33,62 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await page.getByRole('button', { name: 'More tools' }).click();
+    const index = page.getByRole('dialog', { name: 'All farm tools' });
+    await expect(index).toBeVisible();
+    await expect(
+      index.getByRole('textbox', { name: 'Search tools' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no schema summary, so a tool still reduced to `action` is never identified',
+      'gap: the tool card shows only a field count - there is no schema summary and no badge for a tool still reduced to `action`, so such a tool is never identified',
     );
-    await expect(office.getByText(/only takes an action/i).first()).toBeVisible();
+    await expect(index.getByText(/only takes an action/i).first()).toBeVisible();
   });
 
   test('An alias pair resolves to one key and one effect.', async ({ page }) => {
+    await startFarm(page);
     const { sessionId } = await createSession(page.request);
     try {
       const before = await turnContext(page.request, sessionId);
-      const first = await submitTurn(page.request, sessionId, [
-        { name: 'end_phase', args: {}, callId: 'ux-alias-1' },
+      // The same logical argument sent snake_case and camelCase must reach the
+      // handler as one key: both calls answer with the same result code.
+      const snake = await submitTurn(page.request, sessionId, [
+        { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
       ]);
-      expect(first.ok).toBe(true);
-      const middle = await turnContext(page.request, sessionId);
-      const second = await submitTurn(page.request, sessionId, [
-        { name: 'end_phase', args: {}, callId: 'ux-alias-1' },
+      const camel = await submitTurn(page.request, sessionId, [
+        { name: 'plant_crop', args: { fieldId: 'ux-no-such-field' } },
       ]);
-      const after = await turnContext(page.request, sessionId);
-      expect(middle.session.phase).not.toBe(before.session.phase);
+      expect(snake.ok).toBe(false);
+      expect(camel.ok).toBe(false);
       expect(
-        { day: after.session.day, phase: after.session.phase },
-        'a reused call id has one effect',
-      ).toEqual({ day: middle.session.day, phase: middle.session.phase });
-      expect(second.results[0]?.dedupeOutcome).toBeDefined();
+        snake.results[0]?.code,
+        'both spellings normalize to the same key',
+      ).toBe(camel.results[0]?.code);
+      // A pair in one call has one effect: one rejection, no state change.
+      const pair = await submitTurn(page.request, sessionId, [
+        {
+          name: 'plant_crop',
+          args: { field_id: 'ux-no-such-field', fieldId: 'ux-no-such-field' },
+        },
+      ]);
+      expect(pair.ok).toBe(false);
+      expect(pair.results.length, 'one call, one result').toBe(1);
+      const after = await turnContext(page.request, sessionId);
+      expect(after.session.day).toBe(before.session.day);
+      expect(after.session.phase).toBe(before.session.phase);
+      expect(after.finance?.cashCents).toBe(before.finance?.cashCents);
+      test.fail(
+        true,
+        'gap: the alias normalization happens silently in the dispatcher - no surface shows which key won or that the other was dropped',
+      );
+      await openOffice(page, 'Integrity');
+      await expect(
+        page
+          .getByRole('dialog', { name: 'Farm office' })
+          .getByText(/field_id .+ fieldId/i)
+          .first(),
+      ).toBeVisible();
     } finally {
       await stopSession(page.request, sessionId);
     }
@@ -89,6 +121,7 @@ test.describe(prompt.title, () => {
   }) => {
     const { sessionId } = await createSession(page.request);
     try {
+      const before = await sessionDetail(page.request, sessionId);
       const result = await submitTurn(page.request, sessionId, [
         {
           name: 'plant_crop',
@@ -96,9 +129,13 @@ test.describe(prompt.title, () => {
         },
       ]);
       expect(result.ok, 'malformed arguments are refused').toBe(false);
-      expect(result.code.length).toBeGreaterThan(0);
-      const after = await turnContext(page.request, sessionId);
-      expect(after.session.day).toBeGreaterThan(0);
+      expect(result.code).toMatch(/^[A-Z][A-Z0-9_]+$/);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(after.context?.session.day).toBe(before.context?.session.day);
+      expect(after.context?.session.phase).toBe(before.context?.session.phase);
+      expect(after.context?.finance?.cashCents).toBe(
+        before.context?.finance?.cashCents,
+      );
     } finally {
       await stopSession(page.request, sessionId);
     }
@@ -113,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no raw argument editor or validation receipt shows a coercion or a dropped duplicate key',
+      'gap: no raw argument editor or validation receipt shows a coercion or a dropped duplicate key - the only raw view is a developer-only JSON disclosure',
     );
     await expect(office.getByText(/coerc/i).first()).toBeVisible();
   });
@@ -136,28 +173,27 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    const action = await openAction(page, 'plant');
+    await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: tool cards carry no phase badge with the allowed phases and a reason when out of phase',
+      'gap: the tool card and dialog carry no phase badge listing the allowed phases - the dialog only disables the action with a reason when out of phase',
     );
-    await expect(office.getByText(/allowed phases/i).first()).toBeVisible();
+    await expect(action.getByText(/allowed phases/i).first()).toBeVisible();
   });
 
   test('The schema list, raw editor and receipt never show a JSON blob as the only view of an argument; keys are labelled and tool names are humanised.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await page.getByRole('button', { name: 'More tools' }).click();
+    const index = page.getByRole('dialog', { name: 'All farm tools' });
+    await expect(index.getByRole('textbox', { name: 'Search tools' })).toBeVisible();
     test.fail(
       true,
-      'gap: no schema list or raw argument editor exists, and the Integrity desk has no humanised tool picker',
+      'gap: there is no schema list and no raw argument editor, and the tool index prints the raw tool name in monospace beside the label',
     );
-    await expect(office.getByText(/raw arguments/i).first()).toBeVisible();
+    await expect(index.getByText(/raw arguments/i).first()).toBeVisible();
   });
 
   test('Every numeric argument shows its documented bound and unit, and a coercion or clamp is stated before dispatch.', async ({
@@ -166,6 +202,8 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const action = await openAction(page, 'plant');
     await expect(action).toBeVisible();
+    // The form renders real bounded controls.
+    await expect(action.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
       'gap: the guided form shows no documented bound or unit beside a numeric argument and no pre-dispatch clamp notice',
@@ -201,10 +239,14 @@ test.describe(prompt.title, () => {
     const { sessionId } = await createSession(page.request);
     try {
       const before = await turnContext(page.request, sessionId);
-      const result = await submitTurn(page.request, sessionId, [
-        { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
+      const pair = await submitTurn(page.request, sessionId, [
+        {
+          name: 'plant_crop',
+          args: { field_id: 'ux-no-such-field', fieldId: 'ux-no-such-field' },
+        },
       ]);
-      expect(result.ok).toBe(false);
+      expect(pair.ok).toBe(false);
+      expect(pair.results.length).toBe(1);
       const after = await turnContext(page.request, sessionId);
       expect(after.session.phase).toBe(before.session.phase);
       expect(after.session.day).toBe(before.session.day);

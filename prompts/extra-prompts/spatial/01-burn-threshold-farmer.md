@@ -8,7 +8,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 
 - `lat.md/spatial-internals.md#Cell nutrient and spray health` — the per-cell burn thresholds, how `burnFactorsForSoil` and `sprayDamageForDeposit` keep cell means from reproducing the legacy whole-field burn bug, and how `qDayRollup` aggregates cell quality.
 - `lat.md/spatial-internals.md#Level of detail` — how grid fidelity is chosen and when zone/cell data exists at all.
-- `lat.md/spatial-realism.md` — when zones and grids materialize (realism ruleset and data presence) versus standard runs.
+- `lat.md/spatial-realism.md` — when zones and grids materialize (single realism ruleset and data presence).
 - `lat.md/simulation.md` — the four-phase clock and tick order that bound when a work order's burn damage is committed.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — which fertilize, spray and zone tools are actually exposed to the agent.
 
@@ -27,13 +27,13 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 3. **Burn evaluation** — drive `burnFactorsForSoil` with a half-covered, over-rate pass; do per-cell burns fire at the same severity as the scalar path, or get mean-diluted across unworked cells?
 4. **Partial coverage** — verify `workedFraction` is used so an unworked cell contributes zero burn rather than lowering the mean burn of worked cells.
 5. **Live callers** — find every live caller of `burnFactorsForSoil` and `spatialNutrientSprayThresholdTable`; are they reached from a tool-driven work order or only from tests and benches?
-6. **Ruleset gating** — confirm zone/cell overloads are unreachable under standard and that this limitation is actually stated in the standard-facing docs, not only the realism docs.
+6. **Ruleset gating** — confirm zone/cell overloads are gated on a field carrying both a grid ref and zones, and that this requirement is actually stated in the agent-facing docs, not only the internals docs.
 7. **Damage settlement** — does a burned or spray-damaged cell reduce `qDayRollup` quality, yield or NAV in the same seeded run?
 8. **Evidence and settlement** — does a fixed-seed 365-day year produce observable evidence that the per-cell burn-threshold guarantee holds, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** zone/cell overloads are realism-only and undocumented under standard. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** zone/cell overloads are gated only by a grid ref plus zones, so the per-cell burn mechanic may never reach a tool-driven application. Specifically verify:
 
 - `src/farmbench/engine/spatial-nutrients-spray-health.ts#burnFactorsForSoil` — find its live callers; is the per-cell burn factor applied to a tool-driven application, or only asserted in tests?
 - `src/farmbench/engine/spatial-nutrients-spray-health.ts#spatialNutrientSprayThresholdTable` — is this table the single authority for the thresholds the legacy scalar path uses, or a parallel unpublished table?

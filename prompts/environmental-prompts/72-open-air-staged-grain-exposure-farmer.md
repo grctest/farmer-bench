@@ -49,5 +49,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`.
 - Relevant changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/finance-system.ts`.
 - Resolved since the matching audit: hourly wet-bin spoilage, one-time Night posting and stored-lot readouts are resolved.
-- Remaining high-priority caveat: [High] cover/vermin multipliers remain dead at runtime and there is no staged-lot cover state or covering tool.
+- Remaining high-priority caveat: [High] staged outdoor lots always pay both the uncovered and vermin multipliers: there is no cover or vermin-control state and no covering tool.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/open-air-staged-grain-exposure-farmer/findings-and-fixes.md`.

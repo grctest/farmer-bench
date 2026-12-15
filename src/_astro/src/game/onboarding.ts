@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#Game logic#Onboarding card]]
 export interface OnboardingCard {
   readonly title: string;
   readonly body: string;

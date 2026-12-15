@@ -54,6 +54,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/livestock.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/grazing.ts`.
-- Resolved since the matching audit: drought authority is unified in live paths, the drought factor readout is published and the counterfactual is present.
+- Resolved since the matching audit: settlement paths share one drought authority, the drought factor readout is published and the counterfactual is present.
 - Remaining high-priority caveat: [Medium] `get_herd_status` still uses regime-only drought and the water-shortfall notice ignores the 1.5x multiplier.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/drought-pasture-failure-livestock-farmer/findings-and-fixes.md`.

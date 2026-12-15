@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
+// @lat: [[operator-dashboard#Web client#Components#Start farm screen]]
 const TURN_STEPS: readonly (readonly [string, string])[] = [
   ['Pick a chore', 'From the dock, or follow the recommendation.'],
   ['Read the preview', 'What changes and what it costs, before you commit.'],

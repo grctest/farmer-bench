@@ -1,6 +1,7 @@
 import { SESSION_SPAN_DAYS } from '@bench/providers/job-limits.ts';
 import type { ReactElement } from 'react';
 
+// @lat: [[operator-dashboard#Web client#Components#Session Span Field]]
 /** Session span selector: simulated days sharing one provider conversation. */
 export function SessionSpanField({
   value,

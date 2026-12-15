@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -78,7 +78,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single parcel `river_bottom_80` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `leases.ts#cropShareSettlementCents`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` are documented helpers with no live caller — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
+Keep scope on the single parcel `river_bottom_80` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` have advisory quote callers only, while `leases.ts#cropShareSettlementCents` is consumed by the crop-share settlement flow — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
 
 ## 6. Deliverables
 
@@ -94,5 +94,5 @@ Source-current note: `request_rent_renegotiation` stores requests as `pending` w
 - Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
 - Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
 - Verified present: `src/farmbench/engine/water-rights.ts#MAX_FIELD_SETBACK_M` bounds setback values; capital gain and down-payment fixes are live in the buy/sell tools.
-- Remaining caveat: L-01 private constants; L-03 parcel profit not evidenced; L-04 zone-history lag; L-05 unwired helpers; L-06 invariant gap.
+- Remaining caveat: L-01 private constants; L-03 parcel profit not evidenced; L-04 zone-history lag; L-05 advisory-only helper callers; L-06 invariant gap; RB-01 `buy_land`/`fieldForParcel` drop `parcelFeatures`, so an acquired river-bottom field loses the flood_risk setback and advisory.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

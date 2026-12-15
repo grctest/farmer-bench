@@ -9,6 +9,7 @@ import {
   serializeSeasonQuery,
 } from '../src/lib/route-query.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#route-query]]
 describe('run query', () => {
   test('parses an empty query', () => {
     expect(parseRunQuery('')).toEqual({});

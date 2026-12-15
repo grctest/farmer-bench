@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView } from '../src/api/types.ts';
 import { recordMentions, relatedRecords } from '../src/game/office-links.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#office-links]]
 const records: EntityRecordView[] = [
   {
     kind: 'contract',

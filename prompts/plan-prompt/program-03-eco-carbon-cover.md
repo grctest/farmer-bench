@@ -1,17 +1,17 @@
 # Prompt: The ecosystem program `eco-carbon-cover` (single-program entity audit) (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: the catalog program `eco-carbon-cover`**. The question is whether this single program enrolls eligible acres, verifies practice evidence, pays a state-derived credit and carries clawback and NAV correctly. Only FSA ARC/PLC and CRP have dedicated program prompts today.
+You are auditing FarmBench for agentic readiness under **one narrow entity: the catalog program `eco-carbon-cover`**. The question is whether this single program enrolls eligible acres, verifies practice evidence, pays a state-derived credit and carries clawback and NAV correctly. FSA ARC/PLC, CRP, ecosystem-credit, disaster-aid and cost-share programs all have dedicated program prompts today.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Financial, input and certification entities` — program and certification entity audit contract.
-- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` — the ecosystem-services production lens.
+- `lat.md/plan-prompts.md#Financial, input and certification entities` (absent from this checkout) — program and certification entity audit contract.
+- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` (absent from this checkout) — the ecosystem-services production lens.
 - `lat.md/marketing-channels.md#Ecosystem markets` — credit verification and permanence.
-- `lat.md/entity-readiness-implementation.md#Finance, certification and program authority fixes` — program authority fixes to re-verify.
+- `lat.md/entity-readiness-implementation.md#Finance, certification and program authority fixes` (absent from this checkout) — program authority fixes to re-verify.
 - `lat.md/enterprise-economics.md#Ancillary income` — how the credit reaches income and NAV.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.
@@ -69,7 +69,7 @@ Write results to `prompt_results/entity-readiness/programs/eco-carbon-cover/` un
 New/renamed symbols: `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
 Resolved in current source (do not re-report as open):
-- FA-01 is resolved: `fsaElectionDayFor` recovers the recorded election day and `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`.
+- Recorded election days are recovered by `fsaElectionDayFor`, and `applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`.
 - CRP/fsa resolved items hold: `crpEnrollmentEffects` has a production caller in `leases.ts` and Night cash posts under the calibrated band.
 - Eco-program resolved items hold: `certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded` bind habitat evidence to state; hand-built flags and caller prices are rejected.
-Remaining caveat: EQIP rate/cost findings (EQ-01/EQ-02) and acre-year stacking gates (EB-01/EW-01) were still open in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveats: EC-01 (the same acre-year can be paid twice through two records on one field) and EC-02..EC-09 (record-status gate, enrollment guards, caller-declared uncertainty, program enumeration, Night settlement window, NAV quirks) were still open in the matching audit; re-verify before closing. No runtime probe was performed.

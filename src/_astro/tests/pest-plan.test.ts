@@ -28,6 +28,7 @@ import {
   wildlifeSpeciesCards,
 } from '../src/game/pest-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#pest-plan]]
 function record(
   kind: string,
   id: string,

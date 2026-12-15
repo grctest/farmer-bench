@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { actionHint } from '../src/game/hints.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#hints]]
 describe('action hints', () => {
   test('returns a curated hint by action id', () => {
     expect(actionHint({ id: 'plant', toolName: 'plant_field' })).toContain(

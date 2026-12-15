@@ -16,6 +16,13 @@ import {
  * screen with Tray, Ready, Windows and Season tabs; transplant alerts in the
  * inbox; the field stand card with a replant action; the weather strip;
  * suggestion cards.
+ *
+ * Analysis (Partially supported): the Nursery card already shows bounded
+ * batches with a ready window, a night-cold establishment estimate, a frost
+ * gate and a stand reconciliation, but there is no Bench screen or Nursery map
+ * tile, the plant-out batch field is not fed from the tray list, there is no
+ * discard path or two-cycle economics, and the hand-off receipt is the generic
+ * action receipt.
  */
 const prompt = loadPrompt('scenario-prompts/102-transplant-nursery-farmer.md');
 
@@ -30,10 +37,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
+    await expect(
+      office.getByText(/No nursery batches raised yet|No batches in the nursery/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the bench batch card does not show a unique id, cell cap, ready date and expiry together',
+      'gap: the batch card has no per-tray cell cap and no sown date (not in TransplantBatchState), so the id, cap, ready date and expiry cannot be read together',
     );
     await expect(office.getByText(/ready date/i)).toBeVisible();
     await expect(office.getByText(/expiry|expires/i)).toBeVisible();
@@ -45,10 +55,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no plant-out dialog that names the batch and the planting work order before consuming it',
+      'gap: the plant form is the generic action form - no plant-out dialog names the batch and the planting work order before consuming it, and the replant verb next to a thin stand is the direct-seed plant action',
     );
     await expect(office.getByText(/work order/i).first()).toBeVisible();
   });
@@ -59,10 +69,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no readiness or expiry alert names the next enabling action (plant out, discard).',
+      'gap: engine alerts do list severity, message and "next step <tool>", but the tool name is printed raw and there is no button that opens it - and no suggestion card points at a ready or expiring batch',
     );
     await expect(office.getByText(/plant it or lose it|plant out/i)).toBeVisible();
   });
@@ -73,12 +83,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no missed-window state that preserves the tray and field and offers a recovery action',
+      'gap: an expired batch stays with a "Window closed" chip but there is no discard path and no recovery action, so the closed window is a dead end',
     );
     await expect(office.getByText(/window is closed/i)).toBeVisible();
+    await expect(office.getByRole('button', { name: /discard/i })).toBeVisible();
   });
 
   test("A weather event's effect on the stand is attributed in the journal, and no batch-health value is invented if the engine does not publish one.", async ({
@@ -87,10 +98,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the journal does not attribute weather events to a field stand, and batch health is neither shown nor explicitly "not tracked"',
+      'gap: journal lines carry no field-stand attribution for a weather event, and the card neither shows batch health nor says "not tracked" for what the engine does not publish',
     );
     await expect(office.getByText(/not tracked/i)).toBeVisible();
   });
@@ -101,10 +112,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the establishment bonus is not shown as a settled, capped value on the stand card',
+      'gap: the establishment gauge is an estimate that is never repeated as a settled credit at planting - the receipt shows money lines only',
     );
     await expect(office.getByText(/capped/i)).toBeVisible();
   });
@@ -115,10 +126,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no two-cycle comparison separating plug cost, labour and lost batches from sale net',
+      'gap: there is no Season tab and no plug cost, labour or lost-batch comparison anywhere in the dashboard',
     );
     await expect(office.getByText(/plug cost/i)).toBeVisible();
   });
@@ -129,13 +140,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: batches are not shown with a T-14 style handle that matches between the tray card and the plant-out dialog',
+      'gap: the alert list prints raise_transplants / plant_transplants-style tool names as "next step", and no T-14 handle binds the tray card to the plant form',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/\bT-\d+\b/)).toBeVisible();
   });
 
@@ -145,10 +155,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no bounded cells field, planting-date default, days-to-ready/expiry, $/tray or plants-per-acre readout is rendered',
+      'gap: no bounded cells field, planting-date default, days-to-ready/expiry pair, $/tray or plants-per-acre readout is rendered',
     );
     await expect(office.getByText(/of \d+ cells/)).toBeVisible();
   });
@@ -159,10 +169,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the plant-out preview does not restate the batch, field, work-order resources, capped bonus and forecast band before Confirm',
+      'gap: the plant-out preview is the generic dry-run and receipt - it does not restate the batch, field, work-order resources, capped bonus and forecast band before Confirm',
     );
     await expect(office.getByText(/forecast band/i)).toBeVisible();
   });
@@ -189,7 +199,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
       'gap: no ready-batch consumption state and no empty-tray refusal that rules out direct seed are rendered',

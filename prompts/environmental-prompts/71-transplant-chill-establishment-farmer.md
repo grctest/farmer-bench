@@ -48,6 +48,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/weather.ts#cropCoefficient`.
 - Relevant changed files: `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/crop-completion.ts`.
-- Resolved since the matching audit: the weather factor is applied to the field stand, hand-off tools exist and the bonus reaches yield/NAV.
-- Remaining high-priority caveat: [Medium-High] `transplantWeatherFactor` is still regime-blind and observation exposes only counts.
+- Resolved since the matching audit: the weather factor is applied to the field stand, hand-off tools exist, the bonus reaches yield/NAV and the nursery card publishes the establishment preview and window forecast.
+- Remaining high-priority caveat: [Medium-High] `transplantWeatherFactor` is still regime-blind, stepping only on the seeded night minimum (0.9 at or below 0 C, 0.95 at or below 5 C).
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer/findings-and-fixes.md`.

@@ -10,6 +10,7 @@ import {
   wakeDay,
 } from '../src/components/game/day-clock.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#day-clock]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: {

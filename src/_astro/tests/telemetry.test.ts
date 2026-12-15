@@ -6,6 +6,7 @@ import {
   summarizeTelemetry,
 } from '../src/game/telemetry.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#telemetry]]
 describe('telemetry', () => {
   test('counts events and stamps the first action and harvest once', () => {
     const at = '2026-01-01T00:00:00.000Z';

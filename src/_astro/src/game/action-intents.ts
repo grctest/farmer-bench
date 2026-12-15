@@ -1,6 +1,7 @@
 import type { GameActionGroup } from './action-catalog';
 import type { GameActionView, GameVerb } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Action intents]]
 /**
  * Player intents: what the player is trying to accomplish, as opposed to the
  * engine's verb taxonomy. The verb stays visible as a sub-label so the screen

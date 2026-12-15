@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { SaleGateStatus, SaleGateView } from '@/game/herd-plan';
 import type { GameActionView } from '@/game/types';
 
+// @lat: [[operator-dashboard#Web client#Components#Sale gate banner]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';

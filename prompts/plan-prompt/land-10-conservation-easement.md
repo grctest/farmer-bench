@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -68,7 +68,6 @@ Write results to `prompt_results/entity-readiness/land/conservation-easement/` u
 - New: `src/farmbench/engine/soil.ts#coverFractionForField` and `#nitrateLeachingKgHa` are current conservation-effect authorities.
 - Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
 - Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
-- Resolved/verified present: `LAND_ENTERPRISES.conservation_easement` pricing and duty day, duplicate/acre guards, unique id, one ledger posting, clawback, expiry freeing the field and NAV bucket in `src/farmbench/engine/scoring.ts#computeNav`.
-- Verified present: `src/farmbench/engine/events.ts` calls the land-enterprise night sweep; no receipt/NAV double count.
-- Remaining caveat: No High finding remained in this audit; confirm no fixed-seed parcel-attributable margin is claimed as entity economics.
+- Verified present: `LAND_ENTERPRISES.conservation_easement` pricing and duty day, duplicate/acre guards, unique id, one ledger posting per enrollment, the 20% clawback (`EARLY_EXIT_CLAWBACK_SHARE`) and expiry freeing the field are live in `src/farmbench/engine/land-enterprises.ts`; `src/farmbench/engine/events.ts` calls `advanceLandEnterpriseNight`.
+- Remaining caveat: CE-01 (Critical) enroll/terminate/re-enroll mints 80% of the annual payment per cycle; CE-02 (High) the enrollment payment is credited to cash and also counted in NAV via `landEnterpriseNavBucket`; CE-03 (Medium) `paymentDueDay` is never honoured because the payment is prorated at enrollment; CE-04 (Medium) enrollment does not refuse a field with a standing crop; CE-05 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

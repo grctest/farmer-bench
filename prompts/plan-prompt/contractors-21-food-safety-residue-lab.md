@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -97,4 +97,4 @@ Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consu
 Resolved (verified in current source; do not re-report as open):
 - H-1 is resolved: runResidueTest computes withdrawalActive via matchingWithdrawalActive and passes it to residueTestOutcome, so a withdrawal-backed draw can yield a RESIDUE outcome and a persisted fine.
 - Sale gates, observation, settlement and the withdrawal clock have live callers at every outlet.
-Remaining caveat: No High or Critical finding remains open; no runtime probe was performed.
+Remaining caveat: LAB-01 (honey residue block clears on a caller `verified:true`), LAB-02 (the fine is skipped when cash is below it) and LAB-03 (no lawful disposal path for a residue-failed lot) remain High; no runtime probe was performed.

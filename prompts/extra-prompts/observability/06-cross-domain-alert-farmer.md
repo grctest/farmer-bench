@@ -30,13 +30,13 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** dozens of `*Alerts` feeds may be sorted or truncated by arrival order so a critical late-domain alert is buried below routine alerts, and duplicate ids may collapse distinct alerts. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** dozens of `*Alerts` feeds are merged and sorted by `alertPriority` (critical < high < medium < low, then id), but the merged list is never de-duplicated in `buildObservation` (only the prompt collapses duplicate ids), carries no cap, and `AlertObservation.severity` is typed `low | medium | high` while `zoneBriefingAlerts` downgrades zone `critical` to `high`, so a critical late-domain alert can tie with routine high alerts and duplicates can crowd out distinct ones. Specifically verify:
 
 - `src/farmbench/engine/observe.ts#buildObservation` — find the alert fan-in, any sort, and any cap applied after merging.
 - `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` — check the zone alerts that feed the fan-in and their severity labels.
 - For every helper the docs name, find its live caller: a published function with no live caller is a defect to record.
 - Confirm a critical alert from a late-active domain outranks earlier warnings in a seeded run.
-- `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — does the agent see the relevant state and enabling tools before it acts?
+- `src/farmbench/engine/observe.ts#buildObservation` (fan-in and sort in `observe-views.ts`, comparator `src/farmbench/engine/observe-alerts.ts#alertPriority`), `src/farmbench/tools/input-schema-fallbacks.*` — does the agent see the relevant state and enabling tools before it acts?
 
 ## 5. Scope guardrails
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { FarmState } from '../src/benchmark.ts';
 import { collectEntityRecords } from '../src/sessions/records.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#records]]
 describe('farm entity records', () => {
   test('collects ids from nested state collections', () => {
     const state = {

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow stakeholder:
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -45,7 +45,7 @@ Walk every one of these neighbour-farmer-specific stages and decide whether the 
 
 2. **Best and worst relations and assignment of trades.** Best relations are high standing, reliable notification, fair dealing and reciprocal lend/borrow; worst relations are low standing, repeated drift complaints and one-sided demands. Verify `communityStandingBand` maps standing to a visible band, that the band and standing change trade availability, pricing and terms through `trade_with_neighbour`, and that a low-standing farmer faces worse terms or refusals rather than the same deal. Confirm both `neighbour-hansen` and `npc-hansen` participate with distinct, visible behaviour.
 
-3. **Standing as the gating credential, and reputation.** Verify `COUNTERPARTY` includes the relevant neighbour/elevator keys and `get_reputation` reflects standing and complaint history. Check that `adjustNeighbourStanding` moves standing through a bounded, persisted delta and that `counterpartyKind` classifies the farm correctly. Confirm no caller can set standing arbitrarily, that standing changes are observable, and that there is no hidden "friendship" credential — the relationship is purely a working standing value.
+3. **Standing as the gating credential, and reputation.** Verify `COUNTERPARTY` includes the relevant elevator keys (and check whether the neighbour has a counterparty key of its own), and that `get_reputation` reflects standing and complaint history. Check that `adjustNeighbourStanding` moves standing through a bounded, persisted delta and that `counterpartyKind` classifies the farm correctly. Confirm no caller can set standing arbitrarily, that standing changes are observable, and that there is no hidden "friendship" credential — the relationship is purely a working standing value.
 
 4. **Shared capacity, elevator slots and fatigue of capacity.** Verify shared elevator slots are contested between the player and NPC farms including `npc-hansen`, and that standing or booking order affects access rather than a free-for-all. Check that the NPC's 35% contractor capacity and 6 machines are real capacity limits, that `buildSettlementTicket` and slot scheduling consume persisted bookings, and that a slot cannot be double-booked or forged. Treat "fatigue" here as capacity exhaustion and queueing of shared resources, not personal rest.
 
@@ -94,7 +94,7 @@ Write results to `prompt_results/entity-readiness/workers/neighbour-farmer/` und
 New/renamed symbols: `src/farmbench/engine/community.ts#TOWN_DONATION_MAX_DISTANCE_KM`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
 Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/community.ts`.
 Resolved in current source (do not re-report as open):
-- NF-01/NF-02 are resolved: the unified elevator queue is public and `communityTermsMultiplier` is applied by `trade_with_neighbour`.
-- Standing authorities are now named exports (`lenderStandingTermFactor`, `regulatorStandingView`).
-- `waterSetbackGate` is live for neighbour/water-body siting.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+- `communityTermsMultiplier` is applied by `trade_with_neighbour` (standing-adjusted terms are real).
+- Standing authorities are named exports (`lenderStandingTermFactor`, `regulatorStandingView`).
+- `TOWN_DONATION_MAX_DISTANCE_KM` bounds town donations in the community tools.
+Remaining caveat: NF-01..NF-06 were still OPEN in the matching audit (no neighbour-notification gate, lend/borrow moves no machine capacity, neighbour not classified as counterparty, no trade standing precondition, farm donations unsupported, advisory water setback). No runtime probe was performed.

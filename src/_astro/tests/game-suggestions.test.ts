@@ -3,6 +3,7 @@ import type { TurnContext } from '../src/api/types.ts';
 import { buildGameActions } from '../src/game/action-catalog.ts';
 import { buildSuggestions } from '../src/game/suggestions.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-suggestions]]
 function tools(...names: string[]): TurnContext['tools'] {
   return names.map((name) => ({
     name,

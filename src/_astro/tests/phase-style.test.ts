@@ -5,6 +5,7 @@ import {
   seasonLabel,
 } from '../src/game/phase-style.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#phase-style]]
 describe('phase style', () => {
   test('gives a gradient and a glyph for every phase', () => {
     for (const phase of ['morning', 'afternoon', 'evening', 'night']) {

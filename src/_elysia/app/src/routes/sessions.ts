@@ -21,6 +21,7 @@ import { queryInt, queryString, readJsonBody } from '../request.ts';
 import { buildHumanLeaderboard } from '../sessions/leaderboard.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Session routes]]
 function assertSchema(
   schema: Parameters<typeof Value.Check>[0],
   body: unknown,

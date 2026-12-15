@@ -10,6 +10,7 @@ import {
   zoneRows,
 } from '../src/components/game/field-desk.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#field-desk-hints]]
 const context = { fields: [] } as unknown as TurnContext;
 
 function field(

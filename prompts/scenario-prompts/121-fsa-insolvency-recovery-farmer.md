@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -49,7 +49,7 @@ Walk every stage and decide whether the described reality is actually present, r
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
-- `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/finance/obligations-night.ts#terminalSettlementPayout` — that recovery is live and single.
+- `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout` — that recovery is live and single.
 - `src/farmbench/tools/registry/finance.ts`, `src/farmbench/engine/finance/`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the terminal freeze and ledger hold.
 
 ## 5. Scope guardrails
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/fsa-insolvency-recovery-farm
 
 New/relevant symbols: `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`.
 Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/finance-system.ts`.
-Resolved since audit: No prior folder and no claim removed as resolved; all four named symbols (`insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`) were re-opened, and the asset-class liquidation order is documented behavior, not a defect.
+Resolved since audit: No prior folder; all four named symbols (`insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`) were re-opened, the asset-class liquidation order is documented behavior, not a defect, and `get_insolvency_status` is now a provider-visible read-only tool over the same settlement, priority and discharge path.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) FSA-01 - those four helpers have no provider-visible tool (only harness `terminalSettlementPosting`), so the strategy is not agent-operable.
+Still open: (Medium) FSA-01 - the terminal settlement is still posted only by the season harness (`terminalSettlementPosting`), and `get_insolvency_status` is read-only, so the strategy is not agent-operable.

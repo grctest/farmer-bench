@@ -1,7 +1,12 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { noEngineIds } from '../../support/probes.ts';
+import {
+  axeClean,
+  noOverflow360,
+  plainLanguage,
+} from '../../support/probes.ts';
 
 /**
  * Paid-information-portfolio farmer - gameplay UX prompt
@@ -11,8 +16,21 @@ import { noEngineIds } from '../../support/probes.ts';
  * forecast scorecard, a trial card, a decision ledger and an empty state;
  * suggestion cards when a feed expires or a band is wide; journal and inbox
  * lines for purchases and scores.
+ *
+ * Analysis (Partially supported): the Information desk already lists sensors,
+ * coverage, subscriptions, advice reads with bands, forecast skill and strip
+ * trials, but there is no portfolio table with a band before and after, no
+ * freshness strip, no decision ledger, no trial-to-decision link and no
+ * value-of-information readout, so the player can see the parts but not what
+ * any purchase changed.
  */
 const prompt = loadPrompt('scenario-prompts/110-paid-information-portfolio-farmer.md');
+
+/** The farm office dialog opened on a desk tab. */
+async function officeOn(page: Page, tab: string): Promise<Locator> {
+  await openOffice(page, tab);
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -22,157 +40,182 @@ test.describe(prompt.title, () => {
   test('Purchases post real cash and create one bound asset with an id.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
+    await expect(office.getByText(/No sensors installed/)).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase receipt does not show the cash posting and one bound asset with its id together on the desk',
+      'gap: the sensor purchase is a generic form with no receipt: no portfolio row, no asset id and no band change is kept after it posts',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/bound asset/i)).toBeVisible();
+    await expect(office.getByText(/asset id/i)).toBeVisible();
   });
 
   test('The hidden truth is never displayed; only bands and their labels.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no band-comparison card states that the true value is withheld; the desk shows published figures without a hidden-truth label',
-    );
     await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/true value is not shown/i)).toBeVisible();
+    const office = await officeOn(page, 'Info');
+    // The Town board states the rule and follows it: bands, never a draw.
+    await expect(office.getByText('Town board', { exact: true })).toBeVisible();
+    await expect(
+      office.getByText(/Tags are published bands, never a hidden draw/),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/published band|The town is quiet today/).first(),
+    ).toBeVisible();
   });
 
   test("An expired feed's advice is marked stale and points at renewal.", async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(
+      office.getByText('Your subscriptions', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/No subscriptions on record|expires in \d+ days/),
+    ).toBeVisible();
     test.fail(
       true,
-      "gap: an expired feed's advice is not marked stale beside a renewal action; freshness only appears as a record field when the record carries it",
+      'gap: there is no freshness strip with a word and an age; a stale feed is only an age badge, and the renewal notice appears at 14 days rather than beside the stale advice',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/renew this feed/i)).toBeVisible();
+    await expect(office.getByText(/stale/i).first()).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /Renew/i }).first(),
+    ).toBeVisible();
   });
 
   test('A duplicate active sensor on the same field is refused.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase action does not refuse a second active sensor on the same field with a visible message naming the existing one',
+      'gap: a duplicate is only a raw tool code in the generic purchase form - the field card never shows it, and no existing row is highlighted',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/duplicate active sensor/i)).toBeVisible();
+    await expect(office.getByText(/already own|active .*sensor/i)).toBeVisible();
   });
 
   test('Information costs reconcile with NAV at the year boundary.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Money');
+    await expect(
+      office.getByRole('region', { name: 'NAV breakdown' }),
+    ).toBeVisible();
+    await expect(office.getByText('NAV total')).toBeVisible();
     test.fail(
       true,
-      'gap: the decision ledger does not reconcile information spend against NAV at the year boundary',
+      'gap: nothing reconciles information spend to NAV - there is no information-spend line on the desk or in the NAV panel',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/NAV at the year boundary/i)).toBeVisible();
+    await expect(office.getByText(/information spend/i)).toBeVisible();
   });
 
   test('A value-of-information readout appears only if the engine publishes it, otherwise "unavailable".', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(office.getByText('Advice inbox', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no value-of-information readout at all, published or marked unavailable',
+      'gap: get_value_of_information exists engine-side but no component reads it, so the desk shows neither a value nor an "unavailable" line',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/value of information/i)).toBeVisible();
+    await expect(office.getByText(/unavailable/i).first()).toBeVisible();
   });
 
   test('A trial cannot be replayed for a second, different conclusion.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(
+      office.getByText('Strip-trial results', { exact: true }),
+    ).toBeVisible();
+    await expect(office.getByText(/No strip trials running/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no trial settlement lock; a trial result cannot be replayed or checked against a second conclusion',
+      'gap: the trial table shows no once-only guard - there is no "cannot be replayed" statement and no settled conclusion kept per trial',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/cannot be replayed/i)).toBeVisible();
+    await expect(office.getByText(/cannot be replayed|one conclusion/i)).toBeVisible();
   });
 
   test('No tool name, JSON or feed id on the desk; the asset reads "Soil moisture sensor - Field A".', async ({
     page,
   }) => {
+    await startFarm(page);
+    await officeOn(page, 'Info');
+    await plainLanguage(page);
     test.fail(
       true,
-      'gap: assets are listed by record id rather than "Soil moisture sensor - Field A", and the desk still prints tool names and raw ids',
+      'gap: there is no portfolio row naming an asset in words - rows print raw ids in monospace, never "Soil moisture sensor - Field A"',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    await noEngineIds(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/Soil moisture sensor/)).toBeVisible();
+    await expect(page.getByText(/Soil moisture sensor - Field A/)).toBeVisible();
   });
 
   test('Every number is bounded and unit-labelled: cost in dollars, moisture %, $/bu and days, with the forecast value clamped to its range and the term defaulted.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    // The Town board labels each reliability figure as a published band.
+    await expect(
+      office.getByText(/published band|reliability not published/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the forecast form does not show its value clamped to the plausible range with a unit, and the subscription term is not defaulted with a unit-labelled renewal.',
+      'gap: the forecast value is a plain number input with no plausible range, unit or horizon select, and the subscription term has no default',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/clamped/i)).toBeVisible();
+    await expect(
+      office.getByRole('spinbutton', { name: /value/i }),
+    ).toHaveAttribute('max', /\d+/);
   });
 
   test('The deal is visible before commitment: cost, coverage, estimated narrowing, expiry and the decision it informs.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(office.getByText('Quick actions', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase preview does not show cost, coverage, estimated narrowing, expiry and the decision it could inform in one block',
+      'gap: the purchase preview is the generic action form - no coverage line, no estimated narrowing, no expiry and no decision it could inform',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/estimated narrowing/i)).toBeVisible();
   });
 
   test('The purchase ends in-dialog with the asset row and band change, and value of information shows "unavailable" when the engine cannot price it.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await officeOn(page, 'Info');
+    await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase receipt does not keep the asset row, band before and after, and renewal date in the dialog',
+      'gap: the purchase ends in the generic receipt - no asset row with band before/after, no "Link to a decision", and no value-of-information line to mark unavailable',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/band before and after/i)).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /Link to a decision/i }),
+    ).toBeVisible();
   });
 
   test('360 px has no horizontal overflow and axe is clean; a test names that a duplicate sensor is refused at the field.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await officeOn(page, 'Info');
+    await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no duplicate-sensor refusal at the field to name in a 360 px and axe test',
+      'gap: the duplicate-sensor refusal is not surfaced at the field, and the Information desk has not been shown axe-clean',
     );
-    await startFarm(page);
-    await openOffice(page, 'Info');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/duplicate sensor/i)).toBeVisible();
+    await axeClean(page, { dialog: true });
+    await expect(page.getByText(/duplicate sensor/i)).toBeVisible();
   });
 });

@@ -32,6 +32,7 @@ import {
 import { money, titleCase } from '@/lib/format';
 import { BuyerCard } from './buyer-card';
 
+// @lat: [[operator-dashboard#Web client#Components#Market depth boards]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -65,7 +65,7 @@ Write results to `prompt_results/agent-readiness-v6/three-enterprise-shared-capa
 
 New/relevant symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`.
 Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/diversified-enterprises.ts`.
-Resolved since audit: Resolved since audit: scheduler arbitration/pause/resume and capacity derivation are wired, `capacityResourcesForState` is state-derived, shared ancillary caps live, and the land-enterprise NAV double count is removed.
+Resolved since audit: scheduler arbitration/pause/resume and capacity derivation are wired, `capacityResourcesForState` is state-derived, shared ancillary caps live, and the land-enterprise NAV double count is removed.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F105-01 - shared-asset costs are debited once at farm level; no `enterpriseId`/work-order key splits fuel/wear across the three contending enterprises.
+Still open: (Medium) F105-01/TESC-01 - shared-asset costs are debited once at farm level; no `enterpriseId` allocation splits fuel/wear across the three contending enterprises; (Low) TESC-02 - `DEFAULT_CAPACITY_RESOURCES.crew` is ignored.

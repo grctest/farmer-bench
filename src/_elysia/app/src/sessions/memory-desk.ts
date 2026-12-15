@@ -12,6 +12,7 @@ import type {
   MemoryStampView,
 } from '../protocol.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Observation and desks]]
 const ARCHIVE_PAGE_LIMIT = 20;
 const ARCHIVE_VALUE_CHARACTER_LIMIT = 1000;
 const SECTION_ENTRY_IDS_SHOWN = 10;

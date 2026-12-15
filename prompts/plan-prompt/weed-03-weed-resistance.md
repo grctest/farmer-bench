@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -78,10 +78,9 @@ Write results to `prompt_results/entity-readiness/weeds/weed-resistance/` under 
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`.
+New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/pests.ts#pestTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#weedPassChargeCents`, `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`.
 Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy.ts`.
 Resolved in current source (do not re-report as open):
-- WD-02 drift is corrected: `projectResistanceTrajectory` reaches settlement via `agronomy.ts#fieldMoaResistance` and is not advisory-only.
-- `resistanceFactorAfterSpray` has two live callers and `tools/registry/field-work-resistance.ts` publishes `RESISTANCE_LIMIT`.
+- `resistanceFactorAfterSpray` has two live callers (agronomy spray settlement and `spatial-nutrients-spray-health.ts`) and `tools/registry/field-work-resistance.ts` publishes `RESISTANCE_LIMIT`.
 - Audit now-fixed items hold: Night writers for carryover/seedbank and boundary validation are live.
-Remaining caveat: `projectWeedSeedbank` remains an advisory status reader by design (WD-03) and economics were not runtime-probed.
+Remaining caveat: `projectResistanceTrajectory` still has no production caller (tests only, WR-01), so no cross-season projection reaches settlement even though `agronomy.ts#fieldMoaResistance` settles current-season resistance; `projectWeedSeedbank` remains an advisory status reader by design (WD-03) and economics were not runtime-probed.

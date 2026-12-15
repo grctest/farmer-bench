@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLogLine } from '../src/components/ai/log-panel.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#log-panel]]
 const AT = '2026-01-01T00:00:00.000Z';
 
 describe('log line parsing', () => {

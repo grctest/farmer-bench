@@ -49,5 +49,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/weather.ts#weatherYearFor`, `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`.
 - Relevant changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/tools/registry/water.ts`.
 - Resolved since the matching audit: severity→feasibility wiring, valid-right/capacity checks and discharge of clamped passes are live.
-- Remaining high-priority caveat: [Medium] drought never raises pumping energy and the capacity refusal names no enabling tool.
+- Remaining high-priority caveat: [Medium] drought discounts well capacity but never raises the pumping energy charged per delivered litre.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/drought-well-capacity-irrigation-supply-farmer/findings-and-fixes.md`.

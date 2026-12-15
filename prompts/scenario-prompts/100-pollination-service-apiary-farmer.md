@@ -4,16 +4,16 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` — the pollination-service lens in the sweep.
-- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` — apiary contract fixes to re-verify.
+- `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` (absent from this checkout) — the pollination-service lens in the sweep.
+- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` (absent from this checkout) — apiary contract fixes to re-verify.
 - `lat.md/livestock.md#Apiary` — colony identity and apiary state.
 - `lat.md/livestock.md#Shared apiary gates` — split and contract gates.
 - `lat.md/livestock.md#Pollination booking-fee fallback` — the no-delivery fee rule.
-- `lat.md/plan-prompts.md#Animal entities` — animal entity audit contract.
+- `lat.md/plan-prompts.md#Animal entities` (absent from this checkout) — animal entity audit contract.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 
@@ -67,7 +67,7 @@ Write results to `prompt_results/agent-readiness-v6/pollination-service-apiary-f
 
 New/relevant symbols: `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`.
 Changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`.
-Resolved since audit: F100-01 (prior High revenue direction) is resolved - `bees.ts` branches on `direction === 'rent-out'` and posts `debit cash / credit custom_work` with cash synced; also booking-fee settlement, `settlementDueDay` deadline readout and `fieldId` stamped on `apiarySeams`.
+Resolved since audit: F100-01 (prior High revenue direction) is resolved - `bees.ts` branches on `direction === 'rent-out'` and posts `debit cash / credit custom_work` with cash synced; also booking-fee settlement, `settlementDueDay` deadline readout and `fieldId` stamped on `apiarySeams`. F100-02 is also resolved - `cancel_contract` is in the `invokeApiaryTool` routing set (`src/farmbench/tools/livestock/apiary.ts`) and `manageApiaryContracts` implements cancellation with a once-keyed deposit refund and seam release.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F100-02 - `cancel_contract` is not in the `invokeApiaryTool` routing set, so the public `manage_bees` tool cannot cancel or release colonies.
+Still open: (Low) PS-01 - a calendar-fallback contract (no field stand bloom window) reserves colonies but carries no `fieldId`, so delivery cannot be recorded.

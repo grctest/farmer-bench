@@ -12,6 +12,7 @@ import type { ProviderModelsView } from '../protocol.ts';
 import { createProviderModelCatalog } from '../provider-models.ts';
 import { queryString } from '../request.ts';
 
+// @lat: [[operator-dashboard#Provider configuration#Model catalog]]
 /** Discovery must answer the picker quickly even when a provider hangs. */
 const PROVIDER_DISCOVERY_TIMEOUT_MS = 10_000;
 
@@ -50,7 +51,10 @@ export async function providerModelsView(
 export function createModelRoutes(context: ServerContext) {
   const catalog = createProviderModelCatalog({
     load: (provider) =>
-      providerModelsView(provider as ProviderId, context.settings),
+      providerModelsView(
+        provider as ProviderId,
+        context.providerKeys.settingsFor(context.settings),
+      ),
   });
   const lastRefresh = new Map<string, number>();
   return new Elysia({ name: 'model-routes' }).get(

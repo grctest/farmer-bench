@@ -54,6 +54,7 @@ import { SettlementDesk } from './settlement-desk';
 import { StorageDesk } from './storage-desk';
 import { WaterDesk } from './water-desk';
 
+// @lat: [[operator-dashboard#Web client#Components#Farm office dialog]]
 interface OfficeTab {
   readonly id: string;
   readonly label: string;

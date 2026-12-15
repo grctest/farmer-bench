@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -46,7 +46,7 @@ Walk every one of these water source-specific stages and decide whether the desc
 
 3. **Feasibility gates.** Verify `parcelSupportsIrrigation` (needs `irrigation_pivot` or `home_yard`), `checkIrrigationFeasibility` and every rejection code — `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`, `BELOW_WILTING_POINT` — is specific, non-destructive and leaves an actionable next tool.
 
-4. **Source selection under drought.** Verify `selectWaterSource` filters on `annual_limit_ml ≥ requiredMl` and `waterSourceDroughtAvailability > 0`, and sorts by `waterSourceCostCents`, reliability desc, then id. Confirm the well cut (`1 − 0.25·severity`), reclaimed cut (`1 − 0.1·severity`) and surface cutoff (`0.35 + (1−reliability)·0.5`) are deterministic for a seeded drought and visible to the agent through `get_water_status`.
+4. **Source selection under drought.** Verify `selectWaterSource` filters on the drought-adjusted `annual_limit_ml × availability ≥ requiredMl`, optional daily capacity and `waterSourceDroughtAvailability > 0`, and sorts by `waterSourceCostCents`, reliability desc, then id. Confirm the well cut (`1 − 0.25·severity`), reclaimed cut (`1 − 0.1·severity`) and surface cutoff (`0.35 + (1−reliability)·0.5`) are deterministic for a seeded drought and visible to the agent through `get_water_status`.
 
 5. **Volume, energy and stage weights.** Verify `irrigationVolumeLitres` (`LITRES_PER_ACRE_MM = 4,046.8564224`), `wellCapacityMm` (1,440 min/day × condition × `(1 − 0.25·drought)`), `irrigationEnergyKwh`, `irrigationEnergyCostCents` (surface 11¢/kWh, reclaimed 10¢/kWh, else 12¢/kWh) and `irrigationStageWeight` (e.g. corn flowering 1.5, grain fill 1.25; soybean grain fill 1.4; planted/emergence 0.7) change the persisted field water and the energy cash cost, not just a notice.
 
@@ -54,7 +54,7 @@ Walk every one of these water source-specific stages and decide whether the desc
 
 7. **Frost, winterisation and burst pipe.** Verify `WINTERISATION_DEADLINE_DAY = 280`, `winterisationStatus`, `applyWinteriseCompletion`, `frostPlantingGate` (severe ≤0 °C → 0.65 stand-failure risk, else 0.3), `frostProtectionOutcome` (18,000¢, lift 0.35/0.2), `burstPipeOutcome`, `BURST_PIPE_REPAIR_COST_CENTS = 65,000`, `BURST_REPAIR_WINDOW_DAYS = 21`, `pipeBurstIrrigationGate`, `applyBurstToField`/`clearBurstFromField` and `repair_burst_pipe` are live, dated and recoverable — not advisory text.
 
-8. **Setbacks and environmental gates.** Verify `fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm; efficacy 0.7 on breach) is consumed at settlement and that `fieldWaterBudgetView` is correctly treated as an advisory reader with no live caller if grep confirms it. A documented reader that never gates an action is a finding, not a pass.
+8. **Setbacks and environmental gates.** Verify `fieldWaterSetbackCheck` (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm; efficacy 0.7 on breach) is consumed at settlement and that `fieldWaterBudgetView` is correctly treated as a read-only advisory reader (exposed on `get_field_status`) rather than a gate. A documented reader that never gates an action is a finding, not a pass.
 
 9. **Drainage interaction.** Verify `tileDrainageForSoilWater`, `drainedWaterloggingFactor`, `drainageTrafficabilityGain`, `effectiveDrainageCoefficientMmPerDay` (blowout ×0.15, blocked outlet ×0.25) and `setDrainageOutlet` change the same field water state the right irrigates, so over-irrigation and blocked drainage compound rather than cancel silently.
 
@@ -82,7 +82,7 @@ The helper citations above are historical and stay for traceability. The live re
 
 ## 5. Scope guardrails
 
-Keep scope on the two catalog sources and their rights and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` and `#frostGuardActiveOn` have no production callers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
+Keep scope on the two catalog sources and their rights and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` (read by `get_field_status`) and `#frostGuardActiveOn` (used by water operations and field status) are live readers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
 
 ## 6. Deliverables
 
@@ -98,4 +98,5 @@ Resolved in current source (do not re-report as open):
 - WF-02 is resolved: `fieldSetbackDistancesFromFeatures` produces the distance inputs consumed by `waterSetbackGate`.
 - `cropCoefficient`/`CROP_COEFFICIENT_STAGE_BANDS` are the stage-banded ET authority and `etWaterQualityCounterfactual` is a named settlement diagnostic.
 - Audit RESOLVED-5/6 hold: capacity clamp and ignored caller tariff overrides are disclosed.
-Remaining caveat: WF-01 (caller-understated acres buying a full-field right) was still OPEN in the matching audit; re-verify before closing. No runtime probe was performed.
+- IEW-03 doc drift is corrected here: `fieldWaterBudgetView` and `frostGuardActiveOn` are live readers; only `yield.ts#waterStressFactor` is advisory.
+Remaining caveat: IEW-01 (the surface/reclaimed drought cutoff is applied at purchase and selection, but only the 25% well cut reaches feasibility and settlement) and IEW-02 (energy is economically negligible at the published kWh/ML and ¢/kWh) remain open; WF-01 is a Low no-op `acres` argument (the right and price always use `field.acres`). No runtime probe was performed.

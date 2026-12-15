@@ -18,6 +18,7 @@ import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Pest triage wizard]]
 type Scalar = string | number | boolean;
 type FieldEntry = readonly [string, Scalar];
 

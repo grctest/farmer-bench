@@ -22,6 +22,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { ManureSpreadWizard } from './manure-spread-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Manure desk]]
 const MANURE_KIND =
   /manure|waste|nutrient|lagoon|pit|stockpile|compost|application|windrow|facility|haul/i;
 const STRUCTURE_KIND =

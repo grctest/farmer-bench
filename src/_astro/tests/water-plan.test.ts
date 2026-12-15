@@ -21,6 +21,7 @@ import {
   zoneFactors,
 } from '../src/game/water-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#water-plan]]
 function record(
   kind: string,
   id: string,

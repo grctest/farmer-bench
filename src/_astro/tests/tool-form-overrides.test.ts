@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ToolView } from '../src/api/types.ts';
 import { applyToolFormOverride } from '../src/lib/tool-form-overrides.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#tool-form-overrides]]
 const manageSprayer = {
   name: 'manage_sprayer',
   domain: 'field_work',

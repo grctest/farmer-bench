@@ -15,6 +15,14 @@ import {
  * Delegation queue, Review inbox, Payroll and compliance, and Performance
  * tabs; team badges on the farm map; the daily "what needs you" card; journal
  * and inbox results.
+ *
+ * Analysis (Partially supported): the People desk already carries a seniority
+ * hierarchy, worker readiness with span counters, a four-lane delegation board
+ * with approve/reject, payroll accrual and withholding, labour penalties and a
+ * review backlog, but there is no org chart with span per node, no approval
+ * requirement stated before delegating, no per-task review thread, no hire-cap
+ * or surge-pricing read, and no performance card that keeps quality,
+ * reliability and review discipline apart.
  */
 const prompt = loadPrompt('scenario-prompts/05-large-crew-multi-foreman-farmer.md');
 
@@ -29,10 +37,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // A seniority hierarchy is real, but it is five flat lists, not a chart.
+    await expect(office.getByText('Crew hierarchy', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the People desk has no org chart with per-node span counters or a plain-language cycle refusal',
+      'gap: there is no org chart - CrewHierarchyCard renders five flat seniority lists with no owner centre, report edges or per-node span counter, and a cycle refusal is only an engine error',
     );
     await expect(office.getByText(/org chart/i)).toBeVisible();
     await expect(office.getByText(/\d+ of \d+ reports/i)).toBeVisible();
@@ -44,12 +53,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Delegation board', { exact: true })).toBeVisible();
+    await expect(office.getByRole('region', { name: /lane$/ }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no delegation dialog states whether approval is required or why before confirming',
+      'gap: the delegate preview never states whether approval is required or why - the spend limit and the policy card exist but the confirm step does not join them',
     );
-    await expect(office.getByText(/approval/i)).toBeVisible();
+    await expect(office.getByText(/approval/i).first()).toBeVisible();
   });
 
   test('An exhausted worker has a visible rest path and the queued task survives it.', async ({
@@ -58,10 +68,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Crew roster', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no exhausted-worker row with a rest path that keeps the queued task',
+      'gap: there is no exhausted-worker row with a rest path - coverage gaps name fatigue but no rest action keeps the queued task',
     );
     await expect(office.getByText(/exhausted/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /rest/i })).toBeVisible();
@@ -73,10 +83,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Payroll board', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the payroll card shows no due date, withholding or premium, and no reconciling receipt exists',
+      'gap: the payroll button opens the generic action form and nothing reconciles the receipt to the board - withholding appears only after it is summed, and the premium is not shown before payment',
     );
     await expect(office.getByText(/withholding/i)).toBeVisible();
     await expect(office.getByText(/premium/i)).toBeVisible();
@@ -88,10 +98,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Delegation board', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no failed-review state shows withheld pay with a link back to the task',
+      'gap: payrollHold sums withheld pay but no row opens the failed task - there is no per-task withholding link',
     );
     await expect(office.getByText(/withheld/i)).toBeVisible();
   });
@@ -102,24 +112,24 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Employer obligations', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no compliance calendar with a due date, status and penalty per labour filing',
+      'gap: obligations exist as a card, but no per-filing row joins the due date, the status and the penalty exposure in one place',
     );
-    await expect(office.getByText(/penalty/i)).toBeVisible();
+    await expect(office.getByText(/penalty/i).first()).toBeVisible();
   });
 
   test('The season summary reconciles wages, penalties and completed work to cash and NAV.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
+    await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season summary reconciling wages, penalties and completed work to cash and NAV',
+      'gap: the season summary has no crew section - no wages paid, penalties or completed/verified tasks reconcile to cash and NAV',
     );
     await expect(office.getByText(/season summary/i)).toBeVisible();
   });
@@ -130,13 +140,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: worker, manager and task choices are not pickers labelled by name, role and task',
+      'gap: worker, manager and task choices are free-form ids, not pickers labelled by name, role and task',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/crew roster/i)).toBeVisible();
   });
 
@@ -146,10 +155,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Crew roster', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no spend-limit or wage form is rendered with bounds and units, and withholding is not separated from fees',
+      'gap: the assign action is a free form with no bounds or units shown, and withholding has no separate line from fees on the payroll detail',
     );
     await expect(office.getByText(/spend limit/i)).toBeVisible();
   });
@@ -160,10 +169,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Delegation board', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delegate or payroll dialog with the deal before Confirm, and no in-dialog receipt',
+      'gap: delegation is a lane board with approve/reject buttons and payroll opens the generic form - neither dialog shows the deal before Confirm, and neither ends in an in-dialog receipt',
     );
     await expect(office.getByText(/span slot/i)).toBeVisible();
   });
@@ -177,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no review thread or keyboard-complete org chart to open',
+      'gap: there is no review thread and no keyboard-complete org chart to open - Approve/Reject only open a prefilled verify action',
     );
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
@@ -190,10 +199,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Crew hierarchy', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: neither the org-chart loop refusal nor the over-limit approval gate is rendered on the People desk',
+      'gap: span is printed but never enforced in the UI, and the approval rule is never stated - the cycle refusal and the over-limit gate exist only engine-side',
     );
     await expect(office.getByText(/loop|cycle/i)).toBeVisible();
     await expect(office.getByText(/needs approval/i)).toBeVisible();

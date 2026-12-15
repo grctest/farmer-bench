@@ -16,6 +16,7 @@ import type {
   LensVerdictView,
 } from './protocol.ts';
 
+// @lat: [[operator-dashboard#Server evidence#Lens evidence]]
 /** Committed artifact path, relative to the repository root. */
 export const LENS_ARTIFACT_PATH = 'docs/reference/scripted-year-baseline.json';
 

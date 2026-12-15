@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -68,7 +68,7 @@ Write results to `prompt_results/entity-readiness/logistics/feed-mill-receiver/`
 - New: `src/farmbench/engine/market-system.ts#futuresSettlementEntries` and `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` are current settlement-path authorities near the receiving seam.
 - Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/runner/dispatcher.ts`.
 - Verified present: `feed_mill` is a distinct receiving key with its own band and distance; canonical destination mapping, free-capacity reads, `SLOT_FULL` booking gate, ranking and settlement ticket are live.
-- No finding was listed as resolved for this audit; L-01 and L-02 both reproduced.
-- Remaining caveat: L-02 `rankHaulDestinations` does not skip a zero-free-capacity receiver — only observation plus the `SLOT_FULL` backstop catch it.
+- No finding was listed as resolved for this audit; L-01 reproduced.
+- Remaining caveat: L-02 `remainingReceivingBu` omits rival occupancy, so `rankHaulDestinations` can prefer a receiver the booking gate then rejects with `SLOT_FULL`; FM-01 `feed_mill` has no market channel row, so `get_elevator_matrix` cannot rank it even though `schedule_delivery dest=feed_mill` accepts it.
 - Further caveat: L-01 the 6,000 bu/day `feed_mill` band is a low-confidence provisional estimate; catalog-derived, not caller-overridable.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

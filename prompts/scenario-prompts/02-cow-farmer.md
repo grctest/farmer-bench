@@ -4,19 +4,19 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
-- `lat.md/livestock.md` — Herds; Detail levels; Dairy and processing; Owner load and wellbeing.
+- `lat.md/livestock.md` — Herds; Detail levels; Dairy and processing; Owner workload and worker health.
 - `lat.md/livestock-systems.md` — Genetics and breeding; Disease and health; Nutrition and growth; Welfare and husbandry; Housing and grazing; Movement, processing, and reportables; Routine procedures; Preventive herd health; Advanced reproduction; Herd-work days.
 - `lat.md/nutrient-herd-detail.md` — Cohort and animal limits; Body condition and hazards; Reserves and mortality.
 - `lat.md/crops.md` — Forage enterprise; `lat.md/environmental-systems.md` — Manure management; Manure application; Waste handling; Manure storage and valorization.
 - `lat.md/tool-catalog.md` — Field and animals; Money and risk; `lat.md/tool-plumbing.md` — Livestock tools; Livestock sales and processing; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
 - `lat.md/compliance-trade.md` — Food safety; Compliance filings; `lat.md/marketing-channels.md` and `lat.md/events-markets.md` — prices, market rhythm, and sale paths; `lat.md/finance.md` — Ledger; Night settlement.
-- `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
-From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a cattle-only enterprise is supposed to be able to do. Pay attention to `realism_v1 --livestock-detail cohort|individual`, since herd depth is central to this strategy.
+From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a cattle-only enterprise is supposed to be able to do. Pay attention to `realism_v1` with the `livestockDetail: cohort|individual` run option (`src/farmbench/engine/run-config.ts`), since herd depth is central to this strategy.
 
 ## 2. Adopt the persona
 
@@ -78,5 +78,5 @@ Write results to `prompt_results/agent-readiness-v6/cow-farmer/`, never to an ea
 
 New/relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
 Changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/manure.ts`.
-Resolved since audit: COW-03 - `src/farmbench/engine/observe.ts#manureReadinessObservation` merges MMP/storage/application records with enabling tools; COW-02 dairy-status discovery; COW-04 disclosure via `syntheticNmpThresholdEnforcementStatus`.
-Still open (High): COW-01 - no fixed-seed dairy- or beef-only margin; the published mixed reference is unprofitable on seeds 1-3. COW-04's enforcement-disabled half also remains.
+Resolved since audit: COW-03 - `src/farmbench/engine/observe.ts#manureReadinessObservation` merges MMP/storage/application records with enabling tools; COW-02 dairy-status discovery (`manage_dairy action=get_dairy_status`); COW-04 disclosure via `syntheticNmpThresholdEnforcementStatus`.
+Still open (High): COW-01 - no fixed-seed dairy- or beef-only margin; the published mixed reference is unprofitable on seeds 1-3. COW-04's enforcement-disabled half also remains (`SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` is still `'disabled'`). Also open: milk settles on the catalog 42c/lb quote while the calibrated Class III base only forms settlement multipliers, and the dry-off alert fires at day 305 (`shouldDryOff` default `dryPeriodDays = 0`) although dry-off is applied at day 245.

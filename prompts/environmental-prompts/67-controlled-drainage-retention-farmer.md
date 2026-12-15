@@ -49,5 +49,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`, `src/farmbench/engine/soil.ts#coverFractionForField`.
 - Relevant changed files: `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/tools/registry/water-operations.ts`.
 - Resolved since the matching audit: retention factor is consumed by the field weather tick, coefficient respects all management, and outlet tools mutate state.
-- Remaining high-priority caveat: [Medium] a blocked outlet still uses a fixed 0.25 derate and the derived retention fraction is unpublished.
+- Remaining high-priority caveat: [Medium] a blocked outlet still uses a fixed 0.25 derate rather than a state-derived throttle.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/controlled-drainage-retention-farmer/findings-and-fixes.md`.

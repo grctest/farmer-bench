@@ -63,6 +63,7 @@ import { previewDetails } from './preview-details.ts';
 import { collectEntityRecords } from './records.ts';
 import { TurnQueue } from './turn-queue.ts';
 
+// @lat: [[operator-dashboard#Human sessions and autonomy#Session manager]]
 const SESSION_META_FILE = 'session-meta.json';
 const MAX_EVENTS = 500;
 const MAX_HISTORY = 200;

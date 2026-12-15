@@ -53,6 +53,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`.
 - Relevant changed files: `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/engine/observe-views.ts`.
-- Resolved since the matching audit: forward-looking pickup risk and its historical mislabel are resolved; the sale counterfactual is present.
-- Remaining high-priority caveat: [Medium] herd-status projections still disagree with observation and there is no pre-emptive reschedule action.
+- Resolved since the matching audit: pickup risk is forward-looking (it reads the future due day); the sale counterfactual is present.
+- Remaining high-priority caveat: [Medium] the herd-status pickup risk reads actual future weather rather than the forecast, and there is no pre-emptive reschedule or cancel of a booked pickup.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/weather-livestock-sale-logistics-farmer/findings-and-fixes.md`.

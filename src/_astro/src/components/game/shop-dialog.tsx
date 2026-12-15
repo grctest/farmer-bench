@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Farm shop dialog]]
 type ShopTab =
   | 'seeds'
   | 'inputs'

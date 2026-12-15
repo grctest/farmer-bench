@@ -11,6 +11,7 @@ const ENV_KEYS = [
   'OPENCODE_API_KEY',
 ];
 
+// @lat: [[operator-dashboard#Jobs and live events#Job commands and environment]]
 export function childEnvironment(
   dataDir: string,
   source: Record<string, string | undefined> = process.env,

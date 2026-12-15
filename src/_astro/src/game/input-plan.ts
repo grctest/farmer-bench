@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Input plan]]
 type Scalar = string | number | boolean;
 type ScalarFields = Record<string, Scalar>;
 type NutrientKey = 'n' | 'p' | 'k';

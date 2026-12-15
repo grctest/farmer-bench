@@ -182,7 +182,7 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await desk(page, 'Animals');
-    await expect(office.getByText('Herd board')).toBeVisible();
+    await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
       'gap: no delivery dialog lists processor acceptance rules or a weight/grade/yield/dockage/net deal block, and no ticket receipt follows',

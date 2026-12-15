@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -41,17 +41,17 @@ Walk every one of these processing line-specific stages and decide whether the d
 
 1. **Identity and line profile.** The postharvest lines are `wash_pack`, `hydro_cooler`, `forced_air_cooler` and `grader_sizer`, with per-line capital and throughput in `POSTHARVEST_LINES`. Verify `POSTHARVEST_LINES` loads each id, `MAX_POSTHARVEST_LINES = 8` bounds the record set (not `MAX_PROCESSING_LINES = 6`), `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` is a processing window rather than a shelf life, and that `get_postharvest_status` exposes the line state.
 
-2. **Build and capital.** Verify `buildProcessingLine` charges line-specific¢ from state, creates a NAV-bearing structure with an idempotence guard, and that a failed build posts nothing.
+2. **Build and capital.** Verify `buildPostharvestLine` charges line-specific¢ from state, creates a NAV-bearing structure with an idempotence guard, and that a failed build posts nothing.
 
-3. **Batch processing and lot minting.** Verify `processValueAddedBatch` draws a real raw lot, applies graded lot yield, mints a `processed_*` lot with `VAL-LOT-…`/`VAL-BATCH-…` ids and integer kilograms, and that a caller cannot set the quantity or the price.
+3. **Batch processing and lot minting.** Verify `processHarvestLot` draws a real raw lot, applies the line's trim loss, mints a `-GRADED` lot with `<lot>-GRADED` ids and lot-unit quantities, and that a caller cannot set the quantity, grade or price.
 
-4. **Shelf life and spoilage.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 7-day window-day life, so an old lot visibly loses value.
+4. **Shelf life and spoilage.** Verify `advancePostharvestNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 7-day graded shelf life (`POSTHARVEST_GRADED_SHELF_LIFE_DAYS`), so an old lot visibly loses value.
 
-5. **Sale gate and price authority.** Verify `finishedGoodPriceCentsPerKg` (grade-dependent¢/kg) and `finishedGoodSaleGate` are the only authority, that `sell_direct` and `sell_product` accept `processed_*` lots and ignore caller prices, and that every outlet enforces the same gate.
+5. **Sale gate and price authority.** Verify `gradedLotPriceCentsPerKg`/`gradedLotSaleGate` (for `-GRADED` lots) and `finishedGoodPriceCentsPerKg`/`finishedGoodSaleGate` (for `processed_*` lots) are the only authority, that `sell_direct` and `sell_product` accept `processed_*` lots and ignore caller prices, and that every outlet enforces the same gate.
 
 6. **Postharvest interaction.** Verify the raw lot's quality and any postharvest line (`wash_pack`, `hydro_cooler`, `forced_air_cooler`, `grader_sizer`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`) feed the batch rather than a caller label.
 
-7. **Observation and alerts.** Verify `get_value_added_status`, `buildObservation` and spoilage alerts disclose capacity, batches, age, shelf life and the next enabling tool (`process_value_added_batch`, a sale).
+7. **Observation and alerts.** Verify `get_postharvest_status`, `buildObservation` and spoilage alerts disclose capacity, batches, age, shelf life and the next enabling tool (`process_harvest_lot`, a sale).
 
 8. **Failure modes and recovery.** Enumerate insufficient raw lot, the eight-line postharvest cap, a caller-supplied price, a stale lot, a blocked lien sale and a duplicate batch. Verify each rejection is specific, non-destructive and recoverable without minting cash or lots.
 
@@ -63,8 +63,8 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Specifically verify:
 
-- `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES`, `#buildProcessingLine`, `#processValueAddedBatch`, `#advanceProcessingNight` — that `wash_pack / hydro_cooler / forced_air_cooler / grader_sizer` is a bounded, priced, NAV-bearing line with real batch state.
-- `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg`, `#finishedGoodSaleGate`, `src/farmbench/tools/registry/market-channels.ts#sell_direct`, `src/farmbench/tools/registry/markets.ts#sell_product` — that price and sale gates are caller-proof at every outlet.
+- `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES`, `#buildPostharvestLine`, `#processHarvestLot`, `#advancePostharvestNight` — that `wash_pack / hydro_cooler / forced_air_cooler / grader_sizer` is a bounded, priced, NAV-bearing line with real batch state.
+- `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg`, `#finishedGoodSaleGate`, `#gradedLotPriceCentsPerKg`, `#gradedLotSaleGate`, `src/farmbench/tools/registry/market-channels.ts#sell_direct`, `src/farmbench/tools/registry/markets.ts#sell_product` — that price and sale gates are caller-proof at every outlet.
 - `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES`, `#processHarvestLot`, `src/farmbench/engine/scoring.ts#computeNav` — that raw quality reaches the batch and the line contributes NAV once.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that lots, shelf life and cash survive the tick.
 
@@ -84,6 +84,5 @@ New/renamed symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrad
 Changed files: `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/drying.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/infrastructure-assets.ts`.
 Resolved in current source (do not re-report as open):
 - PH-02/PH-04 drift is resolved: `postharvestProduceGrade` and `harvestGradeForCrop` stamp grade from lot/crop state with no caller price argument.
-- PH-01 is addressed by the single graded gate shared by spot, elevator, logistics and Night outlets.
 - `VALUE_ADDED_PENDING_EXPIRY_DAYS` now drives the pending spoilage alert.
-Remaining caveat: the `packaged` shelf-life bonus is still unreachable from its tool (VF4) and economics were not runtime-probed.
+Remaining caveats: PH-01 is not addressed in current source - `gradedLotSaleGate` runs only at `sell_direct` and the community outlet, not at spot/elevator/logistics; line condition remains dead state (PH-06); and economics were not runtime-probed.

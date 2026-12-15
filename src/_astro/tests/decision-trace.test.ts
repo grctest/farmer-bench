@@ -16,6 +16,7 @@ import {
   traceSummary,
 } from '../src/game/decision-trace.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#decision-trace]]
 function renderText(element: ReactElement): string {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

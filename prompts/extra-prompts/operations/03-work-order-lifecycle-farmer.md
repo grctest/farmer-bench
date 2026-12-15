@@ -29,7 +29,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `assertTransition` throws `TypeError` and may be classified as a harness fault rather than a clean domain error. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `assertTransition` throws `FarmBenchError` (a clean domain code), but neighbouring lifecycle guards (`completeWorkOrder` below 100%, `resumeWorkOrder`/`advanceWorkOrder` on an invalid status) still throw `TypeError`, which `classifyToolError` maps to a harness fault rather than a clean domain error. Specifically verify:
 
 - `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_STATUSES` — is this the authoritative status set in every caller?
 - `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` — is this the authoritative operation set accepted by tools?

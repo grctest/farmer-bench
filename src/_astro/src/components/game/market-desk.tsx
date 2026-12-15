@@ -44,6 +44,7 @@ import {
   TypedReadout,
 } from './market-depth';
 
+// @lat: [[operator-dashboard#Web client#Components#Market desk]]
 const MARKET_KIND =
   /contract|position|option|ticket|settlement|buyer|listing|market/i;
 const MARKET_TOOL =

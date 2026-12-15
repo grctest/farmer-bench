@@ -29,7 +29,7 @@ const prompt = loadPrompt('sales-prompts/18-milk-components-scc-farmer.md');
 async function dairyDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Dairy');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Milk room')).toBeVisible();
+  await expect(office.getByText('Milk room').first()).toBeVisible();
   await expect(office.getByText(/No milking herd yet/)).toBeVisible();
   return office;
 }

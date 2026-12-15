@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { MemoryDeskView, TurnContext } from '../src/api/types.ts';
 import { InfoDesk } from '../src/components/game/info-desk.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#info-desk]]
 type Tab = 'inbox' | 'notebook' | 'sources' | 'skill' | 'settings';
 
 function render(

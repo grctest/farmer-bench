@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -102,4 +102,4 @@ Resolved (verified in current source; do not re-report as open):
 - SW-01 (formerly High, ASF/PRRS standstill and trace-back) is resolved by `livestock-reportable.ts` plus `livestockSaleGate`'s persisted-radius `STANDSTILL_BLOCK`.
 - Catalog and engine agree on 114-day gestation; the 115-day drift premise is historical.
 - The four-part `SPECIES_RATIONS.swine` and `evaluateRation` omission penalty are live; `cullClassForHerd` derives an aged-sow cull from persisted age.
-Remaining caveat: SW-06 (no dedicated bought-in quarantine tool with a deadline) and SW-02 (nursery/sow alias collapse) are still open. `MOVEMENT_RECORD_CAP` is a cap alias, not a quarantine authority. No runtime probe.
+Remaining caveat: SW-02 (nursery/sow alias collapse) is still open. `MOVEMENT_RECORD_CAP` is a cap alias; bought-in quarantine is now its own bounded authority (`quarantine_herd`, 14-day default clamped to 90, blocking sale outlets until the persisted deadline). No runtime probe.

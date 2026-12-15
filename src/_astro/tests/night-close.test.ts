@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { TurnContext } from '../src/api/types.ts';
 import { nightCloseRows } from '../src/components/game/day-recap-dialog.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#night-close]]
 describe('night close rows', () => {
   test('keeps the engine order and blocks on unreviewed critical delegation', () => {
     const rows = nightCloseRows({

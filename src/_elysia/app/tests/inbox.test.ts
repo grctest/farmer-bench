@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { inboxEntryForResult } from '../src/sessions/manager.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#inbox]]
 describe('inbox entries for turn results', () => {
   test('informational results keep their plain text', () => {
     const entry = inboxEntryForResult({

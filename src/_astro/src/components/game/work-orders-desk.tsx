@@ -6,6 +6,7 @@ import { asRecord } from '@/game/format.ts';
 import { CoverageReceipt } from './coverage-receipt';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Work orders desk]]
 type WorkOrderView = TurnContext['workOrders'][number];
 type CapacityView = NonNullable<TurnContext['capacity']>;
 

@@ -21,6 +21,7 @@ import {
   powerSummary,
 } from '@/game/power-plan';
 
+// @lat: [[operator-dashboard#Web client#Components#Power panel]]
 /** Minimal guided-action shape the power card needs to offer a verb. */
 export interface PowerVerbAction {
   readonly id: string;

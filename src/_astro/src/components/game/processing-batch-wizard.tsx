@@ -15,6 +15,7 @@ import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Processing batch wizard]]
 const PROCESS_ACTION = /process|batch|packag|milk|slaughter|value|postharvest/i;
 
 export function ProcessingBatchWizard({

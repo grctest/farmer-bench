@@ -13,6 +13,7 @@ import {
   withCallIds,
 } from '../src/game/plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-plan]]
 const plant = {
   actionId: 'plant',
   label: 'Plant a crop',

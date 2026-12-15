@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
 export type ConnectionStatus =
   | 'connecting'
   | 'open'

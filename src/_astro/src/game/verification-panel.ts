@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import type { GameActionView } from '@/game/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Verification panel]]
 export const VERIFY_TOOL = 'verify_field';
 export const VERIFY_STATUS_TOOL = 'get_verification_status';
 

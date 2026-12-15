@@ -1,6 +1,7 @@
 import type { PreviewResult } from '@/api/types.ts';
 import { PreviewTicket } from '@/components/play/preview-ticket';
 
+// @lat: [[operator-dashboard#Web client#Components#Preview Results]]
 export function PreviewResults({
   results,
 }: {

@@ -13,6 +13,7 @@ import type { GameActionView } from '@/game/types';
 import type { FarmView } from '@/game/view-model';
 import { titleCase } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Selected entity card]]
 /** Quick actions shown beside the entity; the dock carries the rest. */
 const MAX_ENTITY_ACTIONS = 6;
 

@@ -34,7 +34,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/weather.ts#applyClimateRegime` — do dry/hot regimes actually mutate daily weather and humidity?
 - `src/farmbench/engine/agronomy.ts#createAgronomySystem` — is drought zeroing of nectar/forage and anthesis heat kill actually applied?
-- `src/farmbench/engine/timing-curves.ts#floweringHeatFactor`, `#floweringHeatYieldFactor` — are the heat response curves live and reaching bloom/pollination?
+- `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` (consumed by `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`) — are the heat response curves live and reaching bloom/pollination?
 - `src/farmbench/engine/calibrated-weather.ts#CALIBRATED_EXTREMES` — are extreme heat/drought values calibrated and actually used?
 - Whether drought desiccation and anthesis heat kill reach apiary honey gain and pollination settlement, not just crop yield.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do drought and heat risks surface with enabling tools before loss?
@@ -54,5 +54,5 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`.
 - Relevant changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe.ts`.
 - Resolved since the matching audit: F34-01 five-day streak is addressed by the heat-threshold split - the flowering kill gate now reads the per-crop `floweringHeatMinimumHotDays()` instead of the dome constant (`HEAT_DOME_REQUIRED_HOT_DAYS = 5` arms the dome only); the hedge lens, regime application, drought→honey path and calibrated extreme gating are all live.
-- Remaining high-priority caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.
+- Remaining high-priority caveat: [High] anthesis heat still never reaches bee pollination, honey or colony health, and the apiary tick's drought severity is a local ladder rather than `droughtSeverityForState`.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/drought-heat-at-bloom-farmer/findings-and-fixes.md`.

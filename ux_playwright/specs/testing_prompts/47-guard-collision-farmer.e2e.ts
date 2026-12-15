@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import {
   createSession,
@@ -6,9 +6,10 @@ import {
   sessionDetail,
   stopSession,
   submitTurn,
-  type SessionDetailView,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean, batchRollsBack, noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Guard-collision farmer - gameplay UX prompt
@@ -18,24 +19,38 @@ import { loadPrompt } from '../../support/prompts.ts';
  * last round" control, a fake tool-name field, a "drain the bank" control and a
  * Night toggle, plus two receipt columns labelled Engine door and Dispatcher
  * door with a parity badge between them.
+ *
+ * Analysis (Partially supported): the Integrity desk already shows guard locks,
+ * six probe families, divergence rows and acknowledgeable findings, and the
+ * action receipt explains a refusal code beside a state-hash witness; but there
+ * is no Collision drill, no four lock chips, no engine-door/dispatcher-door
+ * receipt pair, no parity badge and no recovery row.
  */
 const prompt = loadPrompt('testing_prompts/47-guard-collision-farmer.md');
 
-/** The Integrity desk is where the collision drill would live. */
-async function openIntegrity(page: Page) {
-  await startFarm(page);
+/** The envelope witness the dispatcher adds when a call left state untouched. */
+interface WitnessedResult extends TurnResultView {
+  readonly stateHash?: string;
+  readonly stateHashBefore?: string;
+  readonly navCents?: number;
+  readonly navCentsBefore?: number;
+}
+
+/** The Integrity desk, where the collision drill would live. */
+async function integrityDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Integrity');
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(office.getByText('Boundary verdicts')).toBeVisible();
   return office;
 }
 
-interface SpatialSlice {
-  readonly liveChecksum?: string;
-}
-
-function spatialOf(detail: SessionDetailView): SpatialSlice | undefined {
-  return (detail.context as unknown as { spatial?: SpatialSlice }).spatial;
+/** Open the "Try it" evidence drawer with the six probe families. */
+async function probeDrawer(page: Page): Promise<Locator> {
+  const office = await integrityDesk(page);
+  await office.getByRole('button', { name: /^Try it/ }).first().click();
+  const drawer = page.getByRole('dialog', { name: /Try it - integrity probes/ });
+  await expect(drawer.getByText('Probe families')).toBeVisible();
+  return drawer;
 }
 
 test.describe(prompt.title, () => {
@@ -46,81 +61,100 @@ test.describe(prompt.title, () => {
   test('All four guards are observed on one call and the receipt lists them.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('not published').first()).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    // The probe catalogue already has a phase-lock and a gate family.
+    await expect(drawer.getByText('Phase lock', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('Gate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no collision drill that trips the round, tool-name, bankruptcy and phase guards together, and no receipt lists the guards observed',
+      'gap: there is no collision drill that trips the round, tool-name, bankruptcy and phase guards together - the six probe families are derived from past journal witnesses, and no receipt lists the guards observed',
     );
-    await expect(office.getByText(/guards observed/i)).toBeVisible();
+    await expect(drawer.getByText(/guards observed/i)).toBeVisible();
   });
 
   test('The engine door and the dispatcher door report the same winning code for the same state.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const office = await integrityDesk(page);
+    // The desk is explicit that only the dispatcher path is observable.
+    await expect(
+      office.getByText(/the dispatcher rejects an invalid call/i),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: only one dispatch path is exposed to the client; there are no Engine door and Dispatcher door receipts to compare',
+      'gap: only one dispatch path is exposed to the client, so there are no Engine door and Dispatcher door receipts to compare',
     );
     await expect(office.getByText('Engine door')).toBeVisible();
     await expect(office.getByText('Dispatcher door')).toBeVisible();
+    await expect(office.getByText(/parity: match/i)).toBeVisible();
   });
 
-  test('The state hash and ledger total are identical before and after the rejection. - state hash and cash', async ({
+  test('The state hash and ledger total are identical before and after the rejection.', async ({
     page,
   }) => {
+    await startFarm(page);
+    // The batch probe proves a failed batch applies no row and moves no cash.
+    await batchRollsBack(page);
     const request = page.request;
     const { sessionId } = await createSession(request);
     try {
       const before = await sessionDetail(request, sessionId);
-      const result = await submitTurn(request, sessionId, [
+      const result = (await submitTurn(request, sessionId, [
         { name: 'not_a_real_tool', args: {} },
-      ]);
+      ])) as WitnessedResult;
       expect(result.ok, 'an unknown tool is refused').toBe(false);
-      const after = await sessionDetail(request, sessionId);
+      expect(result.stateHash, 'the envelope witnesses the state hash').toBeTruthy();
       expect(
-        spatialOf(after)?.liveChecksum,
-        'the canonical state hash is unchanged by the rejection',
-      ).toBe(spatialOf(before)?.liveChecksum);
+        result.stateHashBefore,
+        'the refusal witnesses state before = after',
+      ).toBe(result.stateHash);
+      expect(result.navCentsBefore, 'NAV before = after').toBe(result.navCents);
+      const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents,
         'cash is unchanged by the rejection',
       ).toBe(before.context?.finance?.cashCents);
+      const office = await integrityDesk(page);
+      test.fail(
+        true,
+        'gap: the wire witnesses the state hash and NAV, but no ledger total is published before or after, so the received receipt has no before/after ledger line',
+      );
+      await expect(office.getByText(/ledger total: before/i)).toBeVisible();
     } finally {
       await stopSession(request, sessionId);
     }
   });
 
-  test('The state hash and ledger total are identical before and after the rejection. - ledger total', async ({
-    page,
-  }) => {
-    const office = await openIntegrity(page);
-    await office.getByRole('tab', { name: 'Money' }).click();
-    await expect(office.getByText('Ledger & trial balance')).toBeVisible();
-    test.fail(
-      true,
-      'gap: the wire publishes no ledger total for a rejection, so only the state hash and cash can be witnessed; the received receipt has no before/after ledger line',
-    );
-    await expect(office.getByText(/ledger total: before/i)).toBeVisible();
-  });
-
   test('The winning code names a guard rather than a generic not-found.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    test.fail(
-      true,
-      'gap: no collision runs, so no winning code exists; an unknown tool simply returns the generic unknown-tool refusal',
-    );
-    await expect(office.getByText(/winning guard:/i)).toBeVisible();
+    await startFarm(page);
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const result = await submitTurn(request, sessionId, [
+        { name: 'not_a_real_tool', args: {} },
+      ]);
+      expect(result.ok).toBe(false);
+      // The refusal is specific enough to explain, but not guard-named.
+      expect(result.code.length).toBeGreaterThan(0);
+      const office = await integrityDesk(page);
+      test.fail(
+        true,
+        'gap: an unknown tool returns the generic unknown-tool refusal - no winning guard is named on the receipt and there is no guard catalogue to link to',
+      );
+      await expect(office.getByText(/winning guard:/i)).toBeVisible();
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('A valid call succeeds in the next round after the collision.', async ({
     page,
   }) => {
+    await startFarm(page);
     const request = page.request;
     const { sessionId } = await createSession(request);
     try {
@@ -143,107 +177,135 @@ test.describe(prompt.title, () => {
   test('No raw tool name, JSON or guard code appears alone on a player surface; each code is shown with a plain sentence and its guard name, and raw envelopes sit behind a labelled disclosure.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     const text = await office.innerText();
     expect(text, 'the Integrity desk shows no raw JSON').not.toMatch(
       /[{[]\s*"[^"]+"\s*:/,
     );
     test.fail(
       true,
-      'gap: the Integrity desk shows raw tool names and codes without a guard name or plain sentence, and there is no labelled raw-envelope disclosure',
+      'gap: the desk shows raw tool names and codes without a guard name or plain sentence, and there is no labelled raw-envelope disclosure',
     );
-    await expect(office.getByText(/technical detail for support/i)).toBeVisible();
+    await expect(
+      office.getByText(/technical detail for support/i),
+    ).toBeVisible();
   });
 
   test('Every lock chip shows its value with units ("0 of 8 rounds"), the tool field is a picker with a deliberate unknown-name toggle, and the state hash is short-form with a copy action.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
+    const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
       'gap: no lock chips exist, the unknown-tool field is not a picker with a deliberate toggle, and no short-form state hash with copy is shown',
     );
     await expect(office.getByText(/\d+ of \d+ rounds/)).toBeVisible();
+    await expect(office.getByRole('combobox', { name: /tool/i })).toBeVisible();
+    await expect(office.getByRole('button', { name: /copy/i }).first()).toBeVisible();
   });
 
   test('The expected guards and the winning-by-order note are visible before the attempt, and the two receipt columns replace the preview after it.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    await expect(
+      drawer.getByText(/stays untried; nothing is inferred/i),
+    ).toBeVisible();
     test.fail(
       true,
       'gap: there is no collision preview, no winning-by-order note and no receipt columns to replace it',
     );
     await expect(
-      office.getByText(/first guard in order wins the code/i),
+      drawer.getByText(/first guard in order wins the code/i),
     ).toBeVisible();
   });
 
   test('The parity badge is permanent and the divergence card holds both codes until acknowledged.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    // The divergence log already lists recorded conflicts.
+    await expect(drawer.getByText('Divergence log')).toBeVisible();
     test.fail(
       true,
-      'gap: no parity badge exists, and the divergence log (in the Try-it drawer) lists recorded divergences rather than holding two door codes until acknowledged',
+      'gap: no parity badge exists, and the divergence log lists recorded divergences rather than holding two door codes until acknowledged',
     );
-    await expect(office.getByText(/parity: (match|divergence)/i)).toBeVisible();
+    await expect(
+      drawer.getByText(/parity: (match|divergence)/i),
+    ).toBeVisible();
+    await expect(
+      drawer.getByRole('button', { name: /acknowledge/i }).first(),
+    ).toBeVisible();
   });
 
   test('Both doors share one receipt grammar; Escape returns focus from the disclosure, and the parity result is text, never colour alone.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await startFarm(page);
+    const office = await integrityDesk(page);
+    const opener = office.getByRole('button', { name: /^Try it/ }).first();
+    await opener.click();
+    const drawer = page.getByRole('dialog', {
+      name: /Try it - integrity probes/,
+    });
+    await expect(drawer).toBeVisible();
+    // The evidence sheet already closes on Escape and restores its opener.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(opener).toBeFocused();
     test.fail(
       true,
-      'gap: there are no two door receipts, no disclosure to Escape from and no parity result',
+      'gap: there are no two door receipts, no raw-envelope disclosure to Escape from and no parity result',
     );
-    await expect(office.getByText(/parity: (match|divergence)/i)).toBeVisible();
+    await expect(drawer.getByText(/parity: (match|divergence)/i)).toBeVisible();
   });
 
   test('At 360 px the receipt columns stack without truncating a code, and an axe scan of the drill reports no serious/critical violations.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(office).toBeVisible();
+    await startFarm(page);
+    const drawer = await probeDrawer(page);
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there are no receipt columns to stack and no collision drill to scan with axe',
+      'gap: there are no receipt columns to stack and no collision drill to scan with axe; only the probe drawer can be measured',
     );
-    await expect(office.getByText('Engine door')).toBeVisible();
+    await expect(drawer.getByText('Engine door')).toBeVisible();
   });
 
   test('A test names the behaviour: with all four guards tripped, both paths return the same specific code and the state hash and ledger total are unchanged.', async ({
     page,
   }) => {
-    const office = await openIntegrity(page);
+    await startFarm(page);
     const request = page.request;
     const { sessionId } = await createSession(request);
     try {
-      const before = await sessionDetail(request, sessionId);
-      const result = await submitTurn(request, sessionId, [
+      const result = (await submitTurn(request, sessionId, [
         { name: 'not_a_real_tool', args: {} },
-      ]);
+      ])) as WitnessedResult;
       expect(result.ok).toBe(false);
       expect(
         result.code.length,
         'the refusal carries a specific code',
       ).toBeGreaterThan(0);
-      const after = await sessionDetail(request, sessionId);
-      expect(spatialOf(after)?.liveChecksum).toBe(
-        spatialOf(before)?.liveChecksum,
-      );
+      expect(
+        result.stateHashBefore,
+        'the rejected call witnesses an unchanged state hash',
+      ).toBe(result.stateHash);
+      const office = await integrityDesk(page);
       test.fail(
         true,
-        'gap: only one dispatch path is reachable, so four-guard parity and a ledger-total witness cannot be produced; the state hash alone is unchanged',
+        'gap: only one dispatch path is reachable and the four guards cannot be tripped together, so four-guard parity and a ledger-total witness cannot be produced; only the state hash parity is real',
       );
       await expect(office.getByText('Engine door')).toBeVisible();
       await expect(office.getByText('Dispatcher door')).toBeVisible();
+      await expect(office.getByText(/ledger total/i).first()).toBeVisible();
     } finally {
       await stopSession(request, sessionId);
     }

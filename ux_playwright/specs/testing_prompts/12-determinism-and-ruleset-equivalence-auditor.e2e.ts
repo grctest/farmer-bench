@@ -15,6 +15,17 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): the Runs desk (a run list with seed, ruleset
  * and hash), the Compare view (two runs side by side), the Evidence view (gate
  * rows with verifier ids), and the Integrity desk's divergence log.
+ *
+ * Analysis (Partially supported): the evidence stack already shows run identity
+ * (ruleset, catalog hash, state hash), a read-only verification of manifest,
+ * archive and state, a paged replay of state hashes, a V1-V13 gate ladder where
+ * each row expands to its verifier and a missing one reads `not evaluated`, a
+ * compare view that labels same or different seed and ruleset, and an in-game
+ * divergence log; but the seed itself is deliberately hidden, there is no
+ * stream table, no replay variants (call ids, batching, locale, ruleset
+ * switch), no seed-set panel, the mixed-ruleset compare warns instead of
+ * refusing, and the in-game Integrity desk has no gate board - so an auditor
+ * can inspect evidence but cannot run an equivalence test.
  */
 const prompt = loadPrompt('testing_prompts/12-determinism-and-ruleset-equivalence-auditor.md');
 
@@ -37,11 +48,14 @@ test.describe(prompt.title, () => {
       ]);
       const a = await sessionDetail(page.request, first.sessionId);
       const b = await sessionDetail(page.request, second.sessionId);
-      expect({
-        day: a.context?.session.day,
-        phase: a.context?.session.phase,
-        cash: a.context?.finance?.cashCents,
-      }).toEqual({
+      expect(
+        {
+          day: a.context?.session.day,
+          phase: a.context?.session.phase,
+          cash: a.context?.finance?.cashCents,
+        },
+        'a different call id ends in the same state identity',
+      ).toEqual({
         day: b.context?.session.day,
         phase: b.context?.session.phase,
         cash: b.context?.finance?.cashCents,
@@ -59,9 +73,12 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'History');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
+    await expect(
+      office.getByRole('tablist', { name: 'History sections' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no replay variant can switch realism code on or off, so the standard hash equivalence cannot be checked',
+      'gap: there is no standard ruleset to run: `RulesetId` admits only `realism_v1`, so the standard hash equivalence cannot be checked - the desk shows the ruleset read-only',
     );
     await expect(office.getByText(/standard.*realism/i).first()).toBeVisible();
   });
@@ -75,11 +92,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no compare view, so a cross-ruleset comparison cannot be attempted or refused',
+      'gap: the Runs desk has no compare view, and the standalone Compare screen only warns "not comparable as a ranking" while still drawing both runs',
     );
-    await expect(
-      office.getByText(/not comparable.*ruleset/i).first(),
-    ).toBeVisible();
+    await expect(office.getByText(/not comparable.*ruleset/i).first()).toBeVisible();
   });
 
   test('Each gate row expands to a verifier result, and an unlinked gate reads unverified.', async ({
@@ -89,10 +104,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    // The boundary gates are honestly marked as not published.
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Boundary verdicts panel is "not published"; there is no gate board whose rows expand to verifier results',
+      'gap: the in-game Boundary verdicts panel is a single "not published" badge - there is no gate board whose rows expand to verifier results, so an unlinked gate cannot read unverified',
     );
     await expect(
       office.getByRole('button', { name: /gate.*verifier/i }).first(),
@@ -108,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
     test.fail(
       true,
-      'gap: no seed-set panel exists to accept or reject a set of season seeds',
+      'gap: no seed-set panel exists to accept or reject a set of season seeds, and the seed is deliberately withheld from the run card',
     );
     await expect(office.getByText(/seed set/i).first()).toBeVisible();
   });
@@ -119,10 +135,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Guard state')).toBeVisible();
+    await office.getByRole('button', { name: /^Try it/ }).click();
+    await expect(office.getByText('Guard summary')).toBeVisible();
     test.fail(
       true,
-      'gap: the Integrity desk shows guard locks but no divergence report naming the divergent systems after a stopped run',
+      'gap: the Integrity desk shows guard locks but no divergence report naming the divergent systems after a stopped run - the guard throws a TypeError in the engine',
     );
     await expect(office.getByText(/diverged.*system/i).first()).toBeVisible();
   });
@@ -131,12 +148,17 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'History');
+    await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
+    await office.getByRole('button', { name: /^Try it/ }).click();
+    await expect(office.getByText('Divergence log').first()).toBeVisible();
+    // The stream table is honestly absent, in words.
+    await expect(
+      office.getByText(/stream addresses and verifier ids are not published/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the run is addressed by an opaque run ref and there is no run picker by seed, ruleset and date',
+      'gap: the run is addressed by an opaque run reference and there is no run picker by seed, ruleset and date - the seed is withheld by policy',
     );
     await expect(
       office.getByText(/pick a run by seed, ruleset and date/i),
@@ -152,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
     test.fail(
       true,
-      'gap: no hash prefix length is stated, no full hash is copyable and there is no two-run comparison',
+      'gap: in the farm the History desk shows no hash prefix length and no copy affordance (the Runs detail slices 12 characters without saying "12 of 64"), and there is no two-run comparison',
     );
     await expect(office.getByText(/of 64 characters/i).first()).toBeVisible();
   });
@@ -166,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no replay dialog that states what must match and what may differ, and no verdict to record',
+      'gap: the replay is a read-only frame list - there is no replay dialog stating what must match and what may differ, and no verdict to record as evidence or finding',
     );
     await expect(office.getByText(/final state identity/i).first()).toBeVisible();
   });
@@ -181,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: gate rows do not exist; the Boundary verdicts panel is a single "not published" badge',
+      'gap: gate rows do not exist - the Boundary verdicts panel is a single "not published" badge, and no mixed-ruleset comparison is refused in the farm',
     );
     await expect(office.getByText(/unverified/i).first()).toBeVisible();
   });

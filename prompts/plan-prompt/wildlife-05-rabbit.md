@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `rab
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -39,13 +39,13 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these vertebrate pest-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and profile.** The vertebrate is `rabbit` (Rabbit, seasonal peak day 60, spread 110, active days 0–90, 0.035 damage/animal-day). Verify `WILDLIFE_PROFILES` loads `rabbit`, `MAX_WILDLIFE_DAMAGE_SHARE = 0.4`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000` and the observation caps are state-derived.
+1. **Identity and profile.** The vertebrate is `rabbit` (Rabbit, seasonal peak day 60, spread 110, active days 0–90, 0.035 damage/animal-day). Verify `WILDLIFE_PROFILES` loads `rabbit`, `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000` and the observation caps (`MAX_WILDLIFE_CONTROLS_PER_FIELD = 4`, `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD = 12`, `WILDLIFE_OBSERVATION_MAX_AGE_DAYS = 30`) are bounded.
 
-2. **Seeded seasonal pressure.** Verify `wildlifePressure` uses the `wildlife` stream and `0.25 + 0.75×max(0, 1 − |day−60|/110)` rounded to 2 dp, so `rabbit` is present only in its season and is reproducible for a fixed seed.
+2. **Seeded seasonal pressure.** Verify `wildlifePressure` uses the `wildlife` stream and a seeded uniform draw × `max(0, 1 − |day−60|/110)` rounded to 2 dp (no baseline term, so a non-season species is genuinely absent), so `rabbit` is reproducible for a fixed seed.
 
 3. **Economic threshold floor.** Verify `economicThresholdPressure` (cost / (crop value × max loss × efficacy)) sets the vertebrate pressure floor and that a below-threshold `rabbit` observation does not silently command a control purchase.
 
-4. **Live damage path.** Verify `wildlifeFieldFactor` (called in `agronomy.ts`) returns exactly 1 when the optional `WildlifeFieldState` seam is absent; when present it applies stage-weighted damage reduced by active control efficacy, capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.4`, and feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor. Observation noise must never publish hidden truth. Require the damage to reach the field's yield or lot quality, not only a scouting note.
+4. **Live damage path.** Verify `wildlifeFieldFactor` (called in `agronomy.ts`) returns exactly 1 when the optional `WildlifeFieldState` seam is absent; when present it applies seeded pressure × per-animal-day damage reduced by active control efficacy, capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, and feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor. Observation noise must never publish hidden truth. Require the damage to reach the field's yield or lot quality, not only a scouting note.
 
 5. **Control installation.** Verify `WILDLIFE_CONTROLS` and `installWildlifeControl` charge the published cost, enforce `MAX_WILDLIFE_CONTROLS_PER_FIELD = 4`, habituation and duration, and that a control genuinely suppresses `rabbit` in the same damage math.
 
@@ -83,4 +83,4 @@ Resolved in current source (do not re-report as open):
 - WLD-*-09/05 are resolved: `install_wildlife_control` declares the `advisoryOnly` boolean and passes `requireEconomicPayback` true by default.
 - WLD-*-03/04 are resolved: `economicThresholdForSpecies` is the single authority and `wildlifeTreatmentDecision` reports acre-scaled totals.
 - WLD-*-08 is resolved: an all-zero scout on an unseamed field returns unchanged state.
-Remaining caveat: all prior WLD-rabbit findings were resolved in the matching audit; only the verdict-level economic-viability limitation remains (no authorized dispatcher probe).
+Remaining caveat: the payback guard still prices the 0.18 cap × exposure days against the per-day damage path, the status/install surface still falls back to hidden pressure on a stale sighting and publishes an exact `fieldDamageFactor`, the seasonal band runs 79 days past the vulnerable window, and the only rabbit control is short-lived, multi-target and decays to ~11% efficacy. Source figures are a 0.18 cap and a baseline-free triangular band. No runtime probe was performed.

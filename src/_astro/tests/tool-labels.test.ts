@@ -7,6 +7,7 @@ import {
 } from '../src/game/tool-labels.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#tool-labels]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'act',

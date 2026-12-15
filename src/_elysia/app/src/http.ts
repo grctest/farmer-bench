@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Server entry and HTTP#Request context]]
 export interface HttpSet {
   status?: number | string;
   headers: Record<string, string | number>;

@@ -31,16 +31,16 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** a V9 record can be assembled from a stub `declaredToolsOnly: true` boolean with no boundary measurement and no secrets scanned, and the seed-disclosure/parity helpers have no release caller. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** the V9 secret-exposure scan is vacuous on the release path because no secrets or public payloads are supplied, and the seed-disclosure/parity helpers only feed a conditional V12 with no release step. Specifically verify:
 
-- `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport` — does `--self-check` pass only a boolean, bypassing `measureToolBoundary` and `secretExposureScan`?
-- `src/farmbench/validity/capabilities.ts#measureToolBoundary` — find its live callers; is the real measurement used in the publication path?
+- `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport` — does the release path supply real secrets and public payloads, or does the default empty list make V9 vacuous?
+- `src/farmbench/validity/capabilities.ts#measureToolBoundary` — trace its live callers; is the real measurement used in both evidence collection and the production verifier?
 - `src/farmbench/validity/capabilities.ts#secretExposureScan` — are real secret values supplied, or is the default empty list honored?
-- `src/farmbench/validity/disclosure.ts#promptParityGate` — find its live callers; does parity gate any release decision?
+- `src/farmbench/validity/disclosure.ts#promptParityGate` — its only caller is `evaluateDisclosureGate` for V12; is V12 mandatory or conditional, and does any release step produce disclosure evidence?
 - `src/farmbench/validity/disclosure.ts#assertSeedDisclosure` — is a leaked seed or broken commitment ever a release blocker?
 - `src/farmbench/validity/gates.ts#ValidityGateId` — confirm V9 exists and fails closed on `SecurityGateEvidence` defects.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- `scripts/validity-gates.ts#runSelfCheck` `capabilities` field and the V9 result in `validityReleaseReport` — the agent must see a concrete tool-boundary or disclosure failure surface as a blocked gate; a stub-sourced `pass: true` is the finding.
+- `scripts/validity-gates.ts#runSelfCheck` `capabilities` field and the V9 result in `validityReleaseReport` — the agent must see a concrete tool-boundary or disclosure failure surface as a blocked gate; a V9 `pass: true` sourced from a vacuous secret scan is the finding.
 
 ## 5. Scope guardrails
 

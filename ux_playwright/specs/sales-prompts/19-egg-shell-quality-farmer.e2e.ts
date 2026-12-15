@@ -56,9 +56,9 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await eggsTab(page);
     // The Eggs tab publishes its lay readout today.
-    await expect(office.getByText('Eggs ready')).toBeVisible();
-    await expect(office.getByText('Laying head')).toBeVisible();
-    await expect(office.getByText('Lay multiplier')).toBeVisible();
+    await expect(office.getByText('Eggs ready').first()).toBeVisible();
+    await expect(office.getByText('Laying head').first()).toBeVisible();
+    await expect(office.getByText('Lay multiplier').first()).toBeVisible();
     test.fail(
       true,
       'gap: the Eggs tab shows only eggs ready, laying head and the lay multiplier - the collected lot grade is decided at collection but never shown, and there are no grade counts, crack/dirt defects or value per buyer',

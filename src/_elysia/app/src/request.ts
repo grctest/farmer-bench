@@ -1,5 +1,6 @@
 import { ApiError } from './errors.ts';
 
+// @lat: [[operator-dashboard#Protocol and errors#Request parsing and ids]]
 export const MAX_BODY_BYTES = 1_048_576;
 
 export function assertJsonContentType(request: Request): void {

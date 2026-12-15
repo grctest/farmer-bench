@@ -30,6 +30,7 @@ import type { DeskProps } from './desk-types';
 import { FieldConditionCard } from './field-stand-card';
 import { IrrigationPassWizard } from './irrigation-pass-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Water desk]]
 const WATER_KIND =
   /water|right|well|pond|ditch|culvert|lane|fence|gate|pump|generator|solar|wind|digester|energy|tile|drainage/i;
 const WATER_TOOL =

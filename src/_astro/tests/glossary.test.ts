@@ -9,6 +9,7 @@ import {
   searchGlossary,
 } from '../src/game/glossary.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#glossary]]
 function textOf(element: ReturnType<typeof createElement>): string {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

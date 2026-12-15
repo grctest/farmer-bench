@@ -4,16 +4,16 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Animal entities` — animal entity audit contract.
+- `lat.md/plan-prompts.md#Animal entities` (absent from this checkout) — animal entity audit contract.
 - `lat.md/livestock-systems.md#Nutrition and growth` — ration, FCR and switch penalties.
 - `lat.md/livestock-systems.md#Genetics and breeding` — breeding authority that must not create a calving branch.
 - `lat.md/livestock-systems.md#Movement, processing, and reportables` — movement and sale gates.
 - `lat.md/community-welfare.md#Animal care` — housing and welfare obligations.
-- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` — livestock fix wave to re-verify.
+- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` (absent from this checkout) — livestock fix wave to re-verify.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 
@@ -66,7 +66,7 @@ Write results to `prompt_results/agent-readiness-v6/feedlot-finishing-farmer/` u
 
 New/relevant symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
 Changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-Resolved since audit: Wave-1 feeder defaults resolved (`buyLivestock` stamps a valid purchase age; `FEEDLOT_PURCHASE_WEIGHT_KG=380`); one authoritative `livestockSaleGate` and `removeHeadAndValue` cap write-downs at book value.
+Resolved since audit: Wave-1 feeder defaults resolved (`buyLivestock` stamps a valid purchase age; `FEEDLOT_PURCHASE_WEIGHT_KG=380`); one authoritative `livestockSaleGate` and `removeHeadAndValue` cap write-downs at book value; F103-01 resolved (`breedable`/`breedingSpeciesForHerd` return null for `feedlot`, guarded by `FEEDLOT_NOT_BREEDABLE`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F103-01 - `breedable('feedlot')==='cow'` and `breedingSpeciesForHerd('feedlot')==='cow'`, so a finishing herd can calve and pay a weaned-calf premium; no `FEEDLOT_NOT_BREEDABLE` guard.
+Still open: (Medium) FL-01 - finishing ration is phase-penalized on the shared cow-calf age curve (`cattlePhaseForAgeDays`) until day 365; FL-02 - caller `transitionDays` suppresses the ration-switch penalty; (Low) FL-03 - FCR readouts disagree with the Night tick; FL-04 - feedlot wean-age/premium entries remain latent.

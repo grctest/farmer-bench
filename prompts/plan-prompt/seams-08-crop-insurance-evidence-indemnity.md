@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a poli
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -67,7 +67,7 @@ Write results to `prompt_results/entity-readiness/seams/crop-insurance-evidence-
 New/renamed symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`, `src/farmbench/engine/events.ts#compoundLossFactor`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
 Resolved in current source (do not re-report as open):
-- CIE-03 is resolved: `indemnityCentsFromPolicy` computes the payout from policy/state at `insurance-engine.ts:564` and `finance/insurance-night.ts:241`.
+- CIE-03 is resolved: `indemnityCentsFromPolicy` computes the payout from policy/state at `insurance-engine.ts:370` and `finance/insurance-night.ts:268`.
 - CIE-01/02 are resolved: the filing tool derives evidence from filed state and refuses `MISSING_DOCUMENT`; the invariant checks filed state.
 - One indemnity posts on day 365 with `settledYear`/`settledCents` stamps.
-Remaining caveat: CLN-01 (overnight distress-fee compounding) and the SM-03 NAV-delta mismatch were still open in the matching audits; re-verify. No runtime probe was performed.
+Remaining caveats: F1 (prevented planting and crop loss share no claim identity, so PP acres stay in the indemnity base and the fraud test) and F2 (PP settlement does not re-check coverage-void or policy status) were still open in the matching audit; re-verify. No runtime probe was performed.

@@ -7,6 +7,7 @@ import {
 } from '../src/game/insurance-plan.ts';
 import { money } from '../src/lib/format.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#insurance-plan]]
 function policy(record: EntityRecordView) {
   const choice = policyChoices([record])[0];
   if (choice === undefined) throw new Error('expected a policy choice');

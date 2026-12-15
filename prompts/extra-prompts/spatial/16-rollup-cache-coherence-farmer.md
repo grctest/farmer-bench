@@ -39,7 +39,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup` — does the settled zone/field quality come from this live aggregate, and does a quality change move its result?
 - `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` — does a real tick call `markRollupDirty` on the world cache before recomputing `qDayRollup`?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
-- The `get_field_status` tool (`src/farmbench/tools/registry/observability.ts`) and `src/farmbench/runner/dispatcher.ts` (`rollupCacheStats`) must surface zone means, cache version/bumps and field quality to the agent before `end_phase` — otherwise a stale mean is invisible in a seeded run.
+- The `get_field_status` tool (`src/farmbench/tools/registry/observability.ts`) and `src/farmbench/runner/session-commit.ts#sessionSpatialTelemetry` (`rollupCacheStats` in the status payload emitted by `src/farmbench/runner/dispatcher.ts`) must surface zone means, cache version/bumps and field quality to the agent before `end_phase` — otherwise a stale mean is invisible in a seeded run.
 
 ## 5. Scope guardrails
 

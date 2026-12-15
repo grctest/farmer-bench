@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -78,7 +78,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single parcel `crp_ready_strip_35` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `leases.ts#cropShareSettlementCents`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` are documented helpers with no live caller — proving or disproving a production path for them is part of the audit. Verify `programs.ts#fsaEligibility` is live through the programs tool and that `crpEnrollmentEffects` has no production caller; record the latter as the finding. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is also a finding.
+Keep scope on the single parcel `crp_ready_strip_35` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` have advisory quote callers only, while `leases.ts#cropShareSettlementCents` is consumed by the crop-share settlement flow — proving or disproving a production path for them is part of the audit. Verify `programs.ts#fsaEligibility` is live through the programs tool and that `crpEnrollmentEffects` only feeds the `enroll_crp` response while the Night rental in `transfers-night.ts#crpRentalNight` recomputes from state; record the display-only gap as the finding. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is also a finding.
 
 ## 6. Deliverables
 
@@ -93,6 +93,6 @@ Source-current note: `request_rent_renegotiation` stores requests as `pending` w
 - New: `src/farmbench/engine/soil.ts#coverFractionForField` and `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` are current conservation-effect authorities.
 - Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
 - Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
-- Verified present: CRP enrollment, duty/clawback and NAV bucket are live; the six shared land fixes listed below were re-checked.
+- Verified present: CRP enrollment and the Night annual rental with breach withholding/clawback are live (`src/farmbench/engine/finance/transfers-night.ts#crpRentalNight`); no CRP-specific NAV bucket exists in `scoring.ts#computeNav`; the six shared land fixes listed below were re-checked.
 - Remaining caveat: CRP-01 CRP effects are read-only response data, not a cash settlement; plus L-02, L-04, L-06.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

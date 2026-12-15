@@ -14,6 +14,14 @@ import {
  * the Coverage board, the Payable wall, the Incident card, the Claims tray and
  * the Seasonal weather strip; the Integrity desk for filings; journal and
  * inbox for every notice.
+ *
+ * Analysis (Partially supported): the Money desk lists policies with coverage,
+ * premium, deductible, expiry and claim status, a guided claim wizard exists,
+ * and the Disaster desk carries notice clocks, document checklists, aid pools
+ * and a recovery ledger, but there is no Coverage board with key dates and
+ * lapse state, no solvency header with a coverage summary, no persistent
+ * incident card outside the Security desk, no aid receivable bucket and no
+ * insurance result in the season recap.
  */
 const prompt = loadPrompt('scenario-prompts/16-risk-first-insurance-farmer.md');
 
@@ -28,12 +36,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The policies table already shows some of the card's facts.
     await expect(office.getByText('Policies')).toBeVisible();
+    await expect(office.getByRole('table').filter({ hasText: 'Premium' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Policies table lists coverage, premium, deductible and expiry only; there is no subsidy, no lapse state and no policy card with all of them together',
+      'gap: policies are a generic records table with coverage, premium, deductible and expiry only - no subsidy, no sales-closing, acreage or premium dates, and no lapse state derived from expiry or status',
     );
     await expect(office.getByText(/subsidy/i)).toBeVisible();
+    await expect(office.getByText(/lapse/i)).toBeVisible();
   });
 
   test('A claim row shows its status stage, required documents, notice window and estimate-versus-paid marker.', async ({
@@ -45,9 +56,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: a policy row carries at most one claim-status badge; there is no claim row with a stage, required documents, notice window or estimate-versus-paid marker',
+      'gap: a policy row carries at most one claim-status badge - there is no claim row with a stage chip, required documents, notice-window position or an estimate-versus-paid marker',
     );
     await expect(office.getByText(/notice window/i)).toBeVisible();
+    await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
 
   test('A denial is shown with a plain-language reason and a working appeal path.', async ({
@@ -59,23 +71,26 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: no denial surface exists; a policy detail can show appeal days left at most, with no plain-language denial reason and no appeal action',
+      'gap: no denial surface exists - a policy row can show a status and appeal days left at most, with no plain-language denial reason and no appeal action (appeal_insurance_denial has no catalog card)',
     );
     await expect(office.getByText(/appeal/i)).toBeVisible();
+    await expect(office.getByText(/denied|denial/i).first()).toBeVisible();
   });
 
   test('An open incident is a persistent card with a countdown, playbook actions and their costs - never only a toast.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
+    await openOffice(page, 'Security');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Emergency credit')).toBeVisible();
+    // Incidents do render as a card, but only inside the Security desk.
+    await expect(office.getByText('Incidents')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no incident card, countdown or playbook with costs; incidents appear only as notices, if at all',
+      'gap: an open incident renders only in the Security desk with no home-surface card, so a player who never opens that tab never sees the countdown or the daily loss; playbook action costs are not shown',
     );
-    await expect(office.getByText(/playbook/i)).toBeVisible();
+    await expect(page.getByText(/days? left/i).first()).toBeVisible();
+    await expect(page.getByText(/playbook/i)).toBeVisible();
   });
 
   test('Aid and indemnity receivables are separate from cash until posted.', async ({
@@ -87,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Cash', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: cash is one KPI figure; no aid or indemnity receivable bucket is shown beside it, so a pending payment cannot be told apart from posted cash',
+      'gap: cash is one KPI figure with no aid or indemnity receivable bucket beside it - aid is only a remaining pool on the Disaster desk, so a pending payment cannot be told apart from posted cash',
     );
     await expect(office.getByText(/aid receivable/i)).toBeVisible();
   });
@@ -98,10 +113,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Obligations are sorted by days left with an amount and due date.
     await expect(office.getByText('Obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Obligations panel caps nothing in place but has no rule that pins the highest-severity item and no statement that the list is complete; the office overview elsewhere slices deadlines to six',
+      'gap: the Obligations panel is a 56-height scrolled list with no funding source and no rule pinning the highest-severity item above the scroll, and no statement that the list is complete',
     );
     await expect(
       office.getByText(/highest.severity|nothing is hidden/i),
@@ -117,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: no insurance season recap exists; premiums, indemnities, aid, incident costs and the net insurance result are never listed together',
+      'gap: no insurance season recap exists - the end-of-year recap has settled and estimated money rows plus score, never premiums, indemnities, aid, incident costs and the net insurance result',
     );
     await expect(office.getByText(/net insurance result/i)).toBeVisible();
   });
@@ -144,13 +160,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    // Money is always printed as currency with tabular figures.
+    // Money is always printed as currency.
     await expect(office.getByText(/\$[\d,]+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no acreage control is bounded by or defaulted to planted acres, and a missing estimate renders as an em dash ("not reported"), never the words "not published" on a policy row',
+      'gap: no acreage control is bounded by or defaulted to planted acres, and a missing estimate renders as an em dash ("not reported") on a policy row instead of the words "not published"',
     );
     await expect(office.getByText(/planted acres/i)).toBeVisible();
+    await expect(office.getByText(/not published/i).first()).toBeVisible();
   });
 
   test('The premium and claim dialogs show current state (coverage dates, readiness, hold) next to the choice and the full deal before commitment.', async ({
@@ -159,11 +176,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The guided claim wizard is real, with its Policy, Incident and Review
+    // steps.
     await office.getByRole('button', { name: 'Guided claim' }).click();
     await expect(office.getByText('Insurance claim')).toBeVisible();
+    await expect(office.getByText(/policy/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the claim wizard shows a policy picker and a plan preview, but no coverage dates, claim readiness or adjuster hold beside the choice',
+      'gap: the claim wizard shows a policy picker and an engine-priced preview, but no coverage dates, claim readiness, missing evidence or adjuster hold beside the choice',
     );
     await expect(
       office.getByText(/coverage dates|readiness|adjuster hold/i),
@@ -177,16 +197,18 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Policies')).toBeVisible();
+    // The Finance desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
-      'gap: the claim wizard hands off to the generic action dialog with no in-dialog receipt, and there is no enroll or incident dialog at all',
+      'gap: the claim wizard hands off to the generic action dialog with no in-dialog receipt (coverage dates, incident stage, claim reference and status), and there is no enroll or incident dialog at all',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
     await expect(office.getByText(/in-dialog receipt/i)).toBeVisible();
   });
 
-  test('A test names the behaviour: a claim row\'s status stage and estimate-versus-paid marker, and the persistent incident countdown card.', async ({
+  test("A test names the behaviour: a claim row's status stage and estimate-versus-paid marker, and the persistent incident countdown card.", async ({
     page,
   }) => {
     await startFarm(page);
@@ -195,8 +217,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: no claim row carries a status stage with an estimate-versus-paid marker, and no incident countdown card exists',
+      'gap: no claim row carries a status stage with an estimate-versus-paid marker, and no incident countdown card exists outside the Security desk',
     );
     await expect(office.getByText(/estimate until settled/i)).toBeVisible();
+    await expect(office.getByText(/countdown/i).first()).toBeVisible();
   });
 });

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Game UI Primitives]]
 type Mode = 'guided' | 'manual' | 'ai';
 
 const MODE_CLASSES: Record<Mode, string> = {

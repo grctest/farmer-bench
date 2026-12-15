@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/paid-information-portfolio-f
 
 New/relevant symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions`.
 Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/tools/registry/info-economy.ts`.
-Resolved since audit: Resolved since audit: one `infoEconomyToolEntries` registry view with state-bound, catalog-priced `buy_sensor`/`subscribe`; fidelity centralized; strip-trial CI and state-bound variety decision wired into Night settlement (`settleStripTrialsNight`).
+Resolved since audit: one `infoEconomyToolEntries` registry view with state-bound, catalog-priced `buy_sensor`/`subscribe`; fidelity centralized; strip-trial CI and state-bound variety decision wired into Night settlement (`settleStripTrialsNight`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F110-01 - purchased fidelity tightens observations only; no handler turns it into a state-priced sale-timing or input decision, so the information edge has no settled payoff.
+Still open: (High) F110-01/INF-01 - purchased fidelity tightens observations only; no handler turns it into a state-priced sale-timing or input decision; (Low) INF-02 - identical strip trials can be started repeatedly.

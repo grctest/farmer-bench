@@ -7,6 +7,7 @@ import type { ProviderModelsView } from '../src/protocol.ts';
 import { createProviderModelCatalog } from '../src/provider-models.ts';
 import { createModelRoutes, providerModelsView } from '../src/routes/models.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#provider-models]]
 function view(provider: string): ProviderModelsView {
   return {
     provider,
@@ -62,7 +63,13 @@ describe('provider model catalog', () => {
     const settings = loadSettings({
       FARMBENCH_DATA_DIR: join(tmpdir(), 'farmbench-models-route'),
     });
-    const app = createModelRoutes({ settings } as unknown as ServerContext);
+    const providerKeys = {
+      settingsFor: (value: ReturnType<typeof loadSettings>) => value,
+    };
+    const app = createModelRoutes({
+      settings,
+      providerKeys,
+    } as unknown as ServerContext);
     const response = await app.handle(
       new Request('http://localhost/api/models?provider=mock'),
     );

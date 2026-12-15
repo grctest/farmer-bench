@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: a `w
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -48,7 +48,7 @@ Walk every one of these energy site-specific stages and decide whether the descr
 
 4. **Weather dependence.** Verify the daily `solarMj` from `DailyWeather`, `CLEAR_SKY_SOLAR_MEAN_MJ`/`AMES_ANCHOR.solarMjPerM2PerDay = 15.3`, `energySeasonSolarMjTotal` and the wind multipliers (drought 1.05, wet 1.2, heat 0.9, cool 1.15) change generation deterministically for a fixed seed and are observable as `solarMjToday`.
 
-5. **Contract settlement.** Verify `settleEnergyContracts` runs once per year: the internal `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` and `ENERGY_REVENUE_CENTS_PER_KWH = POWER_BUY_CENTS_PER_KWH = 8` are private constants, so prove them by forcing metered kWh below and above the floor and by checking that a second settlement in the same year returns `ALREADY_SETTLED` and pays nothing.
+5. **Contract settlement.** Verify `settleEnergyContracts` runs once per year: `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4` and the catalog power tariff (`POWER_BUY_CENTS_PER_KWH = 8` via `catalogPowerPrices`) are published authorities, so prove them by forcing metered kWh below and above the floor and by checking that a second settlement in the same year returns `ALREADY_SETTLED` and pays nothing.
 
 6. **Export meter and power.** Verify `ENERGY_GRID_EXPORT_SHARE = 0.5`, `creditPowerExportMeter`, `powerExportQuoteCents`, `settlePowerExport` and `sell_power_export` post the same metered truth, that the payable/receivable books once, and that a caller cannot override the export share or price.
 
@@ -74,7 +74,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `wind` site and its power/energy state. Audit fields, storms, lenders and the power grid only where an energy action directly depends on them. The optional power-continuity NAV bucket is documented as neutral with no producer; confirm that before crediting it. A standing energy claim that never settles is the finding this prompt exists to surface.
+Keep scope on the single `wind` site and its power/energy state. Audit fields, storms, lenders and the power grid only where an energy action directly depends on them. The optional power-continuity NAV bucket now has a live opt-in producer (`applyPowerAvailabilityBucket` derives `availabilityFactor` from power state); confirm it is priced only in that bucket and not double-credited. A standing energy claim that never settles is the finding this prompt exists to surface.
 
 ## 6. Deliverables
 
@@ -84,9 +84,9 @@ Write results to `prompt_results/entity-readiness/energy/wind-turbine/` under `p
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported power-registration constants. `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER` and `src/farmbench/engine/weather.ts#dailyWeather` are exported regime/weather authorities for wind generation.
+New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported power-registration constants. `src/farmbench/engine/weather.ts#REGIME_SOLAR_WIND` and `src/farmbench/engine/weather.ts#dailyWeather` are exported regime/weather authorities for wind generation.
 Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/tools/registry/diversification.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/weather.ts`
 Resolved (verified in current source; do not re-report as open):
-- WI-01 is resolved: retire_energy releases the payable once, clears energyUse and removes site records.
+- WI-01 is resolved: `retire_enterprise` (target energy) releases the payable once, clears energyUse and removes site records.
 - WI-R3 is source-verified: the wind settlement multiplier is persisted and invariant-bounded.
-Remaining caveat: WI-02 remains Medium: published wind regime multipliers reach settlement only indirectly and the applied multiplier is absent from status; no runtime probe was performed.
+Remaining caveat: the audit's Medium items remain source-visible - conversion accepts fields occupied by other enterprises, a staged conversion blocks the whole field, settlement is not pro-rated by ownership time and has no deadline alert, the export meter can stand as a receivable with no prompt, and published wind economics exceed the metered physics (linear mean multiplier, no cubic power curve); EN-WIN-07 remains Low (NAV prices the resale basis, not `energyCapacityFactor`, and no prospective regime multiplier is shown before settlement). No runtime probe was performed.

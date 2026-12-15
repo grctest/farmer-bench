@@ -5,6 +5,7 @@ import type { DisasterDeskView } from '@/game/desk-views';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Disaster desk]]
 const MUTED = 'text-muted-foreground';
 const LABEL = `text-[11px] font-medium uppercase tracking-wide ${MUTED}`;
 

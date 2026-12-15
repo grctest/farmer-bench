@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -44,9 +44,9 @@ Walk every one of these pest-specific stages and decide whether the described re
 
 2. **Pressure and infection model.** Verify `pestDegreeDaysForDay`, `leafWetnessHours` (rain `min(24, precip×2.5)`, dew `min(10, max(0,12−tMin)/100×humidity×1.5)`) and `diseaseInfectionPressure` (`thermal × wetness × canopy × (0.6 + 0.4×inoculum)`, default wet threshold 12) produce a seeded, bounded pressure for `soybean_aphid` on soybean.
 
-3. **The advisory-only trap.** Verify from source that `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` and `pestTreatmentDecision` have no production callers (only the advisory `field-work-advisory.ts#pestEpidemiologyAdvice` path and tests). An audit that counts these as working loss or resistance settlement is wrong; an audit that finds the live path missing is correct. For `soybean_aphid`: aphid pressure also drives the live beneficial-suppression seam.
+3. **The advisory-only trap.** Verify from source which of `pestDegreeDayPressure`, `pestDailyGrowth`, `pestLossBand`, `projectResistanceTrajectory` and `pestTreatmentDecision` have production callers beyond the advisory `field-work-advisory.ts#pestEpidemiologyAdvice` path and tests: `pestLossBand` settles through `pestSettlementEconomics`, `pestTreatmentDecision` drives the threshold alert, and `pestDailyGrowth`/`projectResistanceTrajectory` remain advisory-only. An audit that counts an advisory helper as working loss or resistance settlement is wrong; an audit that finds a live path missing is equally wrong. For `soybean_aphid`: aphid pressure also drives the live beneficial-suppression seam.
 
-4. **Live settlement path.** Verify `advancePestPressure` (called from `agronomy.ts`), `diseaseInfectionPressure` via `crop-zones.ts`, and `sclerotiniaDiseasePressure` via `crop-completion.ts` where applicable actually change the persisted crop/zone quality or yield for `soybean_aphid`, not just an advisory figure.
+4. **Live settlement path.** Verify `advancePestPressure` (called from `agronomy.ts`), `diseaseInfectionPressure` via `crop-zones.ts`, and `sclerotiniaDiseasePressure` via `crop-completion-harvest.ts` where applicable actually change the persisted crop/zone quality or yield for `soybean_aphid`, not just an advisory figure.
 
 5. **Economic threshold and treatment.** Verify `economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy))` is live (it sets the vertebrate pressure floor) and that any treatment through a spray work order respects label, PHI/REI/buffer and calibration gates and charges 2,200¢/acre from state. A caller-supplied efficacy or cost is a finding.
 
@@ -70,7 +70,7 @@ Specifically verify:
 
 - `src/farmbench/engine/pests.ts#PEST_PROFILES`, `#pestDegreeDaysForDay`, `#leafWetnessHours`, `#diseaseInfectionPressure` — that `soybean_aphid`'s profile and pressure math are seeded and bounded.
 - `src/farmbench/engine/pests.ts#pestDegreeDayPressure`, `#pestDailyGrowth`, `#pestLossBand`, `#projectResistanceTrajectory`, `#pestTreatmentDecision`, `src/farmbench/tools/registry/field-work-advisory.ts` — that advisory-only helpers are correctly labelled and not credited as settlement.
-- `src/farmbench/engine/agronomy.ts#advancePestPressure`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion.ts#sclerotiniaDiseasePressure` — that the live pressure path reaches persisted crop state.
+- `src/farmbench/engine/pests.ts#advancePestPressure`, `#diseaseInfectionPressure`, `#sclerotiniaDiseasePressure` (callers `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion-harvest.ts`) — that the live pressure path reaches persisted crop state.
 - `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`, `#weedToolDecision`, `#WEED_TOOL_ECONOMICS`, `src/farmbench/engine/beneficials.ts#beneficialSuppression`, `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` — that resistance and biological interactions are production paths.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that pressure and loss survive the tick and year boundary.
 
@@ -91,5 +91,5 @@ Changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/beneficial
 Resolved in current source (do not re-report as open):
 - V-04 is resolved: `pestCropValueCentsPerAcre` replaces the fixed alert value and feeds settlement.
 - V-05 is resolved: `pestSettledValueFactor` applies the aphid profile loss at settlement.
-- The 'advisory-only' premise is stale: `pestObservationAlerts` publishes an actionable spray alert.
+- The 'advisory-only' premise is stale: `pestObservationAlerts` publishes an actionable spray alert; `pestSettlementEconomics` settles `pestLossBand` at harvest, and `agronomy.ts#fieldMoaResistance` is the live same-mode resistance path (`projectResistanceTrajectory` itself stays advisory-only).
 Remaining caveat: the degree-day band remains advisory-only (V-03) and economic viability was not runtime-probed.

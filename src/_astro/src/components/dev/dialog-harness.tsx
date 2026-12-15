@@ -6,6 +6,7 @@ import { actionHint } from '@/game/hints';
 import type { GameActionView, GameChoice } from '@/game/types';
 import { harnessContext } from '@/dev/dialog-context';
 
+// @lat: [[operator-dashboard#Web client#Components#Dialog Harness]]
 type Preset = 'default' | 'filled' | 'invalid';
 
 function presetValues(

@@ -21,7 +21,7 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — does the agent see queued orders, priorities, coverage `cellM` and per-zone progress before a scheduling pass?
-2. **Sort** — drive `sortWorkOrders` on equal- and mixed-priority queues; is the order deterministic (tie-break by created tick then id) and priority-descending across enterprises?
+2. **Sort** — drive `sortWorkOrders` on equal- and mixed-priority queues; is the order deterministic (tie-break by due day, then created tick, then id) and priority-descending across enterprises?
 3. **Preemption** — drive `preemptForHigherPriority` against a lower-priority active order on the same machine; is it paused, marked stale and the machine released?
 4. **Rasterization** — drive `rasterizeOrderCoverage` at `cellM` 1/5/10; does the mask cover exactly the worked prefix and recompute rather than append on each advance?
 5. **Run cap** — push encoded runs past `WORK_ORDER_MASK_RUN_CAP` (512); does `onNote` receive `WORK_ORDER_MASK_FALLBACK_NOTE` and progress fall back to permille bands?
@@ -37,7 +37,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority` — confirm lower-priority active orders pause and release the machine without breaking scheduler invariants.
 - `src/farmbench/engine/scheduler/work-orders.ts#rasterizeOrderCoverage` — confirm the mask is a deterministic function of total progress and that committed cells are not double-counted.
 - `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP`, `#WORK_ORDER_MASK_FALLBACK_NOTE` — confirm that crossing 512 encoded runs emits the note and switches to permille bands while acres-exact progress math is unchanged.
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP` — confirm the 100000-cell boundary is where `coverageGridForOrder` returns `null` and the advance path logs a cell-count reason; verify that `cellM = 1` alone does not trigger fallback.
+- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP` — confirm the 100000-cell boundary is where `coverageGridForOrder` returns `null` and the advance path logs a cell-count reason; verify where the `cellM = 1` cell-cap boundary falls (100000 cells is about 24.7 acres).
 - `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` — confirm it enforces lexicographic sorted, non-overlapping runs on both the permille and cell-mask paths.
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Which work-order status/read exposes `WorkOrderState.coverage.doneRuns` and the `WORK_ORDER_MASK_FALLBACK_NOTE` note so the agent can see that a cap — not `cellM` — forced permille bands; if no surface does, record that as an observability finding.

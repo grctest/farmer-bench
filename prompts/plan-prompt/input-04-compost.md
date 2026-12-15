@@ -1,10 +1,10 @@
 # Prompt: compost amendment (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `compost` (Compost, 4,200¢/acre)**. The question is whether **this one input** is simulated end to end: catalog identity (`AMENDMENT_PROFILES#compost` is an engine profile, not a catalog product), purchase and inventory, application mechanics (`applySoilAmendment` gives uptake 1.04, water +0.08, N 18 kg/ha over 365 days), best and worst use, enterprise effect, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `compost` (Compost, 4,200¢/acre)**. The question is whether **this one input** is simulated end to end: catalog identity (`AMENDMENT_PROFILES#compost` is an engine profile with a matching `soil_amendment.json#compost` catalog row), purchase and inventory, application mechanics (`applySoilAmendment` gives uptake 1.04, water +0.08, N 18 kg/ha over 365 days), best and worst use, enterprise effect, observation and economics.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -40,7 +40,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these input product-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and catalog.** The input is `compost` (Compost, 4,200¢/acre). Verify `AMENDMENT_PROFILES#compost` is an engine profile, not a catalog product, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
+1. **Identity and catalog.** The input is `compost` (Compost, 4,200¢/acre). Verify `AMENDMENT_PROFILES#compost` is an engine profile backed by a `soil_amendment.json#compost` catalog row, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
 
 2. **Purchase and inventory.** Verify the purchase tool debits cash once, adds integer units to input inventory, enforces any lead time and that a rejected purchase posts nothing.
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/compost/` under `prompt
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` and `#runoffForField` are the current nutrient-loss authorities for amendments.
 - Changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/fertilizer.ts`.
-- Resolved in audit: long-duration expiry no longer shrinks — `src/farmbench/engine/soil-amendments.ts#amendmentEndOrdinal` and duration windows keep records intact.
+- Resolved in audit: long-duration expiry no longer shrinks — `src/farmbench/engine/soil-amendments.ts#amendmentDurationDays` and `#isActiveAmendment` keep records intact.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-- Remaining caveat: F-01 duplicated price authority; F-02 catalog SKU never consumes inventory; F-03 no application-window gate; F-04/F-05/F-06 helper and alert-name drift.
+- Remaining caveat: C-1 unregistered `OUT_OF_WINDOW` rejection (harness error); C-2 expired records never pruned; C-3 duplicated price authority; C-5 partial inventory ignored; C-7 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

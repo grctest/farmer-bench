@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -43,7 +43,7 @@ Walk every one of these processing line-specific stages and decide whether the d
 
 2. **Build and capital.** Verify `buildProcessingLine` charges 4,500,000¢ from state, creates a NAV-bearing structure with an idempotence guard, and that a failed build posts nothing.
 
-3. **Batch processing and lot minting.** Verify `processValueAddedBatch` draws a real raw lot, applies 0.045 yield, mints a `processed_*` lot with `VAL-LOT-…`/`VAL-BATCH-…` ids and integer kilograms, and that a caller cannot set the quantity or the price.
+3. **Batch processing and lot minting.** Verify `processValueAddedBatch` draws a real raw lot, applies 0.045 yield, mints a `processed_*` lot with `VAL-LOT-…`/`VAL-BATCH-…` ids and kilogram quantities, and that a caller cannot set the quantity or the price.
 
 4. **Shelf life and spoilage.** Verify `advanceProcessingNight` (called from `labor-system.ts`) ages stock and applies `SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 45-day life, so an old lot visibly loses value.
 
@@ -86,4 +86,5 @@ Resolved in current source (do not re-report as open):
 - CF1-CF5 are resolved: repeat build refuses `ALREADY_INSTALLED`, the lien gate keys the resolved lot id, repeat source lineage is refused, status publishes profiles, and spoilage posts one cash-neutral ledger entry.
 - PH-02/PH-04 drift is resolved: `postharvestProduceGrade` and `harvestGradeForCrop` derive grade from lot/crop state rather than a caller price argument.
 - `VALUE_ADDED_PENDING_EXPIRY_DAYS` now drives the pending-spoilage alert in `observe-alerts.ts`.
-Remaining caveat: the `packaged` shelf-life bonus is still unreachable from its tool (VF4) and economics were not runtime-probed.
+- CL-01/CL-02 drift is resolved: both benches charge `minutesPerKg × kg × CENTS_PER_MINUTE` with no `/ 60`, and finished goods are not capped at book value (`bookValueIsCostBasisOnly`).
+Remaining caveats: the finished lot still takes the line's static grade rather than a persisted source-quality grade (CL-04), `process_value_added_batch` has no idempotency key (CL-05), `sell_product` has no lot selector (CL-06), and economics were not runtime-probed.

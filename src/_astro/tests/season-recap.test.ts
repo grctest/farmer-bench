@@ -13,6 +13,7 @@ import {
   type SeasonRecapInput,
 } from '../src/game/season-recap.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#season-recap]]
 function session(overrides: Partial<SessionView> = {}): SessionView {
   return {
     sessionId: 'session-1',

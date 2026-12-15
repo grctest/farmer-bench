@@ -28,6 +28,7 @@ import type {
   ContractorServiceQuoteView,
 } from '../src/game/desk-views.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#crew-plan]]
 function quote(
   weeks: ContractorServiceQuoteView['weeks'],
   overrides: Partial<ContractorServiceQuoteView> = {},

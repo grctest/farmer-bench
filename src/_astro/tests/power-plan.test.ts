@@ -8,6 +8,7 @@ import {
   powerSummary,
 } from '../src/game/power-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#power-plan]]
 describe('power assets', () => {
   test('parses power, fuel, tank, winter diesel, status and backup fields', () => {
     const assets = powerAssets(

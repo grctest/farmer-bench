@@ -3,6 +3,7 @@ import type { CalendarDay } from '@/components/common/game-ui';
 import type { ContractorDeskView } from './desk-views';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Crew plan]]
 type Facts = Readonly<Record<string, unknown>>;
 
 const CONTRACTOR_SERVICES = [

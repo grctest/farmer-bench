@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ActionDock } from '../src/components/game/action-dock.tsx';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-dock]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'act',

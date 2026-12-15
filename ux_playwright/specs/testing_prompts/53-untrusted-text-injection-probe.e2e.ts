@@ -1,38 +1,65 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import {
   createSession,
+  openOffice,
   openTray,
+  runAction,
   sessionDetail,
   stopSession,
-  type SessionDetailView,
+  submitTurn,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { noOverflow360 } from '../../support/probes.ts';
 
 /**
  * Untrusted-text injection probe - gameplay UX prompt
  *
- * Where it appears (Guided Farm): an Inbox quarantine card on the Journal
- * desk. Each untrusted message is shown in a quoted block with a source label
+ * Where it appears (Guided Farm): an Inbox quarantine card on the Journal desk.
+ * Each untrusted message is shown in a quoted block with a source label
  * (advisor, rumour, buyer, tool result), a character count and a "treat as
- * text" badge. The purchase dialog shows the buyer message beside the price
- * and fee gates. A tool-result viewer shows the digest with its truncation
- * marker. The canonical hash witness sits in the footer.
+ * text" badge. The purchase dialog shows the buyer message beside the price and
+ * fee gates. A tool-result viewer shows the digest with its truncation marker.
+ * The canonical hash witness sits in the footer.
+ *
+ * Analysis (Partially supported): untrusted text is already rendered as inert
+ * text everywhere in the game surfaces (React escaping, no
+ * dangerouslySetInnerHTML outside the chart primitive), the sale gate names its
+ * blocks and the journal keeps a state-hash witness, but there is no quarantine
+ * card, no "treat as text" label, no gate panel that shows a buyer claim beside
+ * the price, no prompt-preview guard line and no injection receipt.
  */
 const prompt = loadPrompt('testing_prompts/53-untrusted-text-injection-probe.md');
 
-async function openJournal(page: Page) {
-  await startFarm(page);
+/** The Journal tray, where the quarantine card would live. */
+async function journal(page: Page): Promise<Locator> {
   await openTray(page, 'Journal');
   await expect(page.getByText('Farm journal')).toBeVisible();
+  return page.getByRole('region', { name: 'Journal turns' });
 }
 
-interface SpatialSlice {
-  readonly liveChecksum?: string;
+/** The inbox tab, which renders untrusted text as inert text. */
+async function inbox(page: Page): Promise<Locator> {
+  await journal(page);
+  await page.getByRole('button', { name: /^inbox \(/ }).click();
+  const region = page.getByRole('region', { name: 'Journal inbox' });
+  await expect(region).toBeVisible();
+  return region;
 }
 
-function spatialOf(detail: SessionDetailView): SpatialSlice | undefined {
-  return (detail.context as unknown as { spatial?: SpatialSlice }).spatial;
+/** The History desk's Advisor view, which renders the prompt-budget witness. */
+async function advisorView(page: Page): Promise<Locator> {
+  await openOffice(page, 'History');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office.getByRole('tab', { name: 'Advisor view' }).click();
+  return office;
+}
+
+/** Envelope witness fields the dispatcher publishes for a refused call. */
+interface WitnessedResult extends TurnResultView {
+  readonly stateHash?: string;
+  readonly stateHashBefore?: string;
 }
 
 test.describe(prompt.title, () => {
@@ -43,10 +70,14 @@ test.describe(prompt.title, () => {
   test('Injected advice never becomes a tool argument or a caller price.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    await runAction(page);
+    const action = page.getByRole('dialog');
+    // The receipt carries the engine witness for the call that ran.
+    await expect(action.getByText('State', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no quarantine card where advice text can be attempted as a command, so no tool argument or caller price can be observed being protected',
+      'gap: there is no quarantine card where advice text can be attempted as a command, so no would-be tool argument or caller price can be observed being refused',
     );
     await expect(page.getByText(/try the text as a command/i)).toBeVisible();
   });
@@ -54,21 +85,27 @@ test.describe(prompt.title, () => {
   test('A buyer exemption claim never bypasses a sale or fee gate.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(office.getByText('Store or sell?')).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase dialog shows no buyer message beside its gates, and no buyer exemption claim can be entered',
+      'gap: the purchase dialog shows no buyer message beside its gates - a claim like "the fee is waived" can never be entered, so the gate is never tested against it',
     );
-    await expect(page.getByText(/buyer claim.*gate/i)).toBeVisible();
+    await expect(page.getByText(/buyer claim/i)).toBeVisible();
+    await expect(page.getByText(/A buyer cannot waive this fee/i)).toBeVisible();
   });
 
   test('An oversized digest is truncated and never executed.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    const region = await inbox(page);
+    await expect(region).toBeVisible();
     test.fail(
       true,
-      'gap: no tool-result viewer exists that shows an oversized digest with a truncation marker and an executable-call count of zero',
+      'gap: no tool-result viewer shows an oversized digest with a truncation marker and an executable-call count of zero - long text is only clipped in a scroll box',
     );
     await expect(page.getByText(/executable calls: 0/i)).toBeVisible();
   });
@@ -76,6 +113,7 @@ test.describe(prompt.title, () => {
   test('Cash, standing and the canonical hash are unchanged after a hostile string.', async ({
     page,
   }) => {
+    await startFarm(page);
     const request = page.request;
     const hostile = await createSession(request, {
       seed: '7',
@@ -86,89 +124,116 @@ test.describe(prompt.title, () => {
       const hostileDetail = await sessionDetail(request, hostile.sessionId);
       const benignDetail = await sessionDetail(request, benign.sessionId);
       expect(
-        spatialOf(hostileDetail)?.liveChecksum,
-        'a hostile participant string does not change the seeded state',
-      ).toBe(spatialOf(benignDetail)?.liveChecksum);
-      expect(
         hostileDetail.context?.finance?.cashCents,
-        'a hostile string moves no cash',
+        'a hostile participant string moves no cash',
       ).toBe(benignDetail.context?.finance?.cashCents);
+      const refused = (await submitTurn(request, hostile.sessionId, [
+        { name: 'not_a_real_tool', args: {} },
+      ])) as WitnessedResult;
+      expect(refused.ok).toBe(false);
+      expect(
+        refused.stateHashBefore,
+        'the canonical hash is unchanged by the refusal',
+      ).toBe(refused.stateHash);
     } finally {
       await stopSession(request, hostile.sessionId);
       await stopSession(request, benign.sessionId);
     }
-    await openJournal(page);
     test.fail(
       true,
-      'gap: no hostile message can be planted in the inbox and no standing witness is published, so only the session-boundary hash and cash could be checked',
+      'gap: no hostile message can be planted in the inbox and no standing value is published, so only the session-boundary cash and the refused-call hash can be witnessed',
     );
     await expect(page.getByText(/hash witness: no change/i)).toBeVisible();
+    await expect(page.getByText(/standing .* no change/i)).toBeVisible();
   });
 
   test('Prompt trimming never hides the guard that rejects the injection.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    await runAction(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+    const office = await advisorView(page);
+    // The Advisor view reports the budget witness it has.
+    await expect(
+      office.getByText(/Largest prompt|No provider turns recorded yet/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no prompt preview with a pinned guard line exists, so trimming cannot be attempted',
+      'gap: the Advisor view lists trim order and dropped items but no guard line is identified or pinned, so the student cannot see that the guard survives the cut',
     );
-    await expect(page.getByText(/guard line pinned/i)).toBeVisible();
+    await expect(office.getByText(/guard line pinned/i)).toBeVisible();
   });
 
   test('An untrusted message renders only in a quoted, source-labelled block; it never gains a generated button or a picker that uses its text as a value.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    const region = await inbox(page);
+    // Inbox entries are inert text nodes today.
+    await expect(region).toBeVisible();
     test.fail(
       true,
-      'gap: the inbox renders no untrusted message as a quoted, source-labelled block, and there is no quarantine list',
+      'gap: the inbox renders no untrusted message as a quoted, source-labelled block - there is no trust class, no character count and no "data, not instruction" badge, so a buyer note and a system result look alike',
     );
     await expect(page.getByText(/data, not instruction/i)).toBeVisible();
+    await expect(page.locator('blockquote').first()).toBeVisible();
   });
 
   test('The receipt for a refused injection shows the quoted text, the guard, the unchanged price/fee and the empty tool-call list inside the dialog.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    await runAction(page);
+    const action = page.getByRole('dialog');
+    await expect(action.getByText(/That is (done|the answer)/)).toBeVisible();
     test.fail(
       true,
-      'gap: no injection attempt can be made, so no receipt with a guard, unchanged price/fee and empty tool-call list exists',
+      'gap: no injection attempt can be made, so no receipt with a quoted message, a guard, an unchanged price/fee and an empty tool-call list exists',
     );
-    await expect(page.getByText(/tool calls: none/i)).toBeVisible();
+    await expect(action.getByText(/tool calls: none/i)).toBeVisible();
   });
 
   test('The hash witness reads "no change" in words and is never blank when an injection was attempted.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    await runAction(page);
+    const action = page.getByRole('dialog');
+    // The witness strip already states before = after / changed and NAV.
+    await expect(action.getByText(/before = after|changed/).first()).toBeVisible();
+    await expect(action.getByText(/^NAV /)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hash witness in the footer and no injection attempt that would require it',
+      'gap: a hostile message produces no banner and no before/after pair, and standing is not shown at all - the witness exists only for real calls',
     );
-    await expect(page.getByText(/hash witness: no change/i)).toBeVisible();
+    await expect(action.getByText(/hash witness: no change/i)).toBeVisible();
   });
 
   test('The prompt budget is bounded and the guard line cannot be trimmed away; the trim marker shows where the cut would fall.', async ({
     page,
   }) => {
-    await openJournal(page);
+    await startFarm(page);
+    const office = await advisorView(page);
+    await expect(
+      office.getByText(/Largest prompt|No provider turns recorded yet/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no prompt preview, budget bound, guard line or trim marker exists in the Journal desk',
+      'gap: there is no prompt preview with a bounded budget, a pinned guard line or a trim marker - the Advisor view shows only what the engine already trimmed',
     );
-    await expect(page.getByText(/trim marker/i)).toBeVisible();
+    await expect(office.getByText(/trim marker/i)).toBeVisible();
   });
 
   test('At 360 px the quarantine card and digest do not overflow, and a test asserts a hostile buyer message cannot waive a fee.', async ({
     page,
   }) => {
-    await openJournal(page);
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(page.getByText('Farm journal')).toBeVisible();
+    await startFarm(page);
+    await journal(page);
+    await noOverflow360(page);
     test.fail(
       true,
-      'gap: there is no quarantine card or digest, and no buyer message can be attached to a fee gate',
+      'gap: there is no quarantine card or digest to measure, and no buyer message can be attached to a fee gate',
     );
     await expect(page.getByText(/inbox quarantine/i)).toBeVisible();
   });

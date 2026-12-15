@@ -17,6 +17,7 @@ import {
   workOrderStatusGroups,
 } from '../src/components/game/work-orders-desk.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#farm-desk]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     session: { day: 12, phase: 'morning' },

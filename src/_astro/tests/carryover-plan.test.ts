@@ -12,6 +12,7 @@ import {
   MAX_CARRYOVER_ROWS,
 } from '../src/game/carryover-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#carryover-plan]]
 const populated = {
   yearIndex: 1,
   day: 15,

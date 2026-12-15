@@ -1,0 +1,12 @@
+- prompts/plan-prompt/equipment-31-grain-header-20ft.md | changed | Fixed absent lat.md docs; header repair now references repairToolEntries (repair_machine); binEntryAllowed intake claim replaced with storageCapacityAvailable/UNSAFE_STORAGE; notes: GH-04 resolved, GH-03 High.
+- prompts/plan-prompt/equipment-32-corn-header-8row.md | changed | Same doc/repair/intake fixes; notes: GH-04 resolved, GH-09 High remains.
+- prompts/plan-prompt/equipment-33-grain-bin-and-silo.md | changed | Fixed absent lat.md docs and odometer note; caveats now include GB-05 High (silo has no storage structure).
+- prompts/plan-prompt/equipment-34-root-storage-cellar.md | changed | Fixed absent lat.md docs; build_root_storage now attributed to operations domain (operationsToolEntries), load to storage.ts; caveats now include RC-05 High.
+- prompts/plan-prompt/equipment-35-grain-dryer.md | changed | Fixed absent lat.md docs; caveat now GD-06 High plus GD-05/GD-07 Medium (dropped stale 35 C heat-damage premise; onset is 60 C).
+- prompts/plan-prompt/equipment-36-barn-and-machine-shed.md | changed | Fixed absent lat.md docs; BS-01 caveat reworded to match current partial shelter recheck.
+- prompts/plan-prompt/equipment-37-fuel-tank-and-water-system.md | changed | Fixed absent lat.md docs; removed false "no High open" claim: FS-01 High remains (YARD_TANK_CAPACITY_L gates capacity, persisted tank not enforced).
+- prompts/plan-prompt/equipment-38-greenhouse.md | changed | Fixed absent lat.md docs and odometer note; G2-02 caveat verified current.
+- prompts/plan-prompt/equipment-39-skid-loader-bucket.md | changed | Fixed absent lat.md docs; caveat now EQ-C1 Critical (construct gain is flat 10%, not priced by work).
+- prompts/plan-prompt/equipment-40-skid-loader-blade.md | changed | Fixed absent lat.md docs; caveat now EQ-C1 Critical alongside BLF-02/BLF-03 Medium.
+- prompts/plan-prompt/equipment-41-skid-loader-forks.md | changed | Fixed absent lat.md docs; caveat now EQ-C1 Critical alongside FRK-02/FRK-03 Medium.
+- prompts/plan-prompt/equipment-42-flower-cutter.md | changed | Removed stale "no flower_cutter entry" premise from intro and stages (entry exists, display name corrected); caveat now FC-H1 High plus FC-M1/FC-M2 Medium.

@@ -1,6 +1,6 @@
 # Prompt: The structure-land-sale farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: no dedicated structure sale tool and land sales blocked under a growing crop**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: structure sale settlement and land sales blocked under a growing crop**. The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 
@@ -21,7 +21,7 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — does `buildObservation` surface parcels, structures, growing crops and any sale tool before a decision?
-2. **Structure sale** — search the dispatcher for a dedicated structure sale tool; record whether none exists and what that blocks.
+2. **Structure sale** — call `sell_structure` from `src/farmbench/tools/registry/structures.ts` through the dispatcher; confirm it is exposed, reachable and settles structure resale at condition-scaled value, and record what blocks it.
 3. **Land sale tool** — call `sell_land` from `leases.ts`; confirm it is exposed and reachable through the dispatcher.
 4. **Growing-crop block** — verify that a parcel under a growing crop is rejected explicitly rather than silently.
 5. **Gain and costs** — trace `parcelCapitalGainCents` and `parcelClosingCostsCents`; do they change net cash?

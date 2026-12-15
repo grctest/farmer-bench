@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/card';
 import { money, shortTime } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Inbox Card]]
 function formatDetail(key: string, value: string | number | boolean): string {
   if (typeof value === 'number' && key.toLowerCase().endsWith('cents')) {
     return money(value);

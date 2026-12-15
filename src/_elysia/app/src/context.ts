@@ -4,8 +4,10 @@ import type {
   StructuredLogger,
 } from './benchmark.ts';
 import type { JobRunner } from './jobs/runner.ts';
+import type { ProviderKeyStore } from './provider-keys.ts';
 import type { SessionManager } from './sessions/manager.ts';
 
+// @lat: [[operator-dashboard#Server composition#App and context]]
 export interface ServerMetrics {
   sseClients: number;
   sessions: number;
@@ -13,6 +15,7 @@ export interface ServerMetrics {
 
 export interface ServerContext {
   readonly settings: FarmBenchSettings;
+  readonly providerKeys: ProviderKeyStore;
   readonly dataDir: string;
   readonly catalog: LoadedCatalogBundle;
   readonly jobs: JobRunner;

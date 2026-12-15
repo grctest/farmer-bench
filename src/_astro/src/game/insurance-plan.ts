@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Insurance claim plan]]
 type Scalar = string | number | boolean;
 
 export interface PolicyChoice {

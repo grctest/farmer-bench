@@ -19,6 +19,7 @@ import {
   policyRows,
 } from '../src/game/finance-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#finance-plan]]
 function record(
   kind: string,
   id: string,

@@ -1,6 +1,7 @@
 import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Settlement preview]]
 export type SettlementRowKind =
   | 'base'
   | 'adjustment'

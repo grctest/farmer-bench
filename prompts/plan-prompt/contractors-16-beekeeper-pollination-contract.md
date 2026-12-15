@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` and the `lat.md/lat.md` index as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -74,7 +74,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 Specifically verify:
 
 - `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`, `src/farmbench/tools/registry.ts#exportToolSchemas` — that `offers`, `accept_contract` and `inspect_contracts` are provider-visible actions with a schema admitting offer IDs, field IDs and positive-integer `hiveCount`.
-- `src/farmbench/engine/bees.ts#pollinationOffers`, `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` — that offers are generated with the specified ID format and that acceptance reserves and later frees the correct colony IDs.
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` (module-private), `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` — that offers are generated with the specified ID format and that acceptance reserves and later frees the correct colony IDs.
 - `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_APIARY#calibratedPollinationFeeCentsPerHive`, `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` — that the per-hive fee is the calibrated formula and cannot be overridden by a caller or a channel gate.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick` — that counterparty classification and offer/contract state are observable and persist across a tick and the year boundary.
 - `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the contract fee posts once, scoring counts it and invariants hold after settlement.

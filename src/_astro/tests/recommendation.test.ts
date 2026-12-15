@@ -4,6 +4,7 @@ import type { GameSuggestion } from '../src/game/suggestions.ts';
 import type { GameObjective } from '../src/game/tutorial.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#recommendation]]
 function action(overrides: Partial<GameActionView>): GameActionView {
   return {
     id: 'act',

@@ -1,0 +1,14 @@
+# Prompt update log — PU39
+
+- prompts/plan-prompt/water-04-irrigation-window-and-energy.md | changed | reading list: absent `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` annotated; `selectWaterSource` filter corrected to the availability-adjusted limit; `fieldWaterBudgetView`/`frostGuardActiveOn` re-labelled live readers (IEW-03); notes refreshed (IEW-01/IEW-02 open, WF-01 restated as a no-op `acres` argument).
+- prompts/plan-prompt/water-05-frost-and-winterisation.md | changed | reading list: absent map docs annotated; `frostPlantingGate` caller line corrected to `tools/registry-work-order-planting.ts:137`; live-reader labels fixed; notes refreshed (FW-01/FW-05/FW-06 remain open).
+- prompts/plan-prompt/water-06-tile-drainage-system.md | changed | reading list: absent map docs annotated; live-reader labels fixed; notes refreshed with verified blowout/slope/cover symbols and the still-open TD-01..TD-05.
+- prompts/plan-prompt/water-07-pivot-irrigation-field-seam.md | changed | reading list: absent map docs annotated plus absent `plan-prompts.md`/`entity-readiness-implementation.md` focus docs; remaining caveats now SEAM-01/SEAM-02/SEAM-03 + the WF-01 no-op `acres` argument.
+- prompts/plan-prompt/weed-01-weed-seedbank.md | changed | reading list: absent map docs annotated; `projectWeedSeedbank` re-labelled an advisory status reader (not a dead helper); notes symbols corrected to `weedPassChargeCents`/`pestTreatmentChargeCents`.
+- prompts/plan-prompt/weed-02-herbicide-carryover.md | changed | reading list: absent map docs annotated; stage 3 re-framed around the live planting-time plant-back gate (`carryoverPlantBackMet`/`PLANT_BACK_RESIDUE`); line ref 240→343; symbols corrected.
+- prompts/plan-prompt/weed-03-weed-resistance.md | changed | reading list: absent map docs annotated; symbols corrected; WD-02 claim retracted: `projectResistanceTrajectory` still has no production caller, `agronomy.ts#fieldMoaResistance` is the live current-season path.
+- prompts/plan-prompt/wildlife-01-deer.md | changed | reading list: absent map docs annotated; damage cap 0.4→0.18, seasonal formula corrected to the baseline-free triangular band, observation caps named; notes refreshed (payback guard, hidden-pressure fallback).
+- prompts/plan-prompt/wildlife-02-goose.md | changed | same premise fixes; active days 0–45→0–150; notes name the 59-day band/window mismatch.
+- prompts/plan-prompt/wildlife-03-crow.md | changed | active days 40–140→40–260; cap/formula/observation caps corrected; notes include the 39-day mismatch and the decoupled sunflower bird path.
+- prompts/plan-prompt/wildlife-04-vole.md | changed | cap/formula/observation caps corrected; notes refreshed (payback guard, hidden-pressure fallback).
+- prompts/plan-prompt/wildlife-05-rabbit.md | changed | cap/formula/observation caps corrected; notes include the 79-day mismatch and the short-lived multi-target control.

@@ -12,6 +12,7 @@ import {
 import { WorkspaceTabs } from '../src/components/common/workspace-tabs.tsx';
 import { JournalPanel } from '../src/components/game/journal-panel.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#game-a11y]]
 function render(element: ReactElement): Window {
   const window = new Window();
   window.document.body.innerHTML = renderToStaticMarkup(element);

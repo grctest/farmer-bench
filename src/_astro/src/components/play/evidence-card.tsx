@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { titleCase } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Run Evidence Card]]
 export const GATE_STATES = [
   'pass',
   'fail',

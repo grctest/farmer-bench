@@ -3,6 +3,7 @@ import { EntityPicker } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import { isEntityKey } from '@/lib/tool-schema';
 
+// @lat: [[operator-dashboard#Web client#Components#Schema Form]]
 export interface EntityOption {
   readonly value: string;
   readonly label: string;

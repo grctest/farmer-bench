@@ -11,6 +11,7 @@ import {
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Farm desk]]
 /** Where one "Needs you" row came from, so the queue never blurs feeds. */
 export type NeedsYouSource = 'work order' | 'deadline' | 'alert' | 'notice';
 

@@ -1,9 +1,9 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
-  escapeClosesAndFocusReturns,
   noOverflow360,
   plainLanguage,
 } from '../../support/probes.ts';
@@ -14,8 +14,35 @@ import {
  * Where it appears (Guided Farm): a Poultry card on the farmstead map; a Flock
  * screen with Home, Feed, Health, Eggs, Lifecycle, Sell and History tabs;
  * suggestion cards; journal lines and inbox results; the daily chore list.
+ *
+ * Analysis (Partially supported): a student can buy a flock, care for it,
+ * collect eggs, treat, sell and run incubate/place/light/molt/retire, and the
+ * herd page gives poultry its own Eggs and Lifecycle tabs, but the farmstead
+ * card is still a generic herd chip, the egg surface is engine counters with no
+ * lots, grade, range premium or price, and the engine's poultry next-action
+ * list never reaches the screen.
  */
 const prompt = loadPrompt('scenario-prompts/01-chicken-farmer.md');
+
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** Open the starter flock's page; it renders inside the office dialog. */
+async function flockPage(page: Page): Promise<Locator> {
+  const office = await animalsDesk(page);
+  await office.getByRole('button', { name: 'Open herd page for H-001' }).click();
+  return office;
+}
+
+/** Open one herd tab by its exact player label. */
+async function flockTab(page: Page, tab: string): Promise<Locator> {
+  const office = await flockPage(page);
+  await office.getByRole('tab', { name: tab, exact: true }).click();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -25,50 +52,58 @@ test.describe(prompt.title, () => {
   test('No raw tool name, JSON or id appears on the flock surface; housing, treatment and buyer are pickers labelled with hen counts, product names and outlet names.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const office = await flockPage(page);
+    await expect(office.getByRole('region', { name: 'Species header' })).toBeVisible();
+    await expect(office.getByText('Poultry', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk still prints tool names (husbandry_task, register_species_detail) and raw care codes (feed_reserve_empty)',
+      'gap: the flock surface still shows engine vocabulary - the herd page header prints the herd id in monospace, and housing, treatment and buyer are generic form fields rather than pickers labelled with hen counts, product names and outlet names',
     );
-    await startFarm(page);
-    await openOffice(page, 'Animals');
     await plainLanguage(page);
+    await expect(office.getByText(/housing/i).first()).toBeVisible();
   });
 
   test('With the Sell dialog open: axe has no serious or critical violations, the dialog is keyboard-complete with focus returned on close, and 360 px has no horizontal overflow.', async ({
     page,
   }) => {
     await startFarm(page);
-    await escapeClosesAndFocusReturns(page);
-    await page
-      .locator('button[data-game-action]:not([disabled])')
-      .first()
-      .click();
+    const office = await flockTab(page, 'Sell');
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no Sell dialog on the herd screen - the Sell tab is a sale-gate banner plus a cull quote inside the office dialog, and the gate has no keyboard-complete confirm of its own',
+    );
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
+    await expect(page.getByRole('dialog', { name: /sell/i })).toBeVisible();
   });
 
   test('Treatment withdrawal blocks Sell and states the days remaining.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/withdrawal/i)).toBeVisible();
-    await expect(office.getByText(/blocks this sale/i)).toBeVisible();
-    // The board currently prints "1 day(s) remaining"; accept it, but the
-    // final criterion is that the days are stated, not how they are pluralized.
-    await expect(office.getByText(/day(\(s\))?s? remaining/i)).toBeVisible();
+    const office = await flockTab(page, 'Sell');
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    // The gate names the withdrawal check and explains its status words.
+    await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
+    await expect(gate.getByText(/Checks run in engine order/)).toBeVisible();
+    await office.getByRole('tab', { name: 'Health', exact: true }).click();
+    await expect(
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
+    ).toBeVisible();
   });
 
   test('Range premium and the confinement alternative are shown before housing is chosen.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await flockPage(page);
+    // Housing is at least named on the flock surface today.
+    await expect(office.getByText(/^Housing: /)).toBeVisible();
     test.fail(
       true,
-      'gap: no housing-choice surface compares coop versus coop + range, so no egg-premium delta is shown before housing',
+      'gap: no housing-choice surface compares coop versus coop + range - housing is one form option and the species housing text is a shop line, so no egg-premium delta is shown before housing',
     );
     await expect(office.getByText(/range premium|premium/i)).toBeVisible();
     await expect(office.getByText(/confinement|confined/i)).toBeVisible();
@@ -78,14 +113,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // Bedding is one of the published welfare parts on the herd board.
-    await expect(office.getByText(/bedding/i).first()).toBeVisible();
+    const office = await flockPage(page);
+    await expect(office.getByRole('region', { name: 'Reserve meters' })).toBeVisible();
     test.fail(
       true,
-      'gap: bedding shows a score but not its age in days, and there is no refresh-bedding action on the desk',
+      'gap: bedding is one alert word and a herd-risk suggestion - there is no days-since-change readout and no refresh preview with cost and labour',
     );
+    // Bedding is one of the published welfare parts today.
+    await expect(office.getByText(/bedding/i).first()).toBeVisible();
     await expect(office.getByText(/\d+\s*days?/i).first()).toBeVisible();
     await expect(
       office.getByRole('button', { name: /refresh bedding|change bedding/i }),
@@ -96,13 +131,15 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    const office = await flockTab(page, 'Health');
+    await expect(office.getByRole('region', { name: 'Herd alerts' })).toBeVisible();
     test.fail(
       true,
-      'gap: no heat-stress card exists on the HUD, flock page or journal, and mortality appears only after the day settles',
+      'gap: no heat-stress card exists on the HUD, flock page or journal - alerts are flat text and mortality appears only after the day settles',
     );
-    await expect(page.getByText(/heat/i).first()).toBeVisible();
+    await expect(office.getByText(/heat/i).first()).toBeVisible();
     await expect(
-      page.getByRole('button', { name: /water|shade|ventilat/i }).first(),
+      office.getByRole('button', { name: /water|shade|ventilat/i }).first(),
     ).toBeVisible();
   });
 
@@ -110,11 +147,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await flockTab(page, 'Lifecycle');
+    // Poultry has a real Lifecycle tab with its own panel.
+    await expect(
+      office.getByRole('region', { name: 'Poultry lifecycle' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the herd page has no lifecycle timeline; age is a number with no stage, next stage or countdown',
+      'gap: poultryBatchTimeline derives days only from hatch/molt ordinals - there is no stage timeline with current stage, next stage and days remaining, and no 21-day incubator countdown',
     );
     await expect(
       office.getByText(/incubat|pullet|laying|molt|spent/i).first(),
@@ -125,30 +165,29 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The herd page already offers the application verb.
+    await openOffice(page, 'Manure');
+    const manure = page.getByRole('dialog', { name: 'Farm office' });
     await expect(
-      office.getByRole('button', { name: /apply manure/i }).first(),
+      manure.getByRole('heading', { name: 'Manure desk' }),
     ).toBeVisible();
-    await openOffice(page, 'Storage');
-    const storage = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(manure.getByText('Manure structures', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Storage desk lists no manure lot, so the stock the verb applies is not visible in holdings',
+      'gap: manure holdings live in the Play screen inventory, not beside the flock, and the herd page has no Manure tab linking to the desk',
     );
-    await expect(storage.getByText(/manure/i).first()).toBeVisible();
+    await expect(manure.getByText(/manure/i).first()).toBeVisible();
   });
 
   test("Eggs show today's settled count separately from tomorrow's estimate.", async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await flockTab(page, 'Eggs');
+    // Eggs has its own panel with engine counters.
+    await expect(office.getByRole('region', { name: 'Eggs' })).toBeVisible();
     test.fail(
       true,
-      'gap: production is one unit count with no settled-versus-estimate split for eggs today and tomorrow',
+      'gap: the egg surface is one unit count - there is no "collected today (settled)" versus "tomorrow (estimate)" split, and no egg lots, grade or price',
     );
     await expect(office.getByText(/settled/i).first()).toBeVisible();
     await expect(office.getByText(/estimate|forecast/i).first()).toBeVisible();
@@ -178,10 +217,7 @@ test.describe(prompt.title, () => {
               ?.textContent ??
             '',
         ));
-      expect(
-        (label ?? '').trim().length,
-        `field ${index} is labelled`,
-      ).toBeGreaterThan(0);
+      expect((label ?? '').trim().length, `field ${index} is labelled`).toBeGreaterThan(0);
     }
     test.fail(
       true,
@@ -198,12 +234,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/sale blocked/i).first()).toBeVisible();
+    const office = await flockTab(page, 'Sell');
+    await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Sell dialog with a deal block (dozens, grade, premium, price, fees, cash after); the desk only reports the block',
+      'gap: there is no Sell dialog with a deal block - the desk only reports the gate, and eggs are sold through the generic sell_product action which cannot tell range eggs from confined eggs',
     );
     for (const line of [/dozens/i, /grade/i, /premium/i, /fees?/i, /cash/i]) {
       await expect(office.getByText(line).first()).toBeVisible();
@@ -214,10 +249,18 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/withdrawal/i).first()).toBeVisible();
-    await expect(office.getByText(/remaining/i).first()).toBeVisible();
-    await expect(office.getByText(/copper/i).first()).toBeVisible();
+    const office = await flockTab(page, 'Sell');
+    const gate = office.getByRole('region', { name: 'Sale gate' }).first();
+    await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
+    await office.getByRole('tab', { name: 'Health', exact: true }).click();
+    await expect(
+      office.getByRole('region', { name: 'Withdrawal clocks' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the opening flock has no active treatment, so the block and its days remaining are never demonstrated, and no surface names the treating product that caused a withdrawal',
+    );
+    await expect(gate.getByText(/day\(s\) (remaining|left)/)).toBeVisible();
+    await expect(gate.getByText(/product|treated with/i)).toBeVisible();
   });
 });

@@ -27,6 +27,7 @@ import {
 import { queryInt } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
+// @lat: [[operator-dashboard#Read-only evidence routes#Run, season and lens routes]]
 function progressEventView(
   value: unknown,
 ): SeasonProgressEventView | undefined {

@@ -13,6 +13,7 @@ import {
   notPublishedForGate,
 } from '../src/game/release-evidence.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#release-panel]]
 function textOf(
   view: ValidityReleaseView,
   catalog?: CatalogProvenanceView,

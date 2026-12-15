@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import { titleCase } from '@/lib/format';
 import { asRecord } from './format';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Crop plan]]
 export type CropTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface StressChip {

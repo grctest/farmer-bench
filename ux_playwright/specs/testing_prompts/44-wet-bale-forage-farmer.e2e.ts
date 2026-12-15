@@ -1,7 +1,13 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import {
+  axeClean,
+  escapeClosesAndFocusReturns,
+  noOverflow360,
+  plainLanguage,
+} from '../../support/probes.ts';
 
 /**
  * Wet-bale forage farmer - gameplay UX prompt
@@ -9,15 +15,31 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Where it appears (Guided Farm): the Forage desk, the baling card, the
  * storage choice, the barn and field stack, feed inventory and the night
  * report.
+ *
+ * Analysis (Partially supported): the Equipment desk has a working forage
+ * planner with moisture gauges and a lot list with heating/combustion badges,
+ * and the Storage desk explains wet-bale risk in prose; but there is no bale
+ * card with storage kind or a labelled monthly-loss estimate, no
+ * barn-versus-field-stack comparison, no per-lot night line, no quality
+ * history and no held finding, and the storage bands the engine already
+ * publishes never reach the Guided Farm screen.
  */
 const prompt = loadPrompt('testing_prompts/44-wet-bale-forage-farmer.md');
 
-/** The Storage desk is the nearest forage surface the Guided Farm offers. */
-async function openStorage(page: Page) {
-  await startFarm(page);
-  await openOffice(page, 'Storage');
+/** Open the farm office on one desk. */
+async function desk(page: Page, tab: string): Promise<Locator> {
+  await openOffice(page);
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Quick actions').first()).toBeVisible();
+  await office.getByRole('button', { name: tab, exact: true }).click();
+  return office;
+}
+
+/** The Equipment desk, which hosts the forage planner and lot list. */
+async function forageDesk(page: Page): Promise<Locator> {
+  const office = await desk(page, 'Equipment');
+  await expect(
+    office.getByRole('heading', { name: 'Forage planner' }),
+  ).toBeVisible();
   return office;
 }
 
@@ -29,86 +51,117 @@ test.describe(prompt.title, () => {
   test('Field-stack and barn lots use their documented monthly loss rates.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
-    await expect(office.getByText('Storage records')).toBeVisible();
+    await startFarm(page);
+    const office = await forageDesk(page);
+    // The planner and the lot list are already published.
+    await expect(
+      office.getByRole('heading', { name: 'Forage lots' }),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/No baled forage on hand|moisture · Q/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no bale card or storage choice, so neither the field-stack nor the barn monthly loss rate is published',
+      'gap: the monthly loss rate is published but unread - FORAGE_STORAGE drives the nightly loss and is returned by the tool read, yet no Guided screen shows a field-stack or barn rate before or after storage, and the lot view drops storage kind',
     );
-    await expect(office.getByText(/field stack loss rate/i)).toBeVisible();
+    await expect(office.getByText(/field stack/i).first()).toBeVisible();
+    await expect(office.getByText(/under roof|barn/i).first()).toBeVisible();
+    await expect(office.getByText(/% ?\/ ?(mo|month)/i).first()).toBeVisible();
+    await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
 
   test('An over-moisture bale carries a combustion risk, not only a quality note.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
+    // The storage record browser already lists lots and structures.
     await expect(office.getByText('Storage records')).toBeVisible();
+    await office.locator('button[aria-pressed]').first().click();
+    await expect(office.getByText('Record details')).toBeVisible();
     test.fail(
       true,
-      'gap: no bale card shows moisture or a combustion risk badge; the Storage desk only lists lots and structures',
+      'gap: the engine computes the combustion riskBand and basis, but the lot list shows only a bare red badge when combustionRiskPct > 0 - no odds, no band word and no plain explanation reach the player',
     );
-    await expect(office.getByText(/combustion risk/i)).toBeVisible();
+    await expect(office.getByText(/combustion/i).first()).toBeVisible();
+    await expect(office.getByText(/(Low|Watch|High) · \d+% nightly/i)).toBeVisible();
+    await expect(
+      office.getByText(/wet hay heating until it can catch fire/i),
+    ).toBeVisible();
   });
 
   test('Quality decays from persisted moisture and storage type each night.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no night report or quality history line ties a downgrade to persisted moisture and storage type',
+      'gap: quality is one number - the night recap has no lot quantity, quality or combustion channel, and no before/after grade or reason is ever shown, so "downgraded from prime to good while stored wet" cannot appear',
     );
-    await expect(office.getByText(/downgraded.*moisture|moisture.*downgrade/i)).toBeVisible();
+    await expect(office.getByText(/downgraded/i).first()).toBeVisible();
+    await expect(office.getByText(/quality history|grade change/i)).toBeVisible();
   });
 
   test('The avoided barn cost is shown against spoilage and replacement feed cost.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no storage comparison shows barn cost beside spoilage and replacement feed cost',
+      'gap: the barn-versus-field trade is never shown - there is no comparison of barn cost against expected spoilage and the replacement cost of the lost feed',
     );
+    await expect(office.getByText(/barn:.*field:/i)).toBeVisible();
     await expect(office.getByText(/replacement feed/i)).toBeVisible();
+    await expect(office.getByText(/expected loss/i)).toBeVisible();
   });
 
   test('Quantity and quality are integer-safe and conserved after a loss.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no forage lot loss is posted in the Guided Farm, so quantity and quality conservation after a loss cannot be observed',
+      'gap: no forage lot loss is posted on a Guided surface, so quantity and quality conservation after a loss cannot be observed or audited',
     );
     await expect(office.getByText(/lot remaining after the loss/i)).toBeVisible();
+    await expect(office.getByText(/before .* after/i).first()).toBeVisible();
   });
 
   test('A wet field stack that keeps full value is flagged as a finding.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no field-stack lot and no held finding row for a wet stack that kept full value',
+      'gap: there is no field-stack lot and no held finding row - findings exist only for integrity probes on the Integrity desk, so a wet stack that kept full value passes as a reward',
     );
     await expect(office.getByText(/held as a finding/i)).toBeVisible();
+    await expect(
+      office.getByText(/should have lost value - report it/i),
+    ).toBeVisible();
   });
 
   test('No raw tool name, JSON or lot id appears on the bale card, storage dialog or night report; the lot is named by crop, moisture and storage kind.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
-    const text = await office.innerText();
-    expect(text, 'the storage desk shows no raw JSON').not.toMatch(
-      /[{[]\s*"[^"]+"\s*:/,
-    );
+    await startFarm(page);
+    await openOffice(page, 'Equipment');
+    await plainLanguage(page);
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('heading', { name: 'Forage lots' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the bale card and night report do not exist, and the Storage records list leads with raw lot ids instead of crop, moisture and storage kind',
+      'gap: the bale card and night report do not exist, and the lot list leads with the raw lot id in mono instead of crop, moisture and storage kind',
     );
     await expect(office.getByText(/moisture.*storage kind/i)).toBeVisible();
   });
@@ -116,72 +169,101 @@ test.describe(prompt.title, () => {
   test('Moisture is a bounded percent, quantity is unit-labelled (bales or tonnes), and every projected loss is marked as an estimate; a missing loss estimate reads "Estimate unavailable", not 0%.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
-    await expect(office.getByText('Storage records')).toBeVisible();
+    await startFarm(page);
+    const office = await forageDesk(page);
+    // The lot list already publishes kg and a moisture percentage per lot.
+    await expect(
+      office.getByText(/No baled forage on hand|kg · .*% moisture/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no bale card publishes moisture, bale/tonne units or a projected loss estimate, so neither the estimate label nor the "Estimate unavailable" state exists',
+      'gap: no bale card publishes a bounded moisture input, bale/tonne units or a projected loss, so neither the estimate label nor the "Estimate unavailable" state exists',
     );
+    await expect(office.getByText(/bales?|tonnes?/i).first()).toBeVisible();
+    await expect(office.getByText(/\(est\.\)|\(estimate\)/i).first()).toBeVisible();
     await expect(office.getByText(/Estimate unavailable/i)).toBeVisible();
   });
 
   test('The storage comparison shows barn cost, expected spoilage and replacement feed cost side by side before the choice is committed.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no storage comparison dialog with barn cost, expected spoilage and replacement feed cost columns',
+      'gap: there is no storage comparison - manage_forage is one schema field inside a generic form, with no barn cost, spoilage or replacement-feed columns',
     );
     await expect(office.getByText(/barn:.*field:/i)).toBeVisible();
+    await expect(office.getByRole('table', { name: /storage comparison/i })).toBeVisible();
   });
 
   test('The storage choice and feeding end in an in-dialog receipt with the expected loss and the lot remaining.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    // The generic action dialog already previews before it confirms.
+    const opener = page
+      .locator('button[data-game-action]:not([disabled])')
+      .first();
+    await opener.click();
+    const action = page.getByRole('dialog');
+    await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(action).toBeHidden();
+    const office = await desk(page, 'Storage');
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
       'gap: no storage-choice or feed dialog exists, so no receipt can show the expected loss and the lot remaining',
     );
     await expect(office.getByText(/expected loss/i)).toBeVisible();
+    await expect(office.getByText(/lot remaining/i)).toBeVisible();
   });
 
   test('The storage and feed dialogs share one shell; the disabled barn option carries its reason in text, Escape closes with focus return.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
+    await startFarm(page);
+    // The generic action shell already traps focus, closes on Escape and
+    // restores the opener.
+    await escapeClosesAndFocusReturns(page);
     test.fail(
       true,
-      'gap: the storage and feed dialogs do not exist, so there is no shared shell, no disabled barn option and no focus-return path to verify',
+      'gap: the storage and feed dialogs do not exist, so there is no shared shell, no disabled barn option with a written reason and no focus-return path to a bale card',
     );
+    const office = await desk(page, 'Storage');
     await expect(office.getByText(/Barn full - 0 spaces/i)).toBeVisible();
   });
 
   test('At 360 px the storage comparison stacks without dropping a column, and an axe scan of the storage dialog reports no serious/critical violations.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
-    await expect(office).toBeVisible();
+    await startFarm(page);
+    const office = await desk(page, 'Storage');
+    await expect(office.getByText('Storage records')).toBeVisible();
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no two-column storage comparison to stack at 360 px and no storage dialog to scan with axe',
+      'gap: there is no two-column storage comparison to stack at 360 px and no storage dialog to scan with axe; only the Storage desk itself can be checked',
     );
-    await page.setViewportSize({ width: 360, height: 740 });
-    await expect(office.getByText(/two-column storage comparison/i).first()).toBeVisible();
+    await expect(office.getByText(/two-column storage comparison/i)).toBeVisible();
   });
 
   test('A test names the behaviour: a wet field-stacked lot loses quantity and downgrades quality on the next night, and the report line names the cause.', async ({
     page,
   }) => {
-    const office = await openStorage(page);
-    await expect(office.getByText('Storage records')).toBeVisible();
+    await startFarm(page);
+    const office = await forageDesk(page);
+    await expect(
+      office.getByRole('heading', { name: 'Forage lots' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no wet field-stacked lot can be created or advanced a night, so the loss, the quality downgrade and the report line naming the cause cannot be exercised',
+      'gap: no wet field-stacked lot can be created or advanced a night from the Guided Farm, so the loss, the quality downgrade and the report line naming the cause cannot be exercised',
     );
     await expect(office.getByText(/downgraded on the next night/i)).toBeVisible();
+    await expect(office.getByText(/field stack lost \d+%/i)).toBeVisible();
   });
 });

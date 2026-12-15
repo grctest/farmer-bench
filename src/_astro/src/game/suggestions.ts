@@ -3,6 +3,7 @@ import { apiaryHives } from './apiary-plan';
 import { wildlifeFieldChips } from './pest-plan';
 import { humanToolName } from './tool-labels';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Farm suggestions]]
 export interface GameSuggestion {
   readonly id: string;
   readonly title: string;

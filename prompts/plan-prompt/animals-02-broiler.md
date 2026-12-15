@@ -99,4 +99,5 @@ Resolved (verified in current source; do not re-report as open):
 - The stale "second batch reuse not probed" finding is source-resolved: `setIncubatorEggs`/`placeChicks` are reusable through `manage_poultry` and Night drivers.
 - The stale "no broiler routine" claim is partially resolved: `tag_id` admits broilers and `check_brooder`/`manage_litter` are live species chores; species aliases normalise on the tick path.
 - The 21-day hatchery seam and 3.5 kg/63-day curve remain live; no absence finding reproduces.
-Remaining caveat: B-F2 (HPAI is operator-ordered, not natural) and B-F3 (planning-prose phase-boundary drift against authoritative `BROILER_PHASES`) are still open. No runtime probe was performed.
+- B-F2 (HPAI operator-ordered only) is resolved: the night tick enables a natural poultry HPAI draw for broiler herds at `POULTRY_HPAI_ANNUAL_RISK` in `src/farmbench/engine/livestock-disease.ts`.
+Remaining caveat: B-F3 (planning-prose phase-boundary drift against authoritative `BROILER_PHASES`) is still open. No runtime probe was performed.

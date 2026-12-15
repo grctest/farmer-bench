@@ -22,6 +22,7 @@ import type { DeskProps } from './desk-types';
 import { FloristBench } from './florist-bench';
 import { ProcessingBatchWizard } from './processing-batch-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Processing desk]]
 const PROCESSING_KIND =
   /lot|batch|line|processing|product|finished|output|shelf|cheese|butter|canning|freez|curing/i;
 const PROCESSING_TOOL =

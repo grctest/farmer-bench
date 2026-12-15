@@ -8,6 +8,7 @@ import {
   summaryOf,
 } from '../src/game/format.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#format]]
 describe('honesty formatter', () => {
   test('money keeps its basis and never renders a non-finite value', () => {
     expect(formatMoney(123_456, 'settled')).toEqual({

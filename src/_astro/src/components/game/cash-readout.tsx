@@ -1,6 +1,7 @@
 import { useCountUp } from '@/hooks/use-count-up';
 import { money } from '@/lib/format';
 
+// @lat: [[operator-dashboard#Web client#Components#Cash readout]]
 /**
  * Cash with a count-up to the settled value and the turn's delta beside it.
  * The final displayed number is always the engine's value; reduced motion

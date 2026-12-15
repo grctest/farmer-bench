@@ -6,6 +6,7 @@ import {
   weedPassPlan,
 } from '../src/game/field-ops-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#field-ops-plan]]
 describe('stoneSurvey', () => {
   test('verdicts on load versus ceiling and computes hours at 3 ac/h', () => {
     const above = stoneSurvey({

@@ -2,6 +2,7 @@ import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import type { ContractorServiceQuoteView } from './desk-views';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Contractor booking]]
 export interface ContractorWeekChoice {
   readonly weekIndex: number;
   readonly startDay: number;

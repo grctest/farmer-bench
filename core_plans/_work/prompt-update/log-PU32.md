@@ -1,0 +1,12 @@
+- prompts/plan-prompt/infra-01-ditch.md | changed | marked four absent lat docs, corrected inspection penalty premise (-15 also applies on inspection), fixed stage-4 consumer path to field-work-irrigation-gates.ts + scheduler, widened spoilage scope to flower cooler, replaced stale "no producer" power-availability note and observe-views assets caveat
+- prompts/plan-prompt/infra-02-culvert.md | changed | same shared corrections; kept infrastructureDueDay owned by infrastructure-service.ts and the 0.55 culvert service floor
+- prompts/plan-prompt/infra-03-lane.md | changed | same shared corrections; kept the 0.75 lane failure floor
+- prompts/plan-prompt/infra-04-field-entrance.md | changed | same shared corrections; kept the 0.8 field-entrance failure floor
+- prompts/plan-prompt/infra-05-fence.md | changed | same shared corrections; THEFT_UPLIFT_BY_ASSET.fence and theftExposureFactor verified live
+- prompts/plan-prompt/infra-06-gate.md | changed | same shared corrections; THEFT_UPLIFT_BY_ASSET.gate and theftExposureFactor verified live
+- prompts/plan-prompt/infra-07-pump.md | changed | same shared corrections; waterSystemStatus pump derate verified
+- prompts/plan-prompt/infra-08-generator.md | changed | same shared corrections plus: generatorUsable/powerAvailable now read generatorInfrastructureFactor (seam no longer missing) and generator fuel is disclosed by get_power_status
+- prompts/plan-prompt/infra-10-farm-security-controls.md | changed | marked absent lat docs; F-S1 is now closed by the DUPLICATE_CONTROL rejection so the duplicate-install caveat was corrected, leaving F-S2 economics open
+- prompts/plan-prompt/infra-12-controlled-drainage-outlet.md | changed | marked absent lat docs; F-D1 outletControl/outletBlocked/outletSetDay/retentionPct projection re-verified, F-D2 remains
+- prompts/plan-prompt/infrastructure-09-flower-cooler.md | changed | removed stale "no kind / no bunch capacity / no decay caller" premises; build_structure, cooling gate, capacity gate, nightly decay and operating cost are now live, so notes were rewritten with only F-C6 economics plus FC-L1/FC-L2 remaining
+- prompts/plan-prompt/input-01-nitrogen-fertilizer.md | changed | marked absent lat docs; F-I1 (caller expiry bypass) and F-I2 (no max rate) are now closed by ignored caller args and enforced FERTILIZER_MAX_RATE_LB_PER_ACRE, so both were dropped from the caveats

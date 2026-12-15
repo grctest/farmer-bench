@@ -10,6 +10,7 @@ import {
   withdrawalActive,
 } from '../src/game/dairy-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#dairy-plan]]
 describe('tank band', () => {
   test('maps the display bands at their boundaries', () => {
     expect(tankBand(undefined)).toBe('no-reading');

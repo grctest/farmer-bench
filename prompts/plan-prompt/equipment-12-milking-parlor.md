@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -51,7 +51,7 @@ Walk every one of these milking-parlor-specific stages and decide whether the de
 
 5. **Operation, capacity, buffers and scheduling.** Throughput is bounded by 6 stalls, 2–3 h/day per 40 cows and 2–3 milkings/day; verify the work order consumes operator-hours and cow-time, that 40+ cow herds require the published time rather than a free instant action, and that a bulk-tank buffer blocks milking when full. Check that `dailyMilkKg` per cow, milkLbDay, SCC and components are written to persisted cow state and that `dairyTankTick` receives the milk; a milking that changes only a counter is not effective.
 
-6. **Wear, service and breakdown.** `applyMachineWear` must add min(5, hours × wearFactor × 0.1 × `weatherWearMultiplier`) per milking cycle with cold-season wearFactor 2 against 0.5 in mild conditions. Verify service is due at 100 engine-hours or 500 km through `machineHoursUntilService` and `runScheduledMaintenance` at 2% of value plus 12,000¢, that `breakdownHazard` is min(.25, .01 + .15 × ((100-condition)/100) × min(1, hours/10)) capped at 0.6, and that `machineWorkRateFactor` (1 at condition ≥70, 0.8–0.9 at 40–69, grounded below 40 via `machineGrounded`/`GROUNDED_CONDITION`) slows or stops real milking throughput.
+6. **Wear, service and breakdown.** `applyMachineWear` must add min(5, hours × wearFactor × 0.1 × `weatherWearMultiplier`) per milking cycle with cold-season wearFactor 4 against 0.5 in mild conditions. Verify service is due at 100 engine-hours or 500 km through `machineHoursUntilService` and `runScheduledMaintenance` at the condition-gain repair quote (floored at the restored NAV), that `breakdownHazard` is min(.25, .01 + .15 × ((100-condition)/100) × min(1, hours/10)) capped at 0.6, and that `machineWorkRateFactor` (1 at condition ≥70, 0.8–0.9 at 40–69, grounded below 40 via `machineGrounded`/`GROUNDED_CONDITION`) slows or stops real milking throughput.
 
 7. **Repair and parts.** Verify `repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` yield 2 or 4 days of downtime plus parts delay of 0 in stock, 5 at peak and 2 otherwise, express at 1.5× and yard repair at half cash only with skill ≥0.5 and 4 crew-hours. Check a rejected repair debits nothing, that no cow is milked while downtime is active, and that the quote and the condition change post once through the ledger.
 
@@ -77,7 +77,7 @@ Specifically verify:
 - `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` — that breakdown and repair charge and stop real milking.
 - `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`, `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` — scheduler hooks and any genuine parlor calibration seam.
 - `src/farmbench/engine/dairy-operations.ts#dailyMilkKg`, `src/farmbench/engine/dairy-operations.ts#dairyTankTick`, `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `src/farmbench/engine/observe.ts#buildObservation` — the milking-to-milk loop, the tank buffer and the withdrawal/saleBlocked disclosures.
-- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/tools/registry/machinery-configure.ts#configureToolEntries` — disposal truth and configuration surface.
+- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `src/farmbench/tools/registry/machinery.ts#configureToolEntries` — disposal truth and configuration surface.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — persistence and settlement of the parlor, its milking, milk and cash.
 
 ## 5. Scope guardrails

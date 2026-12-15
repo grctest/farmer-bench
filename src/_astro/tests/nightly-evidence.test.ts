@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { notPublishedForGate } from '../src/game/release-evidence.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#nightly-evidence]]
 describe('nightly harness evidence', () => {
   const entries = notPublishedForGate('V11');
   const text = entries

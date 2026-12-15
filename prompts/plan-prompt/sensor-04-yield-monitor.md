@@ -4,11 +4,11 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract.
+- `lat.md/plan-prompts.md#Land and water entities` — land and water entity audit contract (absent from this checkout).
 - `lat.md/information-programs.md#Sensors and subscriptions` — sensor catalog, noise bands and subscriptions.
 - `lat.md/catalog-domains.md#Water, sensors, and contracts` — sensor catalog authority and provenance.
 - `lat.md/crops.md#Yield and harvest` — what the harvest truth actually is.
@@ -67,7 +67,7 @@ Write results to `prompt_results/entity-readiness/sensor/yield-monitor/` under `
 New/renamed symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`.
 Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/info-economy.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/observe-alerts.ts`.
 Resolved in current source (do not re-report as open):
-- RESOLVED-S1/S2/S3 hold and YM-01 drift is corrected: `stripTrialEstimate` publishes noisy means/bands, not hidden yield truth.
-- `publishedSensorNoiseMultiplier` is now the shared noise authority at `sensor-irrigation.ts:58`.
+- RESOLVED-S1/S2/S3 hold: `stripTrialEstimate` publishes noisy means/bands, not hidden yield truth.
+- `publishedSensorNoiseMultiplier` is now the shared noise authority at `sensor-irrigation.ts:214`.
 - Residual is at or below purchase cost, so buying is NAV-neutral.
-Remaining caveat: `duplicateActiveSensor` is exported but has no live caller in `buy_sensor`, so duplicate-install findings (MD-01/YM-02) still need re-verification; no runtime probe was performed.
+Remaining caveats: YM-01 (advertised per-pass yield observations do not exist), YM-02 (moisture-focus authority disagreement), YM-03 (`quantity > 1` bypasses the duplicate guard), YM-04 (lifetime `MAX_SENSORS` cap over unpruned expired records) and YM-05 (bundled catalog disagrees on price and scope) were still open in the matching audit; no runtime probe was performed.

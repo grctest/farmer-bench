@@ -24,20 +24,20 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 2. **Honey grade** — trace `honeyGrade`; does the grade mutate onto a sellable lot and change price?
 3. **Standing and gate** — check `buyerStanding` and `buyerChannelGate`; does low standing actually block or shrink a channel?
 4. **Premium field** — inspect `BuyerStanding.premiumPct`; is it ever read by a price calculation, or only computed and stored?
-5. **Quality multiplier** — find live callers of `honeyQualityMultiplier`; does it reach the settlement price?
+5. **Quality multiplier** — find live callers of `gradeMultiplier` on the persisted honey grade; does it reach the settlement price?
 6. **Capacity** — confirm the buyer band limits the quantity the agent can sell, not just a displayed label.
 7. **Public sale** — call the honey sale tool; confirm the engine-derived quote is used and caller prices rejected.
 8. **Settlement and evidence** — does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `BuyerStanding.premiumPct` is computed but may never be read by a price path, leaving standing as a cosmetic band. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `BuyerStanding.premiumPct` is persisted and displayed, but the honey sale re-derives the premium from the band instead of reading the field, so the band and the paid premium can disagree. Specifically verify:
 
 - `src/farmbench/engine/apiary-quality.ts#honeyGrade` — is the grade stored on the lot that is sold?
 - `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` — is it a real gate on the dispatcher sale tool?
 - `src/farmbench/engine/apiary-quality.ts#buyerStanding` — does it change price or capacity, or only status?
 - `src/farmbench/engine/apiary-quality.ts#BuyerStanding.premiumPct` — find live readers; a field with no readers is a defect.
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts` honeyQualityMultiplier — does it feed a settled price?
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts` `honeyGradeMultiplier` (reported as `gradeMultiplier(apiaryHoneyGrade)`) — does it feed a settled price, or is it a readout beside the standing multiplier?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

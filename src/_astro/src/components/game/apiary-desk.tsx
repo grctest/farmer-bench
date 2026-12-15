@@ -29,6 +29,7 @@ import type { GameActionView } from '@/game/types';
 import { titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
+// @lat: [[operator-dashboard#Web client#Components#Apiary desk]]
 type ApiaryTab = 'hives' | 'bloom' | 'forage' | 'pollination' | 'siting';
 
 const TABS: readonly { id: ApiaryTab; label: string }[] = [

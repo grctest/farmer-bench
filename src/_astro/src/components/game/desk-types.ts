@@ -1,6 +1,7 @@
 import type { SessionDetail, TurnContext } from '@/api/types.ts';
 import type { GameActionView } from '@/game/types';
 
+// @lat: [[operator-dashboard#Web client#Components#Desk props contract]]
 /** Shared contract for domain desks rendered inside the Farm Office. */
 export interface DeskProps {
   readonly context: TurnContext;

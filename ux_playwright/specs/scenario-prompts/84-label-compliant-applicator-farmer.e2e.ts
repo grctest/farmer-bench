@@ -1,4 +1,10 @@
-import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  sharedChecks,
+  startFarm,
+  test,
+} from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -9,8 +15,22 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * Where it appears (Guided Farm): the Spray desk with the Label card, Field
  * conditions, Buffer map, Gate summary and Consequence panel; suggestion cards
  * ("Buffer is short by 18 m for this product"); journal and inbox results.
+ *
+ * Analysis (Partially supported): the Pest and Crop desks publish a real
+ * label catalog, the Crop desk lists PHI/REI/buffer/resistance per label
+ * record, the Sprayer care card shows a label pre-flight for the first field,
+ * and the spray tool enforces hard gates; but there is no Spray desk, no gate
+ * summary with Blocked/Warned/Priced/Not-enforced words, no buffer map with
+ * required versus actual distance, and no consequence panel or started-clock
+ * view.
  */
 const prompt = loadPrompt('scenario-prompts/84-label-compliant-applicator-farmer.md');
+
+/** The farm office with the Fields desk open. */
+async function fieldsDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Fields');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -21,15 +41,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     // The field environment board publishes a spray stop line...
     await expect(office.getByText('Field environment').first()).toBeVisible();
     await expect(office.getByText(/Spray( stop not reported|:)/).first()).toBeVisible();
     // ...but there is no per-gate summary with a status word.
     test.fail(
       true,
-      'gap: the spray stop is a single line - there is no gate summary with Blocked, Warned, Priced or Not enforced rows',
+      'gap: the spray stop is a single line - there is no gate summary with Blocked, Warned, Priced or Not enforced rows, and refusals are only codes explained elsewhere',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),
@@ -40,12 +59,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no buffer requirement or actual distance to a sensitive neighbour is shown anywhere before a booking',
+      'gap: no buffer requirement or actual distance to a sensitive neighbour is shown together before a booking - the label has a buffer and the pre-flight has a distance, but there is no map',
     );
     await expect(
       office.getByRole('region', { name: /buffer map/i }),
@@ -56,12 +74,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no re-entry, PHI or plant-back clock is shown, and nothing enforces them at booking or harvest',
+      'gap: no re-entry, PHI or plant-back clock is shown as a started clock, and nothing enforces them at booking or harvest - PHI/REI are static label rows',
     );
     await expect(office.getByText(/re-entry/i).first()).toBeVisible();
   });
@@ -70,12 +87,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no spray form, so a zone pass and a whole-field pass cannot be compared for the same checks',
+      'gap: there is no spray form, so a zone pass and a whole-field pass cannot be compared for the same checks - zone work is a hint only',
     );
     await expect(office.getByRole('combobox', { name: /zone/i })).toBeVisible();
   });
@@ -84,8 +100,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
@@ -98,12 +113,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no resistance warning names a mode of action or an alternative product',
+      'gap: the resistance row exists on the Crop desk but no warning names a mode of action or an alternative product',
     );
     await expect(office.getByText(/mode of action/i).first()).toBeVisible();
   });
@@ -112,15 +126,19 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
+    await openOffice(page, 'Pests');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Field environment').first()).toBeVisible();
+    // The label catalog is a real desk projection...
+    await expect(
+      office.getByText('Crop protection labels').first(),
+    ).toBeVisible();
+    await expect(office.getByText('provisional magnitudes').first()).toBeVisible();
     test.fail(
       true,
-      'gap: field rows are headed by raw field ids in mono, and there is no label card that reads as rules with their label lines',
+      'gap: there is no Spray desk or gate summary - the label panel calls its magnitudes provisional and says they never block, while the spray tool treats PHI/REI/plant-back/buffer as hard gates, and the strict/standard split is unexplained',
     );
     await expect(
-      office.getByRole('region', { name: /label/i }),
+      office.getByRole('region', { name: /gate summary/i }),
     ).toBeVisible();
   });
 
@@ -128,12 +146,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no spray form, so rate has no label maximum, zone no picker and boom width no live buffer figure',
+      'gap: there is no spray form with a label-bounded rate, a zone picker or a boom width that updates the buffer - boom, zone and setup are buried raw arguments',
     );
     await expect(
       office.getByRole('spinbutton', { name: /rate/i }),
@@ -144,12 +161,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no gate summary, so no wind, buffer, stage or clock value is shown beside a choice and no cost/re-entry/PHI deal is previewed',
+      'gap: there is no gate summary - SprayLabelCheckView already publishes stage, rate, annual applied, distance, buffer, harvest day, hours since application, plant-back, mode of action and the strict flag, but no view renders it, and only the first field is covered',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),
@@ -160,12 +176,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no booking step, so no receipt with re-entry clock and PHI date exists, and no refusal keeps typed values while naming one rule',
+      'gap: there is no booking step, so no receipt with the re-entry clock and PHI date exists, and no refusal keeps the typed values while naming one rule',
     );
     await expect(office.getByText(/PHI date/i).first()).toBeVisible();
   });
@@ -174,8 +189,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
@@ -188,30 +202,28 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
       'gap: there is no spray form to render at 360 px or axe-scan; only the Field desk exists inside the office dialog',
     );
+    await noOverflow360(page, { dialog: true });
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('region', { name: /spray form/i }),
     ).toBeVisible();
-    await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
   });
 
   test('A test names the behaviour: a short buffer blocks the booking with the required and actual distance shown, and a warned bloom gate is still recorded as warned on the receipt.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Fields');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
+    const office = await fieldsDesk(page);
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no booking can be attempted, so a short buffer cannot block it and no receipt can record a warned bloom gate',
+      'gap: no booking can be attempted, so a short buffer cannot block it with required and actual distances, and no receipt can record a warned bloom gate',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),

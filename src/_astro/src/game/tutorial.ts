@@ -1,5 +1,6 @@
 import type { TurnContext } from '@/api/types.ts';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Tutorial objectives]]
 export interface ObjectiveProgress {
   readonly planted: boolean;
   readonly tended: boolean;

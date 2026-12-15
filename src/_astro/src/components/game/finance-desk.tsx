@@ -50,6 +50,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
 import { InsuranceClaimWizard } from './insurance-claim-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Finance desk]]
 const FINANCE_KIND =
   /loan|credit|policy|contract|position|option|lease|application|settlement|receipt|finance|program/i;
 const FINANCE_ACTION =

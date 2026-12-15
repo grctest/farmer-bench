@@ -5,6 +5,7 @@ import {
   workerChoices,
 } from '../src/game/worker-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#worker-plan]]
 describe('worker plan', () => {
   test('maps crew records and availability flags', () => {
     const crew = workerChoices([

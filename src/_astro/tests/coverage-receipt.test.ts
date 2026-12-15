@@ -8,6 +8,7 @@ import {
   coverageReceiptRows,
 } from '../src/components/game/coverage-receipt.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#coverage-receipt]]
 function order(overrides: Record<string, unknown> = {}) {
   return {
     id: 'WO-1',

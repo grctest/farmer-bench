@@ -122,6 +122,7 @@ import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
 import { playSfx } from '@/lib/sfx';
 import { devModeStore } from '@/state/ui-state';
 
+// @lat: [[operator-dashboard#Web client#Islands and pages#Guided Farm screen]]
 const FARM_NAME_KEY = 'farmbench:game:farm-name';
 
 const SESSION_EVENTS = [

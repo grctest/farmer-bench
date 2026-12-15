@@ -3,6 +3,7 @@ import { ApiError } from '../src/errors.ts';
 import { parseHostHeader, validateOrigin } from '../src/plugins/security.ts';
 import { readJsonBody } from '../src/request.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#security]]
 const options = { host: '127.0.0.1', port: 4310, dev: false };
 
 function request(init: {

@@ -8,6 +8,7 @@ import {
   lossFactors,
 } from '../src/game/harvest-attribution.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#harvest-attribution]]
 function record(
   kind: string,
   id: string,

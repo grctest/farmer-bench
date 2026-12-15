@@ -1,10 +1,10 @@
 # Prompt: lime (FarmBench individual-entity audit)
 
-You are auditing FarmBench for agentic readiness under **one narrow entity: `lime` (Lime, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`soil_amendment.json#lime` is the only catalog soil amendment), purchase and inventory, application mechanics (`soil.ts#applyLime` raises pH and `phQualityFactor` after the documented lag), best and worst use, enterprise effect, observation and economics.
+You are auditing FarmBench for agentic readiness under **one narrow entity: `lime` (Lime, catalog price)**. The question is whether **this one input** is simulated end to end: catalog identity (`soil_amendment.json#lime` is one of five catalog soil amendments), purchase and inventory, application mechanics (`soil.ts#applyLime` raises pH and `phQualityFactor`, with surface passes pending tillage incorporation), best and worst use, enterprise effect, observation and economics.
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -40,11 +40,11 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these input product-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity and catalog.** The input is `lime` (Lime, catalog price). Verify `soil_amendment.json#lime` is the only catalog soil amendment, and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
+1. **Identity and catalog.** The input is `lime` (Lime, catalog price). Verify `soil_amendment.json#lime` is a catalog soil amendment (alongside compost, biochar and the two biological profiles), and that the catalog or engine profile loads it with state-derived price, units and provenance; a caller-supplied price or quantity is a finding.
 
 2. **Purchase and inventory.** Verify the purchase tool debits cash once, adds integer units to input inventory, enforces any lead time and that a rejected purchase posts nothing.
 
-3. **Application mechanics.** Verify `soil.ts#applyLime` raises pH and `phQualityFactor` after the documented lag. The application must change real soil, seed or crop state with the published rate and units, not just a notice.
+3. **Application mechanics.** Verify `soil.ts#applyLime` raises pH and `phQualityFactor`, with surface passes pending tillage incorporation. The application must change real soil, seed or crop state with the published rate and units, not just a notice.
 
 4. **Best and worst use.** Verify good and bad use produce different outcomes: correct rate/timing/window improves the intended variable, while over-application, stale or out-of-window use produces the documented burn, leaching, carryover or waste penalty and is observable.
 
@@ -82,8 +82,7 @@ Write results to `prompt_results/entity-readiness/inputs/lime/` under `prompt_re
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG` and `#LIME_PH_CEILING` bound rate and agronomic window.
 - Changed files: `src/farmbench/tools/registry-work-order-lime.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-orders.ts`.
-- Resolved in audit: F-I1/F-I2 were removed as inapplicable — lime is a soil amendment with its own rate and spreader checks, not a fertilizer expiry path.
+- Resolved in audit: lime is gated by `lime_spreader_kit`, hopper capacity and `LIME_PH_CEILING`, not a fertilizer expiry path; ton inventory is consumed and the posting is balanced.
 - Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
-F-L0 'only soil amendment' premise stale and the catalog ton conversion unresolved; F-I4 schema over-advertisement; F-I5 economics not evidenced.
-- Remaining caveat: - Verified present: spreader `lime_spreader_kit` gate, ton inventory consumption and one balanced posting.
+- Remaining caveat: L-8 unregistered `LIME_AGRONOMIC_WINDOW_CLOSED` rejection (harness error); L-2 no lime-order inventory reservation; L-1 surface-then-incorporate pH credit; L-3 ton unit unresolved; L-6 economics not evidenced.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

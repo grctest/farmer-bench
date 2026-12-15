@@ -12,6 +12,7 @@ import {
 import type { PlantBackGate } from './pest-plan';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Crop and animal plans]]
 export type PlanTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface PlanLine {

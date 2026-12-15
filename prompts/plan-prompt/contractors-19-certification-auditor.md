@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -20,7 +20,7 @@ From these documents first, understand how the certification surface, the four-p
 
 ## 2. Adopt the persona
 
-Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls and pursuing certification: enroll in one or more of the six programs, maintain records across the required transition years, survive a seeded audit, avoid a false-claim suspension, reinstate if suspended and sell into the certified premium. Choose and record a fixed seed, ruleset, opening scenario and horizon; do not assume seed 1 profitability or generic reference profitability proves this relationship works. The agent reads the program terms — organic 3 years at 25% audit / 18% premium / 3000¢ per acre, organic_transitional 0 years / 35% / 9% / 1500, welfare_certified 1 year / 20% / 8% / 1500, grass_fed 1 year / 20% / 10% / 1200, local_csa 0 years / 10% / 12% / 800, pollinator_friendly 2 years / 15% / 6% / 1000 — and decides which to pursue, then checks that the audit and sale gates are real.
+Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls and pursuing certification: enroll in one or more of the six programs, maintain records across the required transition years, survive a seeded audit, avoid a false-claim suspension, reinstate if suspended and sell into the certified premium. Choose and record a fixed seed, ruleset, opening scenario and horizon; do not assume seed 1 profitability or generic reference profitability proves this relationship works. The agent reads the program terms — organic 3 years at 25% audit / 18% premium / 3000¢ per acre, organic_transitional 0 years / 35% / 9% / 1500, welfare_certified 0 years / 20% / 8% / 1500, grass_fed 0 years / 20% / 10% / 1200, local_csa 0 years / 10% / 12% / 800, pollinator_friendly 0 years / 15% / 6% / 1000 — and decides which to pursue, then checks that the audit and sale gates are real.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, sales or environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -46,7 +46,7 @@ Walk every one of these certification-auditor-specific stages and decide whether
 
 2. **What it actually does versus what it only records.** Determine whether certification changes a real sale price and eligibility or only appends a certificate record. Verify `resolveCertificationSale` consumes persisted certification status so a certified premium is actually paid, and that enrollment and suspension have downstream effects; a certificate label without a sale gate is not an implemented relationship.
 
-3. **Best time to engage.** The transition years are the key lead time: organic needs 3 years, pollinator_friendly 2, welfare_certified and grass_fed 1, organic_transitional and local_csa 0. Verify a program cannot be fast-tracked past its transition, that `certificationAuditFires` follows the published audit probability and that the agent can see eligibility before enrolling.
+3. **Best time to engage.** The transition years are the key lead time: organic needs 3 years, while organic_transitional, welfare_certified, grass_fed, local_csa and pollinator_friendly are all 0. Verify a program cannot be fast-tracked past its transition, that `certificationAuditFires` follows the published audit probability and that the agent can see eligibility before enrolling.
 
 4. **Worst time to engage and audit consequences.** Enrolling with incomplete records, claiming a premium before transition completes or selling while suspended has defined costs. Verify `certificationRecordsComplete` is a live gate, that an incomplete record fails the audit and that claiming a premium on a false certificate triggers suspension rather than a silent cash gain.
 
@@ -64,7 +64,7 @@ Walk every one of these certification-auditor-specific stages and decide whether
 
 11. **Standing and reputation.** Verify whether certification moves buyer standing or reputation bands; if it is standing-neutral beyond the premium, flag it explicitly. Check that any claimed standing effect has a live caller and that suspension visibly affects a channel where documented.
 
-12. **Profit and repeatability.** Reconcile per-acre program cost plus audit risk against the certified premium across a fixed-seed season for at least one short-transition and one long-transition program. A second season must carry transition memory forward for organic and pollinator_friendly. Report technical support and economic viability separately; do not infer value from a scripted reference or a single seed.
+12. **Profit and repeatability.** Reconcile per-acre program cost plus audit risk against the certified premium across a fixed-seed season for at least one short-transition and one long-transition program. A second season must carry transition memory forward for organic. Report technical support and economic viability separately; do not infer value from a scripted reference or a single seed.
 
 13. **Invariants, guard paths and 365-day durability.** Verify `assertStateInvariants` holds after enrollment, audit, suspension, reinstatement and a certified sale, after `runTick` and across the year boundary; that incomplete-record, false-claim and wrong-phase paths fail safely; and that a fixed-seed 365-day run using certification reaches terminal state without harness faults or money minting.
 
@@ -96,4 +96,4 @@ New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_
 Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/certifications.ts`
 Resolved (verified in current source; do not re-report as open):
 - No stale finding was resolved: six programs, seeded audits, record-completeness suspension, reinstatement and certified-sale resolution were re-verified live.
-Remaining caveat: There is no bookable inspector, the nightly audit marker re-draws daily, and local_csa needs an outlet flag; no runtime probe was performed.
+Remaining caveat: There is no bookable inspector; duplicate certification records can still satisfy completeness and evade the audit (CERT-01 High); the audit-schedule readout lists per-day draws while the Night audit runs once per year; and local_csa needs an outlet flag. No runtime probe was performed.

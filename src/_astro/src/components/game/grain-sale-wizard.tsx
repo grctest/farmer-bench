@@ -14,6 +14,7 @@ import { money } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Grain sale wizard]]
 const CHANNEL = /^sell_(spot|direct|product)$/;
 
 /** Names the sale family so a flower or livestock lot is never "Sell grain". */

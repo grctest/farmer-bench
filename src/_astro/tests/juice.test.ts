@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { juiceClass, juiceLevel } from '../src/game/juice.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#juice]]
 describe('juice policy', () => {
   test('guided farm defaults to level 2 and milestones reach 3', () => {
     expect(juiceLevel('guided')).toBe(2);

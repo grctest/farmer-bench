@@ -14,6 +14,12 @@ import {
  * (patronage, contracts, options, futures, reputation), the co-op card, the
  * contract book, the hedge ticket, the negotiation room and the collections
  * tray; the Settlement desk for receipts; the Grain sale wizard for delivery.
+ *
+ * Analysis (Partially supported): the contract book, the negotiation room and
+ * the positions book are genuinely strong surfaces with honest bands, fee
+ * menus and margin-call detail, but co-op membership, capital calls,
+ * patronage settlement and failure write-down exist only as engine tools with
+ * a read-only finance tile, and no hedge ticket shows a worst case.
  */
 const prompt = loadPrompt('scenario-prompts/21-coop-hedging-farmer.md');
 
@@ -28,10 +34,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    // The book shell and its fee bands are real; the per-row ticket is not.
+    await expect(office.getByText('Contract book')).toBeVisible();
+    await expect(office.getByText(/Published fee bands/i)).toBeVisible();
     test.fail(
       true,
-      'gap: with no contract on the book there is no contract row, and no row separates futures price, basis, fees and penalty terms or shows a delivery slot and unit requirement',
+      'gap: a signed row separates price and basis but shows no pre-signing ticket with shortfall penalty and delivery-unit requirement, and with no contract on the book there is no row to read them from',
     );
     await expect(office.getByText(/delivery slot/i)).toBeVisible();
   });
@@ -42,12 +50,14 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    // The positions book lists options with premium, break-even and expiry.
+    await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no option or futures ticket on the Market desk, so premium, margin, worst case and the liquidation rule are never shown before confirm',
+      'gap: there is no hedge ticket - opening an option or future is a generic form, the chain is never a ladder with intrinsic and time value, and no screen states worst case or the liquidation rule',
     );
     await expect(office.getByText(/worst case/i)).toBeVisible();
+    await expect(office.getByText(/liquidat/i).first()).toBeVisible();
   });
 
   test('A margin call names the amount, the cure days and the consequence of inaction.', async ({
@@ -56,10 +66,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: no margin call surface exists; with no positions there is no amount, cure days or liquidation consequence anywhere on the desk',
+      'gap: the margin-call block only exists inside market depth when a futures position is open - there is no alert, no Guided recommendation and no prefill into deposit_futures_margin',
     );
     await expect(office.getByText(/cure days/i)).toBeVisible();
   });
@@ -70,10 +80,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Contract book')).toBeVisible();
     test.fail(
       true,
-      'gap: the negotiation room is only reachable inside a contract book that renders when negotiations exist; on the opening farm there is no room showing rounds, expiry and the band',
+      'gap: the negotiation room renders only inside a live session - on the opening farm there is no band bar, round count or expiry to read, and no post-session explanation of a refusal',
     );
     await expect(office.getByText(/hidden reservation/i)).toBeVisible();
   });
@@ -84,10 +94,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Contract book')).toBeVisible();
     test.fail(
       true,
-      'gap: no default notice is shown with a haircut, appeal path and standing effect; the collections tray does not exist',
+      'gap: there is no collections tray with a default notice, haircut, appeal path and restored standing - appeal_contract_default exists only as a generic action',
     );
     await expect(office.getByText(/haircut/i)).toBeVisible();
   });
@@ -98,11 +108,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The co-op tile publishes equity, patronage and a capital call.
     await expect(office.getByText('Co-op capital')).toBeVisible();
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: co-op patronage, equity and capital calls are their own panel with no bucket in the NAV breakdown, so they cannot be traced into NAV once',
+      'gap: co-op patronage, equity and capital calls are their own read-only panel with no bucket in the NAV breakdown, so they cannot be traced into NAV once',
     );
     await expect(office.getByText(/co-op equity in NAV/i)).toBeVisible();
   });
@@ -118,12 +129,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no receipt is selected by default, so no line is marked settled or estimate and no reconciliation against the posted amount is shown',
+      'gap: the receipt board shows a contract settlement as null while open and never stamps each line settled or estimate, nor reconciles it against the posted amount',
     );
     await expect(office.getByText(/~ = estimate/)).toBeVisible();
   });
 
-  test('No raw contract, position or tool id is shown on the Market desk; ids live only in the book\'s disclosure.', async ({
+  test("No raw contract, position or tool id is shown on the Market desk; ids live only in the book's disclosure.", async ({
     page,
   }) => {
     await startFarm(page);
@@ -143,10 +154,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: the hedge ticket does not exist, so strike, quantity, premium and margin are neither bounded nor defaulted from a mark',
+      'gap: the hedge ticket does not exist - strike, quantity, premium and margin are generic form fields, never bounded by the chain or defaulted from the engine mark',
     );
     await expect(
       office.getByRole('spinbutton', { name: /strike|premium|margin/i }),
@@ -159,7 +170,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
       'gap: no hedge ticket exists, so cash before/after, margin after and an in-dialog receipt with a repeat action are absent',
@@ -173,10 +184,11 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Positions & options')).toBeVisible();
+
     test.fail(
       true,
-      'gap: there is no position control to originate a ticket from, so Escape cannot return focus to one',
+      'gap: there is no position control to originate a ticket from, so Escape cannot return focus to one - it closes the Farm office itself',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
@@ -192,7 +204,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Contract book')).toBeVisible();
     test.fail(
       true,
       'gap: no negotiation session or band indicator exists on the opening farm, so the never-render-the-reservation rule cannot be named',

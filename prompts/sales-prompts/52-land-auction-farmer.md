@@ -31,7 +31,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `leaseAuctionReserveCentsPerAcre` and `neighbourAuctionBids` may be advisory noise while `settleLeaseAuction` clears at a flat price, and the tool registry may expose only `get_land_auctions` with no live settle route. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `leaseAuctionReserveCentsPerAcre` and `neighbourAuctionBids` may be advisory noise while `settleLeaseAuction` clears at a flat price. Specifically verify:
 
 - `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries`, `#get_land_auctions` — are bid and settle actions exposed and reachable, not just the read tool?
 - `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre` — find live callers; does the reserve gate clearing?

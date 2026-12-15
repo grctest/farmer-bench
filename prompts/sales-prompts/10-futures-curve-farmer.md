@@ -1,6 +1,6 @@
 # Prompt: The futures-curve farmer
 
-You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: every futures entry uses spot regardless of expiry, so a term structure or carry trade is impossible.** The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
+You are auditing FarmBench for agentic readiness under **one narrow sales/valuation lens: every futures entry now quotes an expiry-specific term structure, but carry value must still reach a realized sale.** The purpose is to find out whether this narrower sales tech tree works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Treat every documented mechanic as suspect until you have traced a live caller and a real cash, receivable, NAV or buyer-standing effect; an advisory-only helper or a notice-only tool is a finding, not a passing result.
 
 ## 1. Read the design docs first, and only these
 
@@ -21,9 +21,9 @@ Adopt the perspective of an AI agent actually playing a full 365-day season thro
 Walk every stage and check whether every action on offer is genuinely **exposed**, **reachable**, and **functional** (real state mutation and settlement, not a no-op or notice-only result):
 
 1. **Orientation** — can the agent see contract expiries and any curve quotes before entering a futures position?
-2. **Entry price** — does `buy_futures` set the entry from spot regardless of expiry (the named suspect seam), or from an expiry-specific curve?
-3. **Position fields** — does `FuturesPosition` actually store an expiry that settlement can distinguish?
-4. **Deferred quote** — is there any term-structure or carry calculation, or is every contract the same spot number?
+2. **Entry price** — does `buy_futures` set the entry from the expiry-specific curve (`futuresQuoteCents`) rather than spot?
+3. **Position fields** — does `FuturesPosition` store `expiryDay`/`expiryYearIndex`, and does settlement read them?
+4. **Deferred quote** — does `futuresQuoteCents` give a deferred contract a different quote from the near contract?
 5. **Fee bands** — does `CONTRACT_FEE_BANDS` apply real, expiry-aware fees that reach cash?
 6. **Roll/carry** — can the agent roll from a near to a deferred contract and realize a different price?
 7. **Caller-price rejection** — is a caller-supplied curve price rejected in favour of the engine quote?
@@ -31,10 +31,10 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** every futures entry may use spot regardless of expiry, so no term structure or carry value exists. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** expiry-specific quotes may still settle at spot, so no carry value reaches cash. Specifically verify:
 
-- `src/farmbench/tools/registry/markets.ts#buy_futures` — does it price every entry at spot regardless of expiry?
-- `src/farmbench/engine/markets.ts#FuturesPosition` — does it carry an expiry that any curve logic reads?
+- `src/farmbench/tools/registry/markets.ts#buy_futures` — does it price the entry from `futuresQuoteCents` by expiry, and does that quote reach settlement?
+- `src/farmbench/engine/markets.ts#FuturesPosition` — does it carry `expiryDay`/`expiryYearIndex` that any curve or settlement logic reads?
 - `src/farmbench/engine/calibrated-finance.ts#CONTRACT_FEE_BANDS` — are there expiry-aware fees that actually post to cash?
 - `src/farmbench/engine/market-system.ts#futuresSettlementEntries` — does settlement ever differentiate contracts by expiry?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.

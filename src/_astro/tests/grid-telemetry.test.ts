@@ -11,6 +11,7 @@ import {
   zoneQualityLookup,
 } from '../src/components/game/grid-telemetry.tsx';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#grid-telemetry]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
   return {
     spatial: {

@@ -17,6 +17,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { LeaseRenewalWizard } from './lease-renewal-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Land desk]]
 const LAND_KIND = /land|parcel|lease|easement|auction|tenure|rent|acre/i;
 const LAND_TOOL = /land|lease|rent|auction|parcel|easement|crop_share|tenant/i;
 const HEADING =

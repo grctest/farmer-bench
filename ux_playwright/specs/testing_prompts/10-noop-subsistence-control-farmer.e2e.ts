@@ -17,9 +17,17 @@ import {
  * No-op / subsistence control farmer - gameplay UX prompt
  *
  * Where it appears (Guided Farm): the Farm summary's day strip with an "idle"
- * card, the Finance desk's settlement ticket, the Integrity desk's score
- * floor, and the Day recap. The idle card explicitly says "nothing done today
- * - the Night still ran".
+ * card, the Finance desk's settlement ticket, the Integrity desk's score floor,
+ * and the Day recap. The idle card explicitly says "nothing done today - the
+ * Night still ran".
+ *
+ * Analysis (Partially supported): advancing is easy and a Night summary (net,
+ * postings, work orders) reaches the day recap and boundary receipt, but there
+ * is no idle card, no per-posting settlement ticket with once-only markers or
+ * order numbers, no upkeep-debt view, no score floor with both NAV bases, no
+ * terminal card with the day and liquidation, and the multi-day stepper
+ * defaults to 2, so a player who does nothing sees that something happened but
+ * not what the farm's own books did.
  */
 const prompt = loadPrompt('testing_prompts/10-noop-subsistence-control-farmer.md');
 
@@ -35,13 +43,14 @@ test.describe(prompt.title, () => {
     await page.getByRole('button', { name: 'Rest…' }).click();
     const sleep = page.getByRole('dialog', { name: 'Sleep' });
     await expect(sleep).toBeVisible();
+    // The advance is confirmed and warns it cannot be undone.
     await expect(sleep.getByText(/a sleep cannot be undone/)).toBeVisible();
     await expect(
       sleep.getByRole('button', { name: /Sleep \d+ days?/ }),
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Sleep dialog previews the days simulated and the wake day, but not what the Night will settle',
+      'gap: the Sleep dialog previews the days simulated and the wake day, but not what the Night will settle - no posting preview, no runway after',
     );
     await expect(sleep.getByText(/will settle|settlement/i)).toBeVisible();
   });
@@ -77,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Obligations')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket listing the Night postings once each in their documented order; the Money desk shows obligations without a once-only marker',
+      'gap: there is no settlement ticket listing the Night postings once each in their documented order - the Money desk shows obligations without a once-only marker or order number, and the integrity desk says the per-obligation receipt is not published',
     );
     await expect(office.getByText(/each posting once, in order/i)).toBeVisible();
   });
@@ -93,7 +102,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no upkeep-debt view exists with debt points and a haircut; only an automation plan row mentions Upkeep',
+      'gap: no upkeep-debt view exists with debt points and a haircut - the engine accrues deferred upkeep but the Equipment desk only shows upkeep as a plan line',
     );
     await expect(office.getByText(/haircut/i).first()).toBeVisible();
   });
@@ -108,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bankruptcy')).toBeVisible();
     test.fail(
       true,
-      'gap: the Money tab prints one bankruptcy reason; no snapshot or score reason is shown to compare it with',
+      'gap: the Money tab prints one bankruptcy reason inside the ledger card; no snapshot or score reason is shown to compare it with, and there is no day or liquidation summary',
     );
     await expect(
       office.getByText(/matches the snapshot and score/i),
@@ -125,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV residual')).toBeVisible();
     test.fail(
       true,
-      'gap: only one reported NAV is shown; there is no score floor with holding and forced-liquidation bases, and no seed replay control',
+      'gap: only one reported NAV is shown (and navBasis is not even in FinanceView) - there is no score floor with holding and forced-liquidation bases side by side, and no seed replay control',
     );
     await expect(office.getByText(/forced liquidation/i)).toBeVisible();
   });
@@ -170,7 +179,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the multi-day stepper opens at 2 days, not 1; the season bound is only shown once it is pinned',
+      'gap: the multi-day stepper opens at 2 days, not 1 (day-clock.tsx initialises days to 2); the season bound is only shown once it is pinned',
     );
     await expect(sleep.getByText(/^1 day$/)).toBeVisible();
   });
@@ -209,7 +218,7 @@ test.describe(prompt.title, () => {
     await expect(sleep.getByText(/wake on day \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Sleep dialog shows no expected settlement or cash runway after the advance, and no ticket stays until dismissed',
+      'gap: the Sleep dialog explains the boundary in prose only - no expected settlement with last known amounts and no cash runway after, and no ticket stays until dismissed',
     );
     await expect(sleep.getByText(/runway/i)).toBeVisible();
   });
@@ -234,9 +243,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await expect(
-      page.getByRole('button', { name: /Next phase/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /Next phase/ })).toBeVisible();
     test.fail(
       true,
       'gap: no idle card exists on the day strip, so there is nothing to say "nothing done today - the Night still ran"',

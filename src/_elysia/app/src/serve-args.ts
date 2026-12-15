@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Server composition#Serve command]]
 export const SERVE_HELP = `farmbench serve [options]
 
 Starts the local FarmBench dashboard and API.

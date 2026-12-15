@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -82,7 +82,7 @@ The helper citations above are historical and stay for traceability. The live re
 
 ## 5. Scope guardrails
 
-Keep scope on the single water source/right `domestic_well` and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` and `#frostGuardActiveOn` have no production callers, while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
+Keep scope on the single water source/right `domestic_well` and the water state it controls. Audit crops, pivots, tiles and power only where a water action directly depends on them. Note that `water-rights.ts#fieldWaterBudgetView` and `#frostGuardActiveOn` are live readers (observability and water-operations callers), while `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` are documented advisory helpers; confirm or refute this from source rather than assuming the prose. Beware doc drift: `applyWinteriseCompletion` is described as integration-owned but does have live callers.
 
 ## 6. Deliverables
 
@@ -95,7 +95,7 @@ Write results to `prompt_results/entity-readiness/water/domestic-well/` under `p
 New/renamed symbols: `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`.
 Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/events.ts`.
 Resolved in current source (do not re-report as open):
-- WF-02 is resolved: `fieldSetbackDistancesFromFeatures`/`withFieldSetbacks` produce bounded distances and `waterSetbackGate` is called at `tools/registry/community.ts:1775`.
+- WF-02 is resolved: `fieldSetbackDistancesFromFeatures`/`withFieldSetbacks` produce bounded distances and `waterSetbackGate` is called at `tools/registry/community.ts:1960`.
 - Audit RESOLVED-1/3/5 hold: burst is an upfront feasibility code, budget view is advisory-only, and capacity clamps are disclosed.
 - Caller tariff/capacity overrides are echoed in `ignoredArgs` rather than silently applied.
-Remaining caveat: WF-01 (caller-understated acres buying a full-field right) was still OPEN in the matching audit; re-verify before closing. No runtime probe was performed.
+Remaining caveats: DW-01 (a free implicit well bypasses the domestic well and outclasses it) and DW-02 (capacity downgrade is allowed by default) were still open in the matching audit; re-verify before closing. No runtime probe was performed.

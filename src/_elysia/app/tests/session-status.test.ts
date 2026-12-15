@@ -11,6 +11,7 @@ import {
   sessionStatusForOutcome,
 } from '../src/sessions/manager.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#session-status]]
 describe('session status for farm outcome', () => {
   test('only a finished season is completed', () => {
     expect(sessionStatusForOutcome('completed')).toBe('completed');

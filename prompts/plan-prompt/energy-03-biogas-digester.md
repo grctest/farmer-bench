@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -70,7 +70,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `digester` site and its power/energy state. Audit fields, storms, lenders and the power grid only where an energy action directly depends on them. The optional power-continuity NAV bucket is documented as neutral with no producer; confirm that before crediting it. A standing energy claim that never settles is the finding this prompt exists to surface.
+Keep scope on the single `digester` site and its power/energy state. Audit fields, storms, lenders and the power grid only where an energy action directly depends on them. The optional power-continuity NAV bucket now has a live opt-in producer (`applyPowerAvailabilityBucket` derives `availabilityFactor` from power state); confirm it is priced only in that bucket and not double-credited. A standing energy claim that never settles is the finding this prompt exists to surface.
 
 ## 6. Deliverables
 
@@ -87,4 +87,4 @@ Resolved (verified in current source; do not re-report as open):
 - The observation mislabel (F-BG-01/F-PE-01) is resolved: observe-views.ts publishes digesterAnnualRevenueCents from the installed record, not digesterNavDeltaCents.
 - Caller-supplied kWh/price is resolved: those args are echoed in ignoredArgs and powerExportQuoteCents reads the state meter.
 - Unregistered result codes, missing digesterStatus fields and the missing single-sale-gate/once-per-year guard are resolved in diversification.ts and diversified-enterprises.ts.
-Remaining caveat: No High or Critical finding remains open; no runtime probe was performed.
+Remaining caveat: no High or Critical finding is open, but the audit's Medium items remain source-visible - the flat biogas payment survives feedstock loss (`settleBiogasRevenue` never re-checks the head gate), the advertised `digesterNavDeltaCents` disagrees with `computeNav`, and digestate application bypasses manure setback/winter gates - plus Low settlement-deadline and status items. No runtime probe was performed.

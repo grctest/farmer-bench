@@ -16,6 +16,7 @@ import { GridTelemetryBoard, zoneQualityLookup } from './grid-telemetry';
 import { LimeCard } from './lime-card';
 import { NurseryCard } from './nursery-card';
 
+// @lat: [[operator-dashboard#Web client#Components#Field desk]]
 const FIELD_KIND = /field|paddock|zone|stand|perennial|soil|parcel/i;
 const FIELD_TOOL =
   /field|crop|plant|harvest|spray|fertil|scout|irrigat|soil|till|lime|amend|pasture|zone|perennial/i;

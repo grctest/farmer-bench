@@ -1,5 +1,5 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openOffice, openTray } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -14,6 +14,12 @@ import {
  * enterprise cards and a flow diagram between them, a shared-capacity strip, a
  * loop-health card, dual sale tickets and a combined NAV panel; suggestion
  * cards when one side runs short; journal and inbox lines for both domains.
+ *
+ * Analysis (Partially supported): both halves are playable and their seams
+ * have real surfaces (a herd feed reserve, an apiary pollination readout, a
+ * manure mass ledger, a shared work-order queue and sale tickets), but nothing
+ * frames the farm as a loop: there is no loop board, flow diagram, loop-health
+ * sentence, shared-capacity strip, dual ticket or combined NAV panel.
  */
 const prompt = loadPrompt('scenario-prompts/19-integrated-two-enterprise-farmer.md');
 
@@ -28,10 +34,13 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Both domains already have real desks.
     await expect(office.getByText('Herd board')).toBeVisible();
+    await office.getByRole('button', { name: 'Apiary', exact: true }).click();
+    await expect(office.getByText('Bloom calendar')).toBeVisible();
     test.fail(
       true,
-      'gap: only one domain (livestock) is active on the opening farm, so a two-domain year and the canonical tick order between them cannot be observed',
+      'gap: no view shows the two domains advancing in one canonical tick order - each desk is read on its own, so a two-domain year cannot be observed',
     );
     await expect(office.getByText(/canonical order/i)).toBeVisible();
   });
@@ -47,10 +56,13 @@ test.describe(prompt.title, () => {
       .first()
       .click();
     await office.getByRole('tab', { name: 'Feed' }).click();
-    await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Ration', exact: true }),
+    ).toBeVisible();
+    await expect(office.getByText(/feed reserve/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Ration card reports the ration readout; no shared-input flow (forage lot into the herd) shows the input consumed by the receiving domain',
+      'gap: the herd page shows the feed reserve and ration readout, but no shared-input flow (forage lot into the herd) proves the input was consumed by the receiving domain rather than merely displayed',
     );
     await expect(office.getByText(/consumed by/i)).toBeVisible();
   });
@@ -65,9 +77,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the overlap panel reads the apiary side only; it never shows a persisted hive placement being read by crop quality or yield',
+      'gap: the overlap panel reads the apiary side only - no line says what a persisted hive placement changes in the crop, and the field risk chip reports a factor after the fact',
     );
     await expect(office.getByText(/persisted placement/i)).toBeVisible();
+    await expect(office.getByText(/crop quality|yield/i).first()).toBeVisible();
   });
 
   test('Manure returns to one nutrient ledger with no duplicate credit.', async ({
@@ -79,9 +92,13 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Manure desk' }),
     ).toBeVisible();
+    // The mass strip and the nitrogen credit are already published.
+    await expect(
+      office.getByText(/Mass strip|Mass balance|No manure applications recorded yet/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the manure desk shows storage and applications but no single nutrient-ledger reconciliation proving a return is credited once',
+      'gap: the manure desk shows a mass ledger and lb N credited per application, but not the soil pool change beside it, so a single-credit nutrient-ledger reconciliation is not visible',
     );
     await expect(office.getByText(/credited once/i)).toBeVisible();
   });
@@ -90,42 +107,42 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    await openTray(page, 'Crew');
+    // The shared queue exists and states the capacity it allocates.
+    await expect(page.getByText('Work orders').first()).toBeVisible();
+    await expect(page.getByText('Capacity').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no work-order queue showing a winner, a preempted loser and a resume action',
+      'gap: the queue shows fairness by enterprise and paused TTL rows, but no card names a winner, a preempted loser and its resume path for one seam',
     );
-    await expect(office.getByText(/preempted/i)).toBeVisible();
+    await expect(page.getByText(/preempted/i)).toBeVisible();
   });
 
   test('Both outputs sell through their own outlets without lot cross-contamination.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
+    await openOffice(page, 'Settlement');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    // One ticket can be inspected today.
+    await expect(office.getByRole('heading', { name: 'Farm office' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dual sale ticket surface, so separate outlets and lot isolation cannot be shown',
+      'gap: the Settlement desk inspects one ticket at a time - no surface shows two enterprises\' tickets side by side with their shared cost line, so lot isolation cannot be proven',
     );
     await expect(office.getByText(/dual sale/i)).toBeVisible();
   });
 
-  test('Combined NAV counts each enterprise\'s assets once.', async ({
-    page,
-  }) => {
+  test("Combined NAV counts each enterprise's assets once.", async ({ page }) => {
     await startFarm(page);
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: NAV is one total in the desk; there is no per-enterprise combined NAV panel proving each asset is counted once',
+      'gap: NAV is one total in the desk with generic buckets - there is no per-enterprise combined NAV panel proving each asset is counted once and showing its basis',
     );
-    await expect(office.getByText(/no double count/i)).toBeVisible();
+    await expect(office.getByText(/no double count|counted once/i)).toBeVisible();
   });
 
   test('A budget alert is labelled as a budget, and measured consumption shows "unavailable" if the engine cannot publish it.', async ({
@@ -137,9 +154,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no feed budget alert exists, so it is neither labelled a budget nor paired with an "unavailable" measured consumption line',
+      'gap: there is no feed-budget card, so nothing is labelled a budget and no measured-consumption line can say "unavailable"',
     );
     await expect(office.getByText(/feed budget/i)).toBeVisible();
+    await expect(office.getByText(/unavailable/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or herd/field/hive id appears on the board; entity pickers show human names with head, acres or hive counts.', async ({
@@ -167,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there are no feed, manure, hive or sale quantity controls on the board, so none is bounded, unit-labelled or defaulted',
+      'gap: there is no cross-domain seam form, so no feed, manure, hive or sale quantity is bounded by its source, unit-labelled and defaulted',
     );
     await expect(
       office.getByRole('spinbutton', { name: /hives/i }),
@@ -183,7 +201,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no cross-domain dialog exists, so lot remaining, storage and window are never shown beside a choice with an effect on both sides',
+      'gap: no cross-domain dialog exists - lot remaining, storage and window are never shown beside a choice with an effect on both sides',
     );
     await expect(office.getByText(/effect on both sides/i)).toBeVisible();
   });
@@ -195,9 +213,11 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Herd board')).toBeVisible();
+    // The Animals desk itself can be measured at 360 px and with axe.
+
     test.fail(
       true,
-      'gap: there is no Loop board and no per-domain receipt; 360 px and axe have only the Animals desk to run against',
+      'gap: there is no Loop board and no per-domain receipt - the farm delta tracks cash, inbox, alerts, deadlines, day and phase, never the receiving domain',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

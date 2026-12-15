@@ -5,6 +5,7 @@ import {
   type WorkWindowSpec,
 } from '../src/game/work-window.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#work-window]]
 function spec(startDay: number, endDay: number): WorkWindowSpec {
   return { id: 'B-1:pruneWindow', kind: 'prune', label: 'Prune', startDay, endDay };
 }

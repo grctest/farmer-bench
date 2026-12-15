@@ -5,6 +5,7 @@ import {
   grainSaleGate,
 } from '../src/game/sale-estimate.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#sale-estimate]]
 const lot = {
   lotId: 'LOT-1',
   cropId: 'corn',

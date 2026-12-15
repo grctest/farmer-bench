@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { buildJobCommand } from '../src/jobs/kinds.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#kinds]]
 const OPTIONS = { dataDir: '/data' };
 
 describe('job command building', () => {

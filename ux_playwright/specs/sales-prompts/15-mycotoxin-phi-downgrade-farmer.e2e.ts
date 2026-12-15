@@ -68,8 +68,8 @@ test.describe(prompt.title, () => {
     await expect(
       office
         .getByText(/^PHI$/)
-        .first()
-        .or(office.getByText('No spray label records.')),
+        .or(office.getByText('No spray label records.'))
+        .first(),
     ).toBeVisible();
     test.fail(
       true,

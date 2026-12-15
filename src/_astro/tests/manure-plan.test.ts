@@ -16,6 +16,7 @@ import {
   windrowCards,
 } from '../src/game/manure-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#manure-plan]]
 const record = (
   overrides: Partial<EntityRecordView> & Pick<EntityRecordView, 'kind' | 'id'>,
 ): EntityRecordView => ({ ...overrides });

@@ -1,6 +1,7 @@
 import { asRecord } from './format';
 import type { SaleGateBlock, SaleGateView } from './herd-plan';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Dairy plan]]
 /**
  * Display bands for the bulk-tank temperature on the Dairy desk.
  *

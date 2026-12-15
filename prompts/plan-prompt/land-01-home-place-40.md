@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -52,7 +52,7 @@ Walk every one of these land parcel-specific stages and decide whether the descr
 
 6. **Crop history and rotation memory.** Verify `withFieldHistory` (last 4 seasons), `cropHistorySequence`, `yearsSinceHistoryCrop`, `rotationAcceptance` (0.12·gap interval, 0.04/yr consecutive capped 0.15, floor 0.7), `rotationDiversityIndex`, `plantingRotationQuality` and `ROTATION_INTERVAL_YEARS` persist across seasons and actually change the next crop. Confirm repeated corn on `home_place_40` is penalised and a legume/alfalfa/cover crop returns a real nitrogen and quality credit.
 
-7. **Spatial zones and per-zone truth.** Verify `assertFieldZones`, `FIELD_ZONES_MIN = 1`/`FIELD_ZONES_MAX = 6`, `ZONE_YIELD_POTENTIAL_MIN = 0`/`MAX = 200`, `ZONE_ACRES_TOLERANCE = 0.01`, `buildFieldZonesFromSamples`/`buildFieldZonesFromPlan`, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneHistories` and `realism/zone-nav.ts#zoneCropValues` are committed to state and observable through `realism/zone-observation.ts#zoneBriefingAlerts` under `realism_v1`, and that absent zone keys stay bit-identical under `standard`.
+7. **Spatial zones and per-zone truth.** Verify `assertFieldZones`, `FIELD_ZONES_MIN = 1`/`FIELD_ZONES_MAX = 6`, `ZONE_YIELD_POTENTIAL_MIN = 0`/`MAX = 200`, `ZONE_ACRES_TOLERANCE = 0.01`, `buildFieldZonesFromSamples`/`buildFieldZonesFromPlan`, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneHistories` and `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues` are committed to state and observable through `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` under `realism_v1`, and that absent zone keys stay bit-identical under `standard`.
 
 8. **Drainage and water interaction.** Verify `installTile`/`DEFAULT_TILE_SYSTEM` (15 m spacing, 1.1 m depth, 12 mm/day, 95,000¢/acre), `tileDrainageForSoilWater`, `drainedWaterloggingFactor` (WFPS 0.55–0.8), `drainageTrafficabilityGain` (cap 0.25), `tileBlowoutProbability`, `applyTileBlowout`/`repairTileBlowout` (8% of install) and `drainageNightEffects` change `home_place_40`'s persisted water state, and that a failed outlet or blowout is visible and repairable.
 
@@ -78,7 +78,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single parcel `home_place_40` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `leases.ts#cropShareSettlementCents`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` are documented helpers with no live caller — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
+Keep scope on the single parcel `home_place_40` and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `leases.ts#cropShareSettlementCents`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` now have advisory/quote callers (no cash settlement) — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
 
 ## 6. Deliverables
 
@@ -92,7 +92,7 @@ Source-current note: `request_rent_renegotiation` stores requests as `pending` w
 - Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
 - New: `src/farmbench/engine/community.ts#waterSetbackGate` and `src/farmbench/engine/water-rights.ts#boundedFieldSetback` are current well/water setback authorities.
 - Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
-- Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
+- Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have advisory/quote callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
 - Verified present: parcel acquisition basis is purchase-only in the catalog; `src/farmbench/engine/water-rights.ts#parcelSupportsIrrigation` is live.
-- Remaining caveat: L-01 private constants cited as public; L-03 parcel profit not evidenced; L-05 unwired history helpers; L-07 narrow catalog basis.
+- Remaining caveat: HP-01 starting-lease buyout priced from another parcel's minimum; HP-02 auction lot can publish a rent that is not the bid gate; HP-04 private rent/auction constants cited instead of `LEASE_AUCTION_PRICING`; HP-05 newly acquired fields do not carry parcel features.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

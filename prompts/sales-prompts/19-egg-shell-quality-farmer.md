@@ -23,7 +23,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 1. **Orientation** — does `buildObservation` expose shell quality, housing tier and egg sale terms before marketing?
 2. **Shell quality** — trace `eggShellQualityMultiplier`; does it change the payable egg price?
 3. **Grade multiplier** — check `gradeMultiplier` on the sale path; is the shell grade actually consumed?
-4. **Housing guide** — find live callers of `HOUSING_GUIDE_MATRIX` and `eggPremiumMultiplier`; does guide compliance pay?
+4. **Housing guide** — find live callers of `HOUSING_GUIDE_MATRIX` and `eggPremiumMultiplierFor`; does guide compliance pay?
 5. **Range premium** — check `RANGE_EGG_PREMIUM_PCT`; is it applied to eggs sold, or only scored on paper?
 6. **Public sale** — invoke the livestock/egg sale tool; confirm the engine-derived quote is used and caller prices rejected.
 7. **Quality payoff** — under `--seed 1`, compare broken and intact shells; the revenue gap must be real.
@@ -31,12 +31,12 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 
 ## 4. Verify reality against intent in the codebase
 
-Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `eggPremiumMultiplier` and `RANGE_EGG_PREMIUM_PCT` may be guide-matrix scoring that never reaches `eggShellQualityMultiplier` or `gradeMultiplier` in settlement. Specifically verify:
+Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, uncalibrated mechanics, or dead ends that block a profitable year. Think about how this will actually be run and make sure the whole loop functions. **Suspected dead/advisory seam:** `eggPremiumMultiplierFor` and `RANGE_EGG_PREMIUM_PCT` may be guide-matrix scoring that never reaches `eggShellQualityMultiplier` or `gradeMultiplier` in settlement. Specifically verify:
 
 - `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier` — does it feed the paid price?
 - `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` — is the egg grade consumed by the sale path?
 - `src/farmbench/engine/grazing.ts#RANGE_EGG_PREMIUM_PCT` — find live callers; an uncalled premium is a defect.
-- `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` with `eggPremiumMultiplier` — is the guide premium on any live sale path?
+- `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` with `eggPremiumMultiplierFor` — is the guide premium on any live sale path?
 - For every helper the docs name, find its live callers: a published function with no caller is a defect to record.
 - Confirm caller-supplied prices are rejected and the engine-derived quote is used.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/input-schema-fallbacks.*` — do sale opportunities, grade outcomes and buyer terms surface with enabling tools before the sale is made?

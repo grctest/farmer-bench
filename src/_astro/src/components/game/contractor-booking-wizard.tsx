@@ -14,6 +14,7 @@ import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Contractor booking wizard]]
 const SERVICES = [
   { id: 'combine_harvest', label: 'Combine harvest', key: 'combineHarvest' },
   { id: 'spraying', label: 'Spraying', key: 'spraying' },

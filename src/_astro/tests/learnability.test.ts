@@ -7,6 +7,7 @@ import {
 } from '../src/game/learnability.ts';
 import type { GameObjective } from '../src/game/tutorial.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#learnability]]
 function objective(id: string, done = false): GameObjective {
   return { id, label: id, hint: `do ${id}`, done };
 }

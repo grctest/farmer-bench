@@ -8,6 +8,7 @@ import {
   type Tone,
 } from './game-ui';
 
+// @lat: [[operator-dashboard#Web client#Components#Game Flow Widgets]]
 const TONE_TEXT: Record<Tone, string> = {
   info: 'text-foreground',
   success: 'text-success',

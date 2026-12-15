@@ -23,6 +23,7 @@ import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Irrigation pass wizard]]
 const LABEL =
   'text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 

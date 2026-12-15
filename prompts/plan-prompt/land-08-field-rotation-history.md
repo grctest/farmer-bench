@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: a fi
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -78,7 +78,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single the field's history and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `leases.ts#cropShareSettlementCents`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` are documented helpers with no live caller — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
+Keep scope on the single the field's history and the state that makes its ownership and productivity real: soil, history, zones, drainage, lease and sale. Audit crops, machinery, contractors and finance only where a land action directly depends on them. Note that `parcel-transfers.ts#drainageAssessmentCents`, `#seedProductionContractCents` and `#practicePremiumCentsPerAcre`, and `lease-engine.ts#leaseEarlyTerminationCents`/`#leaseImprovementCompensationCents` have advisory quote callers only, while `leases.ts#cropShareSettlementCents` is consumed by the crop-share settlement flow — proving or disproving a production path for them is part of the audit. A doc claiming a helper is advisory-only but source showing a live caller (or vice versa) is a finding.
 
 ## 6. Deliverables
 
@@ -95,5 +95,5 @@ Source-current note: `request_rent_renegotiation` stores requests as `pending` w
 - Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
 - Resolved in audit: formerly dead land helpers are live; lease chain live; soil/features/history in status reads; zoned fields in NAV; field-history invariant live; per-zone mirror exists at zone creation.
 - Verified present: `src/farmbench/engine/field-history.ts#zonedRotationPenaltyFactor` and `zoneBriefingAlerts` are live.
-- Remaining caveat: F-04 harvest never refreshes `field.zoneHistories`; F-06 per-zone series lack invariant/dedup coverage.
+- Remaining caveat: FH-01 the consecutive-crop penalty is applied twice (`refinedRotationQualityFactor` x `zonedRotationPenaltyFactor`); F-04 and F-06 are resolved (zoned harvest mirrors `field.zoneHistories`, and the invariant now checks zone-series order, dedup and cap).
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

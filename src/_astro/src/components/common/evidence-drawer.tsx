@@ -9,6 +9,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 
+// @lat: [[operator-dashboard#Web client#Components#Evidence Drawer]]
 /** How a value reached the drawer: from the run, from a person, or nowhere. */
 export type EvidenceProvenance =
   | 'produced by run'

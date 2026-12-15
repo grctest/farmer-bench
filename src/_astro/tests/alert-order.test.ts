@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { orderAlerts } from '../src/game/alert-order.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#alert-order]]
 describe('alert order', () => {
   test('puts critical work first without losing the engine order inside a band', () => {
     const ordered = orderAlerts([

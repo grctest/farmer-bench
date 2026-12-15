@@ -11,6 +11,7 @@ import {
 } from '../src/components/game/lime-card.tsx';
 import type { GameActionView } from '../src/game/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#lime-card]]
 const limeAction = {
   propertyKeys: ['field_id', 'tonsPerAcre', 'spreaderId'],
 } as unknown as GameActionView;

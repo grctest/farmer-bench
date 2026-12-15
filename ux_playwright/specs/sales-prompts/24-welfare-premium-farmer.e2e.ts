@@ -25,7 +25,7 @@ const prompt = loadPrompt('sales-prompts/24-welfare-premium-farmer.md');
 async function animalsDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Animals');
   const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Herd board')).toBeVisible();
+  await expect(office.getByText('Herd board').first()).toBeVisible();
   return office;
 }
 

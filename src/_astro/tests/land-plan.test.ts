@@ -10,6 +10,7 @@ import {
   parcelRows,
 } from '../src/game/land-plan.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#land-plan]]
 function record(
   kind: string,
   id: string,

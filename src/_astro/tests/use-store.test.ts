@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useStore } from '../src/hooks/use-store.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#use-store]]
 /**
  * Regression for the AI cockpit crash: fetcher stores notify their listener
  * and refetch when subscribed, so a subscribe function that changes identity

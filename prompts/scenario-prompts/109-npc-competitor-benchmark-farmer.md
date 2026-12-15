@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -64,7 +64,7 @@ Write results to `prompt_results/agent-readiness-v6/npc-competitor-benchmark-far
 
 New/relevant symbols: `src/farmbench/engine/events-breadth.ts#eventMagnitude`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`.
 Changed files: `src/farmbench/runner/dispatcher.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/market-system.ts`.
-Resolved since audit: Resolved since audit: live tick wired into dispatcher/facade, elevator-slot contention enforced in delivery gates (`competitorQueueBuForDay`), and relative rank kept out of official score.
+Resolved since audit: live tick wired into dispatcher/facade, elevator-slot contention enforced in delivery gates (`competitorQueueBuForDay`), relative rank kept out of official score, and F109-02 resolved (one canonical `DAILY_RETURN_BPS` in `competitor-arena.ts`, re-exported by runner/validity).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F109-01 - NPC contractor-capacity contention is published but not applied (`shareArenaCapacity` only called by validity evidence); F109-02 two `DAILY_RETURN_BPS` tables can drift.
+Still open: (High) F109-01/NPC-01 - NPC contractor-capacity contention is published but not applied (`shareArenaCapacity` is not consumed by `bookContractor`); (Low) NPC-02 - buyer offers ignore NPC elevator occupancy while the booking gate enforces it.

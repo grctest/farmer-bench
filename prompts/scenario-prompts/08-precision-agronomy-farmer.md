@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/crops.md` — Soil; Crop development; Soil amendments and biologicals; Precision imagery and decision support; `lat.md/weather.md` — Forecasts; Field weather; Work windows.
 - `lat.md/spatial-realism.md` — Field zones; `lat.md/spatial-internals.md` — Cell kernels; Coverage masks; `lat.md/land-water.md` — Farm utilities; Water operations.
 - `lat.md/compliance-trade.md` — Application label checks; `lat.md/tool-catalog.md` — Info, compliance, and systems; Crop and animal expansion; `lat.md/tool-plumbing.md` — System tool groups; `lat.md/tool-domains.md` — Schema fallbacks; Argument normalization.
-- `lat.md/finance.md` — Ledger; Night settlement; `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/finance.md` — Ledger; Night settlement; `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a precision-agronomy operation is supposed to be able to do.
 
@@ -76,4 +76,4 @@ Write results to `prompt_results/agent-readiness-v6/precision-agronomy-farmer/`,
 New/relevant symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`.
 Changed files: `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/tools/registry/info-economy.ts`.
 Resolved since audit: prior imagery/sensor drift - `orderImagery` multiplies by `weatherSensorMultiplier`; prior VRI/management-zone reachability - live callers confirmed. F08-02's 'noise is advisory, not priced' half is NOT resolved.
-Still open (High): F08-01 - `stripTrialEstimate` skips a 1-year trial's only season, so no in-year estimate reaches a decision.
+Still open (High): F08-01 - the start-year season is now included by `stripTrialYearReady`, but `stripTrialVarietyDecision` still requires `confidence: 'high'` (3+ seasons), so a 1-year trial cannot reach a variety decision; PA-03 - `set_variable_irrigation` grants unverified caller zone multipliers up to 1.5 without normalisation.

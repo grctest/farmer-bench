@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { previewDetails } from '../src/sessions/preview-details.ts';
 
+// @lat: [[unit-dashboard-server#Server dashboard tests#preview-details]]
 describe('previewDetails', () => {
   test('flattens nested objects into dotted keys', () => {
     expect(

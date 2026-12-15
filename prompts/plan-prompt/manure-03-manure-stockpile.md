@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `sto
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -71,7 +71,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `stockpile` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` appear to have no production callers; confirm that rather than assuming the prose. For `stockpile`: the low-cost storage kind with the smallest overflow fine.
+Keep scope on the single `stockpile` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` now have live callers (freeboard alerts and the spread path; the Night fill and status reads respectively); confirm them from source rather than assuming the prose. For `stockpile`: the low-cost storage kind with the smallest overflow fine.
 
 ## 6. Deliverables
 
@@ -86,5 +86,5 @@ Write results to `prompt_results/entity-readiness/manure/stockpile/` under `prom
 - Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/manure.ts`.
 - Resolved in audit: Night path live from `src/farmbench/engine/finance-system.ts`; guardrail helpers live; single generation authority with labelled estimators; facility condition decays; MMP filing invariant relaxed; construction-review notice maps to `file_report`; setbacks/winter gates live.
 - Verified present: `MANURE_STORAGE_KINDS` prices the cheapest stockpile band; no runtime probe claimed.
-- Remaining caveat: M-04 no field-scout facility read; M-05 hardcoded caps; M-06 facility/species/duty tables are distinct, not one `stockpile` table.
+- Remaining caveat: M-05 hardcoded caps; M-06 facility/species/duty tables are distinct, not one `stockpile` table.
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

@@ -54,6 +54,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 
 - New or renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 - Relevant changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/registry/animal-care.ts`, `src/farmbench/engine/observe-alerts.ts`.
-- Resolved since the matching audit: SHEAR_HEAT_RELIEF_MONTHS is now read, `bcsTrend` is observed and the husbandry counterfactual is present.
-- Remaining high-priority caveat: [High] `dip_footbath` still opts a herd into the full parasite programme and can increase penalties.
+- Resolved since the matching audit: SHEAR_HEAT_RELIEF_MONTHS is now read by the shear tool advisory (not by `shearReliefActive`), `bcsTrend` is observed in `get_welfare_report`/`get_herd_status`, and the husbandry counterfactual is present.
+- Remaining high-priority caveat: [High] `dip_footbath` writes a footbath-only parasite programme that suppresses the fly-strike and lice/mange hazard (and its enabling notice) while `programmeActive` is false.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/weather-fly-lameness-farmer/findings-and-fixes.md`.

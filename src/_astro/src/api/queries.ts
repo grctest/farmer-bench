@@ -10,6 +10,7 @@ import type {
   RunsPage,
 } from './types.ts';
 
+// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
 const [createFetcherStore] = nanoquery();
 
 export const $config = createFetcherStore<ConfigView>(['config'], {

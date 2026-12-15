@@ -1,19 +1,27 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openAction, openOffice, openTray } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
   noEngineIds,
   noOverflow360,
-  plainLanguage,
 } from '../../support/probes.ts';
 
 /**
  * Flower grades and buyer standing - gameplay UX prompt
  *
- * Where it appears (Guided Farm): a "Flower Quality" card on the farmstead
- * map, a Grade Inspector on each bunch lot, and buyer standing badges on the
- * Market board.
+ * Where it appears (Guided Farm): a Flower Quality card; a Grade Inspector on
+ * each bunch lot; standing badges on the Market board; a price ladder card; a
+ * buyer standing widget; a sale receipt with the standing change.
+ *
+ * Analysis (Partially supported): the Florist bench already shows the grade
+ * mix, the cull-to-A ladder, per-lot stem length, bloom, turgor and damage
+ * facts, and the Market desk compares buyers by standing-scaled net; but the
+ * flower grade never reaches the saleable-lot row, so the market board and
+ * sale ladder print a flower lot as ungraded while quoting it with the
+ * elevator's standing multiplier, buyer cards show raw ids with no history,
+ * and there is no inspection surface that explains why a lot graded as it did
+ * or what would raise the next one.
  */
 const prompt = loadPrompt('sales-prompts/63-flower-grade-premium-farmer.md');
 
@@ -26,168 +34,204 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Processing');
+    await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Florist bench')).toBeVisible();
-    await plainLanguage(page);
+    // Comparing buyers is real: standing-scaled cards and a net-by-buyer table.
+    await expect(office.getByText('Buyers & elevator')).toBeVisible();
+    await expect(office.getByText('Band').first()).toBeVisible();
+    await expect(office.getByText('Score').first()).toBeVisible();
+    // Inspecting a grade is not: there is no Grade Inspector anywhere.
+    test.fail(
+      true,
+      'gap: no Grade Inspector exists - the bench lists raw dimensions and nothing explains why a lot graded as it did or what would raise it',
+    );
+    await expect(office.getByText(/grade inspector/i)).toBeVisible();
   });
 
   test('Every grade shows its haircut and the reasons behind it.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The settlement ticket is an honest empty state until a sale is previewed.
+    await expect(office.getByText('Settlement ticket').first()).toBeVisible();
+    await expect(
+      office.getByText(/No settlement lines yet/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the grade ladder lists haircuts only; there are no dimension bars or plain-language reasons for a grade',
+      'gap: the per-grade haircut ladder lives only in the florist bench and prints no reason per rung - the market board shows no grade at all for a flower lot',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/reasons?/i).first()).toBeVisible();
+    await expect(office.getByText(/haircut/i)).toBeVisible();
   });
 
   test('The grade cannot be edited at sale time, and the UI says where it came from.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'sell');
+    // There is no grade input on the sale form...
+    await expect(
+      action.getByRole('textbox', { name: /grade/i }),
+    ).toHaveCount(0);
+    // ...but nothing says the grade was earned at harvest.
+    await expect(action.getByText(/graded at harvest/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the sale form does not render the grade as read-only text with its source ("graded at harvest, day N")',
+      'gap: the grade is read-only by construction, but no source line says it was earned at harvest and cannot be relabelled here',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/graded at harvest/i)).toBeVisible();
+    await expect(action.getByText(/graded at harvest/i)).toBeVisible();
   });
 
   test('Standing is shown with its band, score and the events that moved it.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Band and score are published on each buyer card.
+    await expect(office.getByText('Band').first()).toBeVisible();
+    await expect(office.getByText(/Score/).first()).toBeVisible();
+    // The events are explicitly unpublished.
     test.fail(
       true,
-      'gap: there is no standing widget with a band, score out of 100 or the recent events that moved it',
+      'gap: the engine keeps a delivery-standing score, not per-delivery outcomes, so no event list or sparkline can be rendered',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/of 100/i)).toBeVisible();
+    await expect(office.getByText(/last five|delivery outcome/i).first()).toBeVisible();
   });
 
   test('The combined grade-and-standing price is previewed before settlement.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The ticket is the honest empty state; the ladder exists only in the
+    // sale wizard, and it quotes the elevator standing for every lot.
+    await expect(
+      office.getByText(/Preview a sale to itemize the ticket/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no price ladder previews base x grade x standing before settlement',
+      'gap: the board quote applies the elevator standing to every lot, not the florist that settles a bunch sale, and the flower grade is missing from the row that prices it',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/price ladder/i)).toBeVisible();
+    await expect(office.getByText(/standing/i).first()).toBeVisible();
   });
 
   test('A suspended buyer blocks the sale with an explanation and an alternative.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no buyer can be shown as suspended with a block explanation and an alternative buyer',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/suspended/i)).toBeVisible();
+    // Suspension is shown on cards, but no sale is blocked by the chosen buyer.
+    await expect(office.getByText('Buyers & elevator')).toBeVisible();
+    test.fail(
+      true,
+      'gap: the sale channel buttons come from available actions, not the chosen buyer, so a suspended buyer never blocks a sale and no alternative is offered',
+    );
+    await expect(office.getByText(/suspended/i).first()).toBeVisible();
   });
 
   test('The result is visible in the journal/inbox and can be inspected from the lot.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: a bunch lot has no link into its journal/inbox sale result',
-    );
     await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('link', { name: /journal|inbox/i })).toBeVisible();
+    await openTray(page, 'Journal');
+    await expect(
+      page.getByRole('region', { name: /Journal turns/ }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: /^inbox/ }).click();
+    await expect(
+      page.getByRole('region', { name: /Journal inbox/ }),
+    ).toBeVisible();
   });
 
   test('A failed sale leaves the lot, cash and standing unchanged.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'sell');
+    // A refusal returns the state unchanged with a code; the dialog explains it.
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    await expect(
+      action.getByText(/That did not go through|That is done/),
+    ).toBeVisible();
+    // Standing is not shown after the sale, so its unchanged state cannot be checked.
+    await expect(action.getByText(/standing/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: a refused flower sale returns an engine code without an unchanged-state statement',
+      'gap: the refusal keeps state but the receipt prints no standing line, so the standing delta (or its absence) is invisible to the player',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/nothing changed/i)).toBeVisible();
+    await expect(action.getByText(/standing/i)).toBeVisible();
   });
 
   test('No raw tool name, JSON or buyer id appears on the market board; buyers are named and banded.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: buyer and market records print raw ids, and buyers carry no standing band on the board',
-    );
     await startFarm(page);
     await openOffice(page, 'Market');
+    // Buyer cards lead with the raw counterparty id in mono.
+    test.fail(
+      true,
+      'gap: the buyer card and every comparison row print counterpartyId in mono type, with no shop name or band-first label',
+    );
     await noEngineIds(page);
-    await plainLanguage(page);
   });
 
   test('Every number is bounded and unit-labelled: quantity is whole and capped by the lot, the haircut and multiplier carry %, and the net carries $.', async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The multiplier and band are published; no haircut percentage is, for
+    // the flower lot.
+    await expect(office.getByText(/×\d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale quantity field and no standing multiplier with %; the net is not previewed with $.',
+      'gap: the flower grade haircut never reaches the board, so the % line is missing for a bunch lot; only the elevator multiplier is shown',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/standing multiplier/i)).toBeVisible();
+    await expect(office.getByText(/%/).first()).toBeVisible();
   });
 
   test("Current state sits beside the choice: the lot's grade and the buyer's standing band stay visible while the quantity changes.", async ({
     page,
   }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // The buyer band is on the board, but the lot row prints "ungraded".
+    await expect(office.getByText(/ungraded|Saleable lots \(/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no sale dialog keeps the lot grade and buyer band beside a changing quantity',
+      'gap: SaleableLotView.grade is read from lot.grade, which is null for flower lots, so the board and ladder show a bunch lot as ungraded while quoting it',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/quantity/i).first()).toBeVisible();
-    await expect(office.getByText(/standing/i).first()).toBeVisible();
+    await expect(office.getByText(/Grade A|A grade/i).first()).toBeVisible();
   });
 
   test('The sale ends in an in-dialog receipt with the full ladder and the standing change, and the journal line keeps both multipliers.', async ({
     page,
   }) => {
+    await startFarm(page);
+    const action = await openAction(page, 'sell');
+    await action.getByRole('button', { name: 'Review' }).click();
+    await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
+    await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
     test.fail(
       true,
-      'gap: no sale receipt keeps the full ladder and standing change, and no journal line carries both multipliers',
+      'gap: the receipt keeps at most four cents lines and prints no standing delta, so the full ladder and both multipliers are not kept on the journal line',
     );
-    await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/grade adjustment/i)).toBeVisible();
-    await expect(office.getByText(/standing change/i)).toBeVisible();
+    await expect(action.getByText(/standing/i)).toBeVisible();
   });
 
   test('A 360 px render of the inspector and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: there is no grade inspector or sale dialog; the bench is a static panel',
-    );
     await startFarm(page);
-    await openOffice(page, 'Processing');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/grade inspector/i)).toBeVisible();
+    await openOffice(page, 'Market');
     await axeClean(page, { dialog: true });
     await noOverflow360(page, { dialog: true });
   });

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `man
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -71,7 +71,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope on the single `manure management plan` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` appear to have no production callers; confirm that rather than assuming the prose. For `manure management plan`: `MMP_CALIBRATED_FRAMEWORK` disables synthetic-N threshold enforcement.
+Keep scope on the single `manure management plan` facility or duty and the mass it handles. Audit herds, fields, labour and buyers only where a manure action directly depends on them. The documented `waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` now have live callers (freeboard alerts and the spread path; the Night fill and status reads respectively); confirm them from source rather than assuming the prose. For `manure management plan`: `MMP_CALIBRATED_FRAMEWORK` disables synthetic-N threshold enforcement.
 
 ## 6. Deliverables
 
@@ -86,5 +86,5 @@ Write results to `prompt_results/entity-readiness/manure/management-plan/` under
 - Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/manure.ts`.
 - Resolved in audit: Night path live from `src/farmbench/engine/finance-system.ts`; guardrail helpers live; single generation authority with labelled estimators; facility condition decays; MMP filing invariant relaxed; construction-review notice maps to `file_report`; setbacks/winter gates live.
 - Resolved in audit: M-01 construction-review codes map to `file_report`; M-02 filing invariant checks `Array.isArray` only; M-03 facility condition decays and NAV prices condition; no runtime probe claimed.
-- Remaining caveat: M-04 no field-scout read; M-05 hardcoded 12/12/24 caps; M-06 stale table premise; M-11 five-year retention window hardcoded in handler and invariant.
+- Remaining caveat: M-05 hardcoded 12/12/24 caps; M-06 stale table premise; MMP-04 NAV counts already-paid filing fees as a liability for the retention window (`MMP_RECORD_RETENTION_YEARS` is now shared by handler and invariant).
 - Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

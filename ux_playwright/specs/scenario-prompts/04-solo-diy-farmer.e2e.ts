@@ -1,5 +1,5 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openOffice, openTray } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -15,6 +15,12 @@ import {
  * owner card, a work-order stack, a payable strip, a resume drawer, a rest
  * planner and a year ledger; suggestion cards that respect the no-hire rule;
  * journal and inbox lines for every pause and settlement.
+ *
+ * Analysis (Partially supported): owner hours, a sustainable-versus-hard
+ * budget, a fatigue band and an unpaid-owner payroll row are real, and paused
+ * orders already carry a resume window and auto-cancel clock, but there is no
+ * Day desk, no rest planner, no resume-condition drawer, no Solo badge or
+ * no-hire rule, and the season recap never puts hours worked beside profit.
  */
 const prompt = loadPrompt('scenario-prompts/04-solo-diy-farmer.md');
 
@@ -29,12 +35,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    // The owner card already publishes hours, the budget and a fatigue band.
+    await expect(office.getByText("Owner's day", { exact: true })).toBeVisible();
+    await expect(office.getByText(/owner hours used/)).toBeVisible();
+    await expect(office.getByText(/sustainable/)).toBeVisible();
+    await expect(office.getByText(/Workload/)).toBeVisible();
     test.fail(
       true,
-      'gap: the People desk has no owner card showing hours left, fatigue band and rest debt before a job is started',
+      'gap: no rest debt is projected - workerReadiness carries hours, budget, overtime and fatigue but no recovery or debt field, and the card lives in the People desk, not a Day desk',
     );
-    await expect(office.getByText(/fatigue/i)).toBeVisible();
     await expect(office.getByText(/rest debt/i)).toBeVisible();
   });
 
@@ -44,27 +53,32 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Crew hierarchy', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the run carries no Solo badge and the crew hint to hire is not shown as an explained, dismissible note',
+      'gap: the run carries no Solo badge and hire-worker stays a first-class action with a hint; there is no explained, dismissible crew note',
     );
     await expect(office.getByText(/solo/i)).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /dismiss/i }),
+    ).toBeVisible();
   });
 
   test('A paused order shows its reason, its conditions and a one-click resume path.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await openTray(page, 'Crew');
+    // The work-order desk is real, with an honest empty state.
+    await expect(page.getByText(/^Work orders/).first()).toBeVisible();
+    await expect(
+      page.getByText('No open work orders. Started orders appear here with their status.'),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no resume drawer with a paused order, its reason and conditions, and a one-click resume',
+      'gap: paused orders keep a resume window and auto-cancel clock, but there is no condition picker (weather, cash, day, field state) and no one-click resume drawer',
     );
-    await expect(office.getByText(/paused/i)).toBeVisible();
-    await expect(office.getByRole('button', { name: /resume/i })).toBeVisible();
+    await expect(page.getByText(/paused/i)).toBeVisible();
   });
 
   test('A cancelled order shows its sunk cost in plain language.', async ({
@@ -76,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: no cancelled-order card states the sunk cost in plain language',
+      'gap: the paused rail shows auto-cancel but no sunk inputs or cost, and the cancel receipt is the generic action receipt',
     );
     await expect(office.getByText(/sunk cost/i)).toBeVisible();
   });
@@ -85,14 +99,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await openTray(page, 'Crew');
+    await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the day advance has no skipped-work list with a reason per order',
+      'gap: the day advance has no skipped-work list with a reason per order - the queue shows progress percent only',
     );
-    await expect(office.getByText(/skipped/i)).toBeVisible();
+    await expect(page.getByText(/skipped/i)).toBeVisible();
   });
 
   test('The year ledger separates cash profit from owner hours worked.', async ({
@@ -101,10 +114,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText('Payroll board', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no year ledger that puts cash profit beside owner hours worked',
+      'gap: the season recap has money and decision categories but no owner-hours section, so cash profit and hours worked are never put side by side',
     );
     await expect(office.getByText(/owner hours/i)).toBeVisible();
   });
@@ -115,10 +128,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText(/owner hours used/)).toBeVisible();
     test.fail(
       true,
-      'gap: hours readouts have no honest "unavailable" state for a value the engine does not publish',
+      'gap: hours readouts have no honest "unavailable" state - the owner card invents a 0 used hours when the ring is absent instead of saying the engine did not publish it',
     );
     await expect(office.getByText(/unavailable/i)).toBeVisible();
   });
@@ -129,13 +142,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
-    await noEngineIds(page);
-    await plainLanguage(page);
     test.fail(
       true,
-      'gap: the Day desk does not exist, and orders, fields and machines are not pickers labelled by task, crop and condition',
+      'gap: there is no Day desk, and orders, fields and machines are not pickers labelled by task, crop and condition - work order ids are printed in monospace',
     );
+    await noEngineIds(page);
+    await plainLanguage(page);
     await expect(office.getByText(/work order/i).first()).toBeVisible();
   });
 
@@ -145,10 +157,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'People');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await expect(office.getByText(/h sustainable/)).toBeVisible();
     test.fail(
       true,
-      'gap: future-day hours are not tagged as estimates and settled actual hours are not shown after the day',
+      'gap: future-day hours are not tagged as estimates and settled actual hours are not shown after the day - only the sustainable/hard badges distinguish budget from cap',
     );
     await expect(office.getByText(/estimated/i)).toBeVisible();
   });
@@ -157,15 +169,14 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await openTray(page, 'Crew');
+    await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no solo-fit preview with hours, fatigue after, cost, completion day and slipped jobs, and no in-dialog receipt',
+      'gap: starting an order opens the generic form with cost and rounds left - there is no solo-fit preview with hours needed versus left, fatigue after, completion day or slipped jobs, and no in-dialog receipt',
     );
-    await expect(office.getByText(/fatigue after/i)).toBeVisible();
-    await expect(office.getByText(/slip/i).first()).toBeVisible();
+    await expect(page.getByText(/fatigue after/i)).toBeVisible();
+    await expect(page.getByText(/slip/i).first()).toBeVisible();
   });
 
   test('With the preview open: axe is clean for serious/critical violations, the keyboard completes the flow, and 360 px has no horizontal overflow.', async ({
@@ -188,16 +199,13 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'People');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office).toBeVisible();
+    await openTray(page, 'Crew');
+    await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the run is not solo by default, so a hire control still renders and no dismissible crew note is shown',
+      'gap: the run is not solo by default - hire-worker still renders with a hint and no dismissible crew note explains the trade-off',
     );
-    await expect(office.getByText(/solo run|solo badge/i)).toBeVisible();
-    await expect(
-      office.getByRole('button', { name: /hire/i }),
-    ).toHaveCount(0);
+    await expect(page.getByText(/solo run|solo badge/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /hire/i })).toHaveCount(0);
   });
 });

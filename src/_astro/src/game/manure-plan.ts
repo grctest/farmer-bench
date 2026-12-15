@@ -2,6 +2,7 @@ import type { EntityRecordView } from '@/api/types.ts';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
+// @lat: [[operator-dashboard#Web client#Game logic#Manure plan]]
 type Fields = Readonly<Record<string, unknown>>;
 
 const round = (value: number): number => Math.round(value * 100) / 100;

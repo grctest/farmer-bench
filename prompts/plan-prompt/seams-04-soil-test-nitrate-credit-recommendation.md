@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a soil
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -50,7 +50,7 @@ Walk every one of these seam-specific stages and decide whether the described re
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow schemas and availability, then trace handler → engine mutation → Night settlement → observation → yield/scoring → invariants. Specifically verify:
 
 - `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit`, `src/farmbench/engine/soil-test.ts#settleSoilTestNitrateCredits`, `src/farmbench/engine/nutrient-recommendations.ts#authoritativeCreditedNRecommendation` — that credit and recommendation share one authority.
-- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, `src/farmbench/engine/yield.ts#yieldPotential` — that the net credit reaches quality and value.
+- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, `src/farmbench/engine/yield.ts#biologicalYield` — that the net credit reaches quality and value.
 
 ## 5. Scope guardrails
 
@@ -68,6 +68,6 @@ New/renamed symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `s
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
 Resolved in current source (do not re-report as open):
 - Audit resolved items hold: `createSoilTestRecord` derives composites from `field.soil` with no caller nitrate input and freshness weighting is live.
-- STN-03 drift is resolved: `stripTrialAlerts` publishes the Night-coupled cadence at `observe-alerts.ts:1878`.
-- `zoneStandPlanterParity` is the live zone-vs-stand recommendation authority.
-Remaining caveat: CLN-01 (overnight distress-fee compounding) and the SM-03 NAV-delta mismatch were still open in the matching audits; re-verify. No runtime probe was performed.
+- `stripTrialAlerts` publishes the Night-coupled cadence from `observe-alerts.ts:3006`.
+- `zoneStandPlanterParity` is defined in `crop-zones.ts` but has no caller outside its module.
+Remaining caveats: F1 (Night settlement writes the measured nitrate back into the sampled pool and the recommendation credits the same measurement) and F2 (freshness of the same test is computed differently by advice, order and settlement) were still open, with F3..F6 (optional sampling labour, ledger-bypassing cash update, wrong quality-consumer citation, latent second credit mutation) still open in the matching audit; re-verify. No runtime probe was performed.

@@ -5,6 +5,7 @@ import {
   farmPlanSummary,
 } from '../src/game/farm-plan-panel.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#farm-plan-panel]]
 function view(overrides: Partial<FarmPlanDeskView> = {}): FarmPlanDeskView {
   return {
     id: 'FARMPLAN-0-1',

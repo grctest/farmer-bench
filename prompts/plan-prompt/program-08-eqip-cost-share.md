@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -69,5 +69,5 @@ Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`
 Resolved in current source (do not re-report as open):
 - Audit resolved items hold: `evaluateExtendedProgram` returns documented rejection codes and `apply_grant` writes a state-bound record settled once by `grantReceiptsNight`.
 - Stacking conflict includes `eqip:crp` in both `apply_grant` and `evaluateExtendedProgram`.
-- `fieldInfrastructureServiceFactor` is the state-derived service authority for practice condition.
-Remaining caveat: EQ-01/EQ-02 were still High/OPEN (published rate band and caller-declared practice cost); re-verify before closing.
+- `fieldInfrastructureServiceFactor` is exported but has no EQIP caller; practice condition is judged from completed work orders and expenses (EQ-05).
+Remaining caveats: EQ-03 (preapproval can be obtained after the practice work) was still High/OPEN, with EQ-01/EQ-02/EQ-04/EQ-05/EQ-06/EQ-07 (rate-lag divergence, over-broad cost basis, non-live `allocateExtendedPrograms`, unused service factor, narrow conservation gate, unbounded preapproval practice) still open in the matching audit; re-verify before closing. No runtime probe was performed.

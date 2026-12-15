@@ -7,6 +7,7 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 
+// @lat: [[operator-dashboard#Web client#Components#Machine care wizard]]
 const MACHINE_TOOL =
   /machine|equipment|implement|tractor|combine|planter|sprayer|trailer|repair|service|maintenance|fuel/i;
 

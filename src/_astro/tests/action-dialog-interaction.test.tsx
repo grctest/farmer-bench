@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ToolView, TurnContext } from '../src/api/types.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#action-dialog-interaction]]
 // Rendering uses this package's own React and React DOM pair; only the
 // framework-agnostic DOM helpers come from testing library, which keeps a
 // single React copy in the process.

@@ -131,10 +131,12 @@ Rules:
 ## 7. Secrets
 
 - `FarmBenchSettings.openRouterApiKey` and `opencodeApiKey` are never included in an API response.
-- `/api/config` exposes only `providerConfigured.openrouter` and `providerConfigured.opencode` booleans.
-- Logs use `createLogger` with the key in the secrets list, which replaces it with `[REDACTED]`.
+- `/api/config` exposes only `{ configured, masked, source }` per provider; `masked` keeps the last four characters.
+- Dashboard-managed keys are stored server-side in `provider-keys.json` in the data directory with mode `0600`. Environment variables seed the store, and an explicit deletion suppresses a stale environment value across restarts.
+- `PUT` and `DELETE /api/config/provider-keys/:provider` are the only key mutation endpoints. They require JSON and pass the same host/origin checks as other writes.
+- Logs use `createLogger` with the keys in the live secrets list, which replaces them with `[REDACTED]`.
 - Child process `argvSummary` is redacted; seeds are hidden in public views.
-- No endpoint accepts a new provider key. Configuration comes from the environment.
+- Child processes receive keys from the server's provider-key store through the environment allowlist, not directly from the browser.
 - Error messages from provider SDKs are redacted with `redactProviderText` before reaching the client.
 - The browser never stores a key; localStorage contains display preferences only.
 

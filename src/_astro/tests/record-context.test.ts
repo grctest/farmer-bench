@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView, TurnContext } from '../src/api/types.ts';
 import { liveMetricsFor } from '../src/game/record-context.ts';
 
+// @lat: [[unit-dashboard-web#Web dashboard tests#record-context]]
 const context = {
   fields: [
     { fieldId: 'F-001', cropId: 'corn', stage: 'growing', moisturePct: 22 },

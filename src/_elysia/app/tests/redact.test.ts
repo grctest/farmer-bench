@@ -5,12 +5,19 @@ import type {
   FarmScoreBreakdown,
   RunResultRecord,
 } from '../src/benchmark.ts';
+import type { ProviderKeysView } from '../src/protocol.ts';
 import {
   configView,
   navBreakdownView,
   runListItem,
   scoreView,
 } from '../src/redact.ts';
+
+// @lat: [[unit-dashboard-server#Server dashboard tests#redact]]
+const providerKeys: ProviderKeysView = {
+  openrouter: { configured: true, masked: '****cret', source: 'dashboard' },
+  opencode: { configured: true, masked: '****cret', source: 'dashboard' },
+};
 
 const settings: FarmBenchSettings = {
   dataDir: '/data',
@@ -26,15 +33,20 @@ const settings: FarmBenchSettings = {
 
 describe('config redaction', () => {
   test('never serializes the provider key', () => {
-    const view = configView(settings, '0.1.1');
+    const view = configView(settings, '0.1.1', providerKeys);
     expect(JSON.stringify(view)).not.toContain('sk-super-secret');
     expect(JSON.stringify(view)).not.toContain('oc-super-secret');
-    expect(view.providerConfigured.openrouter).toBe(true);
-    expect(view.providerConfigured.opencode).toBe(true);
+    expect(view.providerKeys.openrouter.configured).toBe(true);
+    expect(view.providerKeys.opencode.configured).toBe(true);
   });
 
-  test('reports ollama as configured from its base url', () => {
-    expect(configView(settings, '0.1.1').providerConfigured.ollama).toBe(true);
+  test('projects unconfigured providers without inventing a mask', () => {
+    const view = configView(settings, '0.1.1', {
+      openrouter: { configured: false, masked: null, source: null },
+      opencode: { configured: false, masked: null, source: null },
+    });
+    expect(view.providerKeys.openrouter.masked).toBeNull();
+    expect(view.providerKeys.opencode.source).toBeNull();
   });
 });
 

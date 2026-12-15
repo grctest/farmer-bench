@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
+// @lat: [[operator-dashboard#Web client#Components#Action dock]]
 export interface DockRecommendation {
   readonly action: GameActionView;
   readonly reason: string;
