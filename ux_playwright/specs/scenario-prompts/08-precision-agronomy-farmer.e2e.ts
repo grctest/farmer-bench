@@ -22,6 +22,12 @@ import {
  * on every source, no imagery or prescription preview, no per-zone rate plan,
  * and no season reconciliation that separates information spend from harvest
  * revenue.
+ *
+ * Results (prompt_results/agent-readiness-v6/precision-agronomy-farmer):
+ * partially functional; findings 0 critical, 2 high, 1 medium, 0 low - the
+ * information loop is real, but F08-01 means a 1-year strip trial can never
+ * reach a variety decision, PA-03 grants unverified VRI multipliers up to 1.5
+ * and F08-02 keeps sensor noise advisory with no priced information value.
  */
 const prompt = loadPrompt('scenario-prompts/08-precision-agronomy-farmer.md');
 
@@ -88,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: strip trials are one table row each with no varieties, years elapsed or plain-language interval, and no explicit "no estimate yet" state with its reason',
+      'gap: strip trials are one table row each with no varieties, years elapsed or plain-language interval, and no explicit "no estimate yet" state with its reason; F08-01 shows a 1-year trial is graded low confidence and can never reach a decision',
     );
     await expect(office.getByText(/no estimate yet/i)).toBeVisible();
   });
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the subscription shelf shows cost, term, noise and coverage, but buy_sensor has no guided verb and no card states owner hours, expiry and latency together',
+      'gap: the subscription shelf shows cost, term, noise and coverage, but buy_sensor has no guided verb and no card states owner hours, expiry and latency together; F08-02 keeps the noise reduction advisory because no settlement consumes sensor accuracy',
     );
     await expect(office.getByText(/latency/i)).toBeVisible();
   });
@@ -162,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no trial or zone readout renders a confidence interval as a range with units - the interval is a table cell at best',
+      'gap: no trial or zone readout renders a confidence interval as a range with units - the interval is a table cell at best; PA-03 accepts unverified VRI multipliers up to 1.5, so the same water volume can irrigate 50% harder',
     );
     await expect(office.getByText(/confidence interval/i)).toBeVisible();
   });
@@ -209,7 +215,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: neither the 1-year no-estimate state nor a stale-reading warning before prescription application is rendered',
+      'gap: neither the 1-year no-estimate state nor a stale-reading warning before prescription application is rendered; F08-01 grades a 1-year trial low-confidence with no decision instead of an explicit no-estimate-yet card',
     );
     await expect(office.getByText(/no estimate yet/i)).toBeVisible();
     await expect(office.getByText(/stale/i)).toBeVisible();

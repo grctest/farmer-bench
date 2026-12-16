@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,13 @@ import {
  * no Publish action, no seal card that recomputes from content beside the
  * manifest, no archive tamper diff naming a file, no settled-ticket picker, and
  * the herd movement certificate is explicitly not published.
+ *
+ * Results (prompt_results/testing-readiness/seal-and-receipt-farmer):
+ * partially functional, seed 42, runtime not re-probed; public-artifact
+ * hygiene, seal recomputation, archive verification and settlement-ticket
+ * replay refusal fail closed; findings F-39-1 medium (movement append can
+ * exceed the 256-row invariant), F-39-2/-3/-4 low (id reuse after rollover,
+ * seal trusts a caller hash, baseSeed outside the denylist).
  */
 const prompt = loadPrompt('testing_prompts/39-seal-and-receipt-farmer.md');
 
@@ -44,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Identity registry')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no publish preview in Guided Farm, so nothing lists seed and API key rows as redacted private fields - redaction happens only on the wire',
+      'gap: there is no publish preview in Guided Farm, so nothing lists seed and API key rows as redacted private fields - redaction happens only on the wire; the stripper and assertPublicArtifactDisclosesNoSeed are effective, but F-39-4 (low) keeps baseSeed outside the private-key denylist',
     );
     await expect(office.getByText(/seed removed|\[redacted\]/i)).toBeVisible();
     await expect(office.getByText(/API key/i)).toBeVisible();
@@ -56,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Findings')).toBeVisible();
     test.fail(
       true,
-      'gap: no seal status card recomputes the manifest hash and names a mismatch - the server-side fingerprint check has no per-entry UI',
+      'gap: no seal status card recomputes the manifest hash and names a mismatch - the server-side fingerprint check has no per-entry UI; the reader does recompute every content hash and rejects an edited manifest, though F-39-3 (low) notes sealManifestContentHashes trusts a supplied contentHash',
     );
     await expect(office.getByText(/seal mismatch|mismatch/i).first()).toBeVisible();
   });
@@ -67,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Identity registry')).toBeVisible();
     test.fail(
       true,
-      'gap: the archive check is a gate badge, not a diff - the differing file named by the server is never shown',
+      'gap: the archive check is a gate badge, not a diff - the differing file named by the server is never shown; verifyRunArchive does rebuild the tree and compare canonical hashes, and bundle import verifies every entry',
     );
     await expect(office.getByText(/tampered/i)).toBeVisible();
   });
@@ -84,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delivery queue')).toBeVisible();
     test.fail(
       true,
-      'gap: no settled-ticket picker exists and no replay refusal links to its original settlement - ticket identity is only an engine invariant',
+      'gap: no settled-ticket picker exists and no replay refusal links to its original settlement - ticket identity is only an engine invariant; the engine itself derives SETTLE-<workOrderId>-<year>-<day>-<lotId>, refuses a replay before pricing and reconciles cash to the ticket',
     );
     await expect(office.getByText(/already settled/i)).toBeVisible();
     await expect(office.getByText(/original settlement/i)).toBeVisible();
@@ -97,9 +110,48 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('group', { name: /^Herd / }).first()).toBeVisible();
+    // Results (stage-5-movement-cap.md): the permit engine bounds a movement
+    // by the herd head before any row is appended.
+    const { sessionId } = await createSession(page.request);
+    const request = page.request;
+    try {
+      const detail = await sessionDetail(request, sessionId);
+      const herds =
+        (
+          detail.context as unknown as {
+            herds?: readonly { id: string; head: number }[];
+          }
+        ).herds ?? [];
+      expect(herds.length, 'the farm has a herd').toBeGreaterThan(0);
+      const herd = herds[0] as { id: string; head: number };
+      const over = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { action: 'movement', herdId: herd.id, head: herd.head + 1 },
+        },
+      ]);
+      expect(over.ok, 'a movement past the herd head is refused').toBe(false);
+      expect(over.code).toBe('VALIDATION_ERROR');
+      expect(
+        (over.results[0]?.details as { reason?: string } | undefined)?.reason,
+        'the refusal names the bound',
+      ).toMatch(/movement exceeds herd head/);
+      const empty = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { action: 'movement', herdId: herd.id, head: 0 },
+        },
+      ]);
+      expect(empty.code).toBe('VALIDATION_ERROR');
+      expect(
+        (empty.results[0]?.details as { reason?: string } | undefined)?.reason,
+      ).toMatch(/movement head must be a positive integer/);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the herd movement certificate is explicitly not published - there is no certificate list and no cap meter per herd',
+      'gap: F-39-1 (medium) - the herd movement certificate is explicitly not published, there is no certificate list and no cap meter per herd, and the cap-preserving append can return 257 rows while the invariant rejects anything over 256; F-39-2 (low) adds id reuse after the window rolls',
     );
     await expect(office.getByText(/movement cap|herd cap/i)).toBeVisible();
   });
@@ -144,7 +196,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement head field or cap meter - the herd observation returns a not-published row for movement head instead of a bounded stepper',
+      'gap: there is no movement head field or cap meter - the herd observation returns a not-published row for movement head instead of a bounded stepper; the engine is bounded by the herd head but F-39-1/-2 leave the retained-row cap and ids unsound',
     );
     await expect(office.getByText(/moved \d+ \/ cap/)).toBeVisible();
     await expect(
@@ -219,7 +271,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Findings')).toBeVisible();
     test.fail(
       true,
-      'gap: no manifest can be edited and no ticket replayed in the UI, so neither the changed entry nor the linked settlement can be observed',
+      'gap: no manifest can be edited and no ticket replayed in the UI, so neither the changed entry nor the linked settlement can be observed; the engine reader recomputes content hashes and the ticket replay is refused with its settlement',
     );
     await expect(office.getByText(/changed entry/i)).toBeVisible();
     await expect(office.getByText(/original settlement/i)).toBeVisible();

@@ -1,6 +1,6 @@
 import type { CalendarView } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#Season journey]]
+// @lat: [[web-client#Web client#Components#Season journey]]
 const SEASONS = ['spring', 'summer', 'fall', 'winter'] as const;
 const PHASE_LABEL: Record<string, string> = {
   morning: 'Morning',

@@ -15,6 +15,7 @@ import {
   catalogProvenanceTag,
 } from '../../../src/farmbench/validity/catalog-provenance.ts';
 
+// @lat: [[unit-validity#Validity unit tests#catalog-provenance]]
 describe('catalog provenance register', () => {
   test('reports the loader provenance hash instead of recomputing it', () => {
     const register = catalogProvenanceRegister();

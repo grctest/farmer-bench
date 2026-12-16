@@ -27,6 +27,7 @@ import {
 } from '../../../src/farmbench/runner/lifecycle-drivers.ts';
 import { SCENARIOS } from '../../../src/farmbench/runner/scenario-library.ts';
 
+// @lat: [[unit-engine#Engine unit tests#event-cycle-integration]]
 const catalog = await loadCatalogBundle();
 
 describe('event and cycle integration', () => {

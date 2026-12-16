@@ -1,9 +1,7 @@
 import { useReducer, useState } from 'react';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
-import {
-  type PreviewLine,
-  PreviewPanel,
-} from '@/components/common/game-flows';
+import { ChoreWizard } from '@/components/common/chore-wizard';
+import { type PreviewLine, PreviewPanel } from '@/components/common/game-flows';
 import { Input } from '@/components/ui/input';
 import { fieldChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format';
@@ -16,9 +14,8 @@ import {
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Pest triage wizard]]
+// @lat: [[web-client#Web client#Components#Pest triage wizard]]
 type Scalar = string | number | boolean;
 type FieldEntry = readonly [string, Scalar];
 

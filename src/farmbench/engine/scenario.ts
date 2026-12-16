@@ -161,6 +161,7 @@ const STRUCTURES: StructureState[] = [
   },
 ];
 
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
 export function flowerCoolerStructureTemplate(
   id: string = FLOWER_COOLER_BUILD_SPEC.id,
 ): StructureState {
@@ -311,6 +312,7 @@ export function buildCloneHalfZonesForField(input: {
 const OPENING_ZONE_COUNT = 2;
 const OPENING_SEED = 'farmbench';
 
+// @lat: [[crops#Crops and soil]]
 /**
  * Deterministic two-strip opening layout: equal integer-thousandth acres,
  * full-width strips and contrasting yield potential. Crop ids stay absent so
@@ -533,6 +535,7 @@ export function buildGridRefForField(input: {
 }
 
 // @lat: [[engine-support#Engine support utilities#Scenario and seed commitment]]
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Builds the exact canonical starting farm frozen in */
 export function buildStartingState(
   catalog: LoadedCatalogBundle,

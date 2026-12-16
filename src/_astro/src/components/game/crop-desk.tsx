@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -7,17 +8,17 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
   binStrip,
+  type CropGuide,
   cropGuide,
   cropHandlingProfile,
-  type CropGuide,
+  type FieldSeasonRow,
   fieldHistoryRow,
   fieldRisk,
-  type FieldSeasonRow,
   fieldStress,
   harvestReadiness,
   lossExplanations,
-  rotationHint,
   type RiskChip,
+  rotationHint,
   type StressChip,
 } from '@/game/crop-plan';
 import { asRecord } from '@/game/format.ts';
@@ -53,7 +54,7 @@ import { NurseryCard } from './nursery-card';
 import { SeedProductionCard } from './seed-production-card';
 import { WinterWheatCard } from './winter-wheat-card';
 
-// @lat: [[operator-dashboard#Web client#Components#Crop desk]]
+// @lat: [[web-client#Web client#Components#Crop desk]]
 const KIND = /crop|stand|variety|seed|rotation|field|zone|soil|perennial/i;
 const TOOL =
   /crop|plant|seed|variety|rotation|till|soil|perennial|pasture|harvest/i;
@@ -472,7 +473,7 @@ function amendmentProfileLine(
     record.nitrogenCreditKgHa === undefined || record.nitrogenCreditKgHa <= 0
       ? undefined
       : `${record.nitrogenCreditKgHa} kg/ha N`,
-  ].filter((part): part is string => part !== undefined);
+  ].filter(isDefined);
   return parts.length === 0 ? 'Profile not published' : parts.join(' · ');
 }
 
@@ -723,7 +724,10 @@ function CropInputsCard({
     if (status.ph === undefined) return [];
     const record = asRecord(raw);
     const id = String(
-      record['fieldId'] ?? record['field_id'] ?? record['id'] ?? `Field ${index + 1}`,
+      record['fieldId'] ??
+        record['field_id'] ??
+        record['id'] ??
+        `Field ${index + 1}`,
     );
     return [
       {
@@ -894,7 +898,7 @@ function CropInputsCard({
                   row.credits?.coverLbAc === undefined
                     ? undefined
                     : `cover ${round(row.credits.coverLbAc)}`,
-                ].filter((part): part is string => part !== undefined);
+                ].filter(isDefined);
                 return (
                   <li key={row.id} className="space-y-0.5 rounded border p-2">
                     <div className="flex flex-wrap items-baseline gap-2">
@@ -926,7 +930,7 @@ function CropInputsCard({
                           ? undefined
                           : `K ${round(row.soilPotassiumLbAc)} lb/ac`,
                       ]
-                        .filter((part): part is string => part !== undefined)
+                        .filter(isDefined)
                         .join(' · ')}
                     </p>
                     <p className="tabular-nums">
@@ -937,7 +941,8 @@ function CropInputsCard({
                     {row.mrtn === undefined ? null : (
                       <p className="tabular-nums">
                         MRTN {row.mrtn.lowLbAc}–{row.mrtn.highLbAc} lb N/ac ·{' '}
-                        {row.mrtn.rateLbAc} lb/ac after {row.mrtn.previousCropId}
+                        {row.mrtn.rateLbAc} lb/ac after{' '}
+                        {row.mrtn.previousCropId}
                       </p>
                     )}
                     {creditParts.length === 0 ? null : (
@@ -1271,7 +1276,7 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
             row.leachingKgHa === undefined
               ? undefined
               : `leaching ${round(row.leachingKgHa)}`,
-          ].filter((part): part is string => part !== undefined);
+          ].filter(isDefined);
           const pool = [
             row.soilNitrateKgHa === undefined
               ? undefined
@@ -1285,7 +1290,7 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
             row.residueKgHa === undefined
               ? undefined
               : `residue ${round(row.residueKgHa)}`,
-          ].filter((part): part is string => part !== undefined);
+          ].filter(isDefined);
           return (
             <li key={row.id} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-baseline gap-2">
@@ -1586,9 +1591,7 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
     activeHistory === undefined
       ? []
       : (activeHistory.seasonRows ??
-        activeHistory.seasons.map(
-          (cropId): FieldSeasonRow => ({ cropId }),
-        ));
+        activeHistory.seasons.map((cropId): FieldSeasonRow => ({ cropId })));
   const lossLines =
     activeField === undefined
       ? []
@@ -1967,8 +1970,7 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                           {season.yearIndex ?? 'not reported'}
                         </td>
                         <td className="py-0.5">
-                          {names.get(season.cropId) ??
-                            titleCase(season.cropId)}
+                          {names.get(season.cropId) ?? titleCase(season.cropId)}
                         </td>
                         <td className="py-0.5 text-right">
                           {season.yieldPerAcre === undefined

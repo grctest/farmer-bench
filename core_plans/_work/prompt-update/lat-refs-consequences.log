@@ -1,0 +1,17 @@
+# lat.md reference uplift - prompts/consequences
+
+Date: 2026-12-15
+Scope: all .md files under prompts/consequences/ except README.md
+Map: core_plans/_work/prompt-update/LAT_REF_UPLIFT_MAP.md
+
+Files changed: 58 (10 animals, 22 crops, 12 cross-system, 14 equipment)
+Files verified with no change needed: 0
+Files skipped: 1 (prompts/consequences/README.md - excluded from scope)
+
+Change applied: removed the standard reading-list parenthetical
+"(`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout)"
+from line 7 of each prompt. No other stale lat.md references were present: no retired-doc bullets, no renamed-section refs, no other absent docs referenced.
+
+Remaining occurrences: 1
+- prompts/consequences/README.md:68 - references `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`.
+  Reason: README.md is explicitly out of scope for this task.

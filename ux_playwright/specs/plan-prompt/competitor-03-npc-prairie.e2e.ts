@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -21,7 +26,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * booked units, there is no capacity heatmap or named refusal panel with
  * alternatives, and the booking wizard can select a fully booked week
  * without explaining it.
- */
+ *
+ * Results (prompt_results/entity-readiness/competitor/npc-prairie): partially
+ * functional; findings 3 high, 2 medium, 3 low - NP-01 NPC contractor capacity
+ * is display-only, NP-02 shared-market clearing is display-only, NP-03 the
+ * shared elevator is saturated and Prairie is the largest contributor
+ * (removing it would drop the aggregate to 3,250 bu), NP-04 aggressive
+ * behaviour compounds ~3.5x/year with no downside path, NP-05 two arena models;
+ * NP-06 no refusal on the read-only tool, NP-07 starting_parcel_ids unused,
+ * NP-08 a cancelled delivery leaves farmBookedUnits. */
 const prompt = loadPrompt('plan-prompt/competitor-03-npc-prairie.md');
 
 async function openNeighbours(page: Page) {
@@ -41,9 +54,50 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     await expect(office.getByText('Prairie Grain Partners').first()).toBeVisible();
     await expect(office.getByText('Shared capacity')).toBeVisible();
+    // Engine authority (stage 1, fully functional): the catalog row is Prairie Grain Partners,
+    // 1120 acres, 55% contractor capacity and 2750 elevator bu/day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(result.ok, `get_competitors should answer: ${result.code}`).toBe(
+        true,
+      );
+      const details = result.results[0]?.details as
+        | {
+            competitors?: readonly {
+              id: string;
+              name: string;
+              acres: number;
+              contractorCapacityPct?: number;
+            }[];
+            bookedUnitsByOwner?: readonly {
+              ownerId: string;
+              bookedUnits: number;
+            }[];
+            elevatorCapacityUnits?: number;
+          }
+        | undefined;
+      const row = details?.competitors?.find(
+        (candidate) => candidate.id === 'npc-prairie',
+      );
+      expect(row?.name).toBe('Prairie Grain Partners');
+      expect(row?.acres).toBe(1120);
+      expect(row?.contractorCapacityPct).toBe(55);
+      expect(
+        details?.bookedUnitsByOwner?.find(
+          (owner) => owner.ownerId === 'npc-prairie',
+        )?.bookedUnits,
+        'Prairie Grain Partners books 2750 bu of the shared elevator',
+      ).toBe(2750);
+      expect(details?.elevatorCapacityUnits).toBe(7 * 5000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the competitor table publishes no acreage band for Prairie (Band reads "not reported") and no enterprises or contractor-share indicator, so its 1,120-acre scale is not visible',
+      'gap: the competitor table publishes no acreage band for Prairie (Band reads "not reported") and no enterprises or contractor-share indicator, so its 1,120-acre scale is not visible - results NP-03: the four NPC shares saturate the 5,000 bu elevator every day, so Prairie\'s presence is indistinguishable and the slot owner rotates by index',
     );
     await expect(office.getByText(/1,?120 acres/)).toBeVisible();
   });

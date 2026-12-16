@@ -1,7 +1,7 @@
 import { money, titleCase } from '@/lib/format';
 import type { FarmPlanDeskView } from './desk-views.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Farm plan panel]]
+// @lat: [[web-client#Web client#Game logic#Farm plan panel]]
 /** One labelled readout on the Farm plan panel. */
 export interface FarmPlanRow {
   readonly label: string;

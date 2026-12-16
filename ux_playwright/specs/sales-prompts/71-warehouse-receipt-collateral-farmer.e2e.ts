@@ -24,6 +24,13 @@ import {
  * dialogs, no collateral picker, no release button, no payoff or NAV preview,
  * and a borrowing-base panel that reads generic records instead of the lender
  * slice.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/warehouse-receipt-collateral-farmer):
+ * partially functional; findings 0 critical, 3 high, 3 medium, 2 low - the lien
+ * cycle is real, but F-71-01 counts pledged grain twice against the draw
+ * ceiling, F-71-02 guards a different lot than sell_spot settles, F-71-03 leaves
+ * several lot-consuming outlets unguarded and F-71-04 releases a pledge that is
+ * not bound to a debt.
  */
 const prompt = loadPrompt('sales-prompts/71-warehouse-receipt-collateral-farmer.md');
 
@@ -76,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: pledging is a blind form with no base-increase preview - the engine refuses a second pledge and reports alreadyPledged, but nothing shows the existing pledge before or after',
+      'gap: pledging is a blind form with no base-increase preview - the engine refuses a second pledge and reports alreadyPledged, but nothing shows the existing pledge before or after; F-71-01 counts the same pledged grain twice against the draw ceiling',
     );
     await expect(office.getByText(/already pledged/i)).toBeVisible();
   });
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Inventory' })).toBeVisible();
     test.fail(
       true,
-      'gap: the lien is invisible until a sale fails - no padlock on holdings, no state in the sale wizard, and the SALE_REQUIRES_LIEN_RELEASE refusal arrives as an after-submit code rather than a blocked card with Pay off and View loan',
+      'gap: the lien is invisible until a sale fails - no padlock on holdings, no state in the sale wizard, and the SALE_REQUIRES_LIEN_RELEASE refusal arrives as an after-submit code rather than a blocked card with Pay off and View loan; F-71-02 lets sell_spot guard one lot and settle another, and F-71-03 leaves several outlets unguarded',
     );
     await expect(office.getByText(/pledged as collateral/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /pay off/i })).toBeVisible();
@@ -122,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-lot Release action beside a paid-off lot - the shelf offers only Pay off even when payoffReady is true and the lien is still active',
+      'gap: there is no per-lot Release action beside a paid-off lot - the shelf offers only Pay off even when payoffReady is true and the lien is still active; F-71-04 lets a release follow a re-borrow because the pledge stores no loan',
     );
     await expect(office.getByText(/release/i).first()).toBeVisible();
   });
@@ -134,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no pledge, borrow or payoff movement can post from a guided surface, so the journal carries no collateral money lines',
+      'gap: no pledge, borrow or payoff movement can post from a guided surface, so the journal carries no collateral money lines; F-71-03 can realize cash while the pledged collateral leaves the farm',
     );
     await expect(turns.getByText(/pledge|borrow/i).first()).toBeVisible();
   });
@@ -148,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the lien is never shown as an engine-held state with its receipt and payoff artifact, so a forged release argument cannot be tried or proven refused on a player surface',
+      'gap: the lien is never shown as an engine-held state with its receipt and payoff artifact, so a forged release argument cannot be tried or proven refused on a player surface; F-71-04 shows release checks only markers',
     );
     await expect(office.getByText(/lien/i).first()).toBeVisible();
   });
@@ -161,7 +168,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: there is no Lender card or lot row, and the raw tool index is the only way to record a warehouse receipt - lots are not named by product and quantity in a collateral view',
+      'gap: there is no Lender card or lot row, and the raw tool index is the only way to record a warehouse receipt - lots are not named by product and quantity in a collateral view; F-71-05 accepts a receipt on any lot with no warehouse, fee, expiry or revocation',
     );
     await noEngineIds(page);
     await plainLanguage(page);

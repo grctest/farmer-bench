@@ -18,6 +18,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * engine's next tool; but there is no purchase wizard, no price breakdown
  * before Review, no feasibility checklist, no expiry reminder before lapse, and
  * no right dossier.
+ *
+ * Results (prompt_results/entity-readiness/water/water-right-acquisition):
+ * partially ready (Partially functional; economics not verifiable); findings 0
+ * high, 3 medium, 2 low - WRA-01 expiry and acres never appear in status,
+ * purchase response or alerts, WRA-02 re-purchase resets usedMl and replenishes
+ * the annual limit, WRA-03 the surface cutoff is not applied at delivery.
  */
 const prompt = loadPrompt('plan-prompt/water-03-water-right-acquisition.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase form opens only from the generic tool index, not a field card, and no field chip turns from "No right" to a source right - there is no acquisition wizard',
+      'gap: WRA-01 (Medium) - the purchase form opens only from the generic tool index, not a field card, and no field chip turns from "No right" to a source right - there is no acquisition wizard; the purchase response omits the expiry year it just recorded, and no status readout shows acres or expiry',
     );
     await expect(action.getByText(/no right/i).first()).toBeVisible();
   });
@@ -70,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the form shows no price breakdown into limit, flow, acres and years lines with a total - the engine formula (annualLimit × 2,500 × years + maxFlow × 100 × years + acres × 1,000) appears only as costCents in the dry-run details',
+      'gap: WRA-02 (Medium) - the form shows no price breakdown into limit, flow, acres and years lines with a total: the engine formula (annualLimit × 2,500 × years + maxFlow × 100 × years + acres × 1,000) appears only as costCents in the dry-run details, and a re-purchase silently replaces the active right and resets its used ML',
     );
     await expect(action.getByText(/annual limit .* ×/i).first()).toBeVisible();
   });
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the form states no covered acres and no expiry date before purchase, and no dossier shows them after',
+      'gap: WRA-01 (Medium) - the form states no covered acres and no expiry date before purchase, and no dossier shows them after; both are persisted on the right but omitted from the status projection, the purchase response and every alert',
     );
     await expect(action.getByText(/expires (at the start of|year)/i).first()).toBeVisible();
   });
@@ -96,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no feasibility checklist is rendered - the drought, cash and capacity-regression gates collapse into one dry-run VALIDATION_ERROR with a nested rejectionCode',
+      'gap: stage-03 (Functional) - no feasibility checklist is rendered: the drought, cash and capacity-regression gates collapse into one dry-run VALIDATION_ERROR with a nested rejectionCode, though the engine already returns each named code with its enabling tool',
     );
     await expect(action.getByText(/Increase acres|Wait for the new year/).first()).toBeVisible();
   });
@@ -107,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the refusal path is not surfaced with an unchanged cash line, and no receipt says nothing was posted',
+      'gap: stage-03 and stage-11 - the refusal path is not surfaced with an unchanged cash line, and no receipt says nothing was posted; the engine does leave state untouched on every refusal and posts nothing on denial',
     );
     await expect(action.getByText(/no cash was posted/i).first()).toBeVisible();
   });
@@ -120,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water rights')).toBeVisible();
     test.fail(
       true,
-      'gap: no right is bought from the UI, and no field card chip shows the right beside the rights list',
+      'gap: WRA-04 (Low) - no right is bought from the UI, and no field card chip shows the right beside the rights list; a free implicit 25 ML / 3,000 LPM well already exists on feature parcels, so acquisition is optional',
     );
     await expect(office.getByText(/Well right|River right/).first()).toBeVisible();
   });
@@ -133,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water rights')).toBeVisible();
     test.fail(
       true,
-      'gap: no expiry reminder card or inbox letter for a water right is rendered - no water-right deadline exists and the expiry only appears after it matters',
+      'gap: WRA-01 (Medium) - no expiry reminder card or inbox letter for a water right is rendered: no water-right deadline exists and the expiry only appears after it matters, even though the expiry year is persisted and enforced by the engine',
     );
     await expect(office.getByText(/expires this year/i).first()).toBeVisible();
   });
@@ -146,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water rights')).toBeVisible();
     test.fail(
       true,
-      'gap: no renewal flow shows the extended expiry as a new date - Renew is a fresh purchase that resets remaining ML and restarts expiry',
+      'gap: WRA-02 (Medium) - no renewal flow shows the extended expiry as a new date: Renew is a fresh purchase that resets remaining ML and restarts expiry, with no replacement disclosure or carried usage',
     );
     await expect(office.getByText(/new expiry/i).first()).toBeVisible();
   });
@@ -160,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Obligations')).toBeVisible();
     test.fail(
       true,
-      'gap: no purchase is ever made, and the rights purchase has no journal entry to inspect',
+      'gap: stage-11 - no purchase is ever made, and the rights purchase has no journal entry to inspect; the purchase itself already posts a land debit and cash credit once through the ledger',
     );
     await expect(office.getByText(/water right purchased/i).first()).toBeVisible();
   });
@@ -173,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the right id is never rendered as a hover title, the field options are bare ids and the source is not a pair of labelled cards',
+      'gap: WRA-05 (Low) - the right id is never rendered as a hover title, the field options are bare ids and the source is not a pair of labelled cards; the docs also still call two live advisory readers dead',
     );
     expect(
       await action.locator('span.font-mono[title]').count(),
@@ -189,7 +195,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel(/acres/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the acres field has no visible maximum tied to the field size (a supplied value is ignored and rewritten to the whole field), and no unit chip or default is shown',
+      'gap: WRA-02 (Medium) - the acres field has no visible maximum tied to the field size (a supplied value is ignored and rewritten to the whole field), and no unit chip or default is shown; years are capped at 10 and the limit comes from the source',
     );
     await expect(action.getByLabel(/acres/i).first()).toHaveAttribute('max', /\d+/);
   });
@@ -202,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the Review button states no cash delta or expiry, and no receipt stage shows the cash posted once',
+      'gap: WRA-01 (Medium) - the Review button states no cash delta or expiry, and no receipt stage shows the cash posted once; the purchase response itself omits the expiry year',
     );
     await expect(
       action.getByRole('button', { name: /Buy .* - .* now, expires year/ }),
@@ -217,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no feasibility checklist with per-row sentences and fixes is rendered',
+      'gap: stage-03 - no feasibility checklist with per-row sentences and fixes is rendered; the engine already refuses each gate specifically and non-destructively, so a failed row would survive a refusal',
     );
     await expect(action.getByText(/parcel can be irrigated/i).first()).toBeVisible();
   });

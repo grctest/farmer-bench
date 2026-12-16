@@ -21,6 +21,16 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * disclosure, the fairness summary and an exact-percentage coverage receipt
  * exist, but there is no preemption banner, no priority or pause verb on the
  * queue surface, and no worked-cell map to trust or to fall back from.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/sorting-rasterization-farmer):
+ * sorting and preemption hold, caps are live and noted, observability and the
+ * column cap are weak; findings 0 critical, 0 high, 0 medium, 3 low -
+ * `sortWorkOrders` is deterministic (priority desc, due day, created tick, id)
+ * with live callers, preemption pauses/stales/releases through the same binding
+ * release authority and rasterization recomputes the worked prefix from total
+ * progress on every advance; but `MAX_COVERAGE_COLS` is exported and never used
+ * (FB-05-01), `cellM = 1` hits the cell cap above ~24.71 acres (FB-05-02) and
+ * the fallback has no durable per-order record (FB-05-03).
  */
 const prompt = loadPrompt('extra-prompts/operations/05-sorting-rasterization-farmer.md');
 
@@ -53,7 +63,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: the queue mirrors priority, then due day, then id - not the scheduler sequence (priority, then age, then id) - and the rank is a bare "#N" with no created day beside it; the why-popover itself admits the scheduler comparator is not published',
+      'gap: the queue mirrors priority, then due day, then id - not the criterion\'s sequence (priority, then created tick, then id) - and the rank is a bare "#N" with no created day beside it; the why-popover itself admits the scheduler comparator is not published (results stage 2: the engine sort is deterministic - priority desc, due day, created tick, id)',
     );
     await expect(page.getByText(/created (day|tick) \d+/)).toBeVisible();
   });
@@ -68,7 +78,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: paused rows print their reason and progress, but no surface states that the machine was released, there is no preemption banner, and the paused row offers no resume, cancel or history verb',
+      'gap: paused rows print their reason and progress, but no surface states that the machine was released, there is no preemption banner, and the paused row offers no resume, cancel or history verb (results stage 3: the engine preemption pauses, marks stale and releases the machine through withReleasedBindings)',
     );
     await expect(page.getByText(/machine released/i)).toBeVisible();
   });
@@ -84,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no coverage overlay with a worked prefix to compare after an advance; the coverage receipt lists acres and zone shares only, and no cell mask is rendered on any player surface',
+      'gap: there is no coverage overlay with a worked prefix to compare after an advance; the coverage receipt lists acres and zone shares only, and no cell mask is rendered on any player surface (results stage 4: rasterizeOrderCoverage recomputes from total progress each advance, so the engine side has no double count)',
     );
     await expect(page.getByText(/worked prefix/i)).toBeVisible();
   });
@@ -97,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/^Coverage$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: a fresh run has no zoned pass and no capped pass can be seeded from Guided Farm, so the fallback note cannot be exercised; the caps rule itself only renders when a receipt row exists',
+      'gap: a fresh run has no zoned pass and no capped pass can be seeded from Guided Farm, so the fallback note cannot be exercised; the caps rule itself only renders when a receipt row exists (results FB-05-01: the documented MAX_COVERAGE_COLS cap is not enforced; FB-05-02: the 1 m mask hits the cell cap above ~24.71 acres)',
     );
     await expect(
       page.getByText(/Map simplified - over .* coverage runs/),
@@ -166,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/^Coverage$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no capped pass exists in a fresh run to cross the run cap and prove the exact percentage survives; the caps line is not even rendered without a coverage receipt row',
+      'gap: no capped pass exists in a fresh run to cross the run cap and prove the exact percentage survives; the caps line is not even rendered without a coverage receipt row (results stage 5: the run cap 512 -> permille bands path is wired to a live note; FB-05-03: the fallback is not durably recorded per order)',
     );
     await expect(page.getByText(/run cap · \d+ runs/)).toBeVisible();
     await expect(

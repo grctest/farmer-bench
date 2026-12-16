@@ -31,6 +31,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-combine-harvest]]
 const catalog = await loadCatalogBundle();
 const SEED = 'cch-readiness';
 

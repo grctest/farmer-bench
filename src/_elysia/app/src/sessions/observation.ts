@@ -1,3 +1,19 @@
+import {
+  countBy,
+  filter,
+  fromEntries,
+  groupBy,
+  map,
+  pipe,
+  pullObject,
+  entries as remedaEntries,
+  sort,
+  sortBy,
+  sumBy,
+  take,
+} from 'remeda';
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 import { enterpriseCapabilityReport } from '../../../../farmbench/engine/active-domains.ts';
 import {
   CROP_PROTECTION_LABELS,
@@ -43,10 +59,10 @@ import {
   specialtyShortfallCents,
 } from '../../../../farmbench/engine/specialty-contracts.ts';
 import {
-  changeoverReason,
   CLEANOUT_COST_CENTS,
   CLEANOUT_LABOUR_HOURS,
   CLEANOUT_WATER_LITRES,
+  changeoverReason,
   contaminationFactor,
   ILLEGAL_RINSATE_FINE_CENTS,
   POLLINATOR_NOTICE_VALID_DAYS,
@@ -55,6 +71,10 @@ import {
   storageEfficacyFactor,
 } from '../../../../farmbench/engine/sprayer-hygiene.ts';
 import { REI_OVERRIDE_MODES } from '../../../../farmbench/engine/state/foundation-seams.ts';
+import {
+  availableToolsForState,
+  listTools,
+} from '../../../../farmbench/tools/registry.ts';
 import {
   accountBalanceCents,
   advancePhase,
@@ -194,15 +214,10 @@ import type {
   WeatherView,
   WorkOrderView,
 } from '../protocol.ts';
-import {
-  availableToolsForState,
-  listTools,
-} from '../../../../farmbench/tools/registry.ts';
 import { memoryDeskView } from './memory-desk.ts';
 import { collectEntityRecords } from './records.ts';
 import { listToolViews } from './tools.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Observation and desks]]
 const MAX_DEPTH = 12;
 
 /**
@@ -212,11 +227,13 @@ const MAX_DEPTH = 12;
  */
 const RNG_SEED_KEYS = new Set(['seed', 'rngseed', 'runseed', 'weatherseed']);
 
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Observation and desks]]
 /** True when a key names an RNG seed rather than player seed inventory. */
 export function isRngSeedKey(key: string): boolean {
   return RNG_SEED_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''));
 }
 
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy]]
 /** Drops RNG seed-bearing keys while keeping player-visible seed state. */
 export function redactSeeds(value: unknown, depth = 0): unknown {
   if (depth > MAX_DEPTH) return '[depth-limit]';
@@ -234,9 +251,9 @@ export function redactSeeds(value: unknown, depth = 0): unknown {
   return value;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -596,14 +613,13 @@ function contractVariant(contract: MarketContract): string {
 function contractCardViews(
   contracts: readonly MarketContract[],
 ): ContractCardView[] {
-  return [...contracts]
-    .sort(
-      (left, right) =>
-        Number(left.status !== 'open') - Number(right.status !== 'open') ||
-        left.deliveryYearIndex - right.deliveryYearIndex ||
-        left.deliveryDay - right.deliveryDay ||
-        left.id.localeCompare(right.id),
-    )
+  return sortBy(
+    contracts,
+    (contract) => contract.status !== 'open',
+    (contract) => contract.deliveryYearIndex,
+    (contract) => contract.deliveryDay,
+    (contract) => contract.id,
+  )
     .slice(0, MAX_DESK_ARRAY)
     .map((contract) => ({
       id: contract.id,
@@ -1585,7 +1601,7 @@ function ledgerDeskView(state: ToolSession['run']['state']): LedgerDeskView {
  * store separately.
  */
 function pastureDeskView(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   state: ToolSession['run']['state'],
 ): PastureDeskView | undefined {
   const derived = asRecord(asRecord(record['infrastructure'])['derived']);
@@ -1612,20 +1628,15 @@ function pastureDeskView(
           ...(acres === undefined ? {} : { acres }),
           ...(forageKgHa === undefined ? {} : { forageKgHa }),
           residualCm: asNumber(row['residualCm']) ?? null,
-          residualBand:
-            residualBand === 'ok' || residualBand === 'low'
-              ? residualBand
-              : 'unknown',
+          residualBand: match(residualBand)
+            .with('ok', 'low', (matched) => matched)
+            .otherwise(() => 'unknown'),
           restDays: numberOr(row['restDays'], 0),
           restDaysRequired: numberOr(row['restDaysRequired'], 0),
           parasiteLoad: numberOr(row['parasiteLoad'], 0),
-          parasiteBand:
-            parasiteBand === 'clean' ||
-            parasiteBand === 'low' ||
-            parasiteBand === 'moderate' ||
-            parasiteBand === 'high'
-              ? parasiteBand
-              : 'high',
+          parasiteBand: match(parasiteBand)
+            .with('clean', 'low', 'moderate', 'high', (matched) => matched)
+            .otherwise(() => 'high'),
           daysToClean: numberOr(row['daysToClean'], 0),
           fenceOk: row['fenceOk'] !== false,
           waterHeated: row['waterHeated'] === true,
@@ -2190,12 +2201,9 @@ function infrastructureDeskView(
       const asset = asRecord(entry);
       const assetId = str(asset['assetId']);
       const serviceStateRaw = str(asset['serviceState']);
-      const serviceState =
-        serviceStateRaw === 'ok' ||
-        serviceStateRaw === 'degraded' ||
-        serviceStateRaw === 'blocked'
-          ? serviceStateRaw
-          : undefined;
+      const serviceState = match(serviceStateRaw)
+        .with('ok', 'degraded', 'blocked', (matched) => matched)
+        .otherwise(() => undefined);
       if (assetId === undefined || serviceState === undefined) {
         return [];
       }
@@ -2322,12 +2330,9 @@ function infrastructureDeskView(
                 const access = asRecord(accessRaw);
                 const entryId = str(access['entry']);
                 const accessStateRaw = str(access['state']);
-                const accessState =
-                  accessStateRaw === 'open' ||
-                  accessStateRaw === 'locked' ||
-                  accessStateRaw === 'blocked'
-                    ? accessStateRaw
-                    : undefined;
+                const accessState = match(accessStateRaw)
+                  .with('open', 'locked', 'blocked', (matched) => matched)
+                  .otherwise(() => undefined);
                 if (entryId === undefined || accessState === undefined) {
                   return [];
                 }
@@ -2446,7 +2451,7 @@ function herdWorkDeskView(raw: unknown): HerdWorkDeskView | undefined {
  * rows come from the observation's published `v6.labelGateInputs`.
  */
 function sprayerHygieneView(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   state: ToolSession['run']['state'],
 ): SprayerHygieneView | undefined {
   const hygiene = state.extendedSystems?.sprayerHygiene;
@@ -2969,25 +2974,28 @@ function domainCoverageView(
   state: ToolSession['run']['state'],
 ): DomainCoverageView {
   const available = availableToolsForState(state, state.clock.phase);
-  const toolCounts = new Map<string, number>();
-  for (const tool of available) {
-    for (const domain of new Set(
-      tool.prerequisite === undefined
-        ? [tool.domain]
-        : [tool.domain, tool.prerequisite],
-    )) {
-      toolCounts.set(domain, (toolCounts.get(domain) ?? 0) + 1);
-    }
-  }
-  const toolDomainByName = new Map(
-    listTools().map((tool) => [tool.name, tool.domain] as const),
+  const toolCounts = countBy(
+    available.flatMap((tool) => [
+      ...new Set(
+        tool.prerequisite === undefined
+          ? [tool.domain]
+          : [tool.domain, tool.prerequisite],
+      ),
+    ]),
+    (domain) => domain,
   );
-  const opportunityCounts = new Map<string, number>();
-  for (const opportunity of visibleValidatedProfitOpportunities(state)) {
-    const domain = toolDomainByName.get(opportunity.tool);
-    if (domain === undefined) continue;
-    opportunityCounts.set(domain, (opportunityCounts.get(domain) ?? 0) + 1);
-  }
+  const toolDomainByName = pullObject(
+    listTools(),
+    (tool) => tool.name,
+    (tool) => tool.domain,
+  );
+  const opportunityCounts = countBy(
+    visibleValidatedProfitOpportunities(state).flatMap((opportunity) => {
+      const domain = toolDomainByName[opportunity.tool];
+      return domain === undefined ? [] : [domain];
+    }),
+    (domain) => domain,
+  );
   const rows = enterpriseCapabilityReport(state).map((row) => ({
     domain: row.domain,
     active: row.active,
@@ -2997,8 +3005,8 @@ function domainCoverageView(
         : ('missing' as const)
       : ('inactive' as const),
     note: row.note,
-    tools: toolCounts.get(row.domain) ?? 0,
-    opportunities: opportunityCounts.get(row.domain) ?? 0,
+    tools: toolCounts[row.domain] ?? 0,
+    opportunities: opportunityCounts[row.domain] ?? 0,
   }));
   return {
     rows,
@@ -3020,7 +3028,7 @@ function domainCoverageView(
 }
 
 function buildDesks(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   state: ToolSession['run']['state'],
   seed: string,
 ): DeskViews {
@@ -3838,17 +3846,22 @@ function fieldHistoryView(
  * bounded to the desk array cap.
  */
 function zoneQualityMap(value: unknown): Record<string, number> | undefined {
-  const entries = Object.entries(asRecord(value))
-    .filter(
+  const entries = pipe(
+    asRecord(value),
+    remedaEntries(),
+    filter(
       (entry): entry is [string, number] =>
         typeof entry[1] === 'number' && Number.isFinite(entry[1]),
-    )
-    .sort(([left], [right]) => left.localeCompare(right))
-    .slice(0, MAX_DESK_ARRAY);
-  if (entries.length === 0) return undefined;
-  return Object.fromEntries(
-    entries.map(([id, quality]) => [id, Math.round(quality * 1000) / 1000]),
+    ),
+    sort(([left], [right]) => left.localeCompare(right)),
+    take(MAX_DESK_ARRAY),
+    map(([id, quality]): [string, number] => [
+      id,
+      Math.round(quality * 1000) / 1000,
+    ]),
+    fromEntries(),
   );
+  return Object.keys(entries).length === 0 ? undefined : entries;
 }
 
 /**
@@ -4678,42 +4691,25 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     })
     .sort((left, right) => left.productId.localeCompare(right.productId))
     .slice(0, 300);
-  const inventoryByProduct = new Map<
-    string,
-    {
-      productId: string;
-      unit: string;
-      quantity: number;
-      valueCents: number;
-      lots: number;
-    }
-  >();
-  for (const lot of state.inventory) {
-    if (lot.quantity <= 0) continue;
-    const key = `${lot.productId}\u0000${lot.unit}`;
-    const entry = inventoryByProduct.get(key) ?? {
-      productId: lot.productId,
-      unit: lot.unit,
-      quantity: 0,
-      valueCents: 0,
-      lots: 0,
-    };
-    entry.quantity += lot.quantity;
-    entry.valueCents += lot.valueCents;
-    entry.lots += 1;
-    inventoryByProduct.set(key, entry);
-  }
-  const inventory = [...inventoryByProduct.values()]
-    .map((entry) => ({
-      ...entry,
-      quantity: Math.round(entry.quantity * 100) / 100,
-    }))
-    .sort(
+  const inventory = pipe(
+    state.inventory,
+    filter((lot) => lot.quantity > 0),
+    groupBy((lot) => `${lot.productId}\u0000${lot.unit}`),
+    remedaEntries(),
+    map(([, lots]) => ({
+      productId: lots[0].productId,
+      unit: lots[0].unit,
+      quantity: Math.round(sumBy(lots, (lot) => lot.quantity) * 100) / 100,
+      valueCents: sumBy(lots, (lot) => lot.valueCents),
+      lots: lots.length,
+    })),
+    sort(
       (left, right) =>
         right.valueCents - left.valueCents ||
         left.productId.localeCompare(right.productId),
-    )
-    .slice(0, 200);
+    ),
+    take(200),
+  );
   const weatherToday = asRecord(record['weather']);
   // The engine's own regime label for today, reused so the outlook rows and
   // the regime chip cannot disagree about which regime is in force.

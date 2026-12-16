@@ -1,3 +1,4 @@
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /**
  * Neutral, dependency-free home for the canonical grade-haircut table, so a
  * settlement cannot read a half-initialised table. `GRADE_DISCOUNTS` and
@@ -5,7 +6,6 @@
  * forward these bindings.
  */
 
-// @lat: [[flowers#Quality, storage, and postharvest]]
 /**
  * Published grade haircuts as a share of the reference price, covering every
  * emitted grade so a graded lot always prices differently from a feed lot.

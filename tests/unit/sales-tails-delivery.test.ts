@@ -13,6 +13,7 @@ import {
 } from '../../src/farmbench/tools/registry/logistics.ts';
 import { sellSpotToolEntries } from '../../src/farmbench/tools/registry/markets-tool-sell-spot.ts';
 
+// @lat: [[unit#Unit test suite#sales-tails-delivery]]
 const catalog = await loadCatalogBundle();
 
 function sellSpot(state: FarmState, args: unknown) {

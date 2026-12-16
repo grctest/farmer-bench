@@ -11,6 +11,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#anti-mint]]
 const LOW = 1;
 const HIGH = 99_999_999;
 

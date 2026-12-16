@@ -37,6 +37,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-bulk-milk-tank]]
 const catalog = await loadCatalogBundle();
 const TANK_ID = 'M-BULK-TANK-ACCEPTANCE';
 const DAIRY_ID = 'H-BULK-TANK-DAIRY';

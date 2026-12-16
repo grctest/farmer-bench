@@ -16,6 +16,12 @@ import { noEngineIds } from '../../../support/probes.ts';
  * recap shows four fixed Night-close rows, but there is no pre-night
  * capability summary and no ordered brief that separates standing rules from
  * scheduler passes.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/night-passes-farmer):
+ * nightly passes are real and ordered - runNightAutomations has one live
+ * caller and fires every rule in array order before the scheduler passes -
+ * but one rule kind is notice-only and two shared kinds are ambiguous;
+ * findings 4 low (FB-08-01..FB-08-04).
  */
 const prompt = loadPrompt('extra-prompts/operations/08-night-passes-farmer.md');
 
@@ -33,7 +39,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Equipment desk lists rules by kind and the nightly log newest-first from notices; there is no Night brief that keeps every registered rule in execution order',
+      'gap: the Equipment desk lists rules by kind and the nightly log newest-first from notices; there is no Night brief that keeps every registered rule in execution order. The engine order is verified (stage 3-4): runNightAutomations has exactly one caller, the scheduler system, and fires rules in registration order at Night close - only irrigation_timer ever proposes a work order (stage 7); FB-08-04 (Low) is that registered rules are not even in the Observation, only in get_automation_status',
     );
     await expect(office.getByRole('region', { name: /Night brief/ })).toBeVisible();
   });
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: nightly log entries carry an outcome label such as Delivered / No-op / No power / Notice and a raw notice code, never the performed/proposed/advised/checked vocabulary',
+      'gap: nightly log entries carry an outcome label such as Delivered / No-op / No power / Notice and a raw notice code, never the performed/proposed/advised/checked vocabulary; FB-08-03 (Low): AutomationExecution.applied is true for notice-only executions, so the log cannot separate a real state change from a notice',
     );
     await expect(
       office.getByText(/^(Performed|Proposed|Advised|Checked)\b/).first(),
@@ -63,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: rule kinds are shown as raw kind names with a one-paragraph summary; no capability label marks an advisory kind and no brief entry distinguishes advice from a created order',
+      'gap: rule kinds are shown as raw kind names with a one-paragraph summary; no capability label marks an advisory kind and no brief entry distinguishes advice from a created order. FB-08-01 (Low): the security rule kind can never produce a state effect (both serving assets are notice_only) yet its executions report applied: true',
     );
     await expect(office.getByText(/advises only/i).first()).toBeVisible();
     await expect(office.getByText(/Advised - not automated/)).toBeVisible();
@@ -78,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: the asset card shows only a last run, and the morning brief has no capital group saying whether capital automation acted or advised',
+      'gap: the asset card shows only a last run, and the morning brief has no capital group saying whether capital automation acted or advised; FB-08-01 (Low): 7 of 9 asset kinds produce real effects but generator_auto_transfer and security_camera are notice_only, and FB-08-02 (Low): unbound multi-asset kinds bind nothing (assetForRule returns undefined) instead of the documented exactly one asset',
     );
     await expect(office.getByRole('heading', { name: /Capital/ })).toBeVisible();
   });
@@ -92,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: one flat nightly log mixes automation, power and generator notices; there is no two-section brief with standing rules before scheduler passes',
+      'gap: one flat nightly log mixes automation, power and generator notices; there is no two-section brief with standing rules before scheduler passes. The engine ordering itself is verified (stage 6): standing rules run first, then the scheduler passes, in code order',
     );
     await expect(office.getByRole('heading', { name: 'Standing rules' })).toBeVisible();
     await expect(office.getByRole('heading', { name: 'Scheduler passes' })).toBeVisible();
@@ -122,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(sleep).toBeVisible();
     test.fail(
       true,
-      'gap: the sleep confirmation has no rule roll-call and no capability counts, and the post-night brief repeats nothing because it does not exist',
+      'gap: the sleep confirmation has no rule roll-call and no capability counts, and the post-night brief repeats nothing because it does not exist; FB-08-04 (Low): registered standing rules are not in the Observation, so the confirmation would have to call get_automation_status separately',
     );
     await expect(sleep.getByText(/\d+ rules? enabled/)).toBeVisible();
   });
@@ -151,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Nightly farm log/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no advisory entry to distinguish - the nightly log shows one flat outcome chip per notice and no created-order link at all',
+      'gap: there is no advisory entry to distinguish - the nightly log shows one flat outcome chip per notice and no created-order link at all; FB-08-03 means a notice-only execution is not distinguishable from one that changed state',
     );
     await expect(office.getByText(/Advised - not automated/)).toBeVisible();
     await expect(office.getByText(/\bexecuted\b/i)).toHaveCount(0);

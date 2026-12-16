@@ -1,5 +1,4 @@
 /** Tools for conservation easements and hunting leases. */
-// @lat: [[land-water#Reconsidered land enterprises]]
 import {
   enrollLandEnterprise,
   honourLandEnterpriseDuty,
@@ -15,6 +14,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Reconsidered land enterprises]]
 /** Tool entries for the land-enterprise surface. */
 export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
   {

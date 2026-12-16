@@ -15,6 +15,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#asset-fixes-infrastructure]]
 const catalog = await loadCatalogBundle();
 
 /** Adds a pump asset with explicit failure stamps for deterministic assertions. */

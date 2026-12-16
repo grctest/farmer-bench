@@ -23,6 +23,7 @@ import {
   toolAcceptsDryRun,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-v2-crew-solo]]
 const catalog = await loadCatalogBundle();
 
 describe('crew CF-5 / NEW-1', () => {

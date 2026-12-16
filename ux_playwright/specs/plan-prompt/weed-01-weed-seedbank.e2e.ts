@@ -17,6 +17,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * text, but there is no seedbank meter, no tool ladder with cost and hours, no
  * multi-season forecast panel, no history list, and escapes are never
  * announced at Night.
+ *
+ * Results (prompt_results/entity-readiness/weeds/weed-seedbank): overall
+ * partially functional; findings 0 critical, 0 high, 1 medium, 2 low - the
+ * nightly control branch of advanceWeedSeedbank has no production caller
+ * (WS-01), disclosure differs across three surfaces (WS-02) and escaped growth
+ * saturates fast (WS-03).
  */
 const prompt = loadPrompt('plan-prompt/weed-01-weed-seedbank.md');
 
@@ -54,7 +60,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Weed screen is a read-only table - there is no scout action that refreshes it and no ladder of weeder, hoe and spray tools with which to reduce the seedbank',
+      'gap: the Weed screen is a read-only table - there is no scout action that refreshes it and no ladder of weeder, hoe and spray tools with which to reduce the seedbank; results: control really enters through work-order completion (mechanical x (1 - 0.5 x efficacy), chemistry by efficacy) while the documented -0.18 nightly branch is dead (WS-01)',
     );
     await expect(
       office.getByRole('button', { name: /Scout field/i }),
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('button', { name: 'Row hoe' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the ladder is two buttons (Weeder, Row hoe) with no cost per acre, no hours and no best-for note, and the herbicide row exists only as a generic spray action',
+      'gap: the ladder is two buttons (Weeder, Row hoe) with no cost per acre, no hours and no best-for note, and the herbicide row exists only as a generic spray action; results: the engine ladder is weeder 800¢/ac 0.4 h, hoe 1,400¢/ac 0.6 h and herbicide 2,800¢/ac 0.1 h (WEED_TOOL_ECONOMICS, stage-4)',
     );
     const ladder = office.getByRole('region', { name: /Ladder/i });
     await expect(ladder.getByText(/¢\/acre/).first()).toBeVisible();
@@ -109,7 +115,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no forecast panel with a chart or a table alternative - the only projection is a one-season arrow inside the Seedbank cell, with no advice-only heading and no assumptions sentence',
+      'gap: there is no forecast panel with a chart or a table alternative - the only projection is a one-season arrow inside the Seedbank cell, with no advice-only heading and no assumptions sentence; results: the three-season projection assumes one escape and zero controls, and its control law differs from the live path (WS-01), while raw/banded/absent disclosure differs by surface (WS-02)',
     );
     await expect(
       office.getByText(/Forecast - advice only, not a commitment/i),
@@ -138,7 +144,7 @@ test.describe(prompt.title, () => {
     const office = await openWeeds(page);
     test.fail(
       true,
-      'gap: escapes are silent - the day recap reports clock, cash, messages, alerts and deadlines only, and no seedbank delta line reaches the journal or a Night report',
+      'gap: escapes are silent - the day recap reports clock, cash, messages, alerts and deadlines only, and no seedbank delta line reaches the journal or a Night report; results: the growth is (escaped ? 0.06 : 0.01) x days with cover at -0.05 x days, clamped 0..1, so an unweeded season saturates from the 0.15 default in about 15 days (WS-03)',
     );
     await expect(office.getByText(/seedbank \+\d+%/i)).toBeVisible();
   });
@@ -150,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Weed screen')).toBeVisible();
     test.fail(
       true,
-      'gap: carryover appears only as a bare column value per field, with no start-of-season summary that ties last year to this one',
+      'gap: carryover appears only as a bare column value per field, with no start-of-season summary that ties last year to this one; results: the seedbank is a persisted 0..1 field with no year-boundary reset, feeding next season\'s stage, pest quality and soil-memory yield factor (stage-5)',
     );
     await expect(
       office.getByText(/Carryover from last season/i),
@@ -261,7 +267,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Weed screen')).toBeVisible();
     test.fail(
       true,
-      'gap: the only projection is a single one-season arrow value ("→ 0.31 projection") in the Seedbank cell, with no range, no advice-only heading and no assumptions sentence - a test cannot yet fail if it were rendered as a commitment',
+      'gap: the only projection is a single one-season arrow value ("→ 0.31 projection") in the Seedbank cell, with no range, no advice-only heading and no assumptions sentence - a test cannot yet fail if it were rendered as a commitment; results: projectWeedSeedbank is advisory only (settlementInput: false) and its control law is not the production one (WS-01)',
     );
     const forecast = office.getByRole('region', { name: /Forecast/i });
     await expect(forecast.getByText(/advice only/i)).toBeVisible();

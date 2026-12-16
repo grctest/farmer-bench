@@ -12,6 +12,7 @@ import {
 
 // @lat: [[error-model#Error model#Tool result codes]]
 // @lat: [[tool-domains#Tool domains#Result codes]]
+// @lat: [[error-model#Error model]]
 /**
  * Canonical tool-error taxonomy: branch on these, not on legacy codes, which are
  * normalized here so an agent mistake is not scored as a harness fault.
@@ -648,6 +649,7 @@ export const TOOL_RESULT_CODES = [
 /** Handler-emitted result code variant. */
 export type HandlerToolResultCode = (typeof TOOL_RESULT_CODES)[number];
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /**
  * Legitimate domain rejections: the call was well-formed but the rules of the
  * domain refused it. These surface as `rejected` rather than harness faults.
@@ -877,6 +879,7 @@ export function canonicalToolCode(
   return LEGACY_TOOL_CODE_ALIASES[code] ?? code;
 }
 
+// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
 /** True when the code is a registered handler result code. */
 export function isKnownToolCode(code: string): code is ToolResultCode {
   return (
@@ -900,6 +903,7 @@ export interface ClassifiedToolError {
   readonly harness: boolean;
 }
 
+// @lat: [[error-model#Error model#Validation boundaries]]
 /**
  * Classifies a thrown handler exception at the tool boundary: input errors become
  * VALIDATION_ERROR, typed domain errors keep their code, and everything unexpected

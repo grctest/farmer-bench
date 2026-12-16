@@ -1,6 +1,6 @@
 import * as React from 'react';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
+// @lat: [[web-client#Web client#API client and state#Stores and hooks#Interaction and rendering hooks]]
 const MOBILE_BREAKPOINT = 768;
 
 export function useIsMobile() {

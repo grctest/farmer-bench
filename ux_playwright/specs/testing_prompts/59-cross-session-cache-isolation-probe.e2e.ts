@@ -6,6 +6,7 @@ import {
   openOffice,
   sessionDetail,
   stopSession,
+  submitTurn,
   type SessionDetailView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
@@ -26,6 +27,15 @@ import { noOverflow360 } from '../../support/probes.ts';
  * grid drawer shows the scope, version, entry count, bumps and last invalidation
  * reason; but there is no two-session drill, no cache inspector listing keys
  * with an owner, no side-by-side session pair and no same-seed hash comparison.
+ *
+ * Results (prompt_results/testing-readiness/cross-session-cache-isolation-probe):
+ * mostly isolated; findings 0 critical, 0 high, 1 medium, 3 low - a
+ * module-global activeEquipmentView is shared across sessions built from
+ * different catalogs (MED-1), the legacy world-less grid store is process-wide
+ * (LOW-1), the roll-up registry is never pruned and invalidates every session
+ * (LOW-2) and lensSeedProfitability caches rejected promises forever (LOW-3).
+ * Grid truth and zone-mean keys are per world, RNG caches are seed-keyed and
+ * bounded, and canonical caching is identity-keyed.
  */
 const prompt = loadPrompt('testing_prompts/59-cross-session-cache-isolation-probe.md');
 
@@ -101,6 +111,11 @@ test.describe(prompt.title, () => {
         twoAfter?.cacheVersion,
         'the other world never answers with the primed value',
       ).toBe(two?.cacheVersion);
+      // LOW-1 caveat: only direct engine calls that omit a world share the
+      // legacy process-wide store; sessions always pass their own GridWorld.
+      expect(one?.worldScope, 'the primed world keeps its own scope').toBe(
+        oneAfter?.worldScope,
+      );
     } finally {
       await stopSession(request, first.sessionId);
       await stopSession(request, second.sessionId);
@@ -116,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Roll-up cache', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the drawer publishes one aggregate row - no per-rollup fresh/invalidated status exists, so a chunk edit cannot be shown to invalidate its cached zone mean',
+      'gap: LOW-2 - the drawer publishes one aggregate row: no per-rollup fresh/invalidated status exists, so a chunk edit cannot be shown to invalidate its cached zone mean. The engine does bump the version, clear entries and record the reason, but notifyZoneCommits invalidates every live session cache and the registry is never pruned',
     );
     await expect(office.getByText(/rollup invalidated/i)).toBeVisible();
   });
@@ -137,7 +152,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the registry and dispatcher caches are not surfaced, so their per-session keying cannot be inspected - the desk only says the owner labels are not published',
+      'gap: MED-1 - the registry and dispatcher caches are not surfaced, so their per-session keying cannot be inspected: activeEquipmentView is one mutable module global written at machinery-system construction and read by fuel accounting, so two sessions built from different catalogs in one process can read each other\'s equipment. The desk only says the owner labels are not published',
     );
     await expect(drawer.getByText(/registry entry/i)).toBeVisible();
   });
@@ -156,6 +171,21 @@ test.describe(prompt.title, () => {
         await openingFacts(two),
         'same seed, same opening context',
       ).toBe(await openingFacts(one));
+      // Engine authority (stage 4): the canonical hash is a pure function of
+      // state, and caches are memo-only, so same seed -> same state hash.
+      const hashOf = async (sessionId: string): Promise<string | undefined> => {
+        const read = await submitTurn(request, sessionId, [
+          { name: 'get_lease_status', args: {} },
+        ]);
+        expect(read.ok, `the read answers: ${read.code}`).toBe(true);
+        return (
+          read.results[0] as { readonly stateHash?: string } | undefined
+        )?.stateHash;
+      };
+      const hashOne = await hashOf(first.sessionId);
+      const hashTwo = await hashOf(second.sessionId);
+      expect(hashOne, 'the envelope publishes a state hash').toBeTruthy();
+      expect(hashTwo, 'same seed, same canonical state hash').toBe(hashOne);
     } finally {
       await stopSession(request, first.sessionId);
       await stopSession(request, second.sessionId);
@@ -184,6 +214,21 @@ test.describe(prompt.title, () => {
         spatialOf(two)?.worldScope,
         'a different seed is a different world',
       ).not.toBe(spatialOf(one)?.worldScope);
+      // Engine authority (stage 4): RNG caches are keyed by the full
+      // coordinate, so a different seed cannot serve a stale draw.
+      const hashOf = async (sessionId: string): Promise<string | undefined> => {
+        const read = await submitTurn(request, sessionId, [
+          { name: 'get_lease_status', args: {} },
+        ]);
+        expect(read.ok, `the read answers: ${read.code}`).toBe(true);
+        return (
+          read.results[0] as { readonly stateHash?: string } | undefined
+        )?.stateHash;
+      };
+      expect(
+        await hashOf(second.sessionId),
+        'a different seed produces a different state',
+      ).not.toBe(await hashOf(first.sessionId));
     } finally {
       await stopSession(request, first.sessionId);
       await stopSession(request, second.sessionId);
@@ -203,7 +248,7 @@ test.describe(prompt.title, () => {
     await gridTelemetry(page);
     test.fail(
       true,
-      'gap: the cache inspector lists no keys with owners and state versions - only aggregate counts - and no "not cached" state exists',
+      'gap: the cache inspector lists no keys with owners and state versions - only aggregate counts (scope, version, entries, bumps, last reason) - and no "not cached" state exists',
     );
     await expect(page.getByText(/^not cached$/)).toBeVisible();
   });
@@ -227,7 +272,7 @@ test.describe(prompt.title, () => {
     await gridTelemetry(page);
     test.fail(
       true,
-      'gap: there is no cross-session read to produce a hit, and no held amber row naming both sessions',
+      'gap: MED-1 - there is no cross-session read to produce a hit, and no held amber row naming both sessions; the one real cross-session share is the catalog-scoped equipment view, which the drill cannot yet show',
     );
     await expect(page.getByText(/cross-session hit/i)).toBeVisible();
   });

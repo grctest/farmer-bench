@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/scheduler.md` — Work orders, Capacity, and Carry-over and resume.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — current field-work, water, infrastructure, and observability owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/environmental-systems.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a drained operation is supposed to be able to do.
 
@@ -45,7 +45,7 @@ Classify a stage as **fully functional** only when all applicable gates pass:
 For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
 
 1. **Orientation** — trace `get_field_status`, `get_drainage_status`, `manage_water_ops action=status`, and `get_infrastructure_status`: are waterlogging, outlets, blowouts, condition, and inspection dues visible with enabling tools?
-2. **Installation** — trace `install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, and the registry `*` phase versus dispatcher mutation locks.
+2. **Installation** — trace `install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash gates, catalog-derived cost, ledger posting, and the registry `M/A/E` phase versus dispatcher mutation locks.
 3. **Operation** — trace `manage_water_ops action=outlet|block|unblock` and the live agronomy soil-water path; verify controlled-drainage retention, actual drainage, trafficability, and Night effects rather than stored settings alone.
 4. **Failure** — trace storm blowout probability, automatic repair-order creation, `repair_tile`, activation/recovery, engine-derived repair cost, and duplicate-repair prevention.
 5. **Infrastructure** — trace `register_infrastructure_asset`, `inspect_infrastructure_asset`, and `repair_infrastructure_asset` for ditches, culverts, lanes, and entrances, including seeded Night failures and field-work blocking.
@@ -79,7 +79,7 @@ Write results to `prompt_results/agent-readiness-v6/tile-drainage-farmer/`, neve
 
 New/relevant symbols: `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`, `src/farmbench/engine/soil.ts#slopePctForField`.
 Changed files: `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/soil.ts`.
-Resolved since audit: L-63-1 (`projectFieldBlocks` populates drainage fields from `field.drainage`), TD-01 (`install_tile` validates caller design against `TILE_DESIGN_BOUNDS`), TD-03 (`drainageNightEffects` has a live Night caller at `automation.ts#runNightAutomations`).
+Resolved since audit: L-63-1 (`projectFieldBlocks` populates drainage fields from `field.drainage`), TD-03 (`drainageNightEffects` has a live Night caller at `automation.ts#runNightAutomations`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) M-63-1 - storm blowout work orders are unbound and lack a `repair_tile` activation alias, so drainage stays throttled at 15%; M-63-2 has no drainage lens.
+Still open: (Medium) D-01 - tile repair cost is capitalized to `structures` instead of expensed; (Low) TD-01/D-02 - `install_tile` echoes caller design fields in `ignoredArgs`, installs `DEFAULT_TILE_SYSTEM`, and never validates against `TILE_DESIGN_BOUNDS`; D-08 - the auto-queued blowout repair is an unbound `construct` order, though direct `repair_tile` completes it exactly once (M-63-1 no longer reproduces).

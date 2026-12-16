@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * quality, but the contractor hire is recorded-only (it moves no hay), the
  * booking flow never shows moisture, curing risk or the follow-up bale
  * action, and there is no bale-quality report tying the hire to stored feed.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-baling):
+ * partially functional (the recorded-only contract itself is fully
+ * functional); findings 3 medium, 6 low - BA-01 immediate hires do not draw the
+ * physical pool, BA-02 the next-week hint exceeds bookable capacity, BA-03 an
+ * unaffordable forfeiture avoids the 25% cash penalty; BA-06 the recorded-only
+ * next tool names haul_load while the real baling path is manage_forage.
  */
 const prompt = loadPrompt('plan-prompt/contractors-05-custom-baling.md');
 
@@ -58,6 +70,36 @@ test.describe(prompt.title, () => {
     const wizard = office.getByRole('region', { name: 'Book a contractor' });
     await expect(wizard.getByRole('heading', { name: 'Book a contractor' })).toBeVisible();
     await expect(wizard.getByText(/Estimate only/)).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 1,400c/acre baling base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const baling = details?.quotes?.find(
+        (quote) => quote.service === 'baling',
+      );
+      expect(baling?.weeks[0]?.baseRateCents).toBe(1400);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test("The booking preview states that curing and hay quality remain the farmer's risk.", async ({
@@ -91,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings')).toBeVisible();
     test.fail(
       true,
-      'gap: no bale report or Holdings link is rendered; a completed baling has no inspectable result on this desk',
+      'gap: no bale report or Holdings link is rendered; a completed baling has no inspectable result on this desk - BA-09: the settlement notice even lists delivery/sale tools for a recorded-only bale instead of the curing path (manage_forage)',
     );
     await expect(office.getByText(/Bale report/)).toBeVisible();
   });
@@ -117,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cancel control, penalty/standing preview or no-phantom-bales receipt',
+      'gap: there is no cancel control, penalty/standing preview or no-phantom-bales receipt - BA-03 lets an unaffordable forfeiture escape the 25% cash penalty entirely',
     );
     await expect(office.getByText(/no phantom/i)).toBeVisible();
   });

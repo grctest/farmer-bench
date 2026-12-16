@@ -26,6 +26,7 @@ import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/re
 import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-beekeeper-pollination-contract]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-beekeeper-pollination-contract';
 

@@ -17,7 +17,7 @@ import {
 import { asRecord } from '@/game/format';
 import { explainCode } from '@/game/language';
 
-// @lat: [[operator-dashboard#Web client#Components#Decision trace panel]]
+// @lat: [[web-client#Web client#Components#Decision trace panel]]
 export interface TraceCall {
   readonly id: string;
   readonly tool: string;

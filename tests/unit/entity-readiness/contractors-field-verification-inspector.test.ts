@@ -30,6 +30,7 @@ import {
   toolStatusForCode,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-field-verification-inspector]]
 const catalog = await loadCatalogBundle();
 
 const PASS = { finding: 'PASS' as const, reasons: [], reworkHours: 0 };

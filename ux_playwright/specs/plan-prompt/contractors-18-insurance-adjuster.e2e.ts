@@ -19,6 +19,14 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * the claim tracker, the prevented-planting picker, the appeal composer and
  * the settlement card are all missing, so the claim timeline never becomes a
  * story the player can follow.
+ *
+ * Results (prompt_results/entity-readiness/contractors/insurance-adjuster):
+ * partially functional; findings 1 high, 4 medium, 3 low - indemnity averages
+ * yield over all planted acres, insured or not (INS-01), denial is written only
+ * at day-365 settlement while the 60-day appeal runs from the loss day
+ * (INS-02), enrollment (day 74) contradicts the day-15 sales-closing filing
+ * (INS-03), a total loss with no stand settles as fraud-zero (INS-04) and the
+ * 7-day hold can expire after day 365 (INS-05).
  */
 const prompt = loadPrompt('plan-prompt/contractors-18-insurance-adjuster.md');
 
@@ -56,7 +64,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the wizard shows no hours left and no deadline date, so the 72-hour notice window cannot be met deliberately; the policy step does not name the sales-closing deadline either',
+      'gap: the wizard shows no hours left and no deadline date, so the 72-hour notice window (CROP_CLAIM_NOTICE_DAYS = 3) cannot be met deliberately; the policy step does not name the sales-closing deadline either, and INS-03 leaves enrollment open to day 74 while the coverage-voiding sales-closing filing is due day 15',
     );
     await expect(office.getByText(/72 hours|hours left/i).first()).toBeVisible();
   });
@@ -69,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('list', { name: 'Steps' })).toBeVisible();
     test.fail(
       true,
-      'gap: no clock is rendered - the 72-hour notice, 7-day adjuster hold and 60-day appeal window appear only in engine messages, never in the wizard or tracker',
+      'gap: no clock is rendered - the 72-hour notice, 7-day adjuster hold (CROP_ADJUSTER_HOLD_DAYS) and 60-day appeal window (windowStarts: loss_day) appear only in engine messages, never in the wizard or tracker; INS-02 writes the denial only at day-365 settlement so the appeal can be late by construction',
     );
     await expect(office.getByText(/adjuster hold/i)).toBeVisible();
     await expect(office.getByText(/appeal window/i)).toBeVisible();
@@ -83,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Guided claim')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no late-notice sentence or remaining-options path; a late claim only surfaces a raw result code after submission',
+      'gap: there is no late-notice sentence or remaining-options path; a late claim only surfaces a raw result code after submission (INSURANCE_CLAIM_LATE from the tool, INSURANCE_CLAIM_BLOCKED with reason late_notice at settlement - INS-06 names the same condition two ways)',
     );
     await expect(office.getByText(/late notice/i).first()).toBeVisible();
     await expect(office.getByText(/remaining options|can still/i)).toBeVisible();
@@ -97,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: claim_prevented_planting is a raw form; the eligible event set is not surfaced and ineligible events are only rejected on submit',
+      'gap: claim_prevented_planting is a raw form; the seven PREVENTED_PLANTING_EVENT_IDS are not surfaced and ineligible events are only rejected on submit (UNLINKED_EVENT), with no note on final-planting or Dec-10 gates or the cumulative acre cap',
     );
     await expect(office.getByText(/prevented planting/i).first()).toBeVisible();
     await expect(office.getByText(/eligible/i).first()).toBeVisible();
@@ -111,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: the appeal is a raw form with free-text evidence and the four outcomes (accepted / late / insufficient_evidence / not_denied) are never distinguished or explained',
+      'gap: the appeal is a raw form with free-text evidence and the four outcomes (accepted / late / insufficient_evidence / not_denied) are never distinguished or explained; evidence is actually state-derived from filed claim documents (claimDocumentsFiledForCrop), not the free text',
     );
     await expect(office.getByText(/insufficient evidence/i)).toBeVisible();
     await expect(office.getByText(/accepted/i).first()).toBeVisible();
@@ -124,7 +132,7 @@ test.describe(prompt.title, () => {
     const office = await moneyDesk(page);
     test.fail(
       true,
-      'gap: there is no settlement card - indemnity is a muted estimate line only, with no posted amount, no NAV note and no reconciliation against the premium',
+      'gap: there is no settlement card - indemnity is a muted estimate line only, with no posted amount, no NAV note and no reconciliation against the premium. Settlement posts once under settledYear/settledCents, but INS-01 measures the shortfall on a yield averaged over uninsured acres and multiplies it by insuredAcres',
     );
     // The premium is a real column when any policy row exists.
     await expect(office.getByRole('columnheader', { name: 'Premium' })).toBeVisible();
@@ -140,7 +148,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: a blocked claim only shows the generic INSURANCE_CLAIM_BLOCKED line; there is no per-reason copy (no policy, lapsed, not covered) and no fix.',
+      'gap: a blocked claim only shows the generic INSURANCE_CLAIM_BLOCKED line; there is no per-reason copy (no policy, lapsed, not covered, late_notice, adjuster_hold) and no fix. INS-04 also settles a total loss with no stand and no harvest record as INSURANCE_FRAUD ("No acres planted") with no appealable denial.',
     );
     await expect(office.getByText(/claim blocked/i)).toBeVisible();
     await expect(office.getByText(/fix|next step/i).first()).toBeVisible();
@@ -153,7 +161,7 @@ test.describe(prompt.title, () => {
     const office = await moneyDesk(page);
     test.fail(
       true,
-      'gap: the policy row has only a claim-status badge - no claim id, hold day, appeal deadline or outcome history, and nothing to inspect after settlement',
+      'gap: the policy row has only a claim-status badge - no claim id, hold day, appeal deadline or outcome history, and nothing to inspect after settlement (settledYear/settledCents are persisted but never rendered)',
     );
     // A claim status is at least a column on the policy row when one exists.
     await expect(office.getByRole('columnheader', { name: 'Claim' })).toBeVisible();
@@ -187,7 +195,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByLabel('Acres')).toBeVisible();
     test.fail(
       true,
-      'gap: the form has no field or crop picker, and its cause chips are a frontend-invented list (Hail, Frost, Drought...) that is not carried into the prefill and does not reflect the policy\'s covered event types or explain the rest',
+      "gap: the form has no field or crop picker, and its cause chips are a frontend-invented list (Hail, Frost, Drought...) that is not carried into the prefill and does not reflect the policy's covered event types or explain the rest - the incident choice silently evaporates",
     );
     await expect(office.getByRole('combobox', { name: /event/i })).toBeVisible();
     await expect(office.getByText(/covered events?/i)).toBeVisible();
@@ -202,7 +210,7 @@ test.describe(prompt.title, () => {
     await office.getByRole('button', { name: 'Review' }).click();
     test.fail(
       true,
-      'gap: the settled indemnity is never shown beside the estimate - there is no decision or settlement surface',
+      'gap: the settled indemnity is never shown beside the estimate - there is no decision or settlement surface, and the estimate hint "your estimate - the adjuster revises it" is missing',
     );
     // The review step labels the indemnity as an estimate when a policy exists.
     await expect(office.getByText(/Indemnity/)).toBeVisible();
@@ -218,7 +226,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('list', { name: 'Steps' })).toBeVisible();
     test.fail(
       true,
-      'gap: filing ends in the generic action receipt; it carries no hours left, adjuster decision day or appeal deadline, and offers no "View claim"',
+      'gap: filing ends in the generic action receipt; it carries no hours left, adjuster decision day or appeal deadline, and offers no "View claim". INS-05 adds that a claim reported after day 358 has a hold that cannot clear before the day-365 settlement',
     );
     await expect(office.getByText(/decision day/i)).toBeVisible();
     await expect(office.getByText(/appeal deadline/i)).toBeVisible();

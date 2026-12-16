@@ -8,6 +8,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { financeCreditToolEntries } from '../../../src/farmbench/tools/registry/finance-credit.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-credit-refusal-reasons]]
 const CONTEXT = { seed: 'enh-credit-refusal-reasons' } as const;
 
 /** Invokes a registered tool by name. */

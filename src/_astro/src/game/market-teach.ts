@@ -1,6 +1,7 @@
+import { mean, sortBy } from 'remeda';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Market teaching]]
+// @lat: [[web-client#Web client#Game logic#Market teaching]]
 /** One realized market close, newest last, as the engine publishes it. */
 export interface MarketClose {
   readonly yearIndex: number;
@@ -167,10 +168,7 @@ function seasonalSamples(
   const samples: number[] = [];
   for (const close of closes) {
     if (close.day !== day) continue;
-    if (
-      currentYearIndex !== undefined &&
-      close.yearIndex >= currentYearIndex
-    ) {
+    if (currentYearIndex !== undefined && close.yearIndex >= currentYearIndex) {
       continue;
     }
     const priceCents = close.pricesCents[productId];
@@ -195,9 +193,7 @@ export function seasonalBaseline(
 ): SeasonalBaseline | undefined {
   const samples = seasonalSamples(closes, productId, day, currentYearIndex);
   if (samples.length === 0) return undefined;
-  const averageCents = Math.round(
-    samples.reduce((total, price) => total + price, 0) / samples.length,
-  );
+  const averageCents = Math.round(mean(samples) ?? 0);
   const deltaPct =
     currentPriceCents === undefined ||
     !Number.isFinite(currentPriceCents) ||
@@ -303,23 +299,23 @@ export function impliedCarry(
   curve: FuturesCurve,
 ): readonly ImpliedCarryPoint[] {
   if (!Number.isFinite(curve.spotCents) || curve.spotCents <= 0) return [];
-  return [...curve.points]
-    .filter(
+  return sortBy(
+    [...curve.points].filter(
       (point) =>
         Number.isFinite(point.quoteCents) && Number.isFinite(point.daysAhead),
-    )
-    .sort((left, right) => left.daysAhead - right.daysAhead)
-    .map((point) => {
-      const carryCents = point.quoteCents - curve.spotCents;
-      const carryPct = (carryCents / curve.spotCents) * 100;
-      return {
-        daysAhead: point.daysAhead,
-        carryCents,
-        carryPctOfSpot: round2(carryPct),
-        annualizedPct:
-          point.daysAhead > 0 ? round2((carryPct * 365) / point.daysAhead) : 0,
-      };
-    });
+    ),
+    (point) => point.daysAhead,
+  ).map((point) => {
+    const carryCents = point.quoteCents - curve.spotCents;
+    const carryPct = (carryCents / curve.spotCents) * 100;
+    return {
+      daysAhead: point.daysAhead,
+      carryCents,
+      carryPctOfSpot: round2(carryPct),
+      annualizedPct:
+        point.daysAhead > 0 ? round2((carryPct * 365) / point.daysAhead) : 0,
+    };
+  });
 }
 
 /**

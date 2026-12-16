@@ -1,3 +1,5 @@
+import type { UnknownRecord } from 'type-fest';
+import { createOperatorSession } from './operator-session.ts';
 import type {
   BatchCall,
   CatalogView,
@@ -35,21 +37,40 @@ import type {
   VerifyRunView,
 } from './types.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
-const TOKEN_KEY = 'farmbench:operator-token';
+// @lat: [[web-client#Web client#API client and state#Fetch client and queries]]
+let operatorSession: ReturnType<typeof createOperatorSession> | undefined;
+
+function operatorSessionClient(): ReturnType<typeof createOperatorSession> {
+  if (operatorSession === undefined) {
+    if (typeof window === 'undefined') {
+      throw new Error('Operator sessions require a browser');
+    }
+    try {
+      window.sessionStorage.removeItem('farmbench:operator-token');
+    } catch {
+      // Storage can be unavailable in private or restricted contexts.
+    }
+    operatorSession = createOperatorSession({
+      fetch: (input, init) => fetch(input, init),
+      location: window.location,
+      replaceUrl: (url) => window.history.replaceState(null, '', url),
+    });
+  }
+  return operatorSession;
+}
 
 export class ApiClientError extends Error {
   readonly code: string;
   readonly status: number;
   readonly requestId: string;
-  readonly details?: Record<string, unknown>;
+  readonly details?: UnknownRecord;
 
   constructor(input: {
     code: string;
     status: number;
     requestId: string;
     message: string;
-    details?: Record<string, unknown>;
+    details?: UnknownRecord;
   }) {
     super(input.message);
     this.name = 'ApiClientError';
@@ -60,36 +81,15 @@ export class ApiClientError extends Error {
   }
 }
 
-function readToken(): string | undefined {
-  if (typeof window === 'undefined') return undefined;
-  const hash = window.location.hash.replace(/^#/, '');
-  if (hash.length > 0) {
-    const params = new URLSearchParams(hash);
-    const token = params.get('token');
-    if (token !== null && token.length > 0) {
-      window.sessionStorage.setItem(TOKEN_KEY, token);
-      window.history.replaceState(
-        null,
-        '',
-        window.location.pathname + window.location.search,
-      );
-      return token;
-    }
-  }
-  return window.sessionStorage.getItem(TOKEN_KEY) ?? undefined;
-}
-
-function clearToken(): void {
-  if (typeof window !== 'undefined')
-    window.sessionStorage.removeItem(TOKEN_KEY);
-}
-
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
-  const token = readToken();
-  if (token !== undefined) headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  if (typeof window !== 'undefined') await operatorSessionClient().ensure();
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+    credentials: 'same-origin',
+  });
   let envelope: unknown;
   try {
     envelope = await response.json();
@@ -110,9 +110,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       code?: string;
       message?: string;
       requestId?: string;
-      details?: Record<string, unknown>;
+      details?: UnknownRecord;
     };
-    if (response.status === 401) clearToken();
     throw new ApiClientError({
       code: error.code ?? 'INTERNAL',
       status: response.status,
@@ -138,6 +137,10 @@ function jsonBody(value: unknown): string {
 
 export const api = {
   getHealth: () => request<HealthView>('/health'),
+  endSession: () =>
+    typeof window === 'undefined'
+      ? Promise.resolve()
+      : operatorSessionClient().end(),
   getConfig: () => request<ConfigView>('/config'),
   setProviderKey: (provider: string, key: string) =>
     request<{ providerKeys: ProviderKeysView }>(

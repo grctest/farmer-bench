@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -25,6 +31,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * no Muster Yard, no weigh readout with sample size, no FEC decision card with
  * a skip choice, no product gate row, no resistance before/after, no condition
  * series and no session history.
+ *
+ * Results (prompt_results/agent-readiness-v6/herd-work-day-farmer): partially
+ * functional; findings 1 high, 4 medium - the vaccine cold chain is a one-way
+ * ratchet with no restock or recovery (F-HW-01), persisted drench resistance is
+ * never consumed by efficacy (F-HW-03), a booking posts cash with no work
+ * order, cancel or refund (F-HW-02), and an unweighed herd is stamped with the
+ * mature species cull weight (F-HW-04).
  */
 const prompt = loadPrompt('scenario-prompts/54-herd-work-day-farmer.md');
 
@@ -69,7 +82,7 @@ test.describe(prompt.title, () => {
     // work-order versus muster statement."
     test.fail(
       true,
-      'gap: no session queue card - a session shows no booked/active/done status, the price appears only after booking, and nothing says whether it queues a work order',
+      'gap: no session queue card - a session shows no booked/active/done status, the price appears only after booking, and nothing says whether it queues a work order; F-HW-02 (Medium): booking debits labor and credits cash immediately but creates no work order and has no cancel or refund',
     );
     await expect(
       office.getByRole('region', { name: 'Sessions' }),
@@ -88,7 +101,7 @@ test.describe(prompt.title, () => {
     // engine average, sample size, previous average or the change."
     test.fail(
       true,
-      'gap: no weigh session readout - the engine average, the sample size, the previous average and the change are never shown',
+      'gap: no weigh session readout - the engine average, the sample size, the previous average and the change are never shown; F-HW-04 (Medium): an unweighed herd is stamped with DEFAULT_CULL_WEIGHT_KG (600 kg dairy/beef, 80 sheep, 2 broiler) instead of the age-structured weight the Night tick itself uses',
     );
     await expect(office.getByText(/sample size/i)).toBeVisible();
   });
@@ -107,7 +120,7 @@ test.describe(prompt.title, () => {
     // withdrawal, no resistance delta."
     test.fail(
       true,
-      'gap: the Health tab has withdrawal clocks only - no drench card with the FEC evidence, product approval gate, withdrawal or resistance before/after',
+      'gap: the Health tab has withdrawal clocks only - no drench card with the FEC evidence, product approval gate, withdrawal or resistance before/after; F-HW-03 (Medium): resistance is persisted and displayed but never passed into drenchEfficacy, which decides 0.95/0.6/0.45 from FEC targeting, rotation and refugia alone',
     );
     await expect(office.getByRole('region', { name: 'Drench' })).toBeVisible();
   });
@@ -127,6 +140,51 @@ test.describe(prompt.title, () => {
       true,
       'gap: no drench decision surface exists, so a missing FEC is never labelled as a blind decision with a sample-first action',
     );
+    // Engine authority (stage 4): without a FEC on record the drench is
+    // refused as a precondition naming run_herd_diagnostic, and a booked
+    // drench session posts exactly its 2,000c price.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 1 } },
+      ]);
+      expect(bought.ok, `the purchase should succeed: ${bought.code}`).toBe(
+        true,
+      );
+      const herdId = String(bought.results[0]?.details?.['herdId'] ?? 'H-001');
+      const cashBefore = (
+        await sessionDetail(page.request, sessionId)
+      ).context?.finance?.cashCents ?? 0;
+      const booked = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_herd_work',
+          args: { action: 'schedule', herdId, kind: 'drench' },
+        },
+      ]);
+      expect(booked.ok, `the booking should post: ${booked.code}`).toBe(true);
+      const cashAfter = (
+        await sessionDetail(page.request, sessionId)
+      ).context?.finance?.cashCents ?? 0;
+      expect(cashAfter, 'a drench session costs 2,000c').toBe(cashBefore - 2_000);
+      const blind = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_herd_work',
+          args: {
+            action: 'drench',
+            sessionId: String(booked.results[0]?.details?.['id'] ?? ''),
+            product: 'ivermectin',
+          },
+        },
+      ]);
+      expect(blind.ok, 'a drench without FEC is refused').toBe(false);
+      expect(blind.code).toBe('PRECONDITION_FAILED');
+      expect(
+        String(blind.results[0]?.details?.['enablingTool']),
+        'the refusal names the diagnostic that would supply the FEC',
+      ).toBe('run_herd_diagnostic');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await expect(office.getByText(/blind/i)).toBeVisible();
   });
 
@@ -143,7 +201,7 @@ test.describe(prompt.title, () => {
     // "Three aggregate badges; no log, no source label, no service action."
     test.fail(
       true,
-      'gap: the fridge is three aggregate badges - no excursion minutes, no reading source, no cold-chain log and no power/service action',
+      'gap: the fridge is three aggregate badges - no excursion minutes, no reading source, no cold-chain log and no power/service action; F-HW-01 (High): efficacy is max(0, 1 - excursions*0.1) with no restock or reset anywhere, so a reachable outage permanently kills vaccination',
     );
     await expect(office.getByRole('region', { name: 'Fridge' })).toBeVisible();
   });

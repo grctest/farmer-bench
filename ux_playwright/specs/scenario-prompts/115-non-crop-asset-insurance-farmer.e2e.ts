@@ -22,6 +22,14 @@ import {
  * insurance screen, no asset list, no coinsurance or inspection state, no
  * notice-deadline card, and the guided claim is crop-shaped (cause buttons
  * plus acres) rather than asset-shaped.
+ *
+ * Results (prompt_results/agent-readiness-v6/non-crop-asset-insurance-farmer):
+ * overall Partially functional; findings 1 critical-less High (INS-03), 2
+ * medium (INS-02, INS-04), 0 low; policy maths (coinsurancePayoutCents,
+ * claimNoticeMet, nonCropLapsedYear), premium billing and lapse are live, but
+ * the underwriter inspection has no caller (INS-02), a free incident is
+ * accepted as claim evidence for any insured asset (INS-03) and re-enrolment
+ * restores coverage without the missed premium (INS-04).
  */
 const prompt = loadPrompt('scenario-prompts/115-non-crop-asset-insurance-farmer.md');
 
@@ -54,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Policies table shows coverage, premium, deductible, expiry and claim only - coinsurance, the premium due day and the inspection state are never projected',
+      'gap: the Policies table shows coverage, premium, deductible, expiry and claim only - coinsurance, the premium due day and the inspection state are never projected; INS-02: underwriterInspection has no caller, so the advertised NEGLIGENT_MAINTENANCE / RECORDS_INADEQUATE consequences can never occur',
     );
     await expect(office.getByText(/coinsurance/i).first()).toBeVisible();
     await expect(office.getByText(/inspection/i).first()).toBeVisible();
@@ -97,7 +105,7 @@ test.describe(prompt.title, () => {
     const office = await claimWizard(page);
     test.fail(
       true,
-      'gap: the claim wizard has no lapse state and no renew verb - a lapsed policy can only be handled by the engine refusal in the generic form',
+      'gap: the claim wizard has no lapse state and no renew verb - a lapsed policy can only be handled by the engine refusal in the generic form; INS-04: renew_non_crop_policy restores coverage without collecting the missed premium',
     );
     await expect(office.getByText(/lapsed/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /Renew/i })).toBeVisible();
@@ -110,7 +118,7 @@ test.describe(prompt.title, () => {
     const office = await claimWizard(page);
     test.fail(
       true,
-      'gap: there is no settled-receipt surface to link to and no second-claim refusal card - the duplicate is only an engine code in the generic form',
+      'gap: there is no settled-receipt surface to link to and no second-claim refusal card - the duplicate is only an engine code in the generic form; INS-03: a free open_incident is accepted as loss evidence for any insured asset',
     );
     await expect(office.getByText(/already claimed/i)).toBeVisible();
     await expect(

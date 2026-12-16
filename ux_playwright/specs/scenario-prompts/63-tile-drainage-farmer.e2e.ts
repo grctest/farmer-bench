@@ -22,6 +22,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * reach install, repair and outlet control, but the install design inputs are
  * ignored by the engine, there is no waterlogging word, repair queue,
  * inspection clock, blowout probability or season payoff.
+ *
+ * Results (prompt_results/agent-readiness-v6/tile-drainage-farmer): partially
+ * functional; findings 1 medium, 8 low - tile repairs are capitalized to
+ * `structures` so storm damage never hits profit (D-01), caller design fields
+ * are accepted but silently discarded (D-02), and the drainage readouts carry
+ * several projection defects (blocked outlet cleared by a blowout, a
+ * non-existent enabling tool, layered retention).
  */
 const prompt = loadPrompt('scenario-prompts/63-tile-drainage-farmer.md');
 
@@ -69,7 +76,7 @@ test.describe(prompt.title, () => {
     // coefficient (field-work.ts:1423-1431)."
     test.fail(
       true,
-      'gap: no tile install form shows the design bounds - spacing, depth and coefficient have no ranges to validate against, and the engine ignores them when they are sent',
+      'gap: no tile install form shows the design bounds - spacing, depth and coefficient have no ranges to validate against, and the engine ignores them when they are sent; D-02 (Low): install_tile echoes spacingM, depthM, drainageCoefficientMmPerDay and the other design keys in ignoredArgs and always installs DEFAULT_TILE_SYSTEM, while TILE_DESIGN_BOUNDS/validateTileSystem have no public-surface caller',
     );
     await expect(
       office.getByRole('region', { name: 'Install dialog' }),
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     // summary has no drainage lines (action-summary.ts:449-489)."
     test.fail(
       true,
-      'gap: no install or repair control shows its cost before posting, and nothing reconciles the posted cost to the ledger afterwards',
+      'gap: no install or repair control shows its cost before posting, and nothing reconciles the posted cost to the ledger afterwards; D-01 (Medium): a repair debits structures and credits cash, so a storm repair leaves NAV unchanged and never reduces profit (installation is correctly capitalized; maintenance is 250c/ac + 1,200c/ac x waterway fraction)',
     );
     await expect(
       office.getByRole('region', { name: 'Repair queue' }),
@@ -109,7 +116,7 @@ test.describe(prompt.title, () => {
     // action."
     test.fail(
       true,
-      'gap: no repair queue renders queued versus repaired states - a failed asset only shows a badge, so a storm-queued repair looks like a completed one',
+      'gap: no repair queue renders queued versus repaired states - a failed asset only shows a badge, so a storm-queued repair looks like a completed one; D-08 (Low): the auto-queued blowout repair is a construct order created with no machine or operator, so it can stay queued at 15% drainage, and D-04 (Low): a blowout silently clears a deliberate outlet block',
     );
     await expect(
       office.getByText(/repair queued|queued for repair/i),
@@ -126,7 +133,7 @@ test.describe(prompt.title, () => {
     // season-recap.tsx."
     test.fail(
       true,
-      'gap: there is no drainage payoff view separating install capital, repair cash and workable days',
+      'gap: there is no drainage payoff view separating install capital, repair cash and workable days; because a repair is capitalized (D-01), the season view would reconcile no storm cost against profit even if it existed',
     );
     await expect(office.getByRole('region', { name: 'Payoff' })).toBeVisible();
   });
@@ -145,7 +152,7 @@ test.describe(prompt.title, () => {
     // depth and coefficient, or a field picker.
     test.fail(
       true,
-      'gap: there is no install form with bounded spacing/depth/coefficient steppers showing their ranges and units, and no field picker',
+      'gap: there is no install form with bounded spacing/depth/coefficient steppers showing their ranges and units, and no field picker; D-02 (Low): the engine has TILE_DESIGN_BOUNDS and validateTileSystem but the public install surface never validates a caller design',
     );
     await expect(
       office.getByRole('spinbutton', { name: /spacing/i }),
@@ -162,7 +169,7 @@ test.describe(prompt.title, () => {
     // shown at all."
     test.fail(
       true,
-      'gap: no expected drainage gain is shown, so it is never labelled an estimate or marked settled by the next weather tick',
+      'gap: no expected drainage gain is shown, so it is never labelled an estimate or marked settled by the next weather tick; D-06 (Low): the controlled-drainage retention is applied in three layers so the water actually held back can exceed the published 35-60% band',
     );
     await expect(office.getByText(/expected drainage gain/i)).toBeVisible();
   });
@@ -177,7 +184,7 @@ test.describe(prompt.title, () => {
     // reopen date or queued label."
     test.fail(
       true,
-      'gap: no install or repair happens, so no receipt keeps ft, coefficient, cost and reopen date - the generic receipt has no drainage block',
+      'gap: no install or repair happens, so no receipt keeps ft, coefficient, cost and reopen date - the generic receipt has no drainage block; D-03 (Low): install derives cash by subtraction instead of reading the ledger balance',
     );
     await expect(
       office.getByRole('region', { name: 'Install receipt' }),

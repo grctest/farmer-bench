@@ -196,7 +196,6 @@ export function flowerCutHoursForAcres(cropId: string, acres: number): number {
   return Math.round(Math.min(24, acres * rate) * 100) / 100;
 }
 
-// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 export function flowerCutHoursValueFactor(hours: number): number {
   if (!Number.isFinite(hours) || hours <= 0) return 1;
   const physicalDay = Math.max(1, MAX_DAILY_WORKED_HOURS);
@@ -242,6 +241,7 @@ export interface FlowerCutLabourResult {
   readonly enablingTool?: 'hire_worker' | 'buy_ppe';
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
 export function postFlowerCutLabour(
   state: FarmState,
   input: {
@@ -352,6 +352,7 @@ export function postFlowerCutLabour(
   };
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner work capacity]]
 /**
  * Fatigue shed at Night by a resting hired hand, whether idle or on approved
  * leave. Purpose: published recovery lever that keeps ordinary hands from
@@ -485,6 +486,7 @@ export function failedReviewWithholdingCents(
     );
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner wellbeing]]
 /** Returns whether a worker is available for the requested hours. */
 export function workerAvailable(worker: WorkerState, hours: number): boolean {
   return (
@@ -678,6 +680,7 @@ export interface LoaderSafetyGate {
   readonly injuryRiskPct: number;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Loader-safety availability gate. Purpose: an untrained hand, a grounded
  * machine or an overloaded lift is unavailable for the loader job; the

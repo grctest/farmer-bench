@@ -9,7 +9,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/persistence.md` — run store, append watermark and atomic writes.
 - `lat.md/provenance-integrity.md#Snapshot integrity` — snapshot identity and chain validity.
 - `lat.md/finance-night.md` — the ordered Night passes that must not repeat.
-- `lat.md/remediation-state.md#Canonical state and persistence` — hash recompute and snapshot dedupe rules.
+- `lat.md/persistence.md#Canonical state and persistence` — hash recompute and snapshot dedupe rules.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this test is meant to reveal.
 

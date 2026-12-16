@@ -17,6 +17,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * desk shows the mite load with its season multiplier and withdrawal chips, but
  * there is no mite board, trend line, treatment planner, forced-treatment
  * confirm, withdrawal calendar or honey lot-status list.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/mite-seasonality-farmer):
+ * verdict PARTIAL; findings 0 high, 3 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/39-mite-seasonality-farmer.md');
 
@@ -50,7 +53,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no mite board; a hive detail can print a mite count with a season multiplier, but no season band, action guide or trend is shown',
+      'gap: there is no mite board; a hive detail can print a mite count with a season multiplier, but no season band, action guide or trend is shown - F39-03 leaves predictedThresholdDay a permanent null, and F39-02 gives the season peak no documented day basis',
     );
     await expect(apiary.getByText(/action guide/i)).toBeVisible();
   });
@@ -63,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no mite trend exists; the season multiplier is a one-off number beside the load with no brood-rearing band or curve',
+      'gap: no mite trend exists; the season multiplier is a one-off number beside the load with no brood-rearing band or curve - results stage 2 confirms growth is genuinely seasonal (Gaussian brood curve, winter floor 0.08, thermal term), but F39-02 finds VARROA_BROOD_PEAK_DAY = 190 consumed as a raw run day (September 6) with no documented basis',
     );
     await expect(apiary.getByText(/brood[- ]rearing/i)).toBeVisible();
   });
@@ -74,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Withdrawals')).toBeVisible();
     test.fail(
       true,
-      'gap: a withdrawal count is published but there is no treatment form or receipt showing mites before/after and the withdrawal it starts',
+      'gap: a withdrawal count is published but there is no treatment form or receipt showing mites before/after and the withdrawal it starts; F39-01 shows growth is not suppressed during the 42-day treatment, so a peak-season treatment can end above its start despite the advertised 83%/92% efficacy',
     );
     await expect(apiary.getByText(/mites .*(before|after)/i)).toBeVisible();
   });
@@ -87,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no forced-treatment path, so no condemned-lot preview and no standing hit is shown',
+      'gap: there is no forced-treatment path, so no condemned-lot preview and no standing hit is shown - results stage 4 has the engine condemn the stored honey and dock 5 standing points, but only after the call',
     );
     await expect(apiary.getByText(/condemned/i)).toBeVisible();
   });
@@ -98,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no honey lot list and no sale action, so a condemned lot can neither be seen nor blocked',
+      'gap: there is no honey lot list and no sale action, so a condemned lot can neither be seen nor blocked; results stage 6 confirms apiarySaleBlocked really gates every honey outlet, but the hold is apiary-wide rather than lot-scoped',
     );
     await expect(apiary.getByText(/in withdrawal until/i)).toBeVisible();
     await expect(apiary.getByRole('button', { name: /sell/i }).first()).toBeDisabled();
@@ -110,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Honey: \d+ kg/)).toBeVisible();
     test.fail(
       true,
-      'gap: mite load, colony health and honey are separate facts with no attribution line connecting an untreated load to strength or honey loss',
+      'gap: mite load, colony health and honey are separate facts with no attribution line connecting an untreated load to strength or honey loss - results stage 5 confirms the engine already debits 0.5 health per tick above the 50% gate, multiplies honey by health and adds 0.25 * miteShare to winter loss',
     );
     await expect(apiary.getByText(/mites.*(strength|honey)/i)).toBeVisible();
   });
@@ -123,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: the hive card prints the raw colonyId in monospace, and there is no treatment planner showing efficacy, withdrawal and lots at risk with a receipt',
+      'gap: the hive card prints the raw colonyId in monospace, and there is no treatment planner showing efficacy, withdrawal and lots at risk with a receipt; F39-01 makes the reported post-treatment level optimistic and F39-05 finds get_bee_treatment_guard does not exist as a read',
     );
     await expect(apiary.getByText(/lots at risk/i)).toBeVisible();
   });
@@ -136,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Withdrawals')).toBeVisible();
     test.fail(
       true,
-      'gap: the mite figure is a bare number (with a season multiplier) with no "sampled estimate" label, and an unsampled hive omits the row instead of reading "no sample this week"',
+      'gap: the mite figure is a bare number (with a season multiplier) with no "sampled estimate" label, and an unsampled hive omits the row instead of reading "no sample this week"; F39-05 also finds no single pre-flight guard read for treatment days and withdrawal end',
     );
     await expect(apiary.getByText(/sampled estimate/i)).toBeVisible();
     await expect(apiary.getByText(/no sample this week/i)).toBeVisible();
@@ -177,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no treat action and no lot sale button, so the withdrawal timer and the condemned-lot block cannot be exercised',
+      'gap: there is no treat action and no lot sale button, so the withdrawal timer and the condemned-lot block cannot be exercised; F39-01 also means the withdrawal the timer and lot flags belong to can be undone by growth during treatment',
     );
     await expect(apiary.getByRole('button', { name: /sell/i }).first()).toBeDisabled();
   });

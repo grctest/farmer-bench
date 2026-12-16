@@ -13,6 +13,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#forage-work-order-settlement]]
 const catalog = await loadCatalogBundle();
 
 function forageSettlementOrder(state: FarmState) {

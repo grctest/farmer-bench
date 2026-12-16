@@ -12,6 +12,7 @@ import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-or
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-13b]]
 const catalog = await loadCatalogBundle();
 
 type Machine = FarmState['machinery']['machines'][number];

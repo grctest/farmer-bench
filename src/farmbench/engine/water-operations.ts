@@ -2,7 +2,6 @@
  * Water operations: frost-night arming, stock-water rounds, pivot upkeep and
  * controlled drainage. All state is optional; absent seams are inert.
  */
-// @lat: [[land-water#Water operations]]
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
@@ -35,6 +34,7 @@ import {
   frostHarvestGate,
 } from './weather.ts';
 
+// @lat: [[land-water#Land, leases, and water#Water operations]]
 declare module './state/field-state.ts' {
   interface FieldState {
     /** Last day a frost guard was resolved on the field. */
@@ -75,6 +75,7 @@ export const TROUGH_HEATER_COST_CENTS = 3_500;
 export const STOCK_WATER_ICE_BREAKING_CENTS = 600;
 export const MAX_FROST_ARMS_PER_NIGHT = 4;
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /** One armed frost protection for the next night. */
 export interface FrostArmRecord {
   readonly id: string;
@@ -257,6 +258,7 @@ export interface WaterSystemStatus {
   readonly burstSpillContainment?: BurstSpillContainmentView;
 }
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Irrigation sensing and water delivery]]
 /**
  * State-derived stock-water status shared by the watering tool gate and the herd
  * tick: the structure gates supply, a paid heater disables freeze, weather supplies
@@ -428,6 +430,7 @@ export function armFrostProtection(
   };
 }
 
+// @lat: [[land-water#Land, leases, and water#Irrigation hazards and frost]]
 /** Night pass: resolves due frost arms against actual temperature. */
 export function advanceWaterOpsNight(
   state: FarmState,
@@ -753,6 +756,7 @@ export function setDrainageBlocked(
   };
 }
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Controlled outlets hold a bounded share of drainage after they are set. */
 export function controlledDrainageRetention(
   drainage:
@@ -769,6 +773,7 @@ export function controlledDrainageRetention(
   return Math.min(0.6, 0.35 + Math.min(age, 30) / 100);
 }
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 export function frostHarvestGateForField(
   field: FarmState['fields'][number],
   forecastMinC?: number,

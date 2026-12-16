@@ -37,6 +37,7 @@ import type {
   ToolInvocationContext,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-equipment-dealer]]
 type Result = {
   readonly state: FarmState;
   readonly code: string;

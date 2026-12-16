@@ -173,6 +173,7 @@ type ResidueTestedLot = InventoryLotState & {
   readonly residueTestResult?: ResidueTestResult;
 };
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Published provisional residue-test fine. */
 export const RESIDUE_TEST_FINE_CENTS = 30_000;
 
@@ -190,6 +191,7 @@ const WITHDRAWAL_RESIDUE_RISK = 0.65;
 const BASELINE_FOREIGN_MATTER_RISK = 0;
 const UNTRACEABLE_FOREIGN_MATTER_RISK = 0.2;
 
+// @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 /**
  * Seeded residue and foreign-matter test. The lot ID stabilises the draw so
  * the same lot is not re-rolled on every attempt.
@@ -491,6 +493,7 @@ export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
  */
 export const EGG_LOT_CONTAMINATION_REFUSAL_SHARE = 0;
 
+// @lat: [[livestock-systems#Livestock systems#Species-specific husbandry#Egg grading, cold chain and guardian-dog readiness#Egg-lot contamination and disposal]]
 /**
  * Persisted floor-egg contamination share (0..1) for one egg lot, clamped; only the
  * paid `disposeContaminatedEggs` can clear a stamp made at collection.
@@ -526,6 +529,7 @@ export interface LotConsumptionBlock {
   readonly enablingTool: string;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
 /**
  * Grade/hold/quarantine truth shared by cash sale and every alternate outlet;
  * caller labels cannot clear it, and no downstream gate may weaken it.
@@ -567,6 +571,7 @@ export function lotGradeHoldQuarantineBlock(
   return null;
 }
 
+// @lat: [[crop-operations#Crop operations#Value-added processing]]
 /**
  * Published integer-cent floor for the lawful zero-value disposal of a
  * refused or condemned lot. Purpose: no outlet may mint cash from a refused

@@ -5,7 +5,14 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice, openTray, sessionDetail } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,8 +29,29 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * but there is no Checked or Night work column per enterprise, no
  * per-enterprise night preview, and a gap has no enabling action or report
  * flow.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer):
+ * PARTIAL PASS - validators cover every real domain, but opportunities and
+ * automations do not: no manure lever and no standing-automation seam for
+ * apiary, bees or aquaculture; findings 0 critical, 0 high, 1 medium, 4 low
+ * (AD-01..AD-05).
  */
 const prompt = loadPrompt('extra-prompts/interaction/10-activated-domain-invariants-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-coverage-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** The Integrity desk with the Enterprise coverage table. */
 async function coverageDesk(page: Page): Promise<Locator> {
@@ -54,9 +82,22 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     // The counting basis is stated beside the table.
     await expect(office.getByText(/Tools are counted from/)).toBeVisible();
+    // Results layer (stage 1): the domains and the capability map are the
+    // engine's own coverage report.
+    await engineSession(page, async (sessionId) => {
+      const observed = await submitTurn(page.request, sessionId, [
+        { name: 'get_observation' },
+      ]);
+      expect(observed.ok, 'the observation answers').toBe(true);
+      const text = JSON.stringify(observed);
+      expect(text, 'active domains are published').toContain('"domains"');
+      expect(text, 'domain capabilities are published').toContain(
+        '"capabilities"',
+      );
+    });
     test.fail(
       true,
-      'gap: no Checked or Night work column exists at all - the server publishes no per-domain check row and does not group automation by enterprise, so the matrix can only show State/Tools/Levers',
+      'gap: no Checked or Night work column exists at all - the server publishes no per-domain check row and does not group automation by enterprise, so the matrix can only show State/Tools/Levers; AD-02 (low) - farm and bees are published domains with no capability entry',
     );
     await expect(office.getByText('Night work')).toBeVisible();
   });
@@ -67,7 +108,7 @@ test.describe(prompt.title, () => {
     await coverageDesk(page);
     test.fail(
       true,
-      'gap: a missing row only prints "missing" plus the engine note in the Integrity table; there is no Needs attention card, no gap drawer, no enabling action and no report form',
+      'gap: a missing row only prints "missing" plus the engine note in the Integrity table; there is no Needs attention card, no gap drawer, no enabling action and no report form; AD-03 (low) - assertDomainCapabilities cannot detect the system-without-domain failure it documents',
     );
     await expect(
       page.locator('table').first().getByText(/Needs attention/),
@@ -80,7 +121,7 @@ test.describe(prompt.title, () => {
     await coverageDesk(page);
     test.fail(
       true,
-      'gap: there is no per-enterprise night preview before advancing; the morning recap lists per-asset automation outcomes but is not grouped by enterprise',
+      'gap: there is no per-enterprise night preview before advancing; the morning recap lists per-asset automation outcomes but is not grouped by enterprise; AD-01 (medium) - the standing-automation rule kinds and asset profiles cover fields, livestock housing, storage, security and power only, so apiary, bees and aquaculture can never run a night rule',
     );
     await expect(page.getByText(/will run tonight/i)).toBeVisible();
   });
@@ -134,9 +175,17 @@ test.describe(prompt.title, () => {
         /The engine published no opportunity for this farm yet|available now|not available/,
       ).first(),
     ).toBeVisible();
+    // Results layer (stage 4): opportunities are recomputed from live state on
+    // every read and are served by get_profit_levers.
+    await engineSession(page, async (sessionId) => {
+      const levers = await submitTurn(page.request, sessionId, [
+        { name: 'get_profit_levers' },
+      ]);
+      expect(levers.ok, `the profit levers answer: ${levers.code}`).toBe(true);
+    });
     test.fail(
       true,
-      'gap: opportunities carry rank and availability only - no value band and no estimate tag - and there is no night-rule list to state reasons.',
+      'gap: opportunities carry rank and availability only - no value band and no estimate tag - and there is no night-rule list to state reasons; AD-04 (low) - no manure opportunity lever exists even though manure is an active domain',
     );
     await expect(office.getByText(/estimate band/)).toBeVisible();
   });
@@ -167,7 +216,7 @@ test.describe(prompt.title, () => {
     // ...but nothing marks an unserviced enterprise as needing attention.
     test.fail(
       true,
-      'gap: no per-enterprise servicing state is shown as Needs attention, so an unserviced enterprise cannot be distinguished from a serviced one',
+      'gap: no per-enterprise servicing state is shown as Needs attention, so an unserviced enterprise cannot be distinguished from a serviced one; AD-05 (low) - only the livestock domain gates any tool decision, so most domain coverage cannot change one',
     );
     await expect(page.getByText(/not fully serviced/i)).toBeVisible();
   });

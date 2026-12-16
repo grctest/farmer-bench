@@ -1,4 +1,3 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Release evidence]]
 /**
  * What the release panel can and cannot show for each V-gate.
  *
@@ -7,6 +6,7 @@
  * an honest "not published" row with the reason, grouped by the gate it would
  * belong to. Nothing here is a verdict: the verdict is the gate row's state.
  */
+// @lat: [[web-client#Web client#Game logic#Release evidence]]
 export interface NotPublishedEvidence {
   readonly id: string;
   /** The V-gate this evidence would decide, when it belongs to one. */

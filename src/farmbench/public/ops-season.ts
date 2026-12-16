@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Operations facets]]
 /** Generated operational public facet: season. */
+// @lat: [[api-barrels#API barrels#Operations facets#Configuration and versioning]]
 export {
   runHumanBaselineCli,
   runSeasonCli,

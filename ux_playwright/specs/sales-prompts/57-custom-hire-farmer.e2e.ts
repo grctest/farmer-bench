@@ -26,6 +26,14 @@ import {
  * and late liability exist, but the board shows only an id, rate and units,
  * there is no job detail, no phase-cap meter, no standing card and no margin
  * shown before accepting.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/57-custom-hire-farmer):
+ * works with findings; findings 0 high, 4 medium, 2 low - phase and season caps
+ * are tracked in two independent ledgers (F1), late liability and standing are
+ * caller-attested (F2), the same posted offer can settle through both tools
+ * (F3) and one late path applies the neighbour standing penalty twice (F4);
+ * the raw client id misses the standing authority (F5) and the Night phase cap
+ * is unreachable (F6).
  */
 const prompt = loadPrompt('sales-prompts/57-custom-hire-farmer.md');
 
@@ -95,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/this phase:/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the per-phase caps are applied at settlement but never published - the board shows one ambiguous capCents (the season cap) with no phase meter and no reset day',
+      'gap: F1 (Medium) - the per-phase caps are applied at settlement but never published, and the two settlement tools keep separate cap ledgers; the board shows one ambiguous capCents (the season cap) with no phase meter and no reset day',
     );
     await expect(office.getByText(/this phase:/i)).toBeVisible();
   });
@@ -109,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/deadline|late liability/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: late liability and the standing hit are computed only in settlement - the deadline is dropped from the view, so the cost of being late is invisible until it is charged',
+      'gap: F2 (Medium) - late liability and the standing hit are computed only in settlement, from caller-attested daysLate/completed rather than the published offer deadline, and the deadline is dropped from the view',
     );
     await expect(action.getByText(/late liability/i)).toBeVisible();
   });
@@ -123,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/completed on time|late by/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: standing is one number with no band, trend, reason or per-delivery history, even though the engine posts standing with reasons',
+      'gap: F4 (Medium) - standing is one number with no band, trend, reason or per-delivery history, even though the engine posts standing with reasons and applies the neighbour penalty twice on one late path',
     );
     await expect(office.getByText(/completed on time|late by/i).first()).toBeVisible();
   });

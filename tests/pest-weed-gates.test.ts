@@ -29,6 +29,7 @@ import { pestEpidemiologyAdvice } from '../src/farmbench/tools/registry/field-wo
 import { observabilityToolEntries } from '../src/farmbench/tools/registry/observability.ts';
 import type { OrderedToolDefinition } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#pest-weed-gates]]
 const catalog = await loadCatalogBundle();
 const SEED = 'pest-weed-gates';
 

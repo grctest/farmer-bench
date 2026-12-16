@@ -9,6 +9,8 @@ export {
   woodLactationYieldLbPerDay,
 } from './calibrated-livestock.ts';
 
+import type { UnknownRecord } from 'type-fest';
+import { uniqueNoticeId } from '../core/ids.ts';
 import {
   butterfatPriceAdjustmentCentsPerCwt,
   CALIBRATED_DAIRY,
@@ -17,13 +19,12 @@ import {
   sccPriceAdjustmentCentsPerCwt,
   woodLactationYieldLbPerDay,
 } from './calibrated-livestock.ts';
-import { uniqueNoticeId } from '../core/ids.ts';
 import { calibrationOverdue } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import {
   ignoredLotOutletArgs,
-  sharedOutletLotBlock,
   type SharedConsumptionOutlet,
+  sharedOutletLotBlock,
 } from './food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
@@ -76,7 +77,8 @@ export function dairyBootstrapPath(
       step: 1,
       action: 'acquire_dairy_herd',
       tool: 'buy_livestock',
-      detail: 'Establish the dairy_cow enterprise before any milking chain can run.',
+      detail:
+        'Establish the dairy_cow enterprise before any milking chain can run.',
       leadDays: 0,
       priceCents: cow?.purchase_price_cents_per_head ?? null,
     },
@@ -92,7 +94,8 @@ export function dairyBootstrapPath(
       step: 3,
       action: 'buy_bulk_tank',
       tool: 'buy_machine',
-      detail: 'Tank must be serviceable with cooling before milk can be stored.',
+      detail:
+        'Tank must be serviceable with cooling before milk can be stored.',
       leadDays: tank?.lead_time_days ?? 14,
       priceCents: tank?.purchase_price_cents ?? null,
     },
@@ -100,7 +103,8 @@ export function dairyBootstrapPath(
       step: 4,
       action: 'mix_and_feed_tmr',
       tool: 'mix_tmr',
-      detail: 'Mix the TMR ration from purchased feed; no catalog mixer required.',
+      detail:
+        'Mix the TMR ration from purchased feed; no catalog mixer required.',
       leadDays: 0,
       priceCents: null,
     },
@@ -108,7 +112,8 @@ export function dairyBootstrapPath(
       step: 5,
       action: 'first_milking',
       tool: 'collect_products',
-      detail: 'Twice-daily milking settles through the Night dairy tick once herd, parlor, and tank exist.',
+      detail:
+        'Twice-daily milking settles through the Night dairy tick once herd, parlor, and tank exist.',
       leadDays: 0,
       priceCents: null,
     },
@@ -192,6 +197,7 @@ export const TANK_PASSIVE_CONDUCTIVITY = 0.12;
 /** Ceiling on passive ambient gain per tick even in extreme heat. */
 export const TANK_MAX_PASSIVE_RISE_C = 4;
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables#Herd-state settlement: grades, slots and tank temperature]]
 /**
  * Next stored tank temperature. Ambient heat leaks in every tick (a working
  * cooler must actively remove it), a failure adds its own rise and disables
@@ -420,8 +426,7 @@ export function dairyReplacementValuation(input: {
   const ageDays = Number.isFinite(input.persisted?.daysSinceBirth)
     ? Math.max(0, input.persisted?.daysSinceBirth as number)
     : 0;
-  const lifespanDays =
-    SPECIES_GROWTH_CURVES['dairy_cow']?.lifespanDays ?? 3650;
+  const lifespanDays = SPECIES_GROWTH_CURVES['dairy_cow']?.lifespanDays ?? 3650;
   const longevityFactor = Math.min(
     1,
     Math.max(0.5, 1 - (ageDays / Math.max(1, lifespanDays)) * 0.5),
@@ -499,7 +504,6 @@ export function headWeightedTankTempC(
     : fallbackC;
 }
 
-// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 export function bulkTankObservation(
   herds: readonly { readonly head?: number; readonly tankTempC?: number }[],
 ): {
@@ -515,6 +519,7 @@ export function bulkTankObservation(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Published capacity of one bulk milk tank, in litres. */
 export const BULK_TANK_CAPACITY_L = 2000;
 
@@ -870,7 +875,7 @@ export interface MilkOutletBlockInput {
   readonly lot?: InventoryLotState;
   readonly clock?: SimClock;
   readonly seed?: string;
-  readonly overrides?: Record<string, unknown>;
+  readonly overrides?: UnknownRecord;
 }
 
 /** Result of the shared milk-outlet gate. */
@@ -887,6 +892,7 @@ export interface MilkOutletBlockResult {
   readonly ignoredArgs: readonly string[];
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Shared outlet refusals]]
 /**
  * The single milk-quality gate for the processor and every alternate outlet: grade,
  * SCC discount and dump share derive once from persisted truth, so changing outlet
@@ -974,6 +980,7 @@ export function milkOutletBlock(
   };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health#Aggregate tick exposure and material-vector episodes]]
 /** Mastitis-driven SCC uplift after a new clinical case. */
 export function mastitisSccUplift(
   currentScc: number,
@@ -1085,8 +1092,7 @@ export function mastitisRiskFromBedding(
     ? Math.min(
         BEDDING_MASTITIS_PRESSURE_MULTIPLIER_CAP,
         round3(
-          1 +
-            (staleDays / BEDDING_RISK_SATURATION_DAYS) * (0.25 + 0.75 * dirt),
+          1 + (staleDays / BEDDING_RISK_SATURATION_DAYS) * (0.25 + 0.75 * dirt),
         ),
       )
     : 1;
@@ -1145,7 +1151,6 @@ export function milkSccDiscountFactor(scc: number): number {
   }).sccDiscount;
 }
 
-// @lat: [[livestock#Dairy and processing]]
 /** Derived fat/protein percentages from stage of lactation and udder health. */
 export function deriveMilkComponents(input: {
   readonly daysInMilk: number;
@@ -1278,9 +1283,7 @@ export interface SettledMilkLotQuality {
  * Owner: engine/dairy-operations. Sync: the sale gate and settlement both read
  * this aggregate; callers supply only lots carrying persisted collection truth.
  */
-export function aggregateMilkLotQuality(
-  lots: readonly SettledMilkLotQuality[],
-):
+export function aggregateMilkLotQuality(lots: readonly SettledMilkLotQuality[]):
   | {
       readonly fatPct: number;
       readonly proteinPct: number;
@@ -1542,6 +1545,7 @@ export interface DairyIncidentConsumption {
   readonly history: readonly number[];
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /**
  * Consumes one tick of persisted dairy spill/fire severity: held milk scales
  * at 0.5 kg per point, health debits 0.2 per point, and settled lots carry a
@@ -1648,7 +1652,9 @@ export function createDairyProductSpill(
   if (herds.length === 0 && lots.length === 0) return state;
   if (
     herds.some((herd) => herd.productSpillSourceId === sourceId) ||
-    lots.some((lot) => (lot as ProductSpillLot).productSpill?.sourceId === sourceId)
+    lots.some(
+      (lot) => (lot as ProductSpillLot).productSpill?.sourceId === sourceId,
+    )
   ) {
     return state;
   }
@@ -1735,7 +1741,9 @@ export function cleanDairyProductSpill(
   );
   const points = Math.max(
     0,
-    ...lots.map((lot) => (lot as ProductSpillLot).productSpill?.severityPoints ?? 0),
+    ...lots.map(
+      (lot) => (lot as ProductSpillLot).productSpill?.severityPoints ?? 0,
+    ),
     ...herds.map((herd) => herd.incident?.severityPoints ?? 0),
   );
   const costCents = dairyIncidentCleanupCostCents(points);
@@ -1780,7 +1788,10 @@ export function cleanDairyProductSpill(
   let next: FarmState = {
     ...state,
     ledger,
-    finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
   };
   const inventory = next.inventory.map((rawLot) => {
     const lot = rawLot as ProductSpillLot;

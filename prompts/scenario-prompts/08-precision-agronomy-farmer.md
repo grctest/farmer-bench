@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/crops.md` — Soil; Crop development; Soil amendments and biologicals; Precision imagery and decision support; `lat.md/weather.md` — Forecasts; Field weather; Work windows.
 - `lat.md/spatial-realism.md` — Field zones; `lat.md/spatial-internals.md` — Cell kernels; Coverage masks; `lat.md/land-water.md` — Farm utilities; Water operations.
 - `lat.md/compliance-trade.md` — Application label checks; `lat.md/tool-catalog.md` — Info, compliance, and systems; Crop and animal expansion; `lat.md/tool-plumbing.md` — System tool groups; `lat.md/tool-domains.md` — Schema fallbacks; Argument normalization.
-- `lat.md/finance.md` — Ledger; Night settlement; `lat.md/agent-readiness.md` (absent from this checkout) — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` (absent from this checkout) — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` (absent from this checkout) — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
+- `lat.md/finance.md` — Ledger; Night settlement; `lat.md/runner-scripts.md#Stress packs and scenario families` — V4 scenario sweep (current implemented state); `lat.md/validity-evidence.md#Coverage and methodology` — Agent-readiness v4 remediation sweep; `lat.md/error-model.md#Validation boundaries` — Error handling and trust boundaries; `lat.md/validity.md#Publication gates` — Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a precision-agronomy operation is supposed to be able to do.
 

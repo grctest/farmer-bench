@@ -15,6 +15,11 @@ import type { Locator, Page } from '@playwright/test';
  * dashboard shows only a V11 gate row marked "not evaluated" and a
  * not-published note; there is no nightly card, failure-group view,
  * artifact-consumer list, wiring distinction or regression probe.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/nightly-harness-gate):
+ * conditional pass; the harness is live end-to-end and a blocked gate stops the
+ * release, but the artifact is never compared against a baseline; findings
+ * 1 medium, 2 low, 2 info.
  */
 const prompt = loadPrompt('extra-prompts/validity/11-nightly-harness-gate-farmer.md');
 
@@ -42,13 +47,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: V11 evidence never reaches the dashboard - the release report is not stored with the run and dist/nightly-report.json is not served by any route, so no master seed, example count or driver sample is shown',
+      'gap: V11 evidence never reaches the dashboard - the release report is not stored with the run and dist/nightly-report.json is not served by any route, so no master seed, example count or driver sample is shown; I-2 (Info): the release step omits --master-seed and runs with the default "nightly" rather than the prompt\'s seed 1; the harness itself executes 20,000 examples and 2 driver samples',
     );
     const card = office.getByRole('region', { name: 'Nightly gate' });
     await expect(card).toBeVisible();
     await expect(card.getByText(/master seed/i)).toBeVisible();
-    await expect(card.getByText(/\d+ of \d+ examples/i)).toBeVisible();
-    await expect(card.getByText(/\d+ of \d+ driver samples/i)).toBeVisible();
+    await expect(card.getByText(/20,000 of 20,000 examples/i)).toBeVisible();
+    await expect(card.getByText(/2 of 2 driver samples/i)).toBeVisible();
+    await expect(card.getByText(/last run/i)).toBeVisible();
   });
 
   test('The blocking report shows `blocked`, each failure group and the seed-set hash.', async ({
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Findings' })).toBeVisible();
     test.fail(
       true,
-      'gap: release.json carries only nightly.blocked and nightly.reportHash - not the failure groups, the seed-set hash, the sample counts or the artifact contents - so none can be read in the farm',
+      'gap: release.json carries only nightly.blocked and nightly.reportHash - not the failure groups, the seed-set hash, the sample counts or the artifact contents - so none can be read in the farm; M-1 (Medium): nightlyEvidenceFrom drops seedSetHash and evaluateNightly ignores it, so a changed seed set that still passes is invisible to V11',
     );
     const groups = office.getByRole('region', { name: 'Failure groups' });
     await expect(groups).toBeVisible();
@@ -81,7 +87,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no regression probe exists, and requireMinimums defaults to false so a manual nightly run with lowered samples is not even blocked - only the release command passes --require-minimums',
+      'gap: no regression probe exists, and requireMinimums defaults to false so a manual nightly run with lowered samples is not even blocked - only the release command passes --require-minimums; L-1 (Low): a lowered manual run passes as smoke because belowMinimums is only checked when requireMinimums is set',
     );
     const probe = office.getByRole('region', { name: 'Regression probe' });
     await expect(probe).toBeVisible();
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Findings' })).toBeVisible();
     test.fail(
       true,
-      'gap: the nightly artifact is dist/nightly-report.json and no route serves it, so no artifact panel can list a consumer or show "none" as a finding',
+      'gap: the nightly artifact is dist/nightly-report.json and no route serves it, so no artifact panel can list a consumer or show "none" as a finding; M-1 (Medium): --check is the only comparison path and the release never passes it, and no committed nightly baseline exists',
     );
     const artifact = office.getByRole('region', { name: 'Nightly artifact' });
     await expect(artifact).toBeVisible();
@@ -118,7 +124,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the nightly release step runs after the publish step in RELEASE_COMMANDS, so a nightly regression cannot block that release\'s publication; it only fails the workflow afterwards, and no release result list exists in the farm',
+      'gap: the nightly release step runs after the publish step in RELEASE_COMMANDS, so a nightly regression cannot block that release\'s publication; it only fails the workflow afterwards, and no release result list exists in the farm; I-1 (Info): the step is a real harness invocation, not a script-existence check, and it passes --require-minimums; stage-7: dist/release.json can still be written with publishable: true and nightly.blocked: true',
     );
     const result = office.getByRole('region', { name: 'Release result' });
     await expect(result).toBeVisible();
@@ -127,6 +133,8 @@ test.describe(prompt.title, () => {
     await expect(
       result.getByText(/runs the nightly gate after publish/i),
     ).toBeVisible();
+    await expect(result.getByText(/require-minimums/i)).toBeVisible();
+    await expect(result.getByText(/blocked/i).first()).toBeVisible();
   });
 
   test('No raw driver id, hash or script name appears without a plain name on the nightly card.', async ({
@@ -157,11 +165,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the master seed is a CLI option defaulted to "nightly" with no reroll affordance anywhere in the UI, and no sample stepper exists to show a bound or minimum',
+      'gap: the master seed is a CLI option defaulted to "nightly" with no reroll affordance anywhere in the UI, and no sample stepper exists to show a bound or minimum; I-2 (Info): the release runs with master seed "nightly", not 1; L-1 (Low): requireMinimums is not the default for a manual nightly run',
     );
     const seed = office.getByRole('spinbutton', { name: /master seed/i });
     await expect(seed).toBeVisible();
     await expect(seed).toHaveValue(/\d+/);
+    await expect(office.getByText(/20,000 examples/i)).toBeVisible();
+    await expect(office.getByText(/minimums required/i)).toBeVisible();
     await expect(office.getByRole('spinbutton', { name: /examples/i })).toHaveAttribute(
       'min',
       /\d+/,
@@ -181,7 +191,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: V11 is conditional and not mandatory, which is accurate, but the word "conditional" is the entire explanation a player gets, and no release result or receipt shows the nightly entry before or after an attempt',
+      'gap: V11 is conditional and not mandatory, which is accurate, but the word "conditional" is the entire explanation a player gets, and no release result or receipt shows the nightly entry before or after an attempt; stage-7: the entry records only blocked and reportHash, with no --check baseline',
     );
     const result = office.getByRole('region', { name: 'Release result' });
     await expect(result).toBeVisible();
@@ -223,7 +233,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no probe concept exists in the client or server, so there is no sample control, no blocked state and no run exit status to assert',
+      'gap: no probe concept exists in the client or server, so there is no sample control, no blocked state and no run exit status to assert; L-1 (Low): lowering counts only flips blocked when --require-minimums is set, which the release step does and a manual run does not',
     );
     const probe = office.getByRole('region', { name: 'Regression probe' });
     await expect(probe).toBeVisible();

@@ -2898,6 +2898,7 @@ const getSprayStopStatus: OrderedToolDefinition = {
 };
 
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared observability tool entries constant used across observability calculations. */
 export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getStorageStatus,

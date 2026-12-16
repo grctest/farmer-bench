@@ -25,6 +25,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * service-due machine, and the contractor desk quotes crew weeks, but there is
  * no staged work-order builder that connects a header fit, combine settings
  * and a live loss number to a bind decision.
+ *
+ * Results (prompt_results/entity-readiness/workers/machine-operator-specialty):
+ * overall fully functional (technical support); findings 0 critical, 0 high, 0
+ * medium, 5 low - the qualification and machine-capability loops are live, with
+ * skill not modulating breakdown (MO-01) and the contractor fallback advisory
+ * (MO-02).
  */
 const prompt = loadPrompt('plan-prompt/workers-10-machine-operator-specialty.md');
 
@@ -95,7 +101,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: the fleet only badges Down/Laid up/Repair when the engine reports them, cold-start risk is a note, and no blocked bind names a reason with a fix',
+      'gap: the fleet only badges Down/Laid up/Repair when the engine reports them, cold-start risk is a note, and no blocked bind names a reason with a fix; results: the engine gates are real and specific - MACHINE_OUT_OF_SERVICE (repair_machine), MACHINE_LAID_UP (unlay_machine), COLD_START_REFUSED and FUEL_EMPTY (refuel), DUE_SERVICE (schedule_maintenance) (stage-2)',
     );
     await expect(office.getByText(/Fuel below reserve/)).toBeVisible();
   });
@@ -106,7 +112,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: header fit is a read-only "Header & loss" row - no picker exists, so crop fit is neither enforced nor explained',
+      'gap: header fit is a read-only "Header & loss" row - no picker exists, so crop fit is neither enforced nor explained; results: a mismatched header is IMPLEMENT_INCOMPATIBLE at bind, or 18% field loss plus 5% dockage when acknowledged (harvest.ts:454-470)',
     );
     await expect(office.getByText(/Doesn't fit this crop/)).toBeVisible();
   });
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: settings are read-only rows with no green window, no "why" line and no live loss response',
+      'gap: settings are read-only rows with no green window, no "why" line and no live loss response; results: COMBINE_SETTING_WINDOWS are consumed at execution and an out-of-window setting persists a real loss on the lot once (COMBINE_SETTINGS_LOSS, stage-11)',
     );
     await expect(office.getByRole('slider', { name: /Concave/ })).toBeVisible();
   });
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: the capacity board has no priced alternative - contractor quotes live on a separate desk with no link from the order flow',
+      'gap: the capacity board has no priced alternative - contractor quotes live on a separate desk with no link from the order flow; results: the scheduler emits CAPACITY_SHORTFALL with enablingTool hire_contractor and keeps the order queued, but never books the contractor itself (MO-02)',
     );
     await expect(office.getByText(/Custom combine/)).toBeVisible();
   });
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: the fleet row shows only a condition gauge with a tone - engine hours and service due dates appear only inside the machine dossier for a selected machine, with no band word or ring',
+      'gap: the fleet row shows only a condition gauge with a tone - engine hours and service due dates appear only inside the machine dossier for a selected machine, with no band word or ring; results: the 100 h service interval is a binding DUE_SERVICE gate and condition below 40 really grounds a machine (stage-9)',
     );
     await expect(office.getByText(/Engine hours/)).toBeVisible();
   });
@@ -165,6 +171,10 @@ test.describe(prompt.title, () => {
         machinesJson(after),
         'a refused order consumes no fuel or engine hours',
       ).toBe(machinesBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -189,7 +199,7 @@ test.describe(prompt.title, () => {
     const office = await openEquipment(page);
     test.fail(
       true,
-      'gap: no combine settings panel exists, so none is bounded, unit-labelled, defaulted or windowed, and no loss estimate is drawn',
+      'gap: no combine settings panel exists, so none is bounded, unit-labelled, defaulted or windowed, and no loss estimate is drawn; results: the engine windows are published in COMBINE_SETTING_WINDOWS with rotor-loss and cracked-grain dockage formulas (stage-11)',
     );
     await expect(office.getByText(/Green window/)).toBeVisible();
   });
@@ -227,7 +237,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no header gate, so this test cannot fail when its explanation disappears',
+      'gap: there is no header gate, so this test cannot fail when its explanation disappears; results: the engine explains a mismatch as IMPLEMENT_INCOMPATIBLE with the priced 18% + 5% outcome, but the builder that would show it does not exist',
     );
     await axeClean(page, { dialog: true });
     await expect(officeHeaderGate(page)).toHaveText(/Doesn't fit this crop/);

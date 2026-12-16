@@ -13,6 +13,7 @@ import {
 } from '../src/farmbench/engine/storage-logistics.ts';
 import { storageToolEntries } from '../src/farmbench/tools/registry/storage.ts';
 
+// @lat: [[unit-root#Top-level tests#storage-bin-prep]]
 const catalog = await loadCatalogBundle();
 const SEED = 'storage-bin-prep';
 

@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * (`define_management_zones` loses its plan and samples fields in the generic
  * form), no yield-potential band, no zone picker, and no rollup that names a
  * lagging zone.
+ *
+ * Results (prompt_results/entity-readiness/land/field-zones): partially
+ * ready; stages 1-12 audited, 10 functional, 1 partially functional (7) and
+ * 1 not verifiable (12); findings 2 medium, 3 low - zone planting hardcodes a
+ * soil-class multiplier of 1 (FZ-01) and zone soil writes never roll up into
+ * the field soil or the NAV bucket (FZ-02).
  */
 const prompt = loadPrompt('plan-prompt/land-07-field-zones.md');
 
@@ -71,6 +82,27 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await fieldDesk(page);
+    // Engine authority (stages 1 and 10): get_field_status with zone rows
+    // publishes each zone's yield potential within the 0-200 bound.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: { include_zones: true } },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      const published = JSON.stringify(status.results[0]?.details);
+      expect(published, 'zone rows are published').toMatch(/zones?/);
+      const potentials = [
+        ...published.matchAll(/"yieldPotentialPct":\s*(\d+(?:\.\d+)?)/g),
+      ].map((match) => Number(match[1]));
+      expect(potentials.length, 'each zone carries its yield potential').toBeGreaterThan(0);
+      for (const potential of potentials) {
+        expect(potential, 'yield potential stays within 0-200').toBeGreaterThanOrEqual(0);
+        expect(potential, 'yield potential stays within 0-200').toBeLessThanOrEqual(200);
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the Zone board publishes acres, weight, stage, GDD, status, quality and nutrient (field-desk.tsx:758-796), but no soil texture and no yield-potential band per zone - yieldPotentialPct never reaches ZoneRow',
@@ -99,7 +131,7 @@ test.describe(prompt.title, () => {
     await fieldDesk(page);
     test.fail(
       true,
-      'gap: the engine refuses with ZONE_NOT_MATURE carrying GDD or cuts (crop-zones.ts:1238-1305) and language.ts has no zone entries, so the dialog shows a bare code with no next valid date',
+      'gap: the engine refuses with ZONE_NOT_MATURE carrying GDD or cuts (crop-zones.ts:1238-1305) and language.ts has no zone entries, so the dialog shows a bare code with no next valid date; FZ-04 adds that the per-zone spray state the gate reads is never persisted',
     );
     await expect(
       page.getByText(/next valid date|spray interval/i),
@@ -112,7 +144,7 @@ test.describe(prompt.title, () => {
     await fieldDesk(page);
     test.fail(
       true,
-      'gap: the rollup is an average - the board headline says quality is acre-weighted (field-desk.tsx:747-751) with no outlier call-out, exactly the failure the prompt names',
+      'gap: the rollup is an average - the board headline says quality is acre-weighted (field-desk.tsx:747-751) with no outlier call-out, exactly the failure the prompt names; FZ-05 shows the published yield factor is display-only, FZ-01 prices zone stands with a class multiplier of 1 and FZ-02 never feeds zone soil into the field rollup',
     );
     await expect(
       page.getByText(/lagging zone|Zone \d+ is at/i),

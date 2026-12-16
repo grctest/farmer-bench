@@ -251,7 +251,6 @@ interface FoundationAlert {
   readonly requires?: string;
 }
 
-// @lat: [[tools#Tool contracts and perception]]
 function foundationAlert(input: {
   readonly code: string;
   readonly id: string;
@@ -1234,6 +1233,7 @@ function invokeE2(
   return manageBees(state, args, context);
 }
 
+// @lat: [[tools#Agent tools#Tool registry]]
 /**
  * Published lifecycle duty rows: every duty with its operator minutes,
  * enabling tools, consequence and chain window. Read-only derivation of the
@@ -1272,6 +1272,7 @@ export function lifecycleDutyCount(): number {
 }
 
 /** Shared foundation tool entries constant used across foundation calculations. */
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Time and foundation]]
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 export const foundationToolEntries: readonly OrderedToolDefinition[] =
   PLACEHOLDER_TOOLS.map((entry) => ({
@@ -1285,7 +1286,6 @@ export const foundationToolEntries: readonly OrderedToolDefinition[] =
       ...(entry.inputSchema === undefined
         ? {}
         : { inputSchema: entry.inputSchema }),
-      // @lat: [[tool-plumbing#System tool groups]]
       invoke: (state: FarmState, args: unknown, context) => {
         const result = invokeE2(entry.name, state, args, context);
         return {

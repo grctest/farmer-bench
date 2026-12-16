@@ -25,6 +25,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#Manure fix acceptance]]
 const catalog = await loadCatalogBundle();
 
 /** Herd whose liquid manure is subject to the calibrated winter rule. */

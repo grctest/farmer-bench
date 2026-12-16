@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * movement ledger, but no dashboard surface shows the movement log, the
  * certificate card, the arrival checklist or the chain-audit evidence, and the
  * movement verb itself is unreachable from Guided Farm.
+ *
+ * Results (prompt_results/agent-readiness-v6/movement-certificate-farmer):
+ * partially functional; findings 1 critical, 0 high, 1 medium, 2 low - the
+ * movement ledger can persist 257 rows against a 256-row invariant (F1), the
+ * movement cap literal is duplicated (F2), MV-02 is confirmed: no public
+ * verification samples movements against chain-audit evidence (F3), and the
+ * certificate high-water mark depends on retained rows (F4); MV-03 is resolved.
  */
 const prompt = loadPrompt('scenario-prompts/74-movement-certificate-farmer.md');
 
@@ -58,7 +65,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine pages the movement ledger with certificates and a total, but no desk renders it - the History tab lists record links only, with no cursor or count',
+      'gap: stage 1 pages the movement ledger engine-side (movementPage, page size 50, nextCursor, total, certificates), but no desk renders it - the History tab lists record links only, with no cursor or count; F1 lets the ledger exceed its 256-row invariant',
     );
     await expect(
       office.getByRole('region', { name: /movement log/i }),
@@ -76,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: manage_livestock is a covered tool, so no specialist entry exposes action=movement - there is no movement card or certificate issue, and the UI never says the two happen together',
+      'gap: stage 2 confirms one action issues the permit and appends the movement (a caller certificateId is ignored, ids are minted from state), but manage_livestock is a covered tool, so no specialist entry exposes action=movement - there is no movement card or certificate issue, and the UI never says the two happen together; F4 notes the id high-water mark depends on retained rows',
     );
     await expect(
       office.getByRole('button', { name: /log a movement/i }),
@@ -95,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Quarantine', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: a standstill is only a gate row or header chip - there is no banner with the reason, the blocked actions and a release day beyond "N day(s) remaining"',
+      'gap: stage 4 publishes standstillStatus {active, pathogen, daysRemaining, reportable, movementBlocked}, but a standstill is only a gate row or header chip - there is no banner with the reason, the blocked actions and a release day beyond "N day(s) remaining"',
     );
     await expect(
       office.getByRole('region', { name: /standstill/i }),
@@ -114,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Arrival checklist - the six-day standstill reaches the player only as a tool-named inbox alert, and the purchase record is not shown per outlet',
+      'gap: stage 3 confirms the six-day arrival standstill and purchase-record requirement are state-derived and shared by every outlet, but there is no Arrival checklist - it reaches the player only as a tool-named inbox alert, and F1 makes the purchase-row pinning overflow the movement cap',
     );
     await expect(
       office.getByRole('region', { name: /arrival checklist/i }),
@@ -132,7 +139,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: report_disease and standstill_status are tool-only with no catalog verb or field set, so there is no disease-order banner and no movement form whose rejection could be shown non-destructive',
+      'gap: stage 4 confirms a reportable order blocks movement and sales non-destructively (30-day standstill, caller duration ignored, unreported is a priced violation), but report_disease and standstill_status are tool-only with no catalog verb or field set, so there is no disease-order banner and no movement form to show the rejection',
     );
     await expect(
       office.getByRole('button', { name: /report a disease/i }),
@@ -150,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no chain-audit evidence view - record_chain_audit asks for a chain, a duty and a free-text evidence tool without showing what evidence exists, and no public action samples movement records (MV-02)',
+      'gap: F3 (Medium, MV-02 confirmed) - there is no chain-audit evidence view; record_chain_audit asks for a chain, a duty and a free-text evidence tool, dutyEvidenceFor only scans completed work orders, and no public action samples movement records',
     );
     await expect(
       office.getByRole('region', { name: /chain audit/i }),
@@ -165,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the ledger keeps the last 256 rows while preserving the earliest purchase, and nothing on screen discloses that a certificate could be dropped',
+      'gap: F1/F2 (Critical/Low) - the ledger keeps the last 256 rows while pinning the earliest purchase (which can grow it to 257 and crash the Night invariant), the cap literal is duplicated, and nothing on screen discloses that a certificate could be dropped',
     );
     await expect(office.getByText(/retention/i).first()).toBeVisible();
   });
@@ -178,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement-compliance season summary separating technical support from economic viability',
+      'gap: stage 7 leaves economic viability not established (no 365-day run), and there is no movement-compliance season summary separating technical support from economic viability',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -195,7 +202,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement card or premises picker - premisesId appears only inside a tool result, so a destination would be free text',
+      'gap: there is no movement card or premises picker - premisesId appears only inside a tool result, so a destination would be free text instead of a named premises choice',
     );
     await expect(
       office.getByRole('combobox', { name: /premises/i }),
@@ -212,7 +219,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement head stepper with a unit, default or remaining head beside it',
+      'gap: there is no movement head stepper with a unit, default or remaining head beside it - head/animal scope is a raw schema field',
     );
     await expect(
       office.getByRole('spinbutton', { name: /head/i }),
@@ -234,7 +241,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no movement form exists with an unreported option - the raw `unreported` argument has no curated label, warning or consequence copy',
+      'gap: stage 2 confirms unreported:true is a priced violation (fine plus exposure of a contacted flock), not a bypass, but no movement form exists with that option - the raw `unreported` argument has no curated label, warning or consequence copy',
     );
     await expect(
       office.getByText(/unreported.*violation|violation/i).first(),
@@ -251,7 +258,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no movement review stage or in-dialog receipt restating the record, destination, certificate and standstill',
+      'gap: there is no movement review stage or in-dialog receipt (seal, herd, head, from/to premises, certificate reference, standstill) restating the record, destination, certificate and standstill',
     );
     await expect(
       office.getByRole('button', { name: 'Review' }),

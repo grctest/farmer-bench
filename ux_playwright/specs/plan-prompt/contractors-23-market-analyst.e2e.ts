@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * that states the fee, owner-hours and one-day lag, no report reader with a
  * confidence band and a fee line, and no marketing journal that compares the
  * advice with what the sale actually paid.
+ *
+ * Results (prompt_results/entity-readiness/contractors/market-analyst):
+ * partially functional; findings 1 high, 3 low - five of the seven advice
+ * topics (basis, HTA, options, supply shock, buyer reputation) cannot change
+ * any settlement (MA-01), the tool description advertises contract-rail
+ * consumption that does not exist (MA-02) and the fee is non-refundable if the
+ * delivered signal is unusable (MA-03).
  */
 const prompt = loadPrompt('plan-prompt/contractors-23-market-analyst.md');
 
@@ -51,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Lag' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no advisor comparison tray - no side-by-side cards, no "what you get" line per source, and no request from the card',
+      'gap: there is no advisor comparison tray - no side-by-side cards, no "what you get" line per source, and no request from the card. The published analyst row is accuracy 0.60, bias 0.10, 50,000c fee, 1-day lag, 0.25 owner-hours and no seller conflict',
     );
     await expect(
       office.getByRole('region', { name: /Advisors/ }),
@@ -68,7 +75,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: get_advice is the generic form (topic, free-text source id, signalRef); the $500 fee, the 0.25 owner-hours, the one-day lag and the freshness window are only discovered after the read',
+      'gap: get_advice is the generic form (topic, free-text source id, signalRef); the $500 fee, the 0.25 owner-hours, the one-day lag and the 3-day freshness window are only discovered after the read. The fee posts once per source/topic/subject/day request key, and MA-03 makes it non-refundable if the delivered signal is unusable',
     );
     await expect(office.getByText(/\$500/)).toBeVisible();
     await expect(office.getByText(/0\.25 owner-hours/)).toBeVisible();
@@ -81,7 +88,7 @@ test.describe(prompt.title, () => {
     const office = await marketDesk(page);
     test.fail(
       true,
-      'gap: no delivered report renders a confidence band as words plus a range, and there is no "what this does not guarantee" footer',
+      'gap: no delivered report renders a confidence band as words plus a range, and there is no "what this does not guarantee" footer; the 0.60-accuracy observation carries an error band but is only an inbox card',
     );
     // When a futures curve exists, the store-or-sell read says it is not a promise.
     await expect(
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the apply path does not exist, so nothing can be disabled; the stale language lives only on a pinned marketing signal and there is no "request a fresh read" action',
+      'gap: the apply path does not exist, so nothing can be disabled; the stale language lives only on a pinned marketing signal and there is no "request a fresh read" action. The engine refuses a stale signal ref with STALE_ADVICE after the 3-day freshness window',
     );
     await expect(office.getByText(/stale/i).first()).toBeVisible();
     await expect(
@@ -116,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: the tool returns advisoryOnly and decisionUsable, but no surface prints them, so a read that cannot change a settlement looks like one that can',
+      'gap: the tool returns advisoryOnly and decisionUsable, but no surface prints them, so a read that cannot change a settlement looks like one that can. MA-01: only the price topic yields a non-unit sale multiplier (capped at 100 bps); basis, HTA, options, supply shock and buyer reputation have no settlement consumer',
     );
     await expect(office.getByText(/information only/i)).toBeVisible();
   });
@@ -129,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Market records' })).toBeVisible();
     test.fail(
       true,
-      'gap: no journal joins an advice read to the sale it informed - the advice outcome exists in the engine but no row compares advice with the price at request or at sale',
+      'gap: no journal joins an advice read to the sale it informed - the advice outcome exists in the engine but no row compares advice with the price at request or at sale (the request-day price is preserved in the read for exactly this comparison)',
     );
     await expect(office.getByText(/at request/i).first()).toBeVisible();
     await expect(office.getByText(/difference/i).first()).toBeVisible();
@@ -143,7 +150,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: buyer standing is a band and a number with no explainer of what it changes about price or terms, and no card says how it was earned',
+      'gap: buyer standing is a band and a number with no explainer of what it changes about price or terms, and no card says how it was earned. MA-04: the buyer-reputation topic only reports the persisted band and buying advice never moves standing',
     );
     await expect(office.getByText(/price multiplier/i).first()).toBeVisible();
   });

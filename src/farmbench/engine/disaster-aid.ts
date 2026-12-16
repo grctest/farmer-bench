@@ -3,6 +3,7 @@ import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { claimNoticeMet } from './non-crop-insurance.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
 /** Disaster-aid kinds supported by this module. */
 export const DISASTER_AID_KINDS = ['feed', 'grazing'] as const;
 /** Named disaster-aid kind variant used across disaster aid state. */
@@ -167,7 +168,6 @@ export function disasterRecoveryKey(
   return `disaster_recovery:${encodeURIComponent(eventId)}:${encodeURIComponent(fieldId ?? 'farm')}:${yearIndex}`;
 }
 
-// @lat: [[information-programs#Programs]]
 export function insuredRecoveryCentsForEvent(
   state: FarmState,
   eventId: string,
@@ -251,7 +251,7 @@ export interface DisasterAidStatusRow {
   readonly claimed: boolean;
 }
 
-// @lat: [[information-programs#Programs]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 export function disasterAidStatus(
   state: FarmState,
   kind: DisasterAidKind,
@@ -358,7 +358,6 @@ export interface DisasterAidDecision {
   readonly recoveryCapCents?: number;
 }
 
-// @lat: [[information-programs#Programs]]
 /** Checks event linkage, the 30-day notice clock, documents and acres. */
 export function evaluateDisasterAid(
   state: FarmState,

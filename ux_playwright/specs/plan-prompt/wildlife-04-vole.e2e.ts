@@ -26,6 +26,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * storage-edge location or storage damage, no habitat note, no season wheel
  * with the early peak, no per-field cap, and no way to remove or replace a
  * habituated control.
+ *
+ * Results (prompt_results/entity-readiness/wildlife/vole): overall partially
+ * functional; findings 0 critical, 2 high, 1 medium, 7 low - the charged no-op
+ * scout (WLD-vole-H1) and the payback overstatement (WLD-vole-H2), with hidden
+ * pressure in status/install (WLD-vole-M1).
  */
 const prompt = loadPrompt('plan-prompt/wildlife-04-vole.md');
 
@@ -75,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip',
+      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip; results: WLD-vole-H1 - a scout on an all-zero draw still posts the fee and reports seamActive true while nothing is recorded',
     );
     await expect(
       office.getByRole('button', { name: /Scout voles/i }),
@@ -92,7 +97,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the peak and the year-round window are only numbers in the summary sentence - no season wheel draws the early peak inside the year-round band, and the always-true In season badge says nothing about the day-30 peak',
+      'gap: the peak and the year-round window are only numbers in the summary sentence - no season wheel draws the early peak inside the year-round band, and the always-true In season badge says nothing about the day-30 peak; results: the profile is peak day 30, spread 120, vulnerable 0-365, and the pressure band is positive only on days 1-149 (WLD-vole-L6)',
     );
     await expect(office.getByText(/year-round band/i)).toBeVisible();
     await expect(office.getByText(/prepare controls before the peak/i)).toBeVisible();
@@ -105,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Damage capped at/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: damage is one hidden whole-field yield multiplier - there is no root-crop or storage damage card, no estimate in money and no stored-crop name, though the Storage desk has its own lot pest flags',
+      'gap: damage is one hidden whole-field yield multiplier - there is no root-crop or storage damage card, no estimate in money and no stored-crop name, though the Storage desk has its own lot pest flags; results: the season quality bound is 1.12% on soybean (1,120¢/acre) against a 1,400¢/acre control, while the guard prices 11,160¢/acre (WLD-vole-H2)',
     );
     await expect(office.getByText(/Storage damage/i)).toBeVisible();
     await expect(office.getByText(/Root cellar.*estimate/i)).toBeVisible();
@@ -134,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered',
+      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered; results: the rodent-control threshold is 0.1254, priced from an 18% loss the damage path cannot deliver (WLD-vole-H2)',
     );
     await expect(
       office.getByText(/Below break-even - controls cost more than they save/i),
@@ -172,6 +177,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused scouting visit spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -201,7 +210,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an unscouted field is simply absent, so the meter never reads Not scouted; the stale flag is a badge and the install reason a title tooltip, with no Scout again beside the button',
+      'gap: an unscouted field is simply absent, so the meter never reads Not scouted; the stale flag is a badge and the install reason a title tooltip, with no Scout again beside the button; results: a stale sighting still drives status and install from hidden un-noised pressure and status publishes the exact hidden damage factor (WLD-vole-M1)',
     );
     await expect(office.getByText('Not scouted')).toBeVisible();
     await expect(office.getByRole('button', { name: /Scout again/i })).toBeVisible();
@@ -214,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of 4 controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the count is a per-species badge on the species card, and the install flow is the generic action form with no control count and no cap reason in it',
+      'gap: the count is a per-species badge on the species card, and the install flow is the generic action form with no control count and no cap reason in it; results: the engine cap is 4 active controls per field across all species (stage-5)',
     );
     await expect(office.getByText(/2 of 4/)).toBeVisible();
   });

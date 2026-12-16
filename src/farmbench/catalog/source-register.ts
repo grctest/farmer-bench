@@ -8,6 +8,7 @@ export type EvidenceKind =
   | 'published-reference'
   | 'internal-model';
 
+// @lat: [[catalog-domains#Catalog domains#Registers and realism data#Operator evidence content hash]]
 /** Declared content hash of the checked-in operator calibration evidence file. */
 export const OPERATOR_EVIDENCE_CONTENT_HASH =
   '7086791c66521f73016de63ead223e41d34b5e8758c4ce2c837521b28da1bc2f';
@@ -55,6 +56,7 @@ export interface SourceCoverage {
 }
 
 // @lat: [[catalog-domains#Catalog domains#Registers and realism data]]
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Block profiles and paid care]]
 /**
  * Source rows grounded in shipped code, catalogs and the user-supplied packet.
  * URLs and retrieval dates stay null until an external retrieval is actually
@@ -1509,6 +1511,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
 ];
 
+// @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
 /**
  * Constants the release report must see in the source register. Kept explicit
  * so deleting or renaming a row becomes a visible coverage failure rather than
@@ -1781,6 +1784,7 @@ export function provenanceEvidenceFor(
   };
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Cross-linking#Operator evidence content hash]]
 export function assertSourceProvenanceEvidence(
   records: readonly SourceRecord[],
   options: SourceProvenanceEvidenceOptions,

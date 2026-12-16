@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * Field desk footnote; but no zone card carries a version chip or updated-day
  * label, no stale badge exists, hits and misses are not projected, and field
  * quality is never shown beside NAV with deltas.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/16-rollup-cache-coherence-farmer):
+ * partially ready; findings 1 high, 3 medium, 2 low - field quality never
+ * reaches NAV on the zoned path (HIGH-1), Night quality writes do not
+ * invalidate the cache (MEDIUM-1), zone commits broadcast invalidation
+ * (MEDIUM-2), the cache is telemetry-only (MEDIUM-3), get_field_status exposes
+ * no cache stats (LOW-1) and cache scopes are process-ordered (LOW-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/16-rollup-cache-coherence-farmer.md');
 
@@ -91,6 +98,11 @@ test.describe(prompt.title, () => {
     expect(after.version, 'the version moved').toBeGreaterThan(before.version);
     expect(after.bumps, 'the bump count moved').toBeGreaterThan(before.bumps);
     await expect(office.getByText('Cache entries')).toBeVisible();
+    test.fail(
+      true,
+      'gap: MEDIUM-1 and MEDIUM-2 - a dirty M/A/E tick bumps the owning world, but the Night close rewrites qDay without setting rasterChanged, and a zone commit in another season bumps this cache too; the UI shows no bump event or reason per tick',
+    );
+    await expect(office.getByText(/Night close bumped the cache/)).toBeVisible();
   });
 
   test('A re-read after a change shows the recomputed mean, not the stale one.', async ({
@@ -100,7 +112,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/not settled yet/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no zone mean is published after the change - the zone card stays "not settled" and shows no recomputed value with its old value',
+      'gap: stage 4 passes for the moisture reader (entries are cleared and the version is re-checked), but MEDIUM-1 leaves Night-written layers stale, and no zone mean is published after the change - the zone card stays "not settled" and shows no recomputed value with its old value',
     );
     await expect(office.getByText(/\(was /).first()).toBeVisible();
   });
@@ -123,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/net worth \$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no action receipt ties a zone change to a field-quality delta and a NAV delta in the same place - the NAV residual card carries no quality link and no shared delta',
+      'gap: HIGH-1 and MEDIUM-3 - field quality is acres-weighted in state, but zoned settlement never reads it, so no action receipt ties a zone change to a field-quality delta and a NAV delta in the same place',
     );
     await expect(office.getByText(/NAV -\$/).first()).toBeVisible();
   });
@@ -133,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Zone quality:/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no reader is labelled as bypassing the roll-up cache - every production reader uses the cached path, but the UI never says so',
+      'gap: MEDIUM-3 - the cache is telemetry-only (cachedZoneMean is read only by get_grid_status and cachedFieldRollup has no caller), the settlement aggregate bypasses it, and no reader is labelled as bypassing the roll-up cache',
     );
     await expect(office.getByText(/direct aggregate|bypasses the cache/).first()).toBeVisible();
   });
@@ -159,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Roll-up cache v\d+ after/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the zone row is labelled by the raw zone id, its quality mean is "not settled" with no unit, and no updated day is shown; the cache version only lives in a footer line',
+      'gap: LOW-2 and stage 1 - the zone row is labelled by the raw zone id, its quality mean is "not settled" with no unit, and no updated day is shown; the cache version only lives in a footer line and its scope is process-ordered',
     );
     await expect(office.getByRole('columnheader', { name: /updated/i })).toBeVisible();
   });
@@ -171,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not settled').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no stale badge with a date - a value is either "not settled" or absent, and no last-settled day is carried',
+      'gap: MEDIUM-1 - there is no stale badge with a date: a Night-written value can be stale without a bump, a value is either "not settled" or absent, and no last-settled day is carried',
     );
     await expect(office.getByText(/Stale - last updated Day/)).toBeVisible();
   });
@@ -183,7 +195,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Roll-up cache v\d+ after/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no post-action receipt on the zone card - no mean, version, field-quality delta or NAV delta kept in place',
+      'gap: HIGH-1 and MEDIUM-3 - there is no post-action receipt on the zone card: no mean, version, field-quality delta or NAV delta kept in place, because the quality path bypasses the cache and zoned settlement bypasses quality',
     );
     await expect(office.getByText(/Field quality -/).first()).toBeVisible();
   });
@@ -217,7 +229,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the next read cannot be compared with the old mean - no zone mean is published, only "not settled"',
+      'gap: the version bump is real (MEDIUM-1 caveat: not on Night), but the next read cannot be compared with the old mean - no zone mean is published, only "not settled"',
     );
     await expect(office.getByText(/\(was /).first()).toBeVisible();
   });

@@ -1,0 +1,2 @@
+v6:0f229edde2e8c15a742849e682fb5255ebc15bce
+{"path":"src/_astro/src/components/game/game-tray.tsx","symbols":[{"name":"TrayPanel","kind":"interface","startLine":5,"endLine":13,"signature":"interface TrayPanel {"},{"name":"GameTray","kind":"function","startLine":20,"endLine":90,"signature":"function GameTray({"}],"timings":{"readMs":2.410427000002528,"hashMs":0.02558100000169361,"cacheReadMs":2.089568999996118,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6053739999988466}}

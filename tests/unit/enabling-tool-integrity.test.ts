@@ -21,6 +21,7 @@ import {
 } from '../../src/farmbench/engine/observe-alerts.ts';
 import { TOOL_REGISTRY } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#enabling-tool-integrity]]
 const ALERTS_SOURCE = 'observe-alerts.ts';
 const OPPORTUNITIES_SOURCE = 'profit-opportunities.ts';
 

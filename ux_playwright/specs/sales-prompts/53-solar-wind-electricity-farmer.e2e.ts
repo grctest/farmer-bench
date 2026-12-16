@@ -1,5 +1,13 @@
+import type { APIRequestContext } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,8 +29,81 @@ import {
  * there is no crop-versus-energy comparison, no payback meter or remaining
  * term, no guided settlement or decommission action, and no honest weather
  * note.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/53-solar-wind-electricity-farmer):
+ * PASS WITH FINDINGS; findings 0 high, 1 medium, 2 low - annual energy settlement
+ * has no due-day gate so full-season revenue can be collected on day 1
+ * (FB-53-01), enterprise retirement is all-or-nothing with no per-site
+ * divestiture (FB-53-02) and `navDeltaCentsPerAcre` is an advisory one-year
+ * projection echoed as if it were NAV (FB-53-03); the flat-contract premise is
+ * stale, settlement is weather-linked with a 40% contracted floor.
  */
 const prompt = loadPrompt('sales-prompts/53-solar-wind-electricity-farmer.md');
+
+interface EnergyDetails {
+  readonly capitalCents?: number;
+  readonly annualRevenueCents?: number;
+  readonly paybackYears?: number;
+  readonly decommissionLiabilityCents?: number;
+  readonly navDeltaCents?: number;
+}
+
+interface FieldView {
+  readonly id: string;
+  readonly acres?: number;
+  readonly cropStand?: unknown;
+  readonly energyUse?: unknown;
+}
+
+async function spareField(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<FieldView | undefined> {
+  const detail = await sessionDetail(request, sessionId);
+  const fields =
+    (detail.context as unknown as { fields?: readonly FieldView[] })?.fields ??
+    [];
+  return fields.find(
+    (field) => field.cropStand === undefined && field.energyUse === undefined,
+  );
+}
+
+async function cashCents(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<number> {
+  const detail = await sessionDetail(request, sessionId);
+  return detail.context?.finance?.cashCents ?? 0;
+}
+
+/** Convert one spare acre to solar through the API the dialog calls. */
+async function convertOneAcre(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<{
+  readonly ok: boolean;
+  readonly code: string;
+  readonly details: EnergyDetails;
+  readonly cashBefore: number;
+  readonly cashAfter: number;
+}> {
+  const field = await spareField(request, sessionId);
+  expect(field, 'a spare field is available').toBeDefined();
+  const cashBefore = await cashCents(request, sessionId);
+  const result = await submitTurn(request, sessionId, [
+    {
+      name: 'convert_field_to_energy',
+      args: { technology: 'solar', fieldId: field?.id ?? '', acres: 1 },
+    },
+  ]);
+  return {
+    ok: result.ok,
+    code: result.code,
+    details: (result.results[0]?.details ?? {}) as EnergyDetails,
+    cashBefore,
+    cashAfter: await cashCents(request, sessionId),
+  };
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -55,6 +136,37 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: 'Review' }).click();
     await expect(action.getByText(/capital/i)).toHaveCount(0);
     await expect(action.getByText(/payback/i)).toHaveCount(0);
+    // Engine authority (results stage 3): a conversion books capital, an
+    // annual payment, a payback and a 10% decommission liability, and pays
+    // the capital in cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request, { seed: '1' });
+    try {
+      const converted = await convertOneAcre(request, sessionId);
+      expect(converted.ok, `the conversion succeeds: ${converted.code}`).toBe(
+        true,
+      );
+      const details = converted.details;
+      expect(details.capitalCents ?? 0).toBeGreaterThan(0);
+      expect(details.annualRevenueCents ?? 0).toBeGreaterThan(0);
+      expect(
+        details.paybackYears,
+        'payback is capital divided by the annual payment',
+      ).toBeCloseTo(
+        (details.capitalCents ?? 0) / (details.annualRevenueCents ?? 1),
+        5,
+      );
+      expect(
+        details.decommissionLiabilityCents,
+        'the decommission liability is 10% of capital',
+      ).toBe(Math.round((details.capitalCents ?? 0) * 0.1));
+      expect(
+        converted.cashBefore - converted.cashAfter,
+        'the capital is paid in cash',
+      ).toBe(details.capitalCents);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: capital, annual payment, payback years and the decommission liability are computed by the engine but never previewed - the technology options carry no price and the review is a generic dry-run envelope',
@@ -76,6 +188,44 @@ test.describe(prompt.title, () => {
       'gap: settle_energy_contracts is a generic specialist action with no inbox ticket, no next payment day and no stated date - a student cannot see when the annual payment lands',
     );
     await expect(office.getByText(/next payment|payment due/i)).toBeVisible();
+  });
+
+  test('Annual payments land in cash on the stated dates. - settlement due day', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    const request = page.request;
+    const { sessionId } = await createSession(request, { seed: '1' });
+    try {
+      const converted = await convertOneAcre(request, sessionId);
+      expect(converted.ok, 'the conversion succeeds').toBe(true);
+      const settled = await submitTurn(request, sessionId, [
+        { name: 'settle_energy_contracts', args: {} },
+      ]);
+      expect(settled.ok, `day-1 settlement succeeds: ${settled.code}`).toBe(
+        true,
+      );
+      expect(
+        await cashCents(request, sessionId),
+        'the annual payment lands in cash',
+      ).toBeGreaterThan(converted.cashAfter);
+      const again = await submitTurn(request, sessionId, [
+        { name: 'settle_energy_contracts', args: {} },
+      ]);
+      expect(again.ok, 'the same site-year cannot settle twice').toBe(false);
+      expect(again.code, 'the once key refuses a replay').toBe(
+        'ALREADY_SETTLED',
+      );
+      test.fail(
+        true,
+        "gap: FB-53-01 (Medium) - settle_energy_contracts has no due-day gate: on day 1 it sums the whole season's solar/wind weather and pays it before that weather has occurred",
+      );
+      expect(settled.code, 'settlement is gated to its due day').toBe(
+        'SETTLEMENT_NOT_DUE',
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('The decommission liability is visible in net worth and is settled at end of life.', async ({

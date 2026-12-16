@@ -64,7 +64,8 @@
     "serve:test": "bun run --cwd src/_elysia/app test",
     "serve:lint": "biome check src/_elysia",
     "web:test": "bun run --cwd src/_astro test",
-    "enabling-tools": "bun run scripts/check-enabling-tools.ts"
+    "enabling-tools": "bun run scripts/check-enabling-tools.ts",
+    "knip": "knip"
   },
   "dependencies": {
     "@elysia/jwt": "^1.4.2",
@@ -76,17 +77,24 @@
     "ajv": "^8.20.0",
     "expect-type": "^1.4.0",
     "happy-dom": "^21.0.4",
+    "knip": "^6.56.0",
+    "mitata": "^1.0.34",
     "ollama": "^0.6.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "remeda": "^2.62.4",
+    "ts-pattern": "^5.9.2",
+    "type-fest": "^6.0.3"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.4",
     "@types/bun": "^1.4.4",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "dependency-cruiser": "^18.9.1",
     "fast-check": "^4.10.2",
     "typedoc": "^0.28.20",
-    "typescript": "6.0.3"
+    "typescript": "^7.0.2"
   }
 }

@@ -13,6 +13,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { specialtyMarketToolEntries } from '../../src/farmbench/tools/registry/markets-specialty.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractmarket-fixes-elevator-slots]]
 const catalog = await loadCatalogBundle();
 if (catalog.competitors === undefined) {
   throw new TypeError('test catalog is missing competitors');

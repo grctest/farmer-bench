@@ -25,6 +25,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * contract book; but there is no landlord card, no lease-form comparison, no
  * renewals calendar with act-by urgency, no conservation acknowledgement or
  * clawback response, and a pending rent renegotiation is invisible.
+ *
+ * Results (prompt_results/entity-readiness/workers/landlord): overall partially
+ * functional; findings 0 critical, 0 high, 2 medium, 3 low - grazing and
+ * crop-share lose their defining terms (LL-02) and the landlord's decision is
+ * made by the agent itself (LL-03).
  */
 const prompt = loadPrompt('plan-prompt/workers-12-landlord.md');
 
@@ -74,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lease files')).toBeVisible();
     test.fail(
       true,
-      'gap: lease files are a record list - there is no side-by-side comparison of fixed, flex, crop-share and grazing forms with a worst case, and no sign action from one place',
+      'gap: lease files are a record list - there is no side-by-side comparison of fixed, flex, crop-share and grazing forms with a worst case, and no sign action from one place; results: leaseStructureSettlement distinguishes the forms, but create_lease persists none of grazing\'s AUM terms and crop-share settles on a global 50/50 (LL-02), while a negotiated lease is always fixed (LL-04)',
     );
     await expect(office.getByRole('table', { name: /Lease forms/i })).toBeVisible();
   });
@@ -86,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lease files')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no signing preview with total rent, risk sharing and standing effect - the renewal wizard preview lists lease fields only',
+      'gap: there is no signing preview with total rent, risk sharing and standing effect - the renewal wizard preview lists lease fields only; results: standing really moves renewal rent and the renegotiation discount (up to 5%), but the landlord\'s accept/counter/refuse is the agent\'s own call (LL-03)',
     );
     await expect(office.getByText(/risk sharing/i)).toBeVisible();
   });
@@ -98,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lease obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the obligations list shows deadlines but no act-by date or alert is attached, and there is no renewals calendar',
+      'gap: the obligations list shows deadlines but no act-by date or alert is attached, and there is no renewals calendar; results: the notice day is persisted and a missed notice auto-renews with a 5% rent uplift and a standing loss (stage-2)',
     );
     await expect(office.getByText(/Act by/)).toBeVisible();
   });
@@ -109,7 +114,7 @@ test.describe(prompt.title, () => {
     const office = await openLand(page);
     test.fail(
       true,
-      'gap: a near deadline only warns; after it passes there is no lapsed-offer record, and conservation clawbacks have no Pay/Review/Dispute path',
+      'gap: a near deadline only warns; after it passes there is no lapsed-offer record, and conservation clawbacks have no Pay/Review/Dispute path; results: a conservation breach really posts a ledger clawback once per lease-year, and a rent renegotiation expires after 14 days (stage-7/4)',
     );
     await expect(office.getByText(/clawback/i)).toBeVisible();
   });
@@ -120,7 +125,7 @@ test.describe(prompt.title, () => {
     const office = await openLand(page);
     test.fail(
       true,
-      'gap: the negotiation room is step 0 of the renewal wizard, not a room opened from a lease, and no round meter, concession indicator, relationship bar or expiry countdown is shown on the desk',
+      'gap: the negotiation room is step 0 of the renewal wizard, not a room opened from a lease, and no round meter, concession indicator, relationship bar or expiry countdown is shown on the desk; results: the profile is 5 rounds, 1% initial plus 1%/round concession, 35% relationship weight, 8% reservation spread and 14-day expiry (stage-4)',
     );
     await expect(office.getByText(/Round \d+ of \d+/)).toBeVisible();
   });
@@ -132,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lease files')).toBeVisible();
     test.fail(
       true,
-      'gap: lease forms are a free structure select in the generic form - nothing shows how crop-share, flex, cash and grazing settle differently',
+      'gap: lease forms are a free structure select in the generic form - nothing shows how crop-share, flex, cash and grazing settle differently; results: fixed and grazing return the same annual rent through create_lease, and crop-share ignores the persisted share (LL-02)',
     );
     await expect(office.getByText(/grazing lease/i)).toBeVisible();
   });
@@ -157,6 +162,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'the rejected offer moves no cash',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -190,7 +199,7 @@ test.describe(prompt.title, () => {
     const office = await openLand(page);
     test.fail(
       true,
-      'gap: there is no signing preview block or in-dialog lease receipt - the renewal preview lists fields and the receipt is the generic money-line one',
+      'gap: there is no signing preview block or in-dialog lease receipt - the renewal preview lists fields and the receipt is the generic money-line one; results: a negotiated lease is always persisted as fixed (LL-04) and the named lessor behaves like the abstract landlord key (LL-05)',
     );
     await expect(office.getByText(/next notice date/i)).toBeVisible();
   });

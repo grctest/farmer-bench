@@ -23,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * window are invisible, there is no N plan card, no malting-versus-feed gate
  * and no straw panel, so the premium can be lost without the player seeing
  * where.
+ *
+ * Results (prompt_results/consequences/crops/11-barley): overall Partially
+ * functional; gates 1-2 and 5-9 supported (3, 4, 7 and 10 partial); findings
+ * 1 high, 4 medium, 1 low - pre-plant N is never recorded for the barley
+ * protein program (BG-1), stored germination decay is not enforced for
+ * malting/feed lots (BG-3) and a preceding cereal adds no Fusarium inoculum
+ * (BG-4).
  */
 const prompt = loadPrompt('consequences/crops/11-barley.md');
 
@@ -45,9 +52,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Barley (spring type)').first()).toBeVisible();
     test.fail(
       true,
-      'gap: protein is a bare lot value with no malting band drawn - the 9-12.5% band and the DON threshold live only in engine code, and there is no source-versus-plan band comparison.',
+      'gap: BG-1 - protein is a bare lot value with no malting band drawn: the 9-12.5% band and the DON threshold live only in engine code, there is no source-versus-plan band comparison, and pre-plant N is never recorded for the protein program.',
     );
     await expect(office.getByText(/malting band|9-12\.5/).first()).toBeVisible();
+    // Engine band: 9-12.5% protein; a DON reject threshold sits beside it.
+    await expect(office.getByText(/DON/).first()).toBeVisible();
     await expect(office.getByText(/plan band/i)).toBeVisible();
   });
 
@@ -59,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NITROGEN PLANNER')).toBeVisible();
     test.fail(
       true,
-      'gap: the N planner shows soil N, MRTN and credits but never projects protein, and no malting-eligibility readout reacts to N.',
+      'gap: BG-1 - the N planner shows soil N, MRTN and credits but never projects protein, and no malting-eligibility readout reacts to N; the planner footnote points at a barley field read that is never projected.',
     );
     await expect(office.getByText(/protein projection/i)).toBeVisible();
     await expect(office.getByText(/malting eligibility/i)).toBeVisible();
@@ -73,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: germination is not in the storage projection and DON has no "not tested" state, so neither gate can be shown at any outlet.',
+      'gap: BG-3 - germination is not in the storage projection and DON has no "not tested" state, so neither gate can be shown at any outlet; stored germination decay is not enforced for malting/feed lots.',
     );
     await expect(office.getByText(/germination/i).first()).toBeVisible();
     await expect(office.getByText(/not tested/i).first()).toBeVisible();
@@ -87,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no malting-versus-feed outlet row, so the two prices are never compared or enforced.',
+      'gap: Gate 8 (supported) enforces the malting/feed refusal matrix in the engine, but there is no malting-versus-feed outlet row, so the two prices are never compared in the desk.',
     );
     await expect(office.getByText(/feed price/i).first()).toBeVisible();
     await expect(office.getByText(/malting price/i).first()).toBeVisible();
@@ -101,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: the straw lot is unreachable in Guided Farm - the engine straw-fate action exists but the curated catalog has no straw entry, and no settlement is shown.',
+      'gap: the straw lot is unreachable in Guided Farm - the engine straw-fate action exists but the curated catalog has no straw entry, and no settlement is shown; BG-2 has the mulch-bonus advisory and settlement disagreeing on the gating crop.',
     );
     await expect(office.getByText(/straw ticket/i)).toBeVisible();
   });
@@ -116,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/lb\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      "gap: there is no split-N control bounded to the plan's remaining rate with that rate as the default; the generic rate field is unbounded by any plan.",
+      "gap: BG-1 - there is no split-N control bounded to the plan's remaining rate with that rate as the default; the generic rate field is unbounded by any plan.",
     );
     await expect(action.getByText(/split/i).first()).toBeVisible();
     await expect(action.getByText(/remaining/i).first()).toBeVisible();
@@ -130,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: the sale gate has no malting row at all, so it can neither be disabled with a reason nor leave feed selectable.',
+      'gap: the engine gate is supported, but the sale gate has no malting row at all, so it can neither be disabled with a reason nor leave feed selectable.',
     );
     const outlet = office.getByRole('combobox', { name: /outlet/i });
     await expect(outlet).toBeVisible();
@@ -149,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no protein projection and no test action, so no estimate can be labelled or replaced by a measured reading.',
+      'gap: there is no protein projection and no test action (the tool registry has none), so no estimate can be labelled or replaced by a measured reading.',
     );
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
     await expect(office.getByText(/measured/i).first()).toBeVisible();

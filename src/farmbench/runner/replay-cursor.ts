@@ -1,4 +1,5 @@
 /** Steps through persisted runs with ledger, event, and diff views. */
+import type { UnknownRecord } from 'type-fest';
 import { addSafeIntegers } from '../core/money.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -192,9 +193,9 @@ export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
   };
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown): UnknownRecord | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : null;
 }
 

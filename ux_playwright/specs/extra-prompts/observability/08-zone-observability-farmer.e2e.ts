@@ -28,6 +28,15 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * cursor and limit, but cause chains never reach the board or briefing, the
  * board has no paging controls, and no fidelity badge distinguishes Standard
  * from Realism at the zone surface.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/zone-observability-farmer):
+ * PARTIAL - live, but not fully correct; findings 3 high, 7 medium, 9 low,
+ * 1 info - the paged readers route and `OBS_PAGE_MAX = 25` is enforced, but
+ * `get_zone_detail` labels every field cell as the queried zone (ZO-01),
+ * `ZONE_STRESS_ALERT` cannot fire in live gameplay (ZO-20), `WITHDRAWAL_ACTIVE`
+ * ignores expiry (ZO-02), `zone.progress` and `zone.lastScouted*` have no
+ * production writer (ZO-04/ZO-05) and the published herd default limit is
+ * rejected by its own cap (ZO-06).
  */
 const prompt = loadPrompt('extra-prompts/observability/08-zone-observability-farmer.md');
 
@@ -70,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Z-01').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Zone board reports per-zone acres, weight share, rows, status and quality but no cause chain or severity for a zone alert, and the briefing repeats alerts as flat message text - zone-observation.ts folds the chain into "[type] message Cause: a <- b" and downgrades critical to high',
+      'gap: the Zone board reports per-zone acres, weight share, rows, status and quality but no cause chain or severity for a zone alert, and the briefing repeats alerts as flat message text - zone-observation.ts folds the chain into "[type] message Cause: a <- b" and downgrades critical to high (results ZO-10: structured cause-chain, zoneId and fieldId are dropped even though AlertObservation has a data slot)',
     );
     await expect(office.getByText(/Cause chain/).first()).toBeVisible();
   });
@@ -96,6 +105,41 @@ test.describe(prompt.title, () => {
       expect(JSON.stringify(invalid)).toMatch(
         /cursor\/limit must be non-negative safe integers/,
       );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
+  });
+
+  test('Page size is clamped to the published maximum and an invalid limit or cursor is refused with a plain reason. - herd default limit', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request, {
+      seed: 'ux-zones-herd',
+    });
+    try {
+      const overCap = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status', args: { detail: 'individual', limit: 26 } },
+      ]);
+      expect(overCap.ok, 'a limit above the 25 cap is refused').toBe(false);
+      expect(overCap.results[0]?.code).toBe('BATCH_TOO_LARGE');
+      test.fail(
+        true,
+        'gap: ZO-06 (Medium) - get_herd_status defaults detail reads to ANIMAL_PAGE_LIMIT = 50, which its own guard rejects with BATCH_TOO_LARGE even though the published schema says default 25, maximum 25; ZO-11 (Low) - the herd cursor is never validated and the movement ledger defaults to 50 and clamps to 200, bypassing OBS_PAGE_MAX',
+      );
+      const defaulted = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status', args: { detail: 'individual' } },
+      ]);
+      expect(
+        defaulted.ok,
+        'the published default limit is accepted',
+      ).toBe(true);
+      const badCursor = await submitTurn(page.request, sessionId, [
+        {
+          name: 'get_herd_status',
+          args: { detail: 'individual', cursor: -1, limit: 25 },
+        },
+      ]);
+      expect(badCursor.ok, 'an invalid cursor is refused').toBe(false);
     } finally {
       await stopSession(page.request, sessionId);
     }
@@ -171,7 +215,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fidelity switch or Standard-versus-Realism comparison surface in Guided Farm; the session ruleset is fixed at creation and the field desk never says which mode it renders',
+      'gap: there is no fidelity switch or Standard-versus-Realism comparison surface in Guided Farm; the session ruleset is fixed at creation and the field desk never says which mode it renders (results ZO-19: there is a single realism mode - the "legacy standard shape" test contradicts the unconditional opening zones)',
     );
     await expect(
       page.getByRole('button', { name: /Switch to Standard/ }),
@@ -187,7 +231,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a zone alert in the briefing is plain message text; the enabling tool is printed only on generic alert rows, and the zone board offers no per-alert action',
+      'gap: a zone alert in the briefing is plain message text; the enabling tool is printed only on generic alert rows, and the zone board offers no per-alert action (results ZO-20/ZO-02: the stress and withdrawal alert types cannot be settled by any action - stress pressure has no producer or reducer and withdrawal never expires)',
     );
     await expect(
       office.getByText(/enabling action/i).first(),
@@ -204,7 +248,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Fields desk carries no Standard/Realism badge; the only fidelity badge in the app is the observability level inside Run details ("fidelity: full"), which is a different concept',
+      'gap: the Fields desk carries no Standard/Realism badge; the only fidelity badge in the app is the observability level inside Run details ("fidelity: full"), which is a different concept (results ZO-19: there is a single realism mode, so Standard is only a legacy data shape)',
     );
     await expect(
       office.getByText(/^Fidelity: (Standard|Realism)$/),
@@ -221,7 +265,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no page-size input exists in the UI, and the engine zone read caps at 25 with a 25 default (get_management_zones), not the prompt\'s 50, so no applied value is echoed',
+      'gap: no page-size input exists in the UI, and the engine zone read caps at 25 with a 25 default (get_management_zones), not the prompt\'s 50, so no applied value is echoed (results ZO-06: get_herd_status defaults to 50 while its own guard rejects anything above 25; results ZO-11: paginate coerces invalid input and the movement ledger caps at 200)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /page size|limit/i }),
@@ -279,7 +323,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: a zone action has no receipt with cells affected, cost and severity before/after, and the zone table has no pages to reset',
+      'gap: a zone action has no receipt with cells affected, cost and severity before/after, and the zone table has no pages to reset (results ZO-20/ZO-02: a stress or withdrawal alert cannot be cleared by any tool, so its severity change is unobservable)',
     );
     await expect(page.getByText(/cells affected/i)).toBeVisible();
   });

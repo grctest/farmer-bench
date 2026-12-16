@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production e
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/compliance-trade.md` — label constraints, REI, food safety, and residue/traceability gates.
 - `lat.md/environmental-systems.md` and `lat.md/weather.md` — blight-favoring weather, soil water, field work windows, and storage exposure.
 - `lat.md/finance.md`, `lat.md/finance-night.md`, and `lat.md/scoring.md` — storage capital, inventory value, liabilities, and NAV.
-- `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — storage quality state, validation, current tools, and remediation leads.
+- `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — storage quality state, validation, and current tools.
 
 Understand root weight units, the separation between grain drying and root curing, and how stored quality reaches lot quantity, grade, sale value, and NAV.
 

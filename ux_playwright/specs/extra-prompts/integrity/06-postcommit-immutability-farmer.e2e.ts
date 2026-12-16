@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { noOverflow360 } from '../../../support/probes.ts';
 
@@ -13,6 +19,12 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * genuinely append-only and verifies row and state hashes on read, but the
  * dashboard offers no sealed commit log, no rewrite or tamper probe and no
  * reload compare a player could run.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/postcommit-immutability-farmer):
+ * overall Functional; 8 stages audited - committed ledger/event rows are
+ * append-only with verified per-row hashes and a divergent rewrite is
+ * rejected; findings 0 medium, 3 low (P-01 untyped error, P-02 legacy null
+ * hash, P-03 unkeyed hashes / identical-replay convergence).
  */
 const prompt = loadPrompt('extra-prompts/integrity/06-postcommit-immutability-farmer.md');
 
@@ -73,6 +85,26 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('tab', { name: 'Money' }).click();
     await expect(office.getByText('Ledger & trial balance')).toBeVisible();
+    // Results (stage 7): a snapshot read canonicalizes and verifies its hash,
+    // so a committed session reads back identically on reload.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const posted = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {} },
+      ]);
+      expect(posted.ok, 'the phase commit succeeds').toBe(true);
+      const first = await sessionDetail(page.request, sessionId);
+      const second = await sessionDetail(page.request, sessionId);
+      expect(first.context?.session, 'the reload publishes a session').toBeDefined();
+      expect(second.context?.session, 'the reload reproduces the session').toEqual(
+        first.context?.session,
+      );
+      expect(second.context?.finance?.cashCents, 'cash reproduces on reload').toBe(
+        first.context?.finance?.cashCents,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no reload-and-compare view; the postings list is a single live read',
@@ -171,6 +203,39 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stages 5 and 7, P-03): a divergent replay that reuses a call id
+    // with different content is rejected as "changed after commit", never
+    // applied as a second row.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {}, callId: 'ux-immutable-once' },
+      ]);
+      expect(first.ok, 'the first commit succeeds').toBe(true);
+      const committed = await sessionDetail(page.request, sessionId);
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'end_phase',
+          args: { wake_in_days: 2 },
+          callId: 'ux-immutable-once',
+        },
+      ]);
+      expect(refused.ok, 'the divergent replay is refused').toBe(false);
+      expect(
+        JSON.stringify(refused),
+        'the refusal names the conflict',
+      ).toMatch(/conflict/i);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.session.phase,
+        'the refused replay applied nothing',
+      ).toBe(committed.context?.session.phase);
+      expect(after.context?.finance?.cashCents ?? 0).toBe(
+        committed.context?.finance?.cashCents ?? 0,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();

@@ -19,6 +19,14 @@ import {
   carryoverRows,
 } from '@/game/carryover-plan';
 import {
+  farmPlanDesk,
+  type LenderDeskView,
+  lenderDesk,
+  type TaxDeskView,
+  taxDesk,
+} from '@/game/desk-views';
+import { farmPlanSummary } from '@/game/farm-plan-panel.ts';
+import {
   borrowingBase,
   type CovenantRow,
   coopCapital,
@@ -35,14 +43,6 @@ import {
   policyDetail,
   policyRows,
 } from '@/game/finance-plan';
-import {
-  farmPlanDesk,
-  lenderDesk,
-  type LenderDeskView,
-  taxDesk,
-  type TaxDeskView,
-} from '@/game/desk-views';
-import { farmPlanSummary } from '@/game/farm-plan-panel.ts';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -50,7 +50,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
 import { InsuranceClaimWizard } from './insurance-claim-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Finance desk]]
+// @lat: [[web-client#Web client#Components#Finance desk]]
 const FINANCE_KIND =
   /loan|credit|policy|contract|position|option|lease|application|settlement|receipt|finance|program/i;
 const FINANCE_ACTION =
@@ -368,13 +368,12 @@ function TaxCard({
       return action === undefined ? [] : [action];
     })
     .slice(0, 3);
-  const lines: readonly { readonly label: string; readonly value: number }[] =
-    [
-      { label: 'Income', value: tax.incomeCents },
-      { label: 'Tax due', value: tax.taxDueCents },
-      { label: 'Prepaid', value: tax.prepaidCents },
-      { label: 'Balance due', value: tax.balanceDueCents },
-    ];
+  const lines: readonly { readonly label: string; readonly value: number }[] = [
+    { label: 'Income', value: tax.incomeCents },
+    { label: 'Tax due', value: tax.taxDueCents },
+    { label: 'Prepaid', value: tax.prepaidCents },
+    { label: 'Balance due', value: tax.balanceDueCents },
+  ];
   return (
     <Panel title="Tax sheet">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -399,9 +398,7 @@ function TaxCard({
         {lines.map((line) => (
           <div key={line.label} className="contents">
             <dt className={MUTED}>{line.label}</dt>
-            <dd className="text-right tabular-nums">
-              {money(line.value)}
-            </dd>
+            <dd className="text-right tabular-nums">{money(line.value)}</dd>
           </div>
         ))}
       </dl>
@@ -741,7 +738,9 @@ function FarmPlanCard({
                 disabled={!recordAction.available}
                 title={recordAction.reason ?? recordAction.description}
                 onClick={() =>
-                  onOpenAction(recordAction.id, { amend: plan.versionTone === 'revised' })
+                  onOpenAction(recordAction.id, {
+                    amend: plan.versionTone === 'revised',
+                  })
                 }
               >
                 {recordAction.label}
@@ -1228,11 +1227,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         <TaxCard tax={tax} actions={actions} onOpenAction={onOpenAction} />
       )}
 
-      <FarmPlanCard
-        plan={plan}
-        actions={actions}
-        onOpenAction={onOpenAction}
-      />
+      <FarmPlanCard plan={plan} actions={actions} onOpenAction={onOpenAction} />
 
       <EmergencyCreditCard
         context={context}

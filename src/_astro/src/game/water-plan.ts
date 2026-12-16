@@ -1,8 +1,9 @@
+import { isDefined, sortBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Water plan]]
+// @lat: [[web-client#Web client#Game logic#Water plan]]
 const LITRES_PER_ACRE_MM = 4_046.8564224;
 const LITRES_PER_ML = 1_000_000;
 
@@ -390,7 +391,7 @@ export function stageWindow(field: unknown): StageWindow {
             ? undefined
             : `peak: ${peakStages.join(', ')}`,
         ]
-          .filter((part): part is string => part !== undefined)
+          .filter(isDefined)
           .join(' · ');
 
   return {
@@ -1174,11 +1175,11 @@ export function irrigationPlanner(
         : { nextRejectionReason: service.nextRejectionReason }),
     };
   });
-  return rows.sort(
-    (left, right) =>
-      (right.stageWeight ?? 0) - (left.stageWeight ?? 0) ||
-      (left.soilWaterPct ?? 100) - (right.soilWaterPct ?? 100) ||
-      left.fieldId.localeCompare(right.fieldId),
+  return sortBy(
+    rows,
+    [(row) => row.stageWeight ?? 0, 'desc'],
+    (row) => row.soilWaterPct ?? 100,
+    (row) => row.fieldId,
   );
 }
 

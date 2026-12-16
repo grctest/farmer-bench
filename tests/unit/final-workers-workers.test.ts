@@ -31,6 +31,7 @@ import { environmentalQualityBreakdown } from '../../src/farmbench/engine/scorin
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#final-workers-workers]]
 const catalog = await loadCatalogBundle();
 
 async function base(): Promise<FarmState> {

@@ -1,0 +1,6 @@
+# Prompt update log — PU62
+
+- prompts/testing_prompts/56-catalog-pin-and-config-provenance-probe.md | verified | All four focus docs exist; facade.ts#createRun, run-manifest.ts#verifyRunManifest, validity/bundles.ts#compareRunArchives, validity/gates.ts, canonical.ts#canonicalHash and cli/commands/replay.ts all resolve; no stale claims.
+- prompts/testing_prompts/57-degenerate-input-and-non-finite-probe.md | verified | core-primitives/invariants/error-model/scoring docs exist; canonical.ts#canonicalHash, core/money.ts, invariants.ts#assertStateInvariants, tools/input-schema-fallbacks.ts, scoring.ts#computeNav and tools/tool-codes.ts all resolve.
+- prompts/testing_prompts/58-backdated-event-ordering-probe.md | verified | events-markets#Events and information-programs/finance-night/provenance-integrity docs exist; engine/events.ts, disaster-aid.ts#recordAidFiling and #evaluateDisasterAid, registry/disaster-aid.ts (registers claim_disaster_aid), canonical.ts#canonicalHash and invariants.ts#assertStateInvariants all resolve.
+- prompts/testing_prompts/59-cross-session-cache-isolation-probe.md | verified | spatial-internals/runner-internals/design-decisions/validity docs exist; spatial/parallel/rollup-cache.ts#cachedZoneMean, spatial/grid-tick.ts, runner/dispatcher.ts#invokeTool, canonical.ts#canonicalHash and validity/bundles.ts#compareRunArchives all resolve.

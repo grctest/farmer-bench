@@ -95,6 +95,7 @@ export function waterQualityFromTest(
   return Math.round(Math.min(nitrateFactor, salinityFactor) * 1000) / 1000;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** Share of a water reserve frozen at a minimum temperature. */
 export function waterFreezeFraction(tMinC: number, heated = false): number {
   if (!Number.isFinite(tMinC)) {

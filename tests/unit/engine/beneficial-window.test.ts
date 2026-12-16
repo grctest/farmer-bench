@@ -9,6 +9,7 @@ import {
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 
+// @lat: [[unit-engine#Engine unit tests#beneficial-window]]
 const catalog = await loadCatalogBundle();
 const clock = { yearIndex: 0, day: 100, phase: 'morning' as const, ticks: 396 };
 

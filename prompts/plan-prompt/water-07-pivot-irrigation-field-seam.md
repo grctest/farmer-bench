@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a serv
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Land and water entities` (absent from this checkout) — land and water entity audit contract.
+- `lat.md/land-water.md` — land and water entity audit contract.
 - `lat.md/land-water.md#Water rights` — right acquisition, feasibility and limits.
 - `lat.md/land-water.md#Irrigation timing` — stage-weighted irrigation windows.
 - `lat.md/precision-agronomy.md#Variable rate` — zone-level application factors.
-- `lat.md/entity-readiness-implementation.md#Workers, land and water Medium/Low follow-up` (absent from this checkout) — the follow-up fixes this seam depends on.
+- `lat.md/machinery-labor.md` — the follow-up fixes this seam depends on.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.
 

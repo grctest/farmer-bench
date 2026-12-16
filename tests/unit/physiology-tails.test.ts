@@ -37,6 +37,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 
+// @lat: [[unit#Unit test suite#physiology-tails]]
 const catalog = await loadCatalogBundle();
 
 function beeState(): FarmState {

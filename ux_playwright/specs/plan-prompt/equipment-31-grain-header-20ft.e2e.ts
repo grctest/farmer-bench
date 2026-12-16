@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  submitTurn,
+  stopSession,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -18,6 +23,15 @@ import { noEngineIds } from '../../support/probes.ts';
  * machine dossier, and the harvest tool accepts header and combine settings,
  * but the player-facing form hides all of that behind "More arguments" and
  * never warns about a mismatch or previews loss before the pass.
+ *
+ * Results (prompt_results/entity-readiness/equipment/grain-header-20ft):
+ * partially functional; the catalog entry, three-way price basis, combine-only
+ * mount, six-crop scope, 6.1 m / 8 kph capacity, one-hour switch, 18% mismatch
+ * pricing and NAV are wired end to end, and economics are not established;
+ * findings 1 high (GH-03 a header can be bound without an owned, delivered
+ * fleet record), 3 medium (GH-01 fixed setting windows, GH-02 weather-derived
+ * lodging, GH-04 opening NAV anchor above the sale quote) and 4 low
+ * (GH-05..GH-08).
  */
 const prompt = loadPrompt('plan-prompt/equipment-31-grain-header-20ft.md');
 
@@ -78,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no combine/header bay and no settings renderer - headerId and the five combine settings sit under More arguments',
+      'gap: there is no combine/header bay and no settings renderer - headerId and the five combine settings sit under More arguments; GH-03 (High) also lets a header be mounted from its catalog id without an owned, delivered fleet record, skipping the purchase or the 7-day lead',
     );
     await expect(action.getByRole('region', { name: 'Harvest dialog' })).toBeVisible();
   });
@@ -102,6 +116,23 @@ test.describe(prompt.title, () => {
     const shop = await shopRow(page);
     await expect(shop.getByText('7 day lead')).toBeVisible();
     await shop.getByRole('button', { name: 'Close' }).click();
+    // Engine authority (stage 1): the header is 2,800,000 c with a 7-day
+    // lead, and a second unit (the opening fleet has one) still observes it.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'grain_header_20ft' } },
+      ]);
+      expect(bought.ok, `the header should be orderable: ${bought.code}`).toBe(
+        true,
+      );
+      expect(bought.results[0]?.details?.['purchasePriceCents']).toBe(2_800_000);
+      expect(bought.results[0]?.details?.['leadTimeDays']).toBe(7);
+      expect(bought.results[0]?.details?.['delivered']).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     const office = await headerDesk(page);
     await expect(
       office.getByRole('region', { name: 'Delivery window' }),

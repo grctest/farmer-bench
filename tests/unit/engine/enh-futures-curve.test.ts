@@ -5,6 +5,7 @@ import { createMarketState } from '../../../src/farmbench/engine/markets.ts';
 import { marketsToolEntries } from '../../../src/farmbench/tools/registry/markets.ts';
 import { quotesToolEntries } from '../../../src/farmbench/tools/registry/quotes.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-futures-curve]]
 const SEED = 'enh-futures-curve';
 
 /** Finds one ordered tool entry by name. */

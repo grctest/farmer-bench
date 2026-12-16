@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: core. */
+// @lat: [[api-barrels#API barrels#Domain barrels#Data and primitives]]
 export type {
   CalendarDate,
   CalendarMonth,

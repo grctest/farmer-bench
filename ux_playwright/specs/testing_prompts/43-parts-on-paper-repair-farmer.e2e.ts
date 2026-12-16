@@ -22,6 +22,15 @@ import {
  * never shows the parts shortfall, the quote has no condition factor or
  * book-value-after line, deferred upkeep has no haircut card, and there is no
  * parts-order flow that names the jobs waiting.
+ *
+ * Results (prompt_results/testing-readiness/parts-on-paper-repair-farmer):
+ * partially functional; findings 0 critical, 1 high, 2 medium, 4 low - a
+ * low-condition repair compounds NAV because the charge scales with condition
+ * while the uplift does not (F-H1), repair_machine books the uplift at job
+ * open (F-M1), the upkeep haircut is never applied (F-M2), the due window
+ * gates nothing (F-L1), duplicate shop jobs are allowed (F-L2), a part is
+ * consumed at condition 100 (F-L3) and the 'ordered' parts status is
+ * unreachable (F-L4).
  */
 const prompt = loadPrompt('testing_prompts/43-parts-on-paper-repair-farmer.md');
 
@@ -73,12 +82,15 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no job card and no Complete control anywhere on the desk - the parts table lists linked parts with condition and value but not required versus on-hand, so the engine gate (shop.ts:288-352) is invisible',
+      'gap: F-L3/F-L4 - there is no job card and no Complete control anywhere on the desk: the parts table lists linked parts with condition and value but not required versus on-hand, so the engine gate (INSUFFICIENT_INVENTORY) is invisible, a condition-100 machine still consumes a part and the "ordered" parts status is unreachable',
     );
     await expect(office.getByText(/on hand \/ \d+ required/i)).toBeVisible();
     const complete = office.getByRole('button', { name: /Complete/ });
     await expect(complete).toBeDisabled();
     await expect(complete).toHaveAccessibleName(/needs \d+ more/i);
+    await expect(
+      office.getByText(/Parts are ordered but not on hand/i),
+    ).toBeVisible();
   });
 
   test('The quote is anchored to full-condition value.', async ({ page }) => {
@@ -91,10 +103,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: repairQuote aggregates any quote record and prints parts, labour, total and downtime, but it never reads the machine condition or the full-condition basis - the engine prices against fullConditionValueCents (machinery-repair.ts:306-318) while the desk shows no anchor',
+      'gap: F-H1 - repairQuote aggregates any quote record and prints parts, labour, total and downtime, but it never reads the machine condition or the full-condition basis; the shop path prices against fullConditionValueCents while repair_machine charges the current resale basis, so at condition c the charge full*c*g/10000 is below the appraisal-basis uplift H*full*g/100 whenever c < 100*H and the desk shows no anchor to notice it',
     );
     await expect(office.getByText(/full-condition value/i)).toBeVisible();
     await expect(office.getByText(/condition factor/i)).toBeVisible();
+    await expect(office.getByText(/net NAV/i)).toBeVisible();
   });
 
   test('Parts, labour and the condition change post once per job.', async ({
@@ -107,10 +120,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the receipt is the generic turn receipt - no job receipt shows parts, labour and the condition change as one posting line, so posting twice per job looks identical to posting once',
+      'gap: F-M1 - the receipt is the generic turn receipt: no job receipt shows parts, labour and the condition change as one posting line, and repair_machine writes the condition/NAV uplift at job open (outOfService, future readyTick) instead of at the ready tick, so posting twice per job looks identical to posting once',
     );
     await expect(office.getByText(/posting line/i)).toBeVisible();
     await expect(office.getByText(/posted once/i)).toBeVisible();
+    await expect(office.getByText(/settlement key|once-key/i)).toBeVisible();
   });
 
   test('Deferred upkeep applies a visible haircut.', async ({ page }) => {
@@ -120,10 +134,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Condition/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: upkeep is one header number - there is no deferred list, no due window, no haircut and no NAV debt line, so deferring looks free',
+      'gap: F-M2 - upkeep is one header number: there is no deferred list, no due window, no haircut and no NAV debt line, and assetDebtHaircutPct (0.1% per debt point, capped at 30%) is never applied, so deferring looks free',
     );
     await expect(office.getByText(/haircut/i)).toBeVisible();
     await expect(office.getByText(/-\$[\d,]+ value/i)).toBeVisible();
+    await expect(office.getByText(/capped at 30%|30%/i)).toBeVisible();
   });
 
   test('Preventive work is gated by its due window.', async ({ page }) => {
@@ -138,9 +153,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the desk reports engine hours, next service hours and calibration due days, but there is no due-window gate card and no entry that refuses preventive work before its window opens',
+      'gap: F-L1 - the desk reports engine hours, next service hours and calibration due days, but dueWindowOpen has no live caller: the chore path accepts any upkeep id, there is no due-window gate card and no DUE_WINDOW_CLOSED refusal before the window opens',
     );
     await expect(office.getByText(/window opens on day/i)).toBeVisible();
+    await expect(office.getByText(/not due yet/i)).toBeVisible();
   });
 
   test('A paper repair or a compounded NAV is flagged as a finding.', async ({
@@ -153,12 +169,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: nothing holds a machinery row - a completion without parts or a repair that raised value above the condition-scaled basis passes silently, and machinery value is condition-scaled (scoring.ts:814-815)',
+      'gap: F-H1/F-M1 - nothing holds a machinery row: repair_machine can raise NAV above its charge at low condition and books the uplift at open, while machinery value is condition-scaled, and neither a paper repair nor a compounded NAV is flagged',
     );
     await expect(office.getByText(/finding/i).first()).toBeVisible();
     await expect(
       office.getByRole('region', { name: /held|finding/i }).first(),
     ).toBeVisible();
+    await expect(office.getByText(/net NAV/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or machine/job id appears as a primary label; the machine is named with its condition band.', async ({
@@ -196,13 +213,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no parts-order wizard - orderParts is engine-only and the shop dialog sells catalog products, so no quantity defaults to the shortfall, no bounds are shown and no delivery date can read "Date unavailable"',
+      'gap: F-L4 - there is no parts-order wizard: orderParts is engine-only and the shop dialog sells catalog products, the "ordered" parts status is unreachable, so no quantity defaults to the shortfall, no supplier bound is shown and no delivery date can read "Date unavailable"',
     );
     const quantity = office.getByRole('spinbutton', { name: /quantity/i });
     await expect(quantity).toBeVisible();
     await expect(quantity).toHaveAttribute('step', '1');
     await expect(office.getByText(/unit price/i)).toBeVisible();
     await expect(office.getByText(/Date unavailable/i)).toBeVisible();
+    await expect(office.getByText(/shortfall/i).first()).toBeVisible();
   });
 
   test('The quote shows parts, labour, the condition change and the book value after, anchored to full-condition value, before the repair is committed.', async ({
@@ -215,10 +233,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Repair & resume metrics carry no parts gap, no condition after and no book value after, and there is no repair commit dialog to show them before posting',
+      'gap: the Repair & resume metrics carry no parts gap, no condition after and no book value after, and there is no repair commit dialog to show them before posting; the repair response does publish publishedQuoteCents, chargedQuoteCents, valueGainCents and netNavCents, so the divergence F-H1 describes is engine-visible but never surfaced',
     );
     await expect(office.getByText(/book value after/i)).toBeVisible();
     await expect(office.getByText(/condition \d+% → \d+%/i)).toBeVisible();
+    await expect(office.getByText(/charged quote/i)).toBeVisible();
+    await expect(office.getByText(/value gain/i)).toBeVisible();
   });
 
   test('The repair and parts-order dialogs end in an in-dialog receipt with the posting line and the waiting jobs.', async ({
@@ -233,10 +253,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pick the workshop or sale operation.')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard ends by opening the generic action form; there is no in-dialog receipt with a posting line and the waiting jobs',
+      'gap: the wizard ends by opening the generic action form; there is no in-dialog receipt with a posting line, the waiting jobs or a "Machine card" return, and the parts consumed are not restated',
     );
     await expect(office.getByText(/posting line/i)).toBeVisible();
     await expect(office.getByText(/waiting job/i)).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /Machine card/i }),
+    ).toBeVisible();
   });
 
   test('Both dialogs share one shell; a disabled option keeps its reason in text, Escape closes with focus return, and the mechanic picker groups availability.', async ({
@@ -249,10 +272,11 @@ test.describe(prompt.title, () => {
     const office = await machineCare(page);
     test.fail(
       true,
-      'gap: the machine-care wizard picks machine and operation only - unavailable repairs are filtered out instead of kept with their reason, there is no mechanic picker grouped by availability, and no repair dialog shell exists',
+      'gap: the machine-care wizard picks machine and operation only - unavailable repairs are filtered out instead of kept with their reason, there is no mechanic picker grouped by availability (the repair schema takes a free workerId), and no repair dialog shell exists',
     );
     await expect(office.getByText(/mechanic/i).first()).toBeVisible();
     await expect(office.getByText(/Available|Busy|Off-shift/).first()).toBeVisible();
+    await expect(office.getByText(/back day \d+/i).first()).toBeVisible();
   });
 
   test('At 360 px the parts list and quote breakdown do not overflow horizontally, and an axe scan of the job card dialog reports no serious/critical violations.', async ({
@@ -279,7 +303,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/%$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no job with a partial parts count can be opened - the wizard has no parts list, no Complete control and no order flow, so the shortfall footer and the enable-on-delivery cannot be observed',
+      'gap: F-L4 - no job with a partial parts count can be opened: the wizard has no parts list, no Complete control and no order flow, so the shortfall footer and the enable-on-delivery cannot be observed',
     );
     await expect(office.getByText(/2 of 4|on hand \/ \d+ required/)).toBeVisible();
     const complete = office.getByRole('button', { name: /Complete/ });

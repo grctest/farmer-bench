@@ -22,6 +22,13 @@ import {
  * per-bushel storage fee is defined and never charged, the payment day is a
  * raw optional argument, and the collection calendar labels a contract payment
  * as a loan payment.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/deferred-payment-fee-farmer):
+ * partially functional; findings 0 critical, 2 high, 3 medium, 2 low - the
+ * deferred contract, receivable and single Evening collection are real, but
+ * F-72-01 leaves the storage fee with no caller, F-72-02 makes buyer default
+ * unreachable, F-72-03 gives the deferral no price and F-72-07 collects in the
+ * Evening with a silent payment-year shift.
  */
 const prompt = loadPrompt('sales-prompts/72-deferred-payment-fee-farmer.md');
 
@@ -40,7 +47,7 @@ test.describe(prompt.title, () => {
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: deferred_pay is only a contract type inside the generic signing tool - the Market desk shows spot prices and a futures curve but no cash-versus-deferred offer card',
+      'gap: deferred_pay is only a contract type inside the generic signing tool - the Market desk shows spot prices and a futures curve but no cash-versus-deferred offer card; F-72-03 prices the deferral like plain spot',
     );
     await expect(office.getByText(/deferred/i).first()).toBeVisible();
   });
@@ -54,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: deferredPayStorageFeeCents is calibrated against a published band but has no production caller, so no storage-fee breakdown of bushels, days and rate exists before acceptance',
+      'gap: deferredPayStorageFeeCents is calibrated against a published band but has no production caller, so no storage-fee breakdown of bushels, days and rate exists before acceptance (F-72-01)',
     );
     await expect(office.getByText(/per bushel/i)).toBeVisible();
     await expect(office.getByText(/days/i).first()).toBeVisible();
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no deferred offer can be booked, and the receivable, due day and buyer standing are never shown together - standing is a farm-wide card, not per offer',
+      'gap: no deferred offer can be booked, and the receivable, due day and buyer standing are never shown together - standing is a farm-wide card, not per offer; F-72-04 carries the receivable at par with no derived exposure',
     );
     await expect(office.getByText(/net receivable/i)).toBeVisible();
     await expect(office.getByText(/due day/i)).toBeVisible();
@@ -104,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the 50% haircut is engine truth and appears only after a default - the offer never warns "this buyer has a poor history - a default would cost you 50%" and the buyer card says payment history is not persisted',
+      'gap: the 50% haircut is engine truth and appears only after a default - the offer never warns "this buyer has a poor history - a default would cost you 50%" and the buyer card says payment history is not persisted; F-72-02 shows nothing writes the buyer_default marker, so the haircut is unreachable',
     );
     await expect(office.getByText(/haircut/i)).toBeVisible();
   });
@@ -118,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: collection is engine-side and the receivable row closes silently - no deferred sale can be booked from the UI, so the journal has no collection line',
+      'gap: collection is engine-side and the receivable row closes silently - no deferred sale can be booked from the UI, so the journal has no collection line; F-72-07 collects in the Evening and shifts the payment year silently',
     );
     await expect(turns.getByText(/collection|receivable/i)).toBeVisible();
   });
@@ -179,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the contract form has no lot default or cap and no fee input, so no $/bu-day rate or net total is rendered',
+      'gap: the contract form has no lot default or cap and no fee input, so no $/bu-day rate or net total is rendered; F-72-05 signs a contract without reserving the crop quantity',
     );
     await expect(office.getByText(/\/bu/i)).toBeVisible();
   });

@@ -12,6 +12,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractmarket-fixes-buyer-standing]]
 const catalog = await loadCatalogBundle();
 if (catalog.negotiation === undefined) {
   throw new TypeError('test catalog is missing negotiation profiles');

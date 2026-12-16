@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
+// @lat: [[web-client#Web client#API client and state#Fetch client and queries]]
 export type {
   ApiErrorCode,
   ApiErrorEnvelope,

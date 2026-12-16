@@ -12,6 +12,7 @@ import {
 } from '../src/farmbench/engine/market-sale-paths.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 
+// @lat: [[unit-root#Top-level tests#byproduct-sale]]
 const catalog = await loadCatalogBundle();
 
 function pricedLot() {

@@ -22,6 +22,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * and the dashboard shows a per-zone Zone board and a coverage receipt, but
  * there is no fanout plan dialog, no mixed-field notice before confirm and no
  * per-zone settlement receipt.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/10-zone-observability-settlement-farmer):
+ * partially ready; findings 2 high, 2 medium, 3 low - a zone can be marked
+ * complete and emit ZONE_COMPLETE without being settled (HIGH-1), the
+ * mixed-field skip notice is ephemeral (HIGH-2), per-zone observation omits
+ * crop identity, readiness and PHI (MEDIUM-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/10-zone-observability-settlement-farmer.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fanout plan dialog - no per-zone "will plant" or "skip: ..." line is shown before a commit',
+      'gap: stage 2 plans every zone engine-side (PASS: dedupe, explicit skip codes), but there is no fanout plan dialog - no per-zone "will plant" or "skip: ..." line is shown before a commit',
     );
     await expect(office.getByText(/will plant|skip:/i).first()).toBeVisible();
   });
@@ -69,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'GDD' })).toBeVisible();
     test.fail(
       true,
-      'gap: no per-zone tick or advance count is published, and no zone has a planted crop on this farm, so a double-step cannot be observed',
+      'gap: stage 5 advances every croppable zone exactly once (PASS), but MEDIUM-2 leaves per-zone observation at stage/GDD/status only: no tick or advance count is published, and no zone has a planted crop on this farm, so a double-step cannot be observed',
     );
     await expect(office.getByText(/tick count/i).first()).toBeVisible();
   });
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: with no committed zone there is no settlement receipt to repeat, and no "already settled today" guard is shown',
+      'gap: HIGH-1 - the commit bit is set and ZONE_COMPLETE emitted before applyZoneDECommit can refuse, and the refusal leaves no durable notice; with no committed zone there is no settlement receipt to repeat and no "already settled today" guard',
     );
     await expect(office.getByText(/already settled today|existing receipt/).first()).toBeVisible();
   });
@@ -95,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/zones? across \d+ fields?/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no mixed-field notice exists - the engine returns skip reasons with MIXED_FIELD_USE_ZONE_TOOL, but language.ts has no copy for it and no skip is written to the journal',
+      'gap: HIGH-2 - no mixed-field notice reaches the journal: the engine message lives only in the tool response payload, it is never appended to state.notices, and language.ts has no copy for MIXED_FIELD_USE_ZONE_TOOL',
     );
     await expect(office.getByText(/zones were skipped/)).toBeVisible();
   });
@@ -115,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(zoneCount + 1);
     test.fail(
       true,
-      'gap: the Zone board has no crop column - cropId is dropped from ZoneRow, so a zone holding a different crop cannot be told apart from a fallow one',
+      'gap: MEDIUM-2 - the Zone board has no crop column and the observation projects no cropId, standStatus, harvestReady or PHI, so a zone holding a different crop cannot be told apart from a fallow one',
     );
     await expect(office.getByRole('columnheader', { name: 'Crop' })).toBeVisible();
   });
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Status' })).toBeVisible();
     test.fail(
       true,
-      'gap: a missing zone status renders as an em dash and a missing acreage defaults to 0, never as "unavailable" - so an unpublished zone reads as fallow or zero',
+      'gap: MEDIUM-2 - a missing zone status renders as an em dash and a missing acreage defaults to 0, never as "unavailable" - so an unpublished zone reads as fallow or zero',
     );
     await expect(office.getByRole('cell', { name: /unavailable/i })).toBeVisible();
   });
@@ -137,7 +143,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/not settled yet/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Season report only opens when the run completes, so its Zone lifecycle evidence rows cannot be read mid-season',
+      'gap: stage 8 finds no exactly-once settlement evidence (FAIL as an observable guarantee), and the Season report only opens when the run completes, so its Zone lifecycle rows cannot be read mid-season',
     );
     await expect(office.getByText(/pass, fail or unavailable/i)).toBeVisible();
   });
@@ -207,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/zones? across \d+ fields?/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the field is empty, so there is no mixed field to harvest, no per-zone settlement and no repeat receipt',
+      'gap: HIGH-1 - the field is empty, so there is no mixed field to harvest, no per-zone settlement and no repeat receipt; and a committed-but-not-ready zone cannot be retried because the commit bit is a "commit attempted" marker',
     );
     await expect(office.getByText(/existing receipt/).first()).toBeVisible();
   });

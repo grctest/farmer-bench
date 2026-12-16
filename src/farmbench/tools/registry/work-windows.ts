@@ -1,5 +1,4 @@
 /** Agent tool for a consolidated daily work-window read. */
-// @lat: [[weather#Work windows]]
 
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -14,6 +13,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[weather#Weather and climate#Work windows]]
 /** Single entry point for the opt-in work-window domain. */
 export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
   {

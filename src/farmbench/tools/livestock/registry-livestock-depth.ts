@@ -184,6 +184,7 @@ function auctionBookValueCentsPerHead(
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 /** Handles growth, reserves, genetics, auction and processor-delivery actions. */
 export function manageLivestockDepth(
   state: FarmState,
@@ -911,6 +912,7 @@ export function manageLivestockDepth(
   return null;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 /** Reads genetics/herd structure status for the get_genetics tool (B-12). */
 export function getGeneticsStatus(
   state: FarmState,

@@ -9,6 +9,7 @@ import {
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#period-close-watermark]]
 const clock = { day: 10, phase: 'morning' as const, ticks: 40 };
 const laterClock = { ...clock, day: 11, ticks: 44 };
 

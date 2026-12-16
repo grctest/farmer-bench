@@ -6,6 +6,7 @@ import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w3-read-tools]]
 const SEED = 'w3-read-tools';
 const run = await createRun({ seed: SEED });
 const baseState: FarmState = run.state;

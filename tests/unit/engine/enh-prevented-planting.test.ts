@@ -14,6 +14,7 @@ import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-prevented-planting]]
 /** Runs one finance Night against a crafted clock. */
 function nightTick(state: FarmState): FarmState {
   const clock = {

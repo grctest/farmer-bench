@@ -11,6 +11,9 @@ describe('serve argument parsing', () => {
       apiOnly: false,
       dev: false,
       help: false,
+      tokenTtlSeconds: 604_800,
+      sessionIdleTimeoutSeconds: 604_800,
+      secureCookies: false,
     });
   });
 
@@ -25,12 +28,20 @@ describe('serve argument parsing', () => {
       '--token',
       'secret',
       '--api-only',
+      '--token-ttl',
+      '24',
+      '--session-idle',
+      '48',
+      '--secure-cookies',
     ]);
     expect(options.port).toBe(5000);
     expect(options.host).toBe('localhost');
     expect(options.dataDir).toBe('/tmp/data');
     expect(options.token).toBe('secret');
     expect(options.apiOnly).toBe(true);
+    expect(options.tokenTtlSeconds).toBe(86_400);
+    expect(options.sessionIdleTimeoutSeconds).toBe(172_800);
+    expect(options.secureCookies).toBe(true);
   });
 
   test('rejects an unknown flag', () => {

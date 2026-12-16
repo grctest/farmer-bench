@@ -11,7 +11,7 @@ import {
 import type { GamePlan } from '@/game/plan';
 import { planCallCount, planRounds } from '@/game/plan';
 
-// @lat: [[operator-dashboard#Web client#Components#Plan tray]]
+// @lat: [[web-client#Web client#Components#Plan tray]]
 export function PlanTray({
   plan,
   preview,
@@ -59,7 +59,8 @@ export function PlanTray({
                 <span className="text-xs text-muted-foreground">
                   {entry.calls.length} call{entry.calls.length === 1 ? '' : 's'}
                 </span>
-                {entry.detail === undefined || entry.detail.length === 0 ? null : (
+                {entry.detail === undefined ||
+                entry.detail.length === 0 ? null : (
                   <span className="w-full text-xs text-muted-foreground">
                     {entry.detail}
                   </span>

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,13 @@ import {
  * drift code, but there is no drift-risk card before a pass, no complaint
  * inbox with responses, no donation card, no sale-block banner naming the
  * neighbour, and no standing board with bands and thresholds.
+ *
+ * Results (prompt_results/agent-readiness-v6/neighbour-standing-complaint-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 2 low
+ * (F112-01..F112-03); drift risk, the sale block and the donation receipt chain
+ * are live and state-derived, while the complaint record is a counter (F112-02),
+ * the response restores standing from a caller-chosen complaint kind (F112-01)
+ * and the risk readout does not price an adequate spray buffer (F112-03).
  */
 const prompt = loadPrompt('scenario-prompts/112-neighbour-standing-complaint-farmer.md');
 
@@ -42,6 +55,43 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await neighboursDesk(page);
     await expect(office.getByText('Quick actions', { exact: true })).toBeVisible();
+    // Engine authority (stage 1, fully functional): get_drift_risk publishes a
+    // numeric band from the weather, honours the planned buffer and treats a
+    // caller wind as advisory only.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const detail = await sessionDetail(page.request, sessionId);
+      const field = (
+        detail.context as unknown as { fields?: readonly { id: string }[] }
+      ).fields?.[0];
+      const read = await submitTurn(page.request, sessionId, [
+        {
+          name: 'get_drift_risk',
+          args: { fieldId: field?.id, bufferM: 30, windMs: 1 },
+        },
+      ]);
+      expect(read.ok, `the drift readout should answer: ${read.code}`).toBe(
+        true,
+      );
+      const risk = read.results[0]?.details as {
+        windMs?: number;
+        bufferM?: number;
+        driftComplaintRisk?: number;
+        ignoredArgs?: Record<string, unknown>;
+        enablingTool?: string;
+      };
+      expect(typeof risk.driftComplaintRisk, 'the band is a number').toBe(
+        'number',
+      );
+      expect(risk.bufferM, 'the planned buffer is priced in').toBe(30);
+      expect(
+        risk.ignoredArgs?.['windMs'],
+        'a caller wind is echoed as ignored, never used',
+      ).toBe(1);
+      expect(risk.enablingTool).toBe('spray_field');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the drift risk is text on a field card (a code and two numbers) and get_drift_risk is unsurfaced - no card names the wind, the buffer gap or the downwind neighbour before a pass is booked',
@@ -58,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Complaints \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: complaints are notices and chain hops with no per-complaint card - the buffer and distance are never joined to the activity and date',
+      'gap: complaints are notices and chain hops with no per-complaint card - the buffer and distance are never joined to the activity and date; F112-02: only the spray-drift path persists a complaint id, so filed complaints are an integer counter with no addressable record',
     );
     await expect(office.getByText(/buffer/i).first()).toBeVisible();
     await expect(office.getByText(/distance/i).first()).toBeVisible();
@@ -182,7 +232,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Complaints \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: respond_to_complaint is a generic quick action - no in-dialog complaint record, no apology/repair/dispute options and no standing before -> after',
+      'gap: respond_to_complaint is a generic quick action - no in-dialog complaint record, no apology/repair/dispute options and no standing before -> after; F112-01: the restoration amount is derived from a caller-chosen complaint kind when it is valid, before the persisted notice code is consulted',
     );
     await expect(office.getByText(/before.*after/i).first()).toBeVisible();
   });

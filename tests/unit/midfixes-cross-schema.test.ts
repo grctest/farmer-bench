@@ -15,6 +15,7 @@ import {
   findTool,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-cross-schema]]
 const catalog = await loadCatalogBundle();
 
 const schemas = new Map(

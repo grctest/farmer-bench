@@ -18,7 +18,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { WorkWindowStrip } from './work-window-strip';
 
-// @lat: [[operator-dashboard#Web client#Components#Perennial desk]]
+// @lat: [[web-client#Web client#Components#Perennial desk]]
 const KIND = /perennial|orchard|vineyard|block|stand|tree|vine|strawberry/i;
 const TOOL = /perennial|prune|thin|harvest|orchard|vineyard|trellis|bloom/i;
 const BLOCKISH = /apple|grape|peach|cherry|strawberry|perennial|orchard|vine/i;
@@ -456,10 +456,7 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
         ) : (
           <ul className="space-y-1 text-xs">
             {careWindows.map((entry) => (
-              <li
-                key={entry.id}
-                className="space-y-1 rounded border px-2 py-1"
-              >
+              <li key={entry.id} className="space-y-1 rounded border px-2 py-1">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <Badge
                     variant={
@@ -549,7 +546,8 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                 (line) => line.label === 'Bearing',
               );
               const bearing =
-                bearingLine !== undefined && bearingLine.value.startsWith('Bearing');
+                bearingLine !== undefined &&
+                bearingLine.value.startsWith('Bearing');
               const harvest = actions.find((action) =>
                 /harvest/i.test(`${action.toolName} ${action.label}`),
               );
@@ -569,17 +567,12 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                     key={action.id}
                     size="sm"
                     variant="outline"
-                    disabled={
-                      !action.available || disabledReason !== undefined
-                    }
+                    disabled={!action.available || disabledReason !== undefined}
                     title={
                       disabledReason ?? action.reason ?? action.description
                     }
                     onClick={() =>
-                      onOpenAction(
-                        action.id,
-                        prefillBlock(action, fieldId),
-                      )
+                      onOpenAction(action.id, prefillBlock(action, fieldId))
                     }
                   >
                     {label}

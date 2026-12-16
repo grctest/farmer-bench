@@ -1,10 +1,11 @@
+import { uniqueBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Lease plan]]
+// @lat: [[web-client#Web client#Game logic#Lease plan]]
 export type LeaseScalar = string | number | boolean;
 
 export interface LeaseChoice {
@@ -259,7 +260,7 @@ export function leasePlan(input: LeasePlanInput): LeasePlan {
   if (status !== undefined && BAD_STATUS.test(status)) {
     warnings.push(`Lease status is ${status}; confirm renewal or exit terms.`);
   }
-  const seen = new Set<string>();
+  const deadlineWarnings: string[] = [];
   for (const [key, value] of Object.entries(fields)) {
     const days = deadlineDays(key, value, currentDay);
     if (days === undefined || days > 30) continue;
@@ -268,10 +269,9 @@ export function leasePlan(input: LeasePlanInput): LeasePlan {
       rounded < 0
         ? `${labelFor(key)} passed ${Math.abs(rounded)} days ago; renew or renegotiate now.`
         : `${labelFor(key)} is due in ${rounded} days; renew or give notice.`;
-    if (seen.has(warning)) continue;
-    seen.add(warning);
-    warnings.push(warning);
+    deadlineWarnings.push(warning);
   }
+  warnings.push(...uniqueBy(deadlineWarnings, (warning) => warning));
   if (!Object.keys(fields).some((key) => RENT.test(key))) {
     warnings.push('No rent amount is on file.');
   }

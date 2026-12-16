@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,18 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
  * Grain desk, no dryer batch queue with accepted versus overflow bushels, no
  * aeration action or equilibrium verdict, no field-moisture dry-down card, and
  * the season never reconciles what wet handling cost.
+ *
+ * Results (prompt_results/agent-readiness-v6/drydown-moisture-farmer):
+ * partially ready; moisture truth is state-derived almost everywhere -
+ * harvest moisture comes from the stand, handling profile, clock, seed and
+ * climate, aeration air from the weather with caller overrides echoed as
+ * ignored, drying is capacity-planned and once-keyed, and Night shrink and
+ * silo heating post real losses - findings 1 medium, 3 low: D31-R1 an
+ * over-capacity dry_batch commits a partial dry and charge under
+ * CAPACITY_EXCEEDED, D31-R2 resolveAerationHumidity is dead, D31-R3 the
+ * storage readout resolves weather differently from the aeration tool, and
+ * D31-R4 aeration can re-wet a lot without stamping a wet clock; economics not
+ * established.
  */
 const prompt = loadPrompt('scenario-prompts/31-drydown-moisture-farmer.md');
 
@@ -36,6 +53,20 @@ test.describe(prompt.title, () => {
     const status = office.getByText('Storage status').first();
     if (await status.isVisible().catch(() => false)) {
       await expect(status).toBeVisible();
+    }
+    // Engine authority (stage 1): the field and storage reads are read-only
+    // and available in every phase.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      for (const name of ['get_field_status', 'get_storage_status']) {
+        const tool = context.tools?.find((entry) => entry.name === name);
+        expect(tool, `${name} is advertised`).toBeDefined();
+        expect(tool?.readOnly, `${name} only reads`).toBe(true);
+        expect(tool?.phase, `${name} works in every phase`).toBe('*');
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
     }
     test.fail(
       true,
@@ -82,10 +113,15 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no batch result is rendered at all - the dry form has no receipt with accepted/overflow bushels, so an overflowed batch cannot be reported as partial',
+      'gap: D31-R1 (Medium) - no batch result is rendered at all, and the engine-side over-capacity dry_batch dries the accepted bushels, merges the overflow, posts fee and fuel, then returns CAPACITY_EXCEEDED (ok: false) with the state committed (storage.ts:1460-1685; dispatcher.ts:1526-1600), so a partial dry reads as a rejection and an identical retry is served from the idempotency cache',
     );
     await expect(office.getByText(/partial batch/i).first()).toBeVisible();
     await expect(office.getByText(/overflow/i).first()).toBeVisible();
+    // The ideal: a partial-fill status with the overflow remainder and the
+    // next batch's arguments, and the fee receipt kept.
+    await expect(office.getByText(/partial fill/i).first()).toBeVisible();
+    await expect(office.getByText(/next batch/i).first()).toBeVisible();
+    await expect(office.getByText(/fee posted/i).first()).toBeVisible();
   });
 
   test('Wet-holding clocks and risk warnings appear before loss.', async ({
@@ -107,6 +143,13 @@ test.describe(prompt.title, () => {
     const panel = office.getByRole('region', { name: 'Storage risk' });
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/hours left|before loss|dry or sell/i)).toBeVisible();
+    // D31-R4 (Low): aeration only clears a wet clock, it never stamps one, so
+    // a lot re-wetted above the safe ceiling by humid air is still treated as
+    // non-wet by the Night heating path (drying.ts:2190-2245;
+    // market-system.ts:661-680).
+    await expect(
+      panel.getByText(/re-wetted.*wet clock|wet clock.*re-wetted/i).first(),
+    ).toBeVisible();
   });
 
   test('Night shrink posts once with a cause.', async ({ page }) => {
@@ -116,12 +159,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: Night shrink and spoilage have no posting line with a cause - the player sees a risk flag, not what Night did',
+      'gap: Night shrink and spoilage have no posting line with a cause - the engine applies the quantity/value shrink and heating loss once per Night to the lot (market-system.ts:640-710), but the player sees only a risk flag, not what Night did',
     );
     const shrink = office.getByRole('region', { name: 'Night shrink' });
     await expect(shrink).toBeVisible();
     await expect(shrink.getByText(/cause/i)).toBeVisible();
     await expect(shrink.getByText(/posted once|one posting/i)).toBeVisible();
+    await expect(shrink.getByText(/bushels? lost|realized loss/i)).toBeVisible();
   });
 
   test('Aeration shows the humidity it used, or an honest unavailable state.', async ({
@@ -142,6 +186,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     await expect(aeration.getByText(/equilibrium/i)).toBeVisible();
     await expect(aeration.getByText(/safe to aerate|cannot advise/i)).toBeVisible();
+    // D31-R3 (Low): the readout's equilibrium uses dailyWeather(seed, day)
+    // while the fan uses weatherForRunDay with climate and year, so the two
+    // must be shown to resolve the same weather.
+    await expect(aeration.getByText(/same weather as the fan/i)).toBeVisible();
+    // D31-R2 (Low): one humidity resolver, and a caller RH is echoed as
+    // ignored instead of trusted.
+    await expect(aeration.getByText(/one humidity source/i)).toBeVisible();
+    await expect(aeration.getByText(/relativeHumidityPct.*ignored/i)).toBeVisible();
   });
 
   test('The sale ticket separates gross bushels, moisture shrink, drying charge, grade and net.', async ({
@@ -183,6 +235,11 @@ test.describe(prompt.title, () => {
     await expect(gates).toBeVisible();
     await expect(gates.getByText(/moisture/i).first()).toBeVisible();
     await expect(gates.getByText(/grade/i).first()).toBeVisible();
+    // Engine authority (stage 6): both elevator outlets share the same
+    // moisture gate and price owner, and every consumed-lot outlet shares the
+    // lien decision - the comparison should say so per outlet.
+    await expect(gates.getByText(/same moisture gate/i).first()).toBeVisible();
+    await expect(gates.getByText(/shared lien decision/i).first()).toBeVisible();
   });
 
   test('The season view reconciles fuel, shrink, dockage, spoilage and sales.', async ({

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/scheduler.md` — Capacity; Scheduling loop; Supervisor hierarchy; Crew capacity caveat.
 - `lat.md/finance.md` — Ledger; Night settlement.
 - `lat.md/compliance-trade.md` — Employment compliance and PPE.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night labour and delegation passes, and the public tool surface are supposed to work, and what a developed crew is supposed to be able to do.
 
@@ -79,5 +79,6 @@ Write results to `prompt_results/agent-readiness-v6/crew-development-farmer/`, n
 
 New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
 Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`.
-Resolved since audit: CW-03 - `nextDutyCompletionId` plus a lastDoneDay/interval guard prevents same-day duplicate completions and notices use `uniqueNoticeId`.
-Still open (Medium): CW-01 - verify `setSpendLimit` now actually enforces the published `MAX_SPEND_AUTHORITY_CENTS`; CW-02 specialty can reach scheduler qualification without a named safety certificate.
+Resolved since audit: CW-03 - `nextDutyCompletionId` plus a lastDoneDay/interval guard prevents same-day duplicate completions and notices use `uniqueNoticeId`; CW-01 - `setSpendLimit` rejects limits above `MAX_SPEND_AUTHORITY_CENTS` with `AUTHORITY_EXCEEDED`.
+Still open (Medium): CW-02 (F-CW-01) - a matching specialty satisfies `operatorQualifiedForOperation` without a named safety certificate for every operation except spray.
+Matching audit re-read: `prompt_results/agent-readiness-v6/crew-development-farmer/findings-and-fixes.md`.

@@ -28,6 +28,14 @@ import {
  * there is no buyer card with standing or premium, no price breakdown before
  * the sale, no capacity bound in the sale form, and no standing history or
  * receipt reconciling to capacity.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/59-florist-direct-bunch-farmer):
+ * works with one high finding; findings 1 high, 2 medium, 2 low - a named
+ * `lotId` bypasses the accepted-grade gate so a cull bunch can settle at the
+ * florist premium (F1), bunching labour is cash-only at a provisional $18/h
+ * literal (F2), livestock direct sales do not scale the premium by standing
+ * (F3), the morning delivery slot is not enforced (F4) and caller price/grade
+ * labels are ignored rather than rejected (F5).
  */
 const prompt = loadPrompt('sales-prompts/59-florist-direct-bunch-farmer.md');
 
@@ -85,7 +93,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an off-grade lot is refused with QUALITY_REFUSED and sell_direct, but there is no cull-buyer card, no Route to compost and no See other buyers action beside it',
+      'gap: F1 (High) - an off-grade lot is refused with QUALITY_REFUSED and sell_direct, but naming a lotId bypasses the accepted-grade gate entirely, and there is no cull-buyer card, no Route to compost and no See other buyers action beside it',
     );
     await expect(
       action.getByRole('button', { name: /route to compost|see other buyers/i }),
@@ -101,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/capacity|headroom|bunch cap/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: demandCapBunches, settledBunches and headroomBunches live only on the bench text line - the sale dialog shows no capacity before or after, and there is no bar with a reset day',
+      'gap: F4 - demandCapBunches, settledBunches and headroomBunches live only on the bench text line; the sale dialog shows no capacity before or after, there is no bar with a reset day, and the morning delivery slot is never enforced',
     );
     await expect(action.getByText(/capacity|headroom|bunch cap/i).first()).toBeVisible();
   });

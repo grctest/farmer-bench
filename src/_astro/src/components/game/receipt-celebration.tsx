@@ -1,6 +1,6 @@
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Receipt celebration pieces]]
+// @lat: [[web-client#Web client#Components#Receipt celebration pieces]]
 const MONOGRAM_TONES = [
   'bg-emerald-500/15 text-emerald-800',
   'bg-amber-500/15 text-amber-800',
@@ -10,9 +10,7 @@ const MONOGRAM_TONES = [
 ] as const;
 
 function initialsFor(name: string): string {
-  const words = name
-    .split(/[^a-zA-Z0-9]+/)
-    .filter((word) => word.length > 0);
+  const words = name.split(/[^a-zA-Z0-9]+/).filter((word) => word.length > 0);
   const initials = words
     .slice(0, 2)
     .map((word) => word[0]?.toUpperCase() ?? '')
@@ -124,13 +122,7 @@ export function ReceiptSeal({ ok }: { ok: boolean }) {
 }
 
 /** One money line from the settled receipt details. */
-export function MoneyLine({
-  label,
-  cents,
-}: {
-  label: string;
-  cents: number;
-}) {
+export function MoneyLine({ label, cents }: { label: string; cents: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-muted-foreground">{label}</dt>

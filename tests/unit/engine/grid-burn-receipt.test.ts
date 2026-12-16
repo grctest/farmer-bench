@@ -29,6 +29,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#grid-burn-receipt]]
 const catalog = await loadCatalogBundle();
 const SEED = 'grid-burn-receipt-1';
 const FIELD_ID = 'F-BURN-RECEIPT';

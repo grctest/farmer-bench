@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * release path all exist, but no dashboard surface shows the verdict, the
  * contract inbox, the six-day deadline math or an honest "standing-neutral"
  * note; the review is discovered only when a sale is refused.
+ *
+ * Results (prompt_results/entity-readiness/contractors/lawyer): partially
+ * functional; findings 5 medium, 3 low - LAW-01 the contract-review gate covers
+ * only some sale outlets, LAW-02 the review is not tied to a contract and
+ * blocks all gated sales, LAW-03 cancelling forfeits the full 30,000c fee,
+ * LAW-04 the 24-consult cap is lifetime, LAW-05 a seek_second_opinion reply
+ * cannot be resolved; LAW-07 a downgraded verdict has no gate effect.
  */
 const prompt = loadPrompt('plan-prompt/contractors-14-lawyer.md');
 
@@ -62,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Consult replies')).toBeVisible();
     test.fail(
       true,
-      'gap: no verdict state exists, so no do-not-sign state can gate or redirect the sign action',
+      'gap: no verdict state exists, so no do-not-sign state can gate or redirect the sign action - LAW-01/LAW-02: the engine verdict only blocks some outlets and is not tied to the contract it reviewed',
     );
     await expect(office.getByText('Do not sign', { exact: true })).toBeVisible();
   });
@@ -84,9 +97,44 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: the 30,000c legal fee posts once and the reply takes
+    // six days.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const day = before.context?.session.day ?? 0;
+      const result = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'lawyer',
+            topic: 'contract',
+            brief: 'Is this elevator contract safe to sign before the deadline?',
+          },
+        },
+      ]);
+      expect(
+        result.ok,
+        `the lawyer consult should book: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBe(30000);
+      expect(details?.arrivalDay, 'a six-day reply lag').toBe(day + 6);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the fee posts exactly once',
+      ).toBe(30000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no $300 fee line or journal entry is rendered for a legal consult',
+      'gap: no $300 fee line or journal entry is rendered for a legal consult (LAW-04: the consult cap is lifetime)',
     );
     await expect(office.getByText('$300.00')).toBeVisible();
   });
@@ -120,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: reviews cannot be cancelled or failed from the desk, and no cash/NAV statement exists',
+      'gap: reviews cannot be cancelled or failed from the desk, and no cash/NAV statement exists - LAW-03: cancelling forfeits the full 30,000c fee',
     );
     await expect(office.getByText(/cash and NAV/)).toBeVisible();
   });

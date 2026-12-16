@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { type ConnectionStatus, subscribeEvents } from '../api/sse.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
+// @lat: [[web-client#Web client#API client and state#Stores and hooks#Store, stream and resource hooks]]
 export interface UseEventStreamOptions {
   readonly url: string | undefined;
   readonly events: readonly string[];

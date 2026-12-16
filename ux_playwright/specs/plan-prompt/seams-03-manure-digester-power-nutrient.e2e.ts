@@ -20,6 +20,13 @@ import { plainLanguage } from '../../support/probes.ts';
  * glossary entry for digestate: there is no digester card, no herd gauge, no
  * digestate lot identity, no spread dialog, no chain checklist and no lien
  * badge on the power card.
+ *
+ * Results (prompt_results/entity-readiness/seams/manure-digester-power-nutrient):
+ * partially ready (Partially functional); findings 2 high, 1 medium, 5 low -
+ * F1 the settlement once key follows the asset lifecycle (retire + rebuild pays
+ * twice in one year and duplicates the lot id), F2 digestate credits nitrogen
+ * only with a kg/ha rate that grows with field size, F3 the spread is an ungated
+ * field mutation.
  */
 const prompt = loadPrompt('plan-prompt/seams-03-manure-digester-power-nutrient.md');
 
@@ -70,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/settle once a year/)).toBeVisible();
     test.fail(
       true,
-      'gap: the build is refused on the herd gate and no digester exists, so there is no annual biogas payment to see and no digestate lot to spread - the manure desk never mentions a digester',
+      'gap: F5 (Low) - the build is refused on the herd gate (100 head minimum) and no digester exists, so there is no 1,000,000c flat annual biogas payment to see and no digestate lot to spread; get_enterprise_status names buy_livestock as the enabler even when gateMet is true, and the manure desk never mentions a digester',
     );
     await expect(office.getByText(/annual biogas/i).first()).toBeVisible();
     await expect(office.getByText(/digestate/i).first()).toBeVisible();
@@ -85,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Current head\s*\d+/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the minimum and current head only appear after a refused build - the shortfall is never stated as a number and no link to the herd action is offered',
+      'gap: F5 (Low) - the minimum and current head only appear after a refused build: the shortfall is never stated as a number and no link to the herd action is offered, while the status tool claims buy_livestock is the enabler even when the gate is met',
     );
     await expect(action.getByText(/\d+ short/i).first()).toBeVisible();
     await expect(
@@ -101,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Code: SCALE_NOT_MET/)).toBeVisible();
     test.fail(
       true,
-      'gap: no digester is ever built, so the one-per-farm rule and the single capital charge have no surface - the refusal names no capital line',
+      'gap: F8 (Low) - no digester is ever built, so the one-per-farm rule and the single capital charge (2,000,000c, plus a 200,000c decommission payable) have no surface; the build result advertises navDeltaCents 0 while immediate NAV falls 1,000,000c, so the refusal names no honest capital line',
     );
     await expect(action.getByText(/capital/i).first()).toBeVisible();
     await expect(action.getByText(/one digester per farm/i)).toBeVisible();
@@ -115,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/settle once a year/)).toBeVisible();
     test.fail(
       true,
-      'gap: no digester exists, so no biogas settlement runs and no second-settlement refusal is shown anywhere',
+      'gap: F1 (High, Durable: Partial) - no digester exists, so no biogas settlement runs and no second-settlement refusal is shown anywhere; the once key biogas-settlement:<id>:<installedYear>-<installedDay>:<capital>:<yearIndex> is keyed to the asset lifecycle, so a retire + rebuild in one year pays the 1,000,000c flat amount twice and mints the same DIGESTATE lot id again',
     );
     await expect(office.getByText(/biogas payment/i).first()).toBeVisible();
     await expect(office.getByText(/already settled/i)).toBeVisible();
@@ -129,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: no digestate lot is ever minted, and neither the inventory nor the NAV breakdown names digestate or says it is not a grain lot - the only reference is a glossary entry',
+      'gap: F1 (High) - no digestate lot is ever minted, and neither the inventory nor the NAV breakdown names digestate or says it is not a grain lot - the only reference is a glossary entry; after a retire + rebuild the duplicate lot id means consumeInventoryQuantity adjusts or deletes both lots at once, destroying one lot\'s booked value',
     );
     await expect(office.getByText(/not a grain lot/i)).toBeVisible();
     await expect(office.getByText(/digestate inventory/i)).toBeVisible();
@@ -143,10 +150,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: spreading is only the unguided apply_digestate tool - it is not in the action catalog, applies a fixed kg figure and returns nitrogen only, and no dialog previews N/P/K, handling cost or field nutrient levels',
+      'gap: F2 (High, Effective: Fail) and F3 (Medium) - spreading is only the unguided apply_digestate tool: it is not in the action catalog, applies min(lot, round(acres)) kg, credits nitrogen only (P/K are dropped) with a kg/ha rate that grows with field size because acres are never converted to hectares, and runs with no work order, operator, machine capacity, labour cost or manure winter/setback gates; no dialog previews N/P/K, handling cost or field nutrient levels',
     );
     await expect(office.getByText(/N\/P\/K/).first()).toBeVisible();
     await expect(office.getByText(/handling cost/i).first()).toBeVisible();
+    await expect(office.getByText(/winter|setback/i).first()).toBeVisible();
   });
 
   test('Power export is blocked while pledged and the release path is one click away.', async ({
@@ -160,7 +168,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the power card has no lien badge, no pledged state and no release-lien action - the export block only arrives as the SALE_REQUIRES_LIEN_RELEASE code sentence from the unguided tool',
+      'gap: F6 (Low) - the power card has no lien badge, no pledged state and no release-lien action: the export block only arrives as the SALE_REQUIRES_LIEN_RELEASE code sentence from the unguided tool, which hardcodes release_lien even though the guard answers pay_off_lien until a payoff is posted, and the lien check runs before the no-export check',
     );
     await expect(
       office.getByRole('button', { name: /release lien/i }),
@@ -176,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/settle once a year/)).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement, digestate lot or export has happened in year one, so a second year cannot repeat the chain - nothing on the desk counts anything once',
+      'gap: F1 (High) - no settlement, digestate lot or export has happened in year one, so a second year cannot repeat the chain - nothing on the desk counts anything once, and within one year the retire + rebuild path can settle twice',
     );
     await expect(office.getByText(/counted once/i).first()).toBeVisible();
   });
@@ -206,7 +214,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no digestate lot and no spread dialog - no kg stepper bounded by the lot, no defaulted quantity and no field picker marked eligible',
+      'gap: stage-04 (Effective: Fail) - there is no digestate lot and no spread dialog: apply_digestate takes no quantity at all (it consumes min(lot.quantity, max(1, round(acres)))), so there is no kg stepper bounded by the lot, no defaulted quantity and no field picker marked eligible',
     );
     await expect(
       office.getByRole('spinbutton', { name: /quantity|kg/i }).first(),
@@ -227,9 +235,10 @@ test.describe(prompt.title, () => {
     ).toBeHidden();
     test.fail(
       true,
-      'gap: the build dialog states no capital, cash after, kWh × tariff or lien state, so the deal is not visible before Review',
+      'gap: F8 (Low) and stage-01 - the build dialog states no capital (2,000,000c), cash after, kWh × tariff or lien state, so the deal is not visible before Review; the nav delta it would show is a horizon-ambiguous 0 that omits the digestate cost while immediate NAV falls 1,000,000c',
     );
     await expect(action.getByText(/capital/i).first()).toBeVisible();
+    await expect(action.getByText(/cash after/i).first()).toBeVisible();
   });
 
   test('Each settlement ends in an in-dialog receipt with its journal line, and a second settlement attempt is refused there.', async ({
@@ -241,7 +250,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Code: SCALE_NOT_MET/)).toBeVisible();
     test.fail(
       true,
-      'gap: the in-dialog receipt exists for the refused build, but there is no settlement to receipt and no second-settlement refusal',
+      'gap: F1 (High) - the in-dialog receipt exists for the refused build, but there is no settlement to receipt and no second-settlement refusal; the once key is per asset lifecycle, so a same-year rebuild settles again instead of being refused',
     );
     await expect(action.getByText(/already settled/i)).toBeVisible();
   });
@@ -254,7 +263,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: digestate is never in NAV and no annual settlement runs, so the no-double-count behaviour is only an engine invariant (the once-key and ALREADY_SETTLED) with no player surface',
+      'gap: F1 (High) - digestate is never in NAV and no annual settlement runs, so the no-double-count behaviour is only an engine invariant (the once-key and ALREADY_SETTLED) with no player surface - and that once-key does not hold across a same-year retire + rebuild',
     );
     await expect(office.getByText(/counted once/i).first()).toBeVisible();
   });

@@ -5,6 +5,7 @@
  * arrival standstill, herd quarantine, withdrawal and movement certification
  * cannot be bypassed by choosing a different handler.
  */
+import { match } from 'ts-pattern';
 import {
   lotWithdrawalProbe,
   matchingWithdrawalActive,
@@ -121,28 +122,21 @@ export interface LivestockMovementEvasion {
 
 /** Resolvable tool that can clear each structural gate. */
 export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
-  switch (code) {
-    case 'CLINICAL_SICK':
-      return 'manage_livestock action:treat';
-    case 'STANDSTILL_BLOCK':
-      return 'manage_livestock action:standstill_status';
-    case 'CONTROL_ZONE_BLOCK':
-      return 'manage_livestock action:standstill_status';
-    case 'QUARANTINE_BLOCK':
-      return 'manage_livestock action:standstill_status';
-    case 'CERTIFICATE_REQUIRED':
-      return 'manage_livestock action:movement';
-    case 'DEADSTOCK_NOT_SALEABLE':
-      return 'manage_livestock action:depopulate';
-    case 'IMMATURE_BATCH':
-      return 'manage_livestock action:feed';
-    case 'TRACEABILITY_INCOMPLETE':
-      return 'manage_livestock action:inspect';
-    default:
-      return 'manage_livestock action:inspect';
-  }
+  return match(code)
+    .with('CLINICAL_SICK', () => 'manage_livestock action:treat')
+    .with(
+      'STANDSTILL_BLOCK',
+      'CONTROL_ZONE_BLOCK',
+      'QUARANTINE_BLOCK',
+      () => 'manage_livestock action:standstill_status',
+    )
+    .with('CERTIFICATE_REQUIRED', () => 'manage_livestock action:movement')
+    .with('DEADSTOCK_NOT_SALEABLE', () => 'manage_livestock action:depopulate')
+    .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
+    .otherwise(() => 'manage_livestock action:inspect');
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /**
  * One shared sale-pricing seam: every outlet prices a herd with the procedure
  * history the observation already publishes, so a complication docks and a
@@ -468,6 +462,7 @@ function persistedZoneDistanceMiles(
   return undefined;
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /**
  * The single authoritative sale-gate check. Order is deliberate: a fresh
  * arrival is a standstill even when the same event also left no paperwork,

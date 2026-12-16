@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/enterprise-economics.md` — Upkeep, insurance, and lending; `lat.md/land-water.md` — Leases.
 - `lat.md/scoring.md` — NAV and outcomes, Failure attribution; `lat.md/invariants.md` — Invariant hub, Foundation and extra.
 - `lat.md/tool-catalog.md` — Money and risk, Observation and memory; `lat.md/tool-plumbing.md` — System tool groups; `lat.md/tool-domains.md` — Registry groups, Dry run, Schema fallbacks.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit leads are historical only, so re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night finance order, work orders, and the public tool surface are supposed to work, and what a solvent operation is supposed to be able to do.
 

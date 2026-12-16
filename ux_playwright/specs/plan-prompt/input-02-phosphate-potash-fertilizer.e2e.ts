@@ -28,6 +28,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * already computes P/K runoff per field; but the runoff number is never shown,
  * there is no build-up versus maintenance choice, no removal receipt that feeds
  * next season's rate, and the engine itself defers a calibrated P/K rate table.
+ *
+ * Results (prompt_results/entity-readiness/inputs/phosphate-potash):
+ * partially ready; overall Partially functional, economics not evidenced;
+ * findings 0 critical, 1 high (PK-10), 2 medium (PK-1, PK-7), 7 low
+ * (PK-2, PK-3, PK-4, PK-5, PK-6, PK-8, PK-9).
  */
 const prompt = loadPrompt('plan-prompt/input-02-phosphate-potash-fertilizer.md');
 
@@ -48,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nutrient check', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the P/K gauges show a value and target band but never explain build-up versus maintenance - the engine has no calibrated P/K rate table and says so',
+      'gap: PK-7 - the P/K gauges show a value and target band but never explain build-up versus maintenance - the engine has no calibrated P/K rate table and says so, and no committed fixed-seed P/K response benchmark evidences the economics',
     );
     await expect(office.getByText(/build-up|maintenance/).first()).toBeVisible({
       timeout: 2_000,
@@ -66,7 +71,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: runoffPKgHa / runoffKKgHa are computed per field but no frontend reads them - no Runoff watch alert, no buffer/slope/rain panel and no expected loss before spreading',
+      'gap: PK-1/PK-2 - runoffPKgHa / runoffKKgHa are computed per field but no frontend reads them - no Runoff watch alert, no buffer/slope/rain panel and no expected loss before spreading; runoff is gated to managed fields, and the field-status view bypasses that gate so displayed and settled runoff can disagree',
     );
     await expect(office.getByText(/runoff/i).first()).toBeVisible({
       timeout: 2_000,
@@ -102,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: P and K are static gauge values; no before/after rise or season-report response is shown',
+      'gap: PK-3 - P and K are static gauge values; no before/after rise or season-report response is shown, and the P/K burn thresholds are effectively unreachable within a year so over-application cannot be observed',
     );
     await expect(office.getByText(/crop respon/i)).toBeVisible({
       timeout: 2_000,
@@ -118,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no spreading receipt reconciles one inventory move to one cash posting',
+      'gap: PK-5 - no spreading receipt reconciles one inventory move to one cash posting, and there is no duplicate-application guard: a retried call doubles the pass when inventory allows',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -159,7 +164,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the gauges are keyed by raw field id and no product picker shows names with their P2O5 / K2O content - the option detail prints price and stock only',
+      'gap: PK-9 - the gauges are keyed by raw field id and no product picker shows names with their P2O5 / K2O content - the option detail prints price and stock only and the fallback schema advertises keys the handler never reads',
     );
     await expect(
       office.getByRole('combobox', { name: /Product/ }),
@@ -175,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/lb\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no P/K rate control defaults to maintenance or a build-up target, and no runoff figure is shown at all, settled or estimated',
+      'gap: PK-8/PK-10 - no P/K rate control defaults to maintenance or a build-up target, and no runoff figure is shown at all, settled or estimated; the maximum rate is enforced but unpublished, and the RATE_ABOVE_MAX rejection is an unregistered code that the dispatcher turns into a HARNESS_ERROR',
     );
     await expect(action.getByText(/maintenance|build-up/i).first()).toBeVisible({
       timeout: 2_000,
@@ -193,7 +198,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no P/K spreading review, so the bank before/after, runoff band, expected loss, cost and cash after are never shown together - the summary lists only the selected target',
+      'gap: PK-4 - there is no P/K spreading review, so the bank before/after, runoff band, expected loss, cost and cash after are never shown together - the summary lists only the selected target; P stratification is always booked as surface placement and K has no stratification at all',
     );
     await expect(office.getByText(/expected loss/i)).toBeVisible({
       timeout: 2_000,
@@ -211,7 +216,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an untested field is omitted from the gauges, so neither `P not tested` nor `K not tested` is ever shown with a soil-test offer',
+      'gap: PK-6 - an untested field is omitted from the gauges, so neither `P not tested` nor `K not tested` is ever shown with a soil-test offer; the nutrient alert is a pool threshold, not a runoff or sufficiency projection',
     );
     await expect(office.getByText(/[PK] not tested/).first()).toBeVisible({
       timeout: 2_000,

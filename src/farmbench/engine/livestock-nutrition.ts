@@ -41,6 +41,7 @@ const RATION_FED_FORAGE_KG_PER_HEAD_DAY = 0.1;
 /** Representative mid-winter crop year day used for the forage allowance. */
 const MID_WINTER_CROP_DAY = 350;
 
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /** Winter stored-forage ration for one head on the representative mid-winter day. */
 export function dailyWinterStoredForageRationKgPerHead(speciesId: string): {
   readonly hayKgPerHeadDay: number;
@@ -96,6 +97,7 @@ export const COPPER_TOXICITY_WITHDRAWAL_DAYS = 28;
 export const COPPER_POISONING_VET_BASE_CENTS = 5_000;
 /** Shared copper poisoning vet per head cents constant used across livestock nutrition calculations. */
 export const COPPER_POISONING_VET_PER_HEAD_CENTS = 750;
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry#Disposal compounding and pen recovery actions]]
 /**
  * Per-head dosing attribution cap mirroring the treatment-record caps: larger
  * flocks fall back to herd-level decay and the sale gate reports the mixed state.

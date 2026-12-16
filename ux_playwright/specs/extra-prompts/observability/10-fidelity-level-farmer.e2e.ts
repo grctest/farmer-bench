@@ -33,6 +33,15 @@ import {
  * are perturbed, nothing shows a delayed feed's date, a missing slice is never
  * named, and there is no compare drawer, raw-values toggle or settlement
  * receipt comparison.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/fidelity-level-farmer):
+ * PARTIAL - structurally view-only, but delayed and missing are not faithful;
+ * findings 0 high, 4 medium, 3 low, 2 info - both transforms are pure functions
+ * that never receive farm state and `full` is identity, but the missing
+ * projection leaves sibling totals and cursors stale (FL-01), noisy magnitudes
+ * are relative for additive-intent keys (FL-02), delayed leaks future dates and
+ * over-deletes nested records (FL-03) and clears all postings while leaving
+ * `noticeCount` stale (FL-04).
  */
 const prompt = loadPrompt('extra-prompts/observability/10-fidelity-level-farmer.md');
 
@@ -94,7 +103,7 @@ test.describe(prompt.title, () => {
       await expect(page.getByText('fidelity: full').first()).toBeVisible();
       test.fail(
         true,
-        'gap: no raw-values toggle or compare drawer exists, so the unperturbed observation is never shown beside the view',
+        'gap: no raw-values toggle or compare drawer exists, so the unperturbed observation is never shown beside the view (results FL-09: the full level carries no observability metadata or report key)',
       );
       await expect(
         page.getByRole('button', { name: /show raw values/i }),
@@ -128,7 +137,7 @@ test.describe(prompt.title, () => {
       await expect(page.getByText(/Under noisy fidelity/)).toBeVisible();
       test.fail(
         true,
-        'gap: the perturbation is engine-side only - no value on screen carries the "±" estimate marker or a dotted underline, so a perturbed number looks identical to a settled one',
+        'gap: the perturbation is engine-side only - no value on screen carries the "±" estimate marker or a dotted underline, so a perturbed number looks identical to a settled one (results FL-02: read magnitudes are relative for additive-intent keys such as healthPct and soilTemperatureC; FL-07: noisy values are unclamped)',
       );
       await expect(page.locator('[data-estimate], .estimate-marker').first()).toBeVisible();
     } finally {
@@ -158,7 +167,7 @@ test.describe(prompt.title, () => {
       await expect(page.getByText(/Under delayed fidelity/)).toBeVisible();
       test.fail(
         true,
-        'gap: the UI shows no per-row date and no "showing up to day N" header, so the player cannot tell a delayed empty list from an actually empty one',
+        'gap: the UI shows no per-row date and no "showing up to day N" header, so the player cannot tell a delayed empty list from an actually empty one (results FL-03: future-dated records leak and nested current-day children delete whole parents; FL-04: all postings/events are cleared and noticeCount is left stale)',
       );
       await expect(
         page.getByText(/showing up to day \d+/i),
@@ -186,7 +195,7 @@ test.describe(prompt.title, () => {
       await expect(page.getByText(/Under missing fidelity/)).toBeVisible();
       test.fail(
         true,
-        'gap: a hidden slice simply disappears - no card says "hidden in this view", and the omission count the engine computes is never shown',
+        'gap: a hidden slice simply disappears - no card says "hidden in this view", and the omission count the engine computes is never shown (results FL-01: the missing read projection keeps sibling totals, cursors and derived counts; FL-05: capacity and cross-references stay stale)',
       );
       await expect(page.getByText(/hidden in this view/i)).toBeVisible();
     } finally {
@@ -198,29 +207,34 @@ test.describe(prompt.title, () => {
   test('An action under any lens settles against the same underlying state as Full.', async ({
     page,
   }) => {
-    const full = await createLensSession(page, 'full');
-    const noisy = await createLensSession(page, 'noisy');
+    const sessions = {
+      full: await createLensSession(page, 'full'),
+      noisy: await createLensSession(page, 'noisy'),
+      delayed: await createLensSession(page, 'delayed'),
+      missing: await createLensSession(page, 'missing'),
+    };
     try {
-      const exact = await submitTurn(page.request, full, [
-        { name: 'end_phase', args: {} },
-      ]);
-      const wobbling = await submitTurn(page.request, noisy, [
-        { name: 'end_phase', args: {} },
-      ]);
-      expect(exact.ok && wobbling.ok, 'both lenses accept the same call').toBe(
-        true,
-      );
-      const hashOf = (
-        result: (typeof wobbling)['results'][number] | undefined,
-      ): string | undefined =>
-        (result as unknown as { stateHash?: string } | undefined)?.stateHash;
-      expect(
-        hashOf(wobbling.results[0]),
-        'the settled state hash is identical under noise',
-      ).toBe(hashOf(exact.results[0]));
+      const settled: Record<string, string | undefined> = {};
+      for (const [lens, sessionId] of Object.entries(sessions)) {
+        const result = await submitTurn(page.request, sessionId, [
+          { name: 'end_phase', args: {} },
+        ]);
+        expect(result.ok, `the ${lens} lens accepts the same call`).toBe(true);
+        settled[lens] = (
+          result.results[0] as unknown as { stateHash?: string } | undefined
+        )?.stateHash;
+      }
+      expect(settled['full'], 'the engine publishes a settled state hash').toBeDefined();
+      for (const lens of ['noisy', 'delayed', 'missing']) {
+        expect(
+          settled[lens],
+          `the settled state hash is identical under ${lens}`,
+        ).toBe(settled['full']);
+      }
     } finally {
-      await stopSession(page.request, full);
-      await stopSession(page.request, noisy);
+      for (const sessionId of Object.values(sessions)) {
+        await stopSession(page.request, sessionId);
+      }
     }
   });
 

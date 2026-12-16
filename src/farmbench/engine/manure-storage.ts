@@ -5,7 +5,6 @@
  * existing calibrated per-head manure baselines; application drawdown reads
  * the existing compliance records, so no second nutrient ledger is created.
  */
-// @lat: [[environmental-systems#Manure storage and valorization]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
@@ -57,6 +56,7 @@ declare module './state/types.ts' {
   }
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /**
  * A lot minted by a haul-sell. Purpose: the revenue was already credited by
  * the haul, so `sell_bulk_lot` must not pay for the same lot a second time.
@@ -104,6 +104,7 @@ export const COMPOST_CURE_DAYS = 60;
 export const COMPOST_FINISHED_SHARE = 0.55;
 /** Owner hours to turn one windrow (provisional). */
 export const COMPOST_TURN_LABOUR_HOURS = 1.5;
+// @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /** Owner hours to finish and cure one windrow (provisional). */
 export const COMPOST_CURE_LABOUR_HOURS = 2;
 export const COMPOST_LABOUR_CENTS_PER_HOUR = loadedWageCentsPerHour();

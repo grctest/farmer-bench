@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
+import { match } from 'ts-pattern';
 import { Button } from '@/components/ui/button';
 import type { GameInput, GameOption } from '@/game/types';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Action input controls]]
+// @lat: [[web-client#Web client#Components#Action input controls]]
 function InputLabel({ input }: { input: GameInput }) {
   return (
     <span className="mb-1 flex flex-wrap items-baseline gap-1.5 text-muted-foreground">
@@ -31,32 +33,34 @@ function InputLabel({ input }: { input: GameInput }) {
 }
 
 function generatedHint(input: GameInput): string | undefined {
-  if (input.kind === 'number') {
-    const range =
-      input.min !== undefined && input.max !== undefined
-        ? `${input.min} to ${input.max}`
-        : input.min !== undefined
-          ? `${input.min} or more`
-          : input.max !== undefined
-            ? `up to ${input.max}`
-            : undefined;
-    const parts = [
-      input.integer === true ? 'Whole number' : 'Number',
-      range,
-      input.unit,
-    ].filter((entry): entry is string => entry !== undefined);
-    return parts.join(' · ');
-  }
-  if (input.kind === 'select') {
-    const count = input.options?.length ?? 0;
-    return count === 0
-      ? undefined
-      : `Choose one of ${count} option${count === 1 ? '' : 's'}.`;
-  }
-  if (input.kind === 'multiselect') return 'Tick every option that applies.';
-  if (input.kind === 'list') return 'Comma-separated values.';
-  if (input.kind === 'boolean') return 'On or off.';
-  return undefined;
+  return match(input.kind)
+    .with('number', () => {
+      const range =
+        input.min !== undefined && input.max !== undefined
+          ? `${input.min} to ${input.max}`
+          : input.min !== undefined
+            ? `${input.min} or more`
+            : input.max !== undefined
+              ? `up to ${input.max}`
+              : undefined;
+      const parts = [
+        input.integer === true ? 'Whole number' : 'Number',
+        range,
+        input.unit,
+      ].filter(isDefined);
+      return parts.join(' · ');
+    })
+    .with('select', () => {
+      const count = input.options?.length ?? 0;
+      return count === 0
+        ? undefined
+        : `Choose one of ${count} option${count === 1 ? '' : 's'}.`;
+    })
+    .with('multiselect', () => 'Tick every option that applies.')
+    .with('list', () => 'Comma-separated values.')
+    .with('boolean', () => 'On or off.')
+    .with('text', () => undefined)
+    .exhaustive();
 }
 
 export function inputHintText(input: GameInput): string | undefined {
@@ -161,18 +165,16 @@ export function GameInputControl({
   warning?: string | undefined;
   onChange: (value: unknown) => void;
 }) {
-  if (input.kind === 'select') {
-    return (
+  return match(input.kind)
+    .with('select', () => (
       <div className="text-sm">
         <InputLabel input={input} />
         <SelectControl input={input} value={value} onChange={onChange} />
         <InputHint input={input} />
         <InputError error={error} warning={warning} />
       </div>
-    );
-  }
-  if (input.kind === 'multiselect') {
-    return (
+    ))
+    .with('multiselect', () => (
       <MultiSelectControl
         input={input}
         value={value}
@@ -180,10 +182,8 @@ export function GameInputControl({
         warning={warning}
         onChange={onChange}
       />
-    );
-  }
-  if (input.kind === 'list') {
-    return (
+    ))
+    .with('list', () => (
       <ListControl
         input={input}
         value={value}
@@ -191,10 +191,8 @@ export function GameInputControl({
         warning={warning}
         onChange={onChange}
       />
-    );
-  }
-  if (input.kind === 'boolean') {
-    return (
+    ))
+    .with('boolean', () => (
       <div className="text-sm">
         <label className="flex items-center gap-2">
           <input
@@ -213,10 +211,8 @@ export function GameInputControl({
         <InputHint input={input} />
         <InputError error={error} warning={warning} />
       </div>
-    );
-  }
-  if (input.kind === 'number') {
-    return (
+    ))
+    .with('number', () => (
       <NumberControl
         input={input}
         value={value}
@@ -225,17 +221,17 @@ export function GameInputControl({
         warning={warning}
         onChange={onChange}
       />
-    );
-  }
-  return (
-    <TextControl
-      input={input}
-      value={value}
-      error={error}
-      warning={warning}
-      onChange={onChange}
-    />
-  );
+    ))
+    .with('text', () => (
+      <TextControl
+        input={input}
+        value={value}
+        error={error}
+        warning={warning}
+        onChange={onChange}
+      />
+    ))
+    .exhaustive();
 }
 
 function SelectControl({
@@ -364,11 +360,7 @@ function MultiSelectControl({
   return (
     <div className="text-sm">
       <InputLabel input={input} />
-      <div
-        className="space-y-1"
-        role="group"
-        aria-label={input.label}
-      >
+      <div className="space-y-1" role="group" aria-label={input.label}>
         {groupOptions(input.options ?? []).map(([group, entries]) => (
           <div key={group}>
             {group === '' ? null : (
@@ -400,8 +392,7 @@ function MultiSelectControl({
                       }}
                     />
                     <span>{option.label}</span>
-                    {option.disabled === true &&
-                    option.detail !== undefined ? (
+                    {option.disabled === true && option.detail !== undefined ? (
                       <span className="text-[10px] text-muted-foreground">
                         ({option.detail})
                       </span>
@@ -494,7 +485,11 @@ function ListControl({
             commit(text);
             return;
           }
-          if (event.key === 'Backspace' && text.length === 0 && list.length > 0) {
+          if (
+            event.key === 'Backspace' &&
+            text.length === 0 &&
+            list.length > 0
+          ) {
             event.preventDefault();
             const next = list.slice(0, -1);
             onChange(next.length === 0 ? undefined : next);
@@ -507,10 +502,7 @@ function ListControl({
   );
 }
 
-function clampNumber(
-  value: number,
-  input: GameInput,
-): number {
+function clampNumber(value: number, input: GameInput): number {
   let next = value;
   if (input.min !== undefined) next = Math.max(input.min, next);
   if (input.max !== undefined) next = Math.min(input.max, next);

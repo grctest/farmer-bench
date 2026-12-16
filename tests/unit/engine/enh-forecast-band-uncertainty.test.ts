@@ -17,6 +17,7 @@ import {
   forecastWeatherWithConfidence,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-forecast-band-uncertainty]]
 const catalog = await loadCatalogBundle();
 const SEED = 'wave-a-forecast-band';
 

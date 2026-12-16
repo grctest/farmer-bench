@@ -1,6 +1,6 @@
 import type { SaleGateBlock, SaleGateView } from './herd-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Flower sale gate]]
+// @lat: [[web-client#Web client#Game logic#Flower sale gate]]
 /** The flower-lot facts this gate reads; a structural subset of the wire row. */
 export interface FlowerSaleLot {
   readonly lotId: string;

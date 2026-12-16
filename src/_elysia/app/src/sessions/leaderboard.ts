@@ -1,5 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { countBy, groupBy, median, sortBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import {
   isRankable,
   loadRunResultRecords,
@@ -13,23 +15,13 @@ import type {
   HumanLeaderboardView,
 } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Records and leaderboard]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Records and leaderboard]]
 interface HumanIndexEntry {
   readonly runId: string;
   readonly participant?: string;
   readonly autonomy?: string;
   readonly practice?: boolean;
   readonly advisorUsed?: boolean;
-}
-
-function median(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  const upper = sorted[middle] ?? 0;
-  if (sorted.length % 2 === 1) return upper;
-  const lower = sorted[middle - 1] ?? upper;
-  return Math.round((lower + upper) / 2);
 }
 
 async function loadHumanIndex(
@@ -47,7 +39,7 @@ async function loadHumanIndex(
     try {
       const raw = await readJsonFile(join(directory, name));
       if (typeof raw !== 'object' || raw === null) continue;
-      const record = raw as Record<string, unknown>;
+      const record = raw as UnknownRecord;
       if (typeof record['runId'] !== 'string') continue;
       index.set(record['runId'], {
         runId: record['runId'],
@@ -81,7 +73,7 @@ export async function buildHumanLeaderboard(
 ): Promise<HumanLeaderboardView> {
   const records = await loadRecords(dataDir);
   const index = await loadHumanIndex(dataDir);
-  const groups = new Map<string, RunResultRecord[]>();
+  const eligible: RunResultRecord[] = [];
   let practiceRuns = 0;
   for (const record of records) {
     if (record.provider !== 'human') continue;
@@ -92,33 +84,30 @@ export async function buildHumanLeaderboard(
     }
     if (entry?.autonomy === 'hybrid') continue;
     if (!isRankable(record)) continue;
-    const group = groups.get(record.modelKey) ?? [];
-    group.push(record);
-    groups.set(record.modelKey, group);
+    eligible.push(record);
   }
+  const groups = groupBy(eligible, (record) => record.modelKey);
 
   const entries: HumanLeaderboardEntryView[] = [];
-  for (const [modelKey, runs] of groups) {
+  for (const [modelKey, runs] of Object.entries(groups)) {
     const navs = runs.map((run) => run.score.terminal.total);
-    const sortedRuns = [...runs].sort(
-      (left, right) => left.score.terminal.total - right.score.terminal.total,
+    const sortedRuns = sortBy(runs, (run) => run.score.terminal.total);
+    const autonomyMix = countBy(
+      runs,
+      (run) => index.get(run.runId)?.autonomy ?? 'human',
     );
-    const autonomyMix: Record<string, number> = {};
-    let advisorCount = 0;
-    let practiceCount = 0;
-    for (const run of runs) {
-      const entry = index.get(run.runId);
-      const autonomy = entry?.autonomy ?? 'human';
-      autonomyMix[autonomy] = (autonomyMix[autonomy] ?? 0) + 1;
-      if (entry?.advisorUsed === true) advisorCount += 1;
-      if (entry?.practice === true) practiceCount += 1;
-    }
+    const advisorCount = runs.filter(
+      (run) => index.get(run.runId)?.advisorUsed === true,
+    ).length;
+    const practiceCount = runs.filter(
+      (run) => index.get(run.runId)?.practice === true,
+    ).length;
     entries.push({
       rank: 0,
       provider: 'human',
       modelKey,
       runCount: runs.length,
-      medianTerminalNavCents: median(navs),
+      medianTerminalNavCents: Math.round(median(navs) ?? 0),
       minTerminalNavCents: Math.min(...navs),
       maxTerminalNavCents: Math.max(...navs),
       smallSample: runs.length < MIN_RANKED_ATTEMPTS,
@@ -133,12 +122,13 @@ export async function buildHumanLeaderboard(
       practiceCount,
     });
   }
-  entries.sort(
-    (left, right) => right.medianTerminalNavCents - left.medianTerminalNavCents,
-  );
+  const ranked = sortBy(entries, [
+    (entry) => entry.medianTerminalNavCents,
+    'desc',
+  ]);
   return {
     seasonId: 'human-play',
-    entries: entries.map((row, position) => ({ ...row, rank: position + 1 })),
+    entries: ranked.map((row, position) => ({ ...row, rank: position + 1 })),
     practiceRuns,
   };
 }

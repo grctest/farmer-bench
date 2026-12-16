@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * contracts, but the guide never shows ¢/lb, hive cost and expected pounds are
  * never priced together, and the boost is displayed as a settled-looking
  * percentage with no estimate band.
+ *
+ * Results (prompt_results/entity-readiness/crops/sunflower): partially
+ * functional; findings 3 high, 6 medium, 4 low - the 15% severe-moisture gate
+ * is skipped at specialty/direct/elevator for pound lots (SUF-01), dry_batch
+ * refuses non-bushel lots so wet sunflower cannot be dried (SUF-02) and the
+ * haul/elevator path counts pounds as bushels (SUF-03); economic result not
+ * established.
  */
 const prompt = loadPrompt('plan-prompt/crops-07-sunflower.md');
 
@@ -45,7 +52,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no sunflower surface in the crop desk shows ¢/lb or lb/ac, and the guide teaches no unit story - the only pound price is a Market desk price-board row',
+      'gap: no sunflower surface in the crop desk shows ¢/lb or lb/ac, and the guide teaches no unit story - the only pound price is a Market desk price-board row. The catalog is pound-native: 2,200 lb/ac ceiling x 25 c/lb = $550/ac gross, 22,000 seeds/ac at a 0.9 stand, and a 28-32 lb/bu test-weight band (midpoint 30) is the only lb<->bu authority',
     );
     await expect(office.getByText(/¢\/lb/).first()).toBeVisible();
   });
@@ -61,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: hive cost and expected pounds are never shown together - the field carries only a factor chip and the Apiary tab has no hive pricing - and the season review has no pollination row',
+      'gap: hive cost and expected pounds are never shown together - the field carries only a factor chip and the Apiary tab has no hive pricing - and the season review has no pollination row. The engine needs 0.5 hives/ac (sensitivity 0.5) and caps the factor at 1.075 (+7.5%, about $41/ac), while 20 hives for 40 acres cost 20 x 25,000c = $5,000 ($125/ac); SUF-08 adds that a grower with no apiary cannot rent hives at all',
     );
     await expect(office.getByText(/hive cost/i)).toBeVisible();
   });
@@ -76,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the bee hazard appears as a chip only after a bloom spray; the spray form is generic and warns nothing before confirmation',
+      'gap: the bee hazard appears as a chip only after a bloom spray; the spray form is generic and warns nothing before confirmation. The whole-field harvest already multiplies beeHazardYieldFactor, but the zoned path omits it (SUF-04)',
     );
     await expect(office.getByText(/bee hazard/i).first()).toBeVisible();
   });
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine settles Sclerotinia for both crops at harvest, but the shared-pathogen note is dry-bean-only and the rotation panel shows a generic reason',
+      'gap: the engine settles Sclerotinia for both crops at harvest, but the shared-pathogen note is dry-bean-only and the rotation panel shows a generic reason. Sunflower and dry bean share the sclerotinia host group with a priced 2-year rotation interval, and SUF-09 leaves sunflower without the Sclerotinia spray-window alert dry bean gets',
     );
     await expect(office.getByText(/Sclerotinia/i).first()).toBeVisible();
   });
@@ -106,7 +113,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: damp-oilseed danger is scattered across a storage hint, a badge and a bin strip instead of one bin card that leads with self-heating, a temperature trend and value lost',
+      'gap: damp-oilseed danger is scattered across a storage hint, a badge and a bin strip instead of one bin card that leads with self-heating, a temperature trend and value lost. The oilseed heating path is stricter than grain (15% moisture / 15 C / 12 h versus 20/20/24) and burns 0.2%/day, but SUF-02 means a wet pound lot can never be dried',
     );
     await expect(office.getByText(/self-heating/i).first()).toBeVisible();
   });
@@ -122,7 +129,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the contract book and buyer board exist, but there is no sunflower-specific quality-gate card with the premium and the reason a lot qualifies or fails',
+      'gap: the contract book and buyer board exist, but there is no sunflower-specific quality-gate card with the premium and the reason a lot qualifies or fails. SUF-07: the sunflower_oil programme declares an oil_spec document and forfeits the premium below 40% oil or above 2% FFA, but no code reads an oil or FFA value',
     );
     await expect(office.getByText(/quality gates?/i).first()).toBeVisible();
   });
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pollination chip prints a factor and labels its authority "settled" - there is no range, no "estimated" word and no hive cost beside it',
+      'gap: the pollination chip prints a factor and labels its authority "settled" - there is no range, no "estimated" word and no hive cost beside it, although the engine bounds the factor to 0.925-1.075',
     );
     await expect(office.getByText(/estimated/i).first()).toBeVisible();
   });

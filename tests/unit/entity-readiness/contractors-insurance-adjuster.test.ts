@@ -22,6 +22,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-insurance-adjuster]]
 const SEED = 'contractors-insurance-adjuster';
 
 async function base(): Promise<FarmState> {

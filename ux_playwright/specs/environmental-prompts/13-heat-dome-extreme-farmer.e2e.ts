@@ -1,4 +1,9 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
+import {
+  createSession,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -14,6 +19,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * temperature, and the season recap and Disaster desk echo it, but there is no
  * outlook with odds or a magnitude band, no day-by-day arming tracker, no
  * attributed impact report and no preparation dialog.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/heat-dome-extreme-farmer):
+ * overall Partial; 7 stages (read surface partially functional, arming rate is not
+ * the realized rate, triggers are marginal and can duplicate, impact is flowering
+ * only at a fixed loss, compounding is undercut, settlement is partial, profit is
+ * cosmetic-to-weak); findings 5 high, 5 medium, 5 low.
  */
 const prompt = loadPrompt('environmental-prompts/13-heat-dome-extreme-farmer.md');
 
@@ -30,9 +41,27 @@ test.describe(prompt.title, () => {
     const strip = page.locator('[aria-label="Weather strip"]');
     // The arming chip, or the honest "not published" line beside it.
     await expect(strip).toContainText(/heat dome|heat-dome arming/);
+    // Engine authority: the observation publishes the live trigger and count.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = (await turnContext(page.request, sessionId)) as unknown as {
+        weather?: {
+          heatDome?: { triggerTempC?: number; requiredHotDays?: number };
+          today?: {
+            heatDome?: { triggerTempC?: number; requiredHotDays?: number };
+          };
+        };
+      };
+      const dome = context.weather?.heatDome ?? context.weather?.today?.heatDome;
+      expect(dome, 'the observation publishes the heat-dome block').toBeDefined();
+      expect(dome?.triggerTempC, 'the live trigger temperature').toBe(32);
+      expect(dome?.requiredHotDays, 'HEAT_DOME_REQUIRED_HOT_DAYS').toBe(5);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the strip shows one trigger temperature and the arming state - no trigger band, no return interval, no magnitude band and no probability range labelled an estimate',
+      'gap: the strip shows one trigger temperature and the arming state - no trigger band, no return interval, no magnitude band and no probability range labelled an estimate; the 1-in-6 figure is an arming rate, not the realized dome rate, which is unpublished (HD-04), the declared 35 C trigger is hidden by default (HD-09), and severity bands never scale the applied loss (HD-03)',
     );
     await expect(strip).toContainText(/about 1 in \d/);
     await expect(strip).toContainText(/mild to severe/i);
@@ -47,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText(/heat dome|heat-dome arming/);
     test.fail(
       true,
-      'gap: the arming state is one sentence with a hot-streak count - there are no day chips, no days remaining beside the forecast, and no per-day tracker',
+      'gap: the arming state is one sentence with a hot-streak count - there are no day chips, no days remaining beside the forecast, and no per-day tracker; consecutive qualifying nights stack duplicate dome records (HD-02), there is no watch/warning stage and the multi-day window is not in the briefing (HD-10), and the streak cannot cross the year boundary (HD-11)',
     );
     await expect(strip).toContainText(/\d+ of \d+ hot days/);
   });
@@ -58,7 +87,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: there is no impact report - no affected field, herd or crew is listed with a loss attributed to the settled band',
+      'gap: there is no impact report - no affected field, herd or crew is listed with a loss attributed to the settled band; the dome uplift is published but never applied to weather (HD-01), the severity band never scales the flowering-only loss (HD-03), and the livestock/apiary bands have no consumer (HD-06)',
     );
     await expect(page.getByText(/impact report/i)).toBeVisible();
   });
@@ -72,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText(/heat dome|heat-dome arming/);
     test.fail(
       true,
-      "gap: no no-dome outcome is reported, and preparation's residual readiness value is never shown",
+      "gap: no no-dome outcome is reported, and preparation's residual readiness value is never shown; the profit lens is a synthetic crop-yield proxy that never arms a dome (HD-14)",
     );
     await expect(page.getByText(/residual readiness/i)).toBeVisible();
   });
@@ -83,7 +112,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: the compound factor is a bare multiplier on the event card - the contributing hazards are never named',
+      'gap: the compound factor is a bare multiplier on the event card - the contributing hazards are never named; the compound notice id is phase-less and can trip the notice-uniqueness invariant (HD-05), compoundLossFactor is first-match rather than maximum (HD-12), and zoned stands receive no compound factor at all',
     );
     await expect(page.getByText(/contributing hazard/i)).toBeVisible();
   });
@@ -94,7 +123,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: there is no preparation dialog and no in-dialog receipt with fields, cost and readiness before -> after',
+      'gap: there is no preparation dialog and no in-dialog receipt with fields, cost and readiness before -> after; no preparation state exists, so the no-fire residual has nothing to report',
     );
     await expect(
       page.getByRole('button', { name: 'Do another' }),
@@ -135,7 +164,7 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText(/heat dome|heat-dome arming/);
     test.fail(
       true,
-      'gap: the outlook has no probability range, and a missing heat-dome value is omitted from the chip rather than reading "not published" beside it',
+      'gap: the outlook has no probability range, and a missing heat-dome value is omitted from the chip rather than reading "not published" beside it; the realized rate is below and not the published 1-in-6 (HD-04), the armed flag uses a different extreme-pack fallback from the engine (HD-08), and the outlook echoes fields from expired event records (HD-13)',
     );
     await expect(strip).toContainText(/probability not published/i);
   });
@@ -146,7 +175,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: there is no heat card and no preparation dialog - nothing to axe-check, and no Escape path back to the card',
+      'gap: there is no heat card and no preparation dialog - nothing to axe-check, and no Escape path back to the card; the dome chip lives inside the Run details popover instead of on the Crop desk',
     );
     await noOverflow360(page);
     await axeClean(page);
@@ -165,7 +194,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: preparation and its receipt do not exist, so residual readiness after a no-dome season cannot be shown',
+      'gap: preparation and its receipt do not exist, so residual readiness after a no-dome season cannot be shown; no dome-versus-baseline profit delta is measured (HD-14)',
     );
     await expect(page.getByText(/preparation was not wasted/i)).toBeVisible();
   });

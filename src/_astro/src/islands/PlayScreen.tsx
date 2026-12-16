@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { JsonObject } from 'type-fest';
 import { api } from '@/api/client';
 import type {
   BatchCall,
@@ -47,7 +48,7 @@ import {
   seedVisibilityStore,
 } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Play workspace screen]]
+// @lat: [[web-client#Web client#Islands and pages#Play workspace screen]]
 const SESSION_EVENTS = [
   'session_started',
   'turn_requested',
@@ -219,7 +220,11 @@ function PlayScreenInner() {
   const stageBlock =
     effectiveSchema === undefined
       ? undefined
-      : missingRequired(effectiveSchema, effectiveValue, entities);
+      : missingRequired(
+          effectiveSchema as JsonObject,
+          effectiveValue,
+          entities,
+        );
 
   const tools = context?.tools ?? [];
   const toolByName = (name: string): ToolView | undefined =>
@@ -803,7 +808,9 @@ function PlayScreenInner() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <SchemaForm
-                  schema={effectiveSchema ?? selectedTool.inputSchema}
+                  schema={
+                    (effectiveSchema ?? selectedTool.inputSchema) as JsonObject
+                  }
                   value={effectiveValue}
                   onChange={setFormValue}
                   entityOptions={entities}

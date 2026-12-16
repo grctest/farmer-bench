@@ -17,7 +17,7 @@ import { liveMetricsFor } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Storage desk]]
+// @lat: [[web-client#Web client#Components#Storage desk]]
 const STORAGE_KIND = /lot|bin|structure|receipt|dryer|inventory|warehouse/i;
 const STORAGE_TOOL =
   /storage|store|bin|silo|lot|warehouse|dry|grain|haul|logistics/i;
@@ -113,8 +113,7 @@ export function structureStatus(structure: {
   }
   if (
     structure.condition <= 0 ||
-    (structure.stormDamagePct !== undefined &&
-      structure.stormDamagePct >= 50)
+    (structure.stormDamagePct !== undefined && structure.stormDamagePct >= 50)
   ) {
     return {
       label: 'Failed',
@@ -128,8 +127,7 @@ export function structureStatus(structure: {
   if (
     structure.riskSummary?.wetHolding === true ||
     structure.riskSummary?.sampleGradeSuspected === true ||
-    (structure.stormDamagePct !== undefined &&
-      structure.stormDamagePct > 0) ||
+    (structure.stormDamagePct !== undefined && structure.stormDamagePct > 0) ||
     (structure.prepFreshDaysRemaining !== undefined &&
       structure.prepFreshDaysRemaining <= 0)
   ) {
@@ -250,14 +248,16 @@ function StorageHints({
   const quantity = factValue(facts, ['quantity']);
   const unit = factValue(facts, ['unit']);
   const valueCents = factValue(facts, ['valueCents']);
-  const moisture = lot?.moisturePct ?? factValue(facts, ['moisturePct', 'moisture']);
+  const moisture =
+    lot?.moisturePct ?? factValue(facts, ['moisturePct', 'moisture']);
   const temperature =
     lot?.grainTemperatureC ??
     lot?.holdingTempC ??
     factValue(facts, ['grainTemperatureC', 'temperature']);
   const grade = lot?.grade ?? factValue(facts, ['grade']);
   const structure = factValue(facts, ['storageStructureId', 'structureId']);
-  const hours = lot?.wetHoldingHours ?? numeric(factValue(facts, ['wetHoldingHours']));
+  const hours =
+    lot?.wetHoldingHours ?? numeric(factValue(facts, ['wetHoldingHours']));
   const limit =
     lot?.wetHoldingLimitHours ??
     numeric(factValue(facts, ['wetHoldingLimitHours']));
@@ -390,10 +390,7 @@ function StructureDetail({
   const usedPct =
     structure.capacity <= 0
       ? 0
-      : Math.min(
-          100,
-          Math.round((structure.used / structure.capacity) * 100),
-        );
+      : Math.min(100, Math.round((structure.used / structure.capacity) * 100));
   const capacityEquivalent = rootCapacityEquivalent(
     structure.capacity,
     structure.capacityUnit,
@@ -518,7 +515,9 @@ function StructureDetail({
         </div>
       )}
       <div>
-        <h5 className={LABEL}>Lots in {structure.id} ({lots.length})</h5>
+        <h5 className={LABEL}>
+          Lots in {structure.id} ({lots.length})
+        </h5>
         {lots.length === 0 ? (
           <p className={MUTED}>No lots stored in this structure.</p>
         ) : (
@@ -628,13 +627,10 @@ export function StorageDesk({
     selectedStructure === undefined
       ? []
       : (storage?.lots ?? [])
-          .filter(
-            (lot) => lot.storageStructureId === selectedStructure.id,
-          )
+          .filter((lot) => lot.storageStructureId === selectedStructure.id)
           .sort(
             (left, right) =>
-              (right.elapsedHoldingDays ?? 0) -
-              (left.elapsedHoldingDays ?? 0),
+              (right.elapsedHoldingDays ?? 0) - (left.elapsedHoldingDays ?? 0),
           );
   return (
     <div className="space-y-4">

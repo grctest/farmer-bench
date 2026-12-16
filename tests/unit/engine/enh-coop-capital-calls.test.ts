@@ -12,6 +12,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-coop-capital-calls]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-coop-capital-calls';
 

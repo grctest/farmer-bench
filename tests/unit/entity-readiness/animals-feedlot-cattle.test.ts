@@ -45,6 +45,7 @@ import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 import { housingToolEntries } from '../../../src/farmbench/tools/registry/housing.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-feedlot-cattle]]
 const catalog = await loadCatalogBundle();
 
 function starter(): FarmState {

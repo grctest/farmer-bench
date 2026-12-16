@@ -46,6 +46,7 @@ import {
   waterStressFactor,
 } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#consequence-advisory-seams]]
 describe('wire-vs-document: header scope is exact and wired', () => {
   test('covered crop passes, uncovered crop is refused', () => {
     expect(headerCoversCrop(['corn', 'corn_early'], 'corn')).toBe(true);

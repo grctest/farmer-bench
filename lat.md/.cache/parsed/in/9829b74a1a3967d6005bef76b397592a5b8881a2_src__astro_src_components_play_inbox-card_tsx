@@ -1,0 +1,2 @@
+v6:a990183b9b8ed575cdffba3046a63f8f3e6de812
+{"path":"src/_astro/src/components/play/inbox-card.tsx","symbols":[{"name":"formatDetail","kind":"function","startLine":15,"endLine":20,"signature":"function formatDetail(key: string, value: string | number | boolean): string {"},{"name":"InboxCard","kind":"function","startLine":22,"endLine":174,"signature":"function InboxCard({"}],"timings":{"readMs":2.4043649999948684,"hashMs":0.027079999999841675,"cacheReadMs":2.1517410000014934,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.026213999997708}}

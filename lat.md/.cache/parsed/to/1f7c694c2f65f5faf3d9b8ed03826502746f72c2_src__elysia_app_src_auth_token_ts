@@ -1,0 +1,2 @@
+v6:59be140de0e827eff2822d8573a19a0b6679d14f
+{"path":"src/_elysia/app/src/auth/token.ts","symbols":[{"name":"DEFAULT_OPERATOR_TOKEN_TTL_SECONDS","kind":"const","startLine":6,"endLine":6,"signature":"const DEFAULT_OPERATOR_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;"},{"name":"signOperatorToken","kind":"function","startLine":14,"endLine":28,"signature":"async function signOperatorToken("}],"timings":{"readMs":3.143127999996068,"hashMs":0.03522099999827333,"cacheReadMs":2.3656600000031176,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.29965700000320794}}

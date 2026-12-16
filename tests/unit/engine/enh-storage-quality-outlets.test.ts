@@ -20,6 +20,7 @@ import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/wor
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-storage-quality-outlets]]
 const catalog = await loadCatalogBundle();
 // Loaded after the registry's module graph is initialized: a static import
 // would evaluate crop-haul before elevator and trip a pre-existing

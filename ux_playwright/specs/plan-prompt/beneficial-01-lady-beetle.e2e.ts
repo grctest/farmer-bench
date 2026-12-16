@@ -20,6 +20,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * farm instead of one field, the efficacy is shown without a provisional tag or
  * suppression floor, and the lot picker offers every inventory lot rather than
  * only beneficial lots.
+ *
+ * Results (prompt_results/entity-readiness/beneficial/lady-beetle): partially
+ * functional; findings 0 critical, 0 high, 1 medium, 4 low - settlement applies
+ * the release only when the settled pest profile is soybean aphid while the
+ * tool result reports suppression 0.65 (LB-01); the per-acre charge ignores a
+ * consumed per-each lot (LB-02), the window is 31 days and clamps at year end
+ * (LB-04) and no expiry alert fires (LB-05).
  */
 const prompt = loadPrompt('plan-prompt/beneficial-01-lady-beetle.md');
 
@@ -52,7 +59,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the scouting report has no "Treat" step into a release dialog - the planner rows are read-only with no Release control',
+      'gap: the scouting report has no "Treat" step into a release dialog - the planner rows are read-only with no Release control; the engine path itself is real (release_beneficials validates and charges, and suppression reaches harvest settlement)',
     );
     await expect(
       office.getByRole('region', { name: 'Release dialog' }),
@@ -68,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('$18.00/ac')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner lists 1,800¢/acre but never states acres or a computed total before any confirmation',
+      'gap: the planner lists 1,800¢/acre but never states acres or a computed total before any confirmation; the engine charges `max(1, round(field.acres * 1800))` and returns `priceBasis: "per_acre"` with the acres',
     );
     await expect(office.getByText(/\$18\.00\/ac x \d+ ac =/)).toBeVisible();
   });
@@ -83,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the release state carries only five fields (id, beneficialId, released year/day, untilDay), so no active-release card can show the species, target, days remaining or suppression band',
+      'gap: the release state carries only five fields (id, beneficialId, released year/day, untilDay), so no active-release card can show the species, target, days remaining or suppression band; the engine already computes that view in `activeBeneficialReleaseView` (daysRemaining, suppression, enablingTool) but no protocol type or UI consumes it',
     );
     await expect(
       office.getByRole('region', { name: 'Active releases' }),
@@ -99,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/0 of 6/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cap meter divides all farm releases by the per-field maximum while the engine counts per field, and no same-day duplicate message or recovery link is rendered before submit',
+      'gap: the cap meter divides all farm releases by the per-field maximum while the engine counts per field (MAX_BENEFICIAL_RELEASES_PER_FIELD = 6), and no same-day duplicate message or recovery link is rendered before submit - the duplicate is only a post-submit PRECONDITION_FAILED/DUPLICATE_RELEASE',
     );
     await expect(office.getByText(/releases used on this field/)).toBeVisible();
     await expect(office.getByText(/already released .* today/i)).toBeVisible();
@@ -114,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/35% efficacy/)).toBeVisible();
     test.fail(
       true,
-      'gap: the band is a bare "35% efficacy" - no "provisional estimate" tag and no source line, although the provenance id exists in the engine',
+      'gap: the band is a bare "35% efficacy" - no "provisional estimate" tag and no source line, although the provenance id `beneficial-lady-beetle-release-band` exists in the engine',
     );
     await expect(office.getByText(/provisional estimate/)).toBeVisible();
   });
@@ -127,7 +134,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no release history table exists - an expired release has nowhere to stay inspectable, only a ≤3-day expiry alert',
+      'gap: no release history table exists - an expired release has nowhere to stay inspectable; LB-05 shows there is in fact no expiry alert at all, only poll-only `daysRemaining` disclosure',
     );
     await expect(
       office.getByRole('region', { name: /release history/i }),
@@ -143,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: loss attribution sums factors on linked records, and a release record carries no harvest link, so no harvest line traces back to the release',
+      'gap: loss attribution sums factors on linked records, and a release record carries no harvest link, so no harvest line traces back to the release; LB-01 also means the suppression may never settle even when the release was paid for',
     );
     await expect(turns.getByText(/beneficial/i)).toBeVisible();
   });
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/0 of 6/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is shown farm-wide, but no exact expiry date is visible before a release because there is no release dialog, and the no-charge refusal is not surfaced',
+      'gap: the cap is shown farm-wide, but no exact expiry date is visible before a release because there is no release dialog, and the no-charge refusal is not surfaced; LB-04 makes the window inclusive (31 days) and clamps it at day 365',
     );
     await expect(office.getByText(/expires day/)).toBeVisible();
   });
@@ -182,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/35% efficacy/)).toBeVisible();
     test.fail(
       true,
-      'gap: the band is a bare percentage with no provisional label, provenance or residual-pressure note - the suppression floor (0.4) is explained nowhere.',
+      'gap: the band is a bare percentage with no provisional label, provenance or residual-pressure note - the suppression floor (MIN_SUPPRESSION = 0.4, so the strongest single release gives a 0.65 factor) is explained nowhere.',
     );
     await expect(office.getByText(/some pressure may remain/i)).toBeVisible();
   });
@@ -197,7 +204,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: field choices default a missing acreage to 0, and the optional lot picker lists every inventory lot instead of only beneficial lots - neither is explained',
+      'gap: field choices default a missing acreage to 0, and the optional lot picker lists every inventory lot instead of only beneficial lots - neither is explained; LB-02 also charges the per-acre band while consuming a per-each lot',
     );
     await expect(office.getByText(/acres not available/i)).toBeVisible();
   });

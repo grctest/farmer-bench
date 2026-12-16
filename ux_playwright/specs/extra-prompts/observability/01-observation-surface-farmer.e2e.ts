@@ -1,9 +1,17 @@
+import type { Page } from '@playwright/test';
 import {
   expect,
   sharedChecks,
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
+import {
+  advanceSession,
+  createSession,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,8 +29,38 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * inputs and a reconciled opportunity board, but there is no readiness card,
  * slice drawer, pin, cached/live toggle, coverage-gap card or explicit
  * refresh, and several engine slices still never reach the desk.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/observation-surface-farmer):
+ * PASS WITH FINDINGS - readiness, pendingInputs, cashFlow and domains do reach
+ * the observation, but the provider prompt builds it without the seed, delta
+ * mode omits slices and some actionable slices carry no enabling tool; findings
+ * 2 high, 9 medium, 4 low (F-01..F-15).
  */
 const prompt = loadPrompt('extra-prompts/observability/01-observation-surface-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-observe-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
+
+/** The observation payload as text, for field-presence assertions. */
+async function observationText(page: Page, sessionId: string): Promise<string> {
+  const observed = await submitTurn(page.request, sessionId, [
+    { name: 'get_observation' },
+  ]);
+  expect(observed.ok, `get_observation answers: ${observed.code}`).toBe(true);
+  return JSON.stringify(observed);
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -34,9 +72,17 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/^Needs you \(\d+\)$/)).toBeVisible();
+    // Results layer (stage 2): readiness, pending inputs and cash flow really
+    // are assembled into the observation.
+    await engineSession(page, async (sessionId) => {
+      const text = await observationText(page, sessionId);
+      expect(text, 'readiness is observed').toContain('"readiness"');
+      expect(text, 'pending inputs are observed').toContain('"pendingInputs"');
+      expect(text, 'cash flow is observed').toContain('"cashFlow"');
+    });
     test.fail(
       true,
-      'gap: a row renders its verb only when the tool is available, so a blocked row silently loses both the verb and its reason; there is no slice drawer and no "no tool for this" line',
+      'gap: a row renders its verb only when the tool is available, so a blocked row silently loses both the verb and its reason; there is no slice drawer and no "no tool for this" line; F-03 (medium) - pendingInputs, cashFlow, tax, carryover and reviewBacklog carry no enablingTool',
     );
     await expect(page.getByText(/no action exists|no tool for this/i)).toBeVisible();
   });
@@ -49,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/Built at \w+, day \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: only one desk-wide freshness label exists - individual slices carry no Cached/Live source badge, so a cached slice is not visually distinct from a live one',
+      'gap: only one desk-wide freshness label exists - individual slices carry no Cached/Live source badge, so a cached slice is not visually distinct from a live one; F-02 (high) - delta mode omits readiness, pendingInputs, cashFlow, opportunities and domains',
     );
     await expect(page.getByText(/Cached at \w+/)).toBeVisible();
   });
@@ -66,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the domain strip is a list of bare badge chips - no chip links to a slice and no gap marker is shown for a domain without one',
+      'gap: the domain strip is a list of bare badge chips - no chip links to a slice and no gap marker is shown for a domain without one; F-04 (medium) - domains is a closed legacy list, so active seams with live slices (coop, valueAdded, water, climate...) never appear',
     );
     await expect(details.getByRole('link').first()).toBeVisible();
   });
@@ -92,7 +138,7 @@ test.describe(prompt.title, () => {
     // ...but there is no readiness card on the desk.
     test.fail(
       true,
-      'gap: the cash strip carries settled values and an estimate label, but there is no readiness card, and pending inputs render only when the engine has some (as raw product ids, without units)',
+      'gap: the cash strip carries settled values and an estimate label, but there is no readiness card, and pending inputs render only when the engine has some (as raw product ids, without units); F-11 (medium) - readiness reason codes are not the accepted care-task ids',
     );
     await expect(page.getByRole('heading', { name: /readiness/i })).toBeVisible();
   });
@@ -162,6 +208,17 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     // The stamp is real and names both phase and day.
     await expect(page.getByText(/Built at \w+, day \d+/)).toBeVisible();
+    // Results layer (stage 7): the phase really advances, so a stamp can go
+    // stale - the context publishes builtAt from the phase it was built in.
+    await engineSession(page, async (sessionId) => {
+      const before = await turnContext(page.request, sessionId);
+      await advanceSession(page.request, sessionId, 'phase');
+      const after = await turnContext(page.request, sessionId);
+      expect(
+        after.session.phase,
+        'advancing moves the session to a new phase',
+      ).not.toBe(before.session.phase);
+    });
     test.fail(
       true,
       'gap: freshness is a static label; there is no stale banner, refresh action or cached/live distinction, so the phase-advance rule and the keep-on-failure promise cannot be exercised',

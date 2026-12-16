@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production e
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/weather.md` and `lat.md/environmental-systems.md` — rain, drying, work windows, and storage exposure.
 - `lat.md/scheduler.md` and `lat.md/simulation.md` — forage work orders, completion, and Night progression.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, and `lat.md/scoring.md` — `sell_forage`, product pricing, storage costs, and inventory NAV.
-- `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — forage seam validation and current tool ownership.
+- `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — forage seam validation and current tool ownership.
 
 Understand the actual `manage_forage` action surface, the difference between windrows and inventory lots, and which Night helper has a live caller before tracing hay production.
 
@@ -79,5 +79,5 @@ Write results to `prompt_results/agent-readiness-v6/forage-hay-enterprise-farmer
 
 New/relevant symbols: `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`.
 Changed files: `src/farmbench/engine/lender.ts`, `src/farmbench/engine/forage.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/markets.ts`.
-Resolved since audit: none - every prior forage finding still reproduces in current source.
-Still open (High): F23-01 - `sell_forage` takes `cropId` from caller input and ignores the lot's persisted `storageQuality.cropId` when checking certification coverage.
+Resolved since audit: F23-01 is fixed - `sell_forage` now prefers the lot's persisted `storageQuality.cropId` and echoes a conflicting caller `cropId` as ignored.
+Still open (Low): F23-A - Night spoilage in `advanceForageNight` consumes inventory without posting the matching ledger loss.

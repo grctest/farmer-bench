@@ -9,6 +9,7 @@ import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-info-value]]
 const SEED = 'enh-info-value';
 const PARCEL_ID = 'enh-info-value-parcel';
 const FIELD_ID = 'F-INFO-1';

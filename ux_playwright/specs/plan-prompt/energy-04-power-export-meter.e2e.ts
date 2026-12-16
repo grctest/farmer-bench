@@ -16,6 +16,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the quote on the button, the receipt of kWh exported and net proceeds, the
  * lien and history states, and the outage countdown are not on any player
  * surface.
+ *
+ * Results (prompt_results/entity-readiness/energy/power-export-meter): overall
+ * Partially functional; technical support partially functional (the meter has
+ * no capital cost, so economic viability is not applicable); stages 1-6 and 8
+ * fully functional with 7 and 9 partially functional; findings 0 critical, 0
+ * high, 2 medium, 4 low - the export receivable is not priced into NAV
+ * (EN-PE-01), nothing prompts settlement (EN-PE-02) and the quote is published
+ * as payable while the grid is down (EN-PE-03).
  */
 const prompt = loadPrompt('plan-prompt/energy-04-power-export-meter.md');
 
@@ -36,6 +44,11 @@ test.describe(prompt.title, () => {
       ),
     ).toBeVisible();
     await expect(office.getByText('Export meter')).toBeVisible();
+    // Results: stage 1 - the meter is financial state, never a purchasable
+    // asset or a converted field.
+    await expect(
+      office.getByRole('button', { name: /buy.*meter|purchase.*meter/i }),
+    ).toHaveCount(0);
   });
 
   test('The quote is visible and read-only before selling.', async ({
@@ -51,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: no export quote is published at day 1 - the meter block reads "Not published" and the Sell button does not carry a dollar quote',
+      'gap: EN-PE-03 (Low; stage 3 Fully functional for price authority) - no export quote is published at day 1: the meter block reads "Not published" and the Sell button does not carry a dollar quote; powerExportQuoteCents also publishes creditCents while the grid is down without marking it unsettleable',
     );
     await expect(
       office.getByText(/your exported power is worth/i).first(),
@@ -71,7 +84,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: neither settlement nor export is actionable at day 1, so neither receipt exists and the two steps cannot be told apart by their receipts',
+      'gap: EN-PE-02 (Medium; stage 7 Partially functional) - neither settlement nor export is actionable at day 1, so neither receipt exists and the two steps cannot be told apart by their receipts; a positive meter has no Night caller, deadline or alert',
     );
     await expect(
       office.getByRole('button', { name: /Settle contract/ }),
@@ -84,7 +97,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no grid-outage state or banner is published at day 1, the outage days are not in the export block, and there is no export action to disable',
+      'gap: stage 6 Fully functional in the engine (grid-down export is refused with GRID_DOWN, meter and cash intact) but no grid-outage state or banner is published at day 1, the outage days are not in the export block, there is no export action to disable, and EN-PE-03 publishes the quote as payable anyway',
     );
     await expect(page.getByText(/grid (is )?down/i).first()).toBeVisible();
   });
@@ -96,7 +109,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no export can be sold, so a duplicate can never be refused or linked to a prior receipt - ALREADY_SETTLED has no copy and no link exists',
+      'gap: EN-PE-04 (Low; stage 4 Fully functional for once-only posting) - no export can be sold, so a duplicate can never be refused or linked to a prior receipt; ALREADY_SETTLED has no copy and no link exists, and the canonical and alias empty-meter codes differ (NO_POWER_EXPORT vs NOTHING_TO_SETTLE)',
     );
     await expect(
       page.getByText(/already sold|already settled/i).first(),
@@ -108,7 +121,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no lien state, held amount or release path is published on the export card - the engine returns SALE_REQUIRES_LIEN_RELEASE but only a generic banner can render it',
+      'gap: stage 4 Fully functional in the engine (the lien gate covers power_export and every site id, returning SALE_REQUIRES_LIEN_RELEASE with release_lien) but no lien state, held amount or release path is published on the export card - only a generic banner can render it',
     );
     await expect(page.getByText(/lien/i).first()).toBeVisible();
   });
@@ -120,7 +133,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: the meter has no balance at day 1, so its receivable and cash cannot be checked across a save or a year boundary',
+      'gap: EN-PE-01 (Medium; stage 9 Partially functional) - the meter has no balance at day 1, so its receivable and cash cannot be checked across a save or a year boundary; the receivable (exportMeterKwh x tariff) is priced into no NAV bucket in either basis',
     );
     await expect(page.getByText(/receivable/i).first()).toBeVisible();
   });
@@ -137,6 +150,8 @@ test.describe(prompt.title, () => {
         'Not published - the market desk slice carries no metered export or digester credit.',
       ),
     ).toBeVisible();
+    // Results: stage 3 Fully functional - the quote reads the state meter and
+    // caller price/kWh arguments are ignored and echoed.
     await expect(office.getByRole('textbox', { name: /kWh|price/i })).toHaveCount(0);
     await expect(
       office.getByRole('spinbutton', { name: /kWh|price/i }),
@@ -150,7 +165,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no quote or lien deduction is shown, and no sale receipt exists to reconcile them - the receipt cannot build the gross/lien/net waterfall',
+      'gap: EN-PE-01/EN-PE-03 (Medium/Low; stages 7-9) - no quote or lien deduction is shown, and no sale receipt exists to reconcile them: the receipt cannot build the gross/lien/net waterfall, and the receivable is worth zero at scoring',
     );
     await expect(page.getByText(/lien deduction/i).first()).toBeVisible();
   });
@@ -162,7 +177,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no export receipt and no meter reset exist because no export can be sold at day 1',
+      'gap: EN-PE-02 (Medium; stage 7 Partially functional) - no export receipt and no meter reset exist because no export can be sold at day 1, and nothing prompts settlement when a balance stands',
     );
     await expect(
       page.getByText(/Back to power panel|meter resets/i).first(),
@@ -187,7 +202,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: none of the outage, duplicate or lien states is projected at day 1, so none can show a reason and a next action',
+      'gap: EN-PE-03/EN-PE-04/EN-PE-05 (Low; stage 7 Partially functional) - none of the outage, duplicate or lien states is projected at day 1, so none can show a reason and a next action: the outage quote is payable, the empty-meter codes differ by name, and the status drops the export year',
     );
     await expect(page.getByText(/outage|grid (is )?down/i).first()).toBeVisible();
   });

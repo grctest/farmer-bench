@@ -254,6 +254,7 @@ export type ToolEntryPath = 'raw' | 'session';
 export type MarketRhythmEnabledBy = 'preexisting' | 'createSession';
 
 // @lat: [[tools#Agent tools#Dispatcher sessions]]
+// @lat: [[provenance-integrity#Provenance and integrity#Determinism and canonical shape]]
 /** Structured tool session exchanged between dispatcher callers. */
 export interface ToolSession {
   run: FarmRun;
@@ -347,6 +348,7 @@ interface ToolEnvelopeBase {
   };
 }
 
+// @lat: [[public-api#Public API and runtime#Tool envelopes]]
 /** Structured failure payload carried by a rejected or errored envelope. */
 export interface ToolFailureData {
   readonly reason?: string;
@@ -402,6 +404,7 @@ function assertCatalogHashMatches(run: FarmRun): void {
   );
 }
 
+// @lat: [[design-decisions#Design decisions#Immutable state]]
 /** Initializes session from the supplied inputs, applying required defaults. */
 export function createSession(
   run: FarmRun,
@@ -937,7 +940,6 @@ function idempotencyKey(
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
-// @lat: [[tools#Dispatcher sessions]]
 /** Dispatches a request to the tool handler and returns its result. */
 export function invokeTool(
   session: ToolSession,
@@ -1077,6 +1079,7 @@ function pushHarnessError(
   appendHarnessFault(session.harnessErrors, harnessFaultFrom(error, at));
 }
 
+// @lat: [[simulation#Simulation core#Phase clock]]
 /** Invoke tool core. */
 export function invokeToolCore(
   session: ToolSession,

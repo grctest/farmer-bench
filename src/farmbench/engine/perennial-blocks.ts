@@ -31,7 +31,6 @@ import {
   FROST_HARDINESS_PROVISIONAL_CROP_IDS,
 } from './water-rights.ts';
 
-// @lat: [[crops#Orchard and perennial husbandry]]
 declare module './state/field-state.ts' {
   interface PerennialYieldRecord {
     /** Advisory caller observations never enter the biennial yield factor. */
@@ -102,7 +101,7 @@ declare module './state/storage-state.ts' {
   }
 }
 
-// @lat: [[crops#Orchard and perennial husbandry]]
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Block profiles and paid care]]
 /**
  * Scored run horizon in crop years. Derived from the same 365-day calendar the
  * payback alert has always used, so the bearing gate and the horizon cannot

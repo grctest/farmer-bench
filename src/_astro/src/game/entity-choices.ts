@@ -1,7 +1,7 @@
 import type { TurnContext } from '@/api/types.ts';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Entity choices]]
+// @lat: [[web-client#Web client#Game logic#Entity choices]]
 export interface FieldChoice {
   readonly id: string;
   readonly acres: number;

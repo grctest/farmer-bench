@@ -140,7 +140,7 @@ export interface RunSnapshot {
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
-// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[architecture#Architecture#Run lifecycle#Run creation and phase ticking]]
 // @lat: [[catalog#Catalogs and run configuration#Run configuration]]
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
@@ -287,7 +287,6 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   });
 }
 
-// @lat: [[architecture#Run lifecycle]]
 /**
  * Advances one phase-end tick. The default system set's exact names are
  * asserted, so a silently incomplete physics can never claim comparability.
@@ -429,7 +428,6 @@ export function navSnapshot(run: FarmRun): RunNavSnapshot {
   return snap;
 }
 
-// @lat: [[design-decisions#Design decisions#Immutable state]]
 export function snapshot(run: FarmRun): RunSnapshot {
   const nav = navSnapshot(run);
   return {

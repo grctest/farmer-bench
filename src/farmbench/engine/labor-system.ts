@@ -155,6 +155,7 @@ export function ownerHoursStatusForState(state: FarmState): OwnerHoursStatus {
   };
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner work capacity]]
 /**
  * Settles one whole operator day instead of isolated phase ticks, so the 8-hour
  * fatigue threshold and 1.5x overtime band are reachable; only the overtime premium

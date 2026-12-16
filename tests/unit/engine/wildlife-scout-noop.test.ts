@@ -6,6 +6,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { recordWildlifeObservation } from '../../../src/farmbench/engine/wildlife.ts';
 import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#wildlife-scout-noop]]
 const catalog = await loadCatalogBundle();
 
 describe('wildlife scouting no-op', () => {

@@ -110,6 +110,7 @@ import type { FarmState } from './types.ts';
 // @lat: [[design-decisions#Design decisions#Immutable state]]
 // @lat: [[invariants#Invariants#Invariant hub]]
 // @lat: [[simulation#Simulation core#Farm state and invariants]]
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
 export function assertStateInvariants(state: FarmState): void {
   if (state.schemaVersion !== 1) {

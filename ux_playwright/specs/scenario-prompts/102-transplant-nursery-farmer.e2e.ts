@@ -23,6 +23,12 @@ import {
  * tile, the plant-out batch field is not fed from the tray list, there is no
  * discard path or two-cycle economics, and the hand-off receipt is the generic
  * action receipt.
+ *
+ * Results (prompt_results/agent-readiness-v6/transplant-nursery-farmer):
+ * partially functional; findings 0 critical, 0 high, 0 medium, 1 low - batches
+ * are bounded and uniquely sequenced, the hand-off creates a real planting
+ * work order and F102-01 is resolved (batch health is tracked and banked), but
+ * F102-02 lets a zero-health batch be planted into a fully paid work order.
  */
 const prompt = loadPrompt('scenario-prompts/102-transplant-nursery-farmer.md');
 
@@ -58,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form is the generic action form - no plant-out dialog names the batch and the planting work order before consuming it, and the replant verb next to a thin stand is the direct-seed plant action',
+      'gap: the plant form is the generic action form - no plant-out dialog names the batch and the planting work order before consuming it, and the replant verb next to a thin stand is the direct-seed plant action; the engine hand-off itself is live through createPlantingWorkOrder and an abandoned planting restores the batch',
     );
     await expect(office.getByText(/work order/i).first()).toBeVisible();
   });
@@ -101,9 +107,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: journal lines carry no field-stand attribution for a weather event, and the card neither shows batch health nor says "not tracked" for what the engine does not publish',
+      'gap: journal lines carry no field-stand attribution for a weather event, and the card does not show the batch health the engine tracks (F102-01 resolved: healthPct is advanced at Night and banked at planting)',
     );
-    await expect(office.getByText(/not tracked/i)).toBeVisible();
+    await expect(office.getByText(/batch health|health \d+/i)).toBeVisible();
   });
 
   test('The establishment bonus shown is the settled, capped value.', async ({
@@ -202,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no ready-batch consumption state and no empty-tray refusal that rules out direct seed are rendered',
+      'gap: no ready-batch consumption state and no empty-tray refusal that rules out direct seed are rendered; F102-02 shows a zero-health batch is still consumed into a fully paid work order',
     );
     await expect(office.getByText(/no tray batch selected/i)).toBeVisible();
   });

@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -20,8 +25,30 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * wizard with an estimate preview, a capacity planner and a read-only sale
  * panel, but there is no reconciliation strip, no residue filter or cleanup,
  * and the lot picker does not mark consumed lots.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/output-feeds-enterprise-farmer):
+ * PASS WITH FINDINGS - the output-flow helpers all have live tool callers and
+ * the shared consumption helper removes a fully consumed lot and rejects
+ * over-consumption, with two real gaps (zoned energy conversion, unposted trim
+ * loss) and two precision gaps; findings 0 critical, 0 high, 3 medium, 3 low
+ * (OF-01..OF-06).
  */
 const prompt = loadPrompt('extra-prompts/interaction/09-output-feeds-enterprise-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-processing-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** The Processing desk with its lines and guided batch entry point. */
 async function processingDesk(page: Page): Promise<Locator> {
@@ -44,9 +71,23 @@ test.describe(prompt.title, () => {
     // Real engine counts are shown for records and finished lots.
     await expect(office.getByText(/Processing records: \d+/)).toBeVisible();
     await expect(office.getByText(/Finished lots: \d+/)).toBeVisible();
+    // Results layer (stages 2-3): the value-added status is the engine authority
+    // that carries the batch's source, processed kg and output lot.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status' },
+      ]);
+      expect(status.ok, `the value-added status answers: ${status.code}`).toBe(
+        true,
+      );
+      const text = JSON.stringify(status);
+      expect(text, 'the status reports expected revenue').toContain(
+        'expectedRevenueCents',
+      );
+    });
     test.fail(
       true,
-      'gap: the desk lists line capacity and batches, but never puts the source lot decrement and the output lot creation side by side, so a double-mint would be invisible',
+      'gap: the desk lists line capacity and batches, but never puts the source lot decrement and the output lot creation side by side, so a double-mint would be invisible; OF-02 (medium) - post-harvest trim loss is never posted, so lot valuation and the inventory ledger diverge',
     );
     await expect(office.getByText(/source lot .* after|output lot created/i)).toBeVisible();
   });
@@ -59,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing batch')).toBeVisible();
     test.fail(
       true,
-      'gap: no sale picker or batch form marks a consumed lot unavailable - the lot step lists every matching record without reading a status, so a consumed source can be selected and fails only at submit',
+      'gap: no sale picker or batch form marks a consumed lot unavailable - the lot step lists every matching record without reading a status, so a consumed source can be selected and fails only at submit; OF-05 (medium) - the graded-lot expiry/withdrawal gate is missing on the elevator, contract and filled-order sale paths',
     );
     await expect(office.getByText(/used in a batch on day/i)).toBeVisible();
   });
@@ -70,7 +111,7 @@ test.describe(prompt.title, () => {
     await processingDesk(page);
     test.fail(
       true,
-      'gap: there is no residue flag or cleanup action for zero-quantity lots; empty lots are only named in the planner leftovers and the inventory drawer is a plain record list',
+      'gap: there is no residue flag or cleanup action for zero-quantity lots; empty lots are only named in the planner leftovers and the inventory drawer is a plain record list; the engine itself removes fully consumed lots (consumeInventoryQuantity), so only the player-facing residue view is missing',
     );
     await expect(
       page.getByRole('button', { name: /clean up/i }),
@@ -84,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Inventory value:/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no reconciliation strip; batches carry sourceLotId, processedKg, outputLotId and outputQuantity, yet the desk never puts source in, product out and cash posted side by side with a Match/Mismatch verdict',
+      'gap: there is no reconciliation strip; batches carry sourceLotId, processedKg, outputLotId and outputQuantity, yet the desk never puts source in, product out and cash posted side by side with a Match/Mismatch verdict; OF-02 means the trim loss would make them disagree anyway',
     );
     await expect(office.getByText(/Product out/i)).toBeVisible();
   });
@@ -142,7 +183,7 @@ test.describe(prompt.title, () => {
     await processingDesk(page);
     test.fail(
       true,
-      'gap: a fresh farm has no raw lot or processing line to run the invariant against, and no UI scenario creates one',
+      'gap: a fresh farm has no raw lot or processing line to run the invariant against, and no UI scenario creates one; the engine-side guards exist (outputs are distinct products and cannot be reprocessed, and consumption rejects over-draw), but nothing lets the player observe them',
     );
     await expect(
       page.getByText(/reprocessing the source fails/i),

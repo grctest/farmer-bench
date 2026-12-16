@@ -30,6 +30,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-15]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

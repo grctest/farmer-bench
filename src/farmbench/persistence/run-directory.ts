@@ -9,6 +9,8 @@ import {
 } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 
 // @lat: [[persistence-formats#Persistence formats#Run directories and locks]]
 /** Structured run identity exchanged between run directory callers. */
@@ -113,7 +115,7 @@ function parseLockRecord(raw: string): RunLockRecord | null {
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const record = parsed as Record<string, unknown>;
+  const record = parsed as UnknownRecord;
   if (
     typeof record['pid'] !== 'number' ||
     !Number.isSafeInteger(record['pid']) ||
@@ -162,29 +164,27 @@ export function legacyLockReclaimDecision(
       : lock.hostname === hostname()
         ? { kind: 'local' }
         : { kind: 'foreign', host: lock.hostname };
-  switch (hostState.kind) {
-    case 'hostless':
-      return {
-        reclaimable: false,
-        reason: `legacy lock has no hostname; pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) cannot be proven dead and requires explicit operator verification`,
-      };
-    case 'foreign':
-      return {
-        reclaimable: false,
-        reason: `lock records host ${hostState.host}, not this host; remote liveness cannot be proven`,
-      };
-    case 'local':
-      if (isProvablyDead(lock.pid)) {
-        return {
-          reclaimable: true,
-          reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is provably dead`,
-        };
-      }
-      return {
-        reclaimable: false,
-        reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is still alive`,
-      };
-  }
+  return match(hostState)
+    .with({ kind: 'hostless' }, () => ({
+      reclaimable: false,
+      reason: `legacy lock has no hostname; pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) cannot be proven dead and requires explicit operator verification`,
+    }))
+    .with({ kind: 'foreign' }, ({ host }) => ({
+      reclaimable: false,
+      reason: `lock records host ${host}, not this host; remote liveness cannot be proven`,
+    }))
+    .with({ kind: 'local' }, () =>
+      isProvablyDead(lock.pid)
+        ? {
+            reclaimable: true,
+            reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is provably dead`,
+          }
+        : {
+            reclaimable: false,
+            reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is still alive`,
+          },
+    )
+    .exhaustive();
 }
 
 export function formatLockReclaimEvidence(

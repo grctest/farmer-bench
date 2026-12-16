@@ -1,0 +1,17 @@
+# lat refs uplift - environmental prompts (2026-12-15)
+
+Scope: prompts/environmental-prompts/*.md, excluding README.md (75 files).
+Ownership check: `git status --short -- prompts/environmental-prompts/` is clean, so no file was owned by another session.
+
+changed: 0
+verified: 75
+skipped: 0
+remaining occurrences: none
+
+VERIFY grep (all seven retired doc names): no matches (exit 1).
+
+Notes:
+- All 64 distinct `lat.md/...` references in the directory resolve exactly to existing files and headings in the current lat.md (checked file existence and exact heading match, including the map's renamed sections).
+- No reference to agent-readiness.md, remediation-state.md, code-quality-improvements.md, navigation.md, plan-prompts.md, testing-readiness.md, or entity-readiness-implementation.md exists in these prompts.
+- No "(absent from this checkout)" annotations exist here.
+- Deliberate exception left untouched: 76 occurrences of `prompt_results/agent-readiness/` (and `agent-environmental-readiness-v2`) are output-folder paths in deliverables prose, not lat.md references.

@@ -16,6 +16,7 @@ import { soilGradingQualityFactor } from '../../../src/farmbench/engine/soil-gra
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-subsoiler]]
 const catalog = await loadCatalogBundle();
 
 type State = ReturnType<typeof buildStartingState>;

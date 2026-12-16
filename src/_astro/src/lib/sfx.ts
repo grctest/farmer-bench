@@ -1,6 +1,6 @@
 import { soundStore } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Formatting and media helpers]]
 export type SfxKind = 'success' | 'failure' | 'milestone' | 'click';
 
 interface Note {

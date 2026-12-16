@@ -32,6 +32,7 @@ import {
   type WorkOrderState,
 } from '../../src/farmbench/engine/scheduler/work-orders.ts';
 
+// @lat: [[unit#Unit test suite#w3-power]]
 const catalog = await loadCatalogBundle();
 
 /** A generator-equipped farm in the middle of a two-night reported outage. */

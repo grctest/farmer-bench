@@ -21,6 +21,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * different desks with no Homestead structure ledger, no storm-protection
  * comparison before an event, no fuel grade or contamination surface, and no
  * commit path from the fuel board.
+ *
+ * Results (prompt_results/consequences/equipment/12-farm-structures-fuel-and-energy):
+ * overall Partially functional; storm/flood, repair, spoilage, fuel
+ * quality/leak, outage/generator and protected cultivation are wired; findings
+ * 1 high (F1 protected yield ignores structure condition), 2 medium (F2 silent
+ * protected energy, F3 invariant-only cap), 2 low (F4 sale while occupied,
+ * F5 machine storm stamp).
  */
 const prompt = loadPrompt('consequences/equipment/12-farm-structures-fuel-and-energy.md');
 
@@ -48,7 +55,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: storm and flood are readouts on the structure; no card compares forecast exposure with sandbag cost before the event, and the structure ledger is split across Storage, Security, Equipment and Water',
+      'gap: storm and flood are readouts on the structure; no card compares forecast exposure with sandbag cost before the event, and the structure ledger is split across Storage, Security, Equipment and Water (report; verification passes bounded, event-stamped storm/flood write-downs, and F1 keeps a damaged greenhouse at full protected yield)',
     );
     await expect(office.getByText(/protection comparison/i).first()).toBeVisible();
   });
@@ -67,7 +74,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: reserve is shown, but grade is invisible - the only grade surface is a winter-diesel badge on power assets, with no grade select, contamination state or machine-level grade',
+      'gap: reserve is shown, but grade is invisible - the only grade surface is a winter-diesel badge on power assets, with no grade select, contamination state or machine-level grade (report; gate 8 proves fuelLotExitGate gates every outlet once a grade exists)',
     );
     await expect(office.getByText(/diesel grade/i).first()).toBeVisible();
   });
@@ -91,6 +98,9 @@ test.describe(prompt.title, () => {
         .or(office.getByText(/no power seam/))
         .first(),
     ).toBeVisible();
+    // Results: the outage is bounded at 30 days and the generator is priced
+    // per outage night (gate 3), with lowGeneratorReserveAlert naming refuel.
+    await expect(office.getByText(/reserve/i).first()).toBeVisible();
   });
 
   test("A failed structure's contents are itemised as saved or lost.", async ({
@@ -107,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Lots in /).first()).toBeVisible();
     test.fail(
       true,
-      "gap: the structure detail lists the lots inside, but no failed-structure card itemises them as saved or lost when the bin heats or fails",
+      "gap: the structure detail lists the lots inside, but no failed-structure card itemises them as saved or lost when the bin heats or fails (report; gate 4 proves a failed bin raises Night spoilage on the stored lots engine-side)",
     );
     await expect(office.getByText(/saved or lost/i).first()).toBeVisible();
   });
@@ -123,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the fence is one asset row - no escape or predation consequence is carried from its state, because gates live on Security and predation on Animals with no shared state',
+      'gap: the fence is one asset row - no escape or predation consequence is carried from its state, because gates live on Security and predation on Animals with no shared state (report; gate 4 proves a failed enclosure feeds predation risk engine-side)',
     );
     await expect(office.getByText(/escape risk/i).first()).toBeVisible();
   });
@@ -138,7 +148,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no repair, cleanup, fuel or energy lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no repair, cleanup, fuel or energy lines settle once where the player can read them (report; gate 9 finds event-stamped storms, once-keyed leaks and repairs, and the once-keyed explosion settlements)',
     );
     await expect(office.getByText(/fuel/i).first()).toBeVisible();
   });
@@ -174,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the fuel board is read-only - no litres, parts or repair-cost input exists to bound, label or default; only the delivery estimate is computed',
+      'gap: the fuel board is read-only - no litres, parts or repair-cost input exists to bound, label or default; only the delivery estimate is computed (report; gate 3 bounds the reserve floor, leak litres and outage days, and F2 silently skips protected energy when cash is short)',
     );
     await expect(office.getByText(/unit-labelled/i).first()).toBeVisible();
   });
@@ -190,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delivery review')).toBeVisible();
     test.fail(
       true,
-      'gap: the board previews a delivery but has no Order diesel button - the commit path is the generic Order supplies verb elsewhere - and no fuel receipt with "Do another"',
+      'gap: the board previews a delivery but has no Order diesel button - the commit path is the generic Order supplies verb elsewhere - and no fuel receipt with "Do another" (report; gate 7 prices the repair and flood protection recoveries)',
     );
     await expect(office.getByRole('button', { name: /order diesel/i })).toBeVisible();
   });
@@ -209,7 +219,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: reserve is hours and nights while outage days sit in a separate line - the "reserve 8% vs outage day 2" comparison is never made in one sentence, independent of the gauge',
+      'gap: reserve is hours and nights while outage days sit in a separate line - the "reserve 8% vs outage day 2" comparison is never made in one sentence, independent of the gauge (report; gate 6 publishes lowGeneratorReserveAlert with the reserve and refuel_generator)',
     );
     await expect(office.getByText(/reserve .*outage|outage .*reserve/i).first()).toBeVisible();
   });

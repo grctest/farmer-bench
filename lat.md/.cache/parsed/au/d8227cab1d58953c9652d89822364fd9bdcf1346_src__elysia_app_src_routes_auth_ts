@@ -1,0 +1,2 @@
+v6:f1adeb75e7c8906a98eac27c484d073fb6645177
+{"path":"src/_elysia/app/src/routes/auth.ts","symbols":[{"name":"AuthRouteOptions","kind":"interface","startLine":14,"endLine":19,"signature":"interface AuthRouteOptions {"},{"name":"createAuthRoutes","kind":"function","startLine":28,"endLine":84,"signature":"function createAuthRoutes(options: AuthRouteOptions) {"}],"timings":{"readMs":2.7777679999999236,"hashMs":0.04383100000268314,"cacheReadMs":2.5540190000028815,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8833809999996447}}

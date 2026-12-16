@@ -1,0 +1,2 @@
+v6:e7ca829e96b28899240be6e01d2ef6da2f79dfd0
+{"path":"src/_astro/src/components/common/workspace-tabs.tsx","symbols":[{"name":"WorkspaceTab","kind":"interface","startLine":7,"endLine":12,"signature":"interface WorkspaceTab {"},{"name":"WorkspaceTabs","kind":"function","startLine":21,"endLine":97,"signature":"function WorkspaceTabs({"}],"timings":{"readMs":2.481388000000152,"hashMs":0.027479999997012783,"cacheReadMs":2.194988999995985,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6287240000019665}}

@@ -31,6 +31,7 @@ import {
 import { waterSystemStatus } from '../../src/farmbench/engine/water-operations.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#final-assets-infrastructure]]
 const catalog = await loadCatalogBundle();
 const FIELD_ID = 'F-001';
 

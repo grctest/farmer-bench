@@ -17,6 +17,7 @@ import {
 import { infrastructureToolEntries } from '../../../src/farmbench/tools/registry/infrastructure.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-engine#Engine unit tests#w8-integration-hooks]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

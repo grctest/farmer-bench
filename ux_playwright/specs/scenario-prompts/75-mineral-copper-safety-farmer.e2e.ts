@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * assessment is a catalogued read-only verb, but there is no dose sheet, no
  * mineral lot picker, no cost preview, no flag source or age, and the
  * mineral-dosing verb itself is unreachable from Guided Farm.
+ *
+ * Results (prompt_results/agent-readiness-v6/mineral-copper-safety-farmer):
+ * partially functional; findings 0 high, 1 medium, 1 low - capped copper
+ * attribution is disclosed but the documented group withdrawal is not applied
+ * (F1), and the daily-need rate is divided by a magic 4 instead of
+ * PHASES_PER_DAY (F2); MN-01 is partially resolved (the gate now publishes
+ * attributionCapped/attributionCapHead).
  */
 const prompt = loadPrompt('scenario-prompts/75-mineral-copper-safety-farmer.md');
 
@@ -61,7 +68,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: deficiency flags are a joined string with no per-flag source, age or engine timestamp - the panel states provenance is not published',
+      'gap: stage 2/3 derive flags from state (minerals low when cover < 2 days, low condition < 2.5, poor health < 60) and ignore caller flags, but they are a joined string with no per-flag source, age or engine timestamp - the panel states provenance is not published',
     );
     await expect(panel.getByText(/since day|source ·/i)).toBeVisible();
   });
@@ -77,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(panel.getByText(/no mineral lot is consumed here/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dose sheet - the minerals action is only in the raw manage_livestock schema, and no cost, reserve-after or Night result naming the cleared flags is shown',
+      'gap: stage 2 debits the chosen lot, accepts only mineral-mix or sheep-mineral in kg, ignores a caller clearDeficiencies list and clears one oldest flag per dose on the Night tick, but there is no dose sheet - the action is only in the raw manage_livestock schema, and no cost, reserve-after or Night result naming the cleared flags is shown',
     );
     await expect(panel.getByRole('button', { name: /dose/i })).toBeVisible();
   });
@@ -92,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(panel.getByText(/Read-only engine projection/)).toBeVisible();
     test.fail(
       true,
-      'gap: the panel shows copper figures but no read-only risk band with a reason before a dose, and the assess-copper dialog has no band preview',
+      'gap: stage 1 confirms assess_copper_risk is a read-only dry run (mutatesState: false, provisional: true) with an engine band, but the panel shows copper figures only and no risk band with a reason before a dose; the assess-copper dialog has no band preview',
     );
     await expect(panel.getByText(/copper risk/i)).toBeVisible();
     await expect(panel.getByText(/Caution|Toxic|Safe/).first()).toBeVisible();
@@ -109,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no copper toxicity event can be shown - head lost, vet cost and the 28-day withdrawal with its outlet blocks are never surfaced together',
+      'gap: F1 (Medium) - the engine books a 28-day (112-tick) withdrawal on a sheep x mineral-mix dose, but above the 100-head cap individual detail leaves the uncapped head unstamped (COHORT_MIXED_WITHDRAWAL) while herd detail blocks all, and no UI shows head lost, vet cost and the withdrawal with its outlet blocks together',
     );
     await expect(office.getByText(/28.day withdrawal/i).first()).toBeVisible();
     await expect(office.getByText(/head lost/i).first()).toBeVisible();
@@ -124,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Species header' })).toBeVisible();
     test.fail(
       true,
-      'gap: no dose sheet exists to filter lots by species, and the copper band appears only as a readout, not before a commit - a cattle-mineral dose to sheep is not explained in advance',
+      'gap: stage 4 triggers poisoning only for sheep dosed with mineral-mix, but no dose sheet exists to filter lots by species, and the copper band appears only as a readout, not before a commit - the mismatch is not explained in advance',
     );
     await expect(office.getByText(/copper-sensitive|species mismatch/i).first()).toBeVisible();
   });
@@ -138,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(panel).toBeVisible();
     test.fail(
       true,
-      'gap: the cap badge renders only when the gate publishes attributionCapped, which per MN-01 it does not; the panel states the cap in no words and no sale-gate consequence is shown',
+      'gap: F1/MN-01 (Medium, partially resolved) - the gate now publishes attributionCapped/attributionCapHead, but the disclosed group withdrawal is not applied to the uncapped head, and the panel states the 100-head cap in no words and shows no sale-gate consequence',
     );
     await expect(panel.getByText(/attribution/i).first()).toBeVisible();
   });
@@ -151,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no mineral season summary - vet cost, mineral purchases and NAV effects are not grouped, and technical support is not separated from economic viability',
+      'gap: stage 7 leaves economic viability not established (no 365-day run; mineral-mix 200 c/kg, sheep-mineral 240 c/kg), and there is no mineral season summary - vet cost, mineral purchases and NAV effects are not grouped, and technical support is not separated from economic viability',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -166,7 +173,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Mineral safety' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dose sheet or copper card with labelled lot rows - the mineral panel prints a recommended product id as "Use instead"',
+      'gap: there is no dose sheet or copper card with labelled lot rows - the mineral panel prints a recommended product id as "Use instead", so a product id is the only label',
     );
     await expect(
       office.getByRole('radio', { name: /mineral-mix/i }),
@@ -181,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Mineral safety' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dose kg field, so no bounds, unit, default, remaining kg or cost can be shown beside it',
+      'gap: F2 (Low) - there is no dose kg field, so no bounds, unit, default (the 0.02 kg/head/day daily need), remaining kg or cost can be shown beside it, and the Night tick divides the daily need by a magic 4 instead of PHASES_PER_DAY',
     );
     await expect(
       office.getByRole('spinbutton', { name: /kg/i }),
@@ -196,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Mineral safety' })).toBeVisible();
     test.fail(
       true,
-      'gap: no mineral lot rows exist to be disabled with a reason, and a missing lot balance has no "not published" state - only one aggregate kg is shown',
+      'gap: no mineral lot rows exist to be disabled with a reason, and a missing lot balance has no "not published" state - only one aggregate kg is shown; a caller quantity above the lot returns VALIDATION_ERROR with availableKg',
     );
     await expect(office.getByText(/balance not published/i)).toBeVisible();
   });
@@ -209,7 +216,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Mineral safety' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no mineral/copper review stage and no in-dialog receipt restating lot, kg, cost, flags, copper band and withdrawal',
+      'gap: there is no mineral/copper review stage and no in-dialog receipt (seal, lot, kg, cost, flags cleared or still low, copper outcome, withdrawal end day)',
     );
     await expect(office.getByRole('button', { name: 'Review' })).toBeVisible();
   });

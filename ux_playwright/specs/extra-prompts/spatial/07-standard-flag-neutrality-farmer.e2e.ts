@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +26,11 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * explicit-flag toggle, comparability receipt and fingerprint comparison
  * cannot be built from the current run surface; only a ruleset badge and a
  * post-hoc mixed-ruleset warning exist.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/07-standard-flag-neutrality-farmer):
+ * partially ready; findings 2 medium, 2 low - the spatial flags are hashed but
+ * have no physics consumer (M1), no public surface can pass them (M2), the
+ * session entry path changes the hash with no NAV change (L1).
  */
 const prompt = loadPrompt('extra-prompts/spatial/07-standard-flag-neutrality-farmer.md');
 
@@ -54,9 +64,25 @@ test.describe(prompt.title, () => {
     await page.getByText('Starting conditions').click();
     await expect(page.getByLabel('Horizon (days)')).toHaveValue('365');
     await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('');
+    // Engine authority (stage 1): the resolved ruleset is published on the
+    // session, and it is the single realism_v1 ruleset - there is no flag
+    // surface to resolve a Standard variant from.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const detail = await sessionDetail(page.request, sessionId);
+      const session = detail.context?.session as unknown as
+        | { rulesetId?: string }
+        | undefined;
+      expect(
+        session?.rulesetId,
+        'the session resolves the one ruleset',
+      ).toBe('realism_v1');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no Rules card or flag form exists - CreateSessionRequest carries no ruleset, difficulty or spatial field and RulesetId is the single literal realism_v1, so an explicit Standard flag cannot resolve to anything before Start',
+      'gap: M2 (no public surface to pass spatial flags) - CreateSessionRequest carries no ruleset, difficulty or spatial field and RulesetId is the single literal realism_v1, so an explicit Standard flag cannot resolve to anything before Start',
     );
     await expect(page.getByRole('radio', { name: /^Standard/ })).toBeVisible();
     await expect(page.getByText(/Zones:\s*off/)).toBeVisible();
@@ -71,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(details.getByText(/realism_v1/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no season fingerprint is projected - TurnContext.session publishes rulesetId, difficulty, observability and catalogHash but no state or config fingerprint, so two runs cannot be compared',
+      'gap: M2 and M1 - no season fingerprint is projected (TurnContext.session publishes rulesetId, difficulty, observability and catalogHash only), and the inert spatial flags are hashed: gridEnabled:false changes stateHash while the grid tick keeps running',
     );
     await expect(page.getByText(/fingerprint/i)).toBeVisible();
   });
@@ -86,7 +112,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('button', { name: /^Layers/ })).toHaveCount(0);
     test.fail(
       true,
-      'gap: the reason is never shown - FarmBoard has no zone layer and no ruleset note, and the only ruleset is realism_v1, so "zones and cells are not simulated here" can neither be exercised nor explained',
+      'gap: M1 and stage 5 - the flags do not gate physics (gridTickEnabled checks only gridRef + zones), the only ruleset is realism_v1, FarmBoard has no zone layer and no ruleset note, so "zones and cells are not simulated here" can neither be exercised nor explained',
     );
     await expect(
       board.getByText(/Zones and cells are not simulated here/),
@@ -103,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/Realism-only/)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Guided Farm has no Standard/Realism ruleset picker, so no Realism-only control exists to be disabled with "This option is Realism-only and will not apply in Standard"',
+      'gap: M2 - the Guided Farm has no Standard/Realism ruleset picker, so no Realism-only control exists to be disabled with "This option is Realism-only and will not apply in Standard"',
     );
     await expect(
       page.getByText(/Realism-only and will not apply in Standard/),
@@ -123,7 +149,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only one NAV value is shown; Compare pairs NAV and cash by day but carries no fingerprint column, so equal NAV with different fingerprints cannot be shown as two facts',
+      'gap: stage 7 and M1/L1 - only one NAV value is shown; Compare pairs NAV and cash by day but carries no fingerprint column, and equal NAV can hide hash drift from the inert spatial flags or the session entry stamp',
     );
     await expect(
       office.getByText(/equal NAV does not prove an equal run/),
@@ -139,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByLabel(/ruleset/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no ruleset input to reject - the type admits one value (realism_v1) and setup exposes no ruleset field',
+      'gap: stage 2 - there is no ruleset input to reject; parseRulesetId does not exist, the type admits one value (realism_v1) and the invariant rejects any other persisted value, so no valid-choices list can be shown',
     );
     await expect(page.getByText(/Unknown ruleset/)).toBeVisible();
     await expect(page.getByRole('listbox', { name: /ruleset/i })).toBeVisible();
@@ -161,7 +187,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: setup shows no resolved-settings list with a value, source (default or explicit) and unit per setting, and there is no ruleset radio card - only Farm name, Farmer name, Horizon and Seed inputs',
+      'gap: stage 1 - setup shows no resolved-settings list with a value, source (default or explicit) and unit per setting, and there is no ruleset radio card - only Farm name, Farmer name, Horizon and Seed inputs',
     );
     await expect(page.getByRole('radio', { name: /^Standard/ })).toBeVisible();
     await expect(page.getByText(/source: default/).first()).toBeVisible();
@@ -221,7 +247,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByLabel('Farm name')).toBeVisible();
     test.fail(
       true,
-      'gap: there are no explicit Standard flags to toggle and no fingerprint is shown before or after a toggle',
+      'gap: stage 3 - there are no explicit Standard flags to toggle and no fingerprint is shown before or after a toggle; only resolveSpatialConfig({ cellM: 1, zonesEnabled: true, gridEnabled: true }) is provably neutral from code',
     );
     const switches = page.getByRole('switch');
     for (const entry of await switches.all()) await entry.click();

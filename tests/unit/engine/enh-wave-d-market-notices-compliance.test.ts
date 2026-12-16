@@ -25,6 +25,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-wave-d-market-notices-compliance]]
 const SEED = 'enh-wave-d';
 
 async function base(): Promise<FarmState> {

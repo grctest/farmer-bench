@@ -17,6 +17,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * passive label/value card with a stale "batch queue is not persisted" note and
  * offers drying through a generic manage_storage form with no planner, no
  * moisture gauge, no temperature risk readout and no commercial comparison.
+ *
+ * Results (prompt_results/entity-readiness/equipment/grain-dryer): partially
+ * functional - 1 high (GD-06), 3 medium (GD-01, GD-05, GD-07), 1 low (GD-08);
+ * the planner math, calibrated 0.018-0.022 band, heat damage, destination gate,
+ * commercial fee and Night controller are live, but no tool creates the dryer
+ * asset (GD-06), nothing wears or services it (GD-05) and no public repair
+ * reaches it (GD-07).
  */
 const prompt = loadPrompt('plan-prompt/equipment-35-grain-dryer.md');
 
@@ -52,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Throughput')).toBeVisible();
     test.fail(
       true,
-      'gap: the dryer card is a spec sheet - no batch planner, start or store flow exists, and drying only opens the generic manage_storage form',
+      'gap: the dryer card is a spec sheet - no batch planner, start or store flow exists, and drying only opens the generic manage_storage form (results: GD-06 High - no tool writes state.dryer, so a standard run has no dryer asset at all)',
     );
     await expect(
       office.getByRole('region', { name: 'Dryer batch planner' }),
@@ -67,9 +74,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fuel rate')).toBeVisible();
     test.fail(
       true,
-      'gap: only the raw fuelLitresPerBu is shown - no provisional badge and no calibrated 0.018-0.022 band appears',
+      'gap: only the raw fuelLitresPerBu is shown - no provisional badge and no calibrated 0.018-0.022 band appears (results stage 4: the band is a code constant with no calibration action)',
     );
     await expect(office.getByText(/provisional/i).first()).toBeVisible();
+    await expect(office.getByText(/0\.018-0\.022/)).toBeVisible();
   });
 
   test('The planner shows hours, fuel and cost before starting.', async ({
@@ -82,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no planner to show estimated hours, fuel or cost before a batch starts - planDryerBatch is never surfaced',
+      'gap: there is no planner to show estimated hours, fuel or cost before a batch starts - planDryerBatch is never surfaced (results stage 5: acceptedBu is min(quantity, 500 bu/h x hours), capped at 5,000 bu per call)',
     );
     await expect(office.getByText(/estimated hours/i)).toBeVisible();
   });
@@ -97,9 +105,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no heat-damage risk meter is shown before a batch, and no damage line after one - drying air temperature is engine-owned and the caller value is disclosed as ignored',
+      'gap: no heat-damage risk meter is shown before a batch, and no damage line after one - drying air temperature is engine-owned and the caller value is disclosed as ignored (results: GD-01 Medium - generic grain damages above 60 °C but dry bean above 35 °C)',
     );
     await expect(office.getByText(/heat damage/i)).toBeVisible();
+    await expect(office.getByText(/60 °C/)).toBeVisible();
   });
 
   test('Commercial drying is a real comparison.', async ({ page }) => {
@@ -136,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fuel rate')).toBeVisible();
     test.fail(
       true,
-      'gap: no batch runs, so no out-of-fuel pause or overheat state with a recovery action can be shown',
+      'gap: no batch runs, so no out-of-fuel pause or overheat state with a recovery action can be shown (results stage 11: NO_DRYER_FUEL names refuel_dryer, and a broken burner names a repair tool that cannot target the dryer - GD-07)',
     );
     await expect(office.getByText(/batch paused - no fuel/i)).toBeVisible();
   });
@@ -147,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no fuel ledger line and no batch report exist to reconcile',
+      'gap: no fuel ledger line and no batch report exist to reconcile (results stage 5: the batch fee and fuel are once-keyed by batch id, so a replay posts nothing)',
     );
     await expect(office.getByText(/fuel used/i)).toBeVisible();
   });
@@ -167,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Condition', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: a structure shows condition and quick actions, but no dryer repair or disposal flow settles once with a receipt',
+      'gap: a structure shows condition and quick actions, but no dryer repair or disposal flow settles once with a receipt (results: GD-07 Medium - serviceDryer is unreachable; GD-06 - disposal helpers are test-only)',
     );
     await expect(
       office.getByRole('region', { name: 'Dryer workshop' }),
@@ -211,7 +220,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no target-moisture control exists to bound or default, and wet bushels, points, hours, fuel and cost are never derived in the UI',
+      'gap: no target-moisture control exists to bound or default, and wet bushels, points, hours, fuel and cost are never derived in the UI (results stage 2: the safe-storage ceiling gates the destination and ALREADY_DRY refuses a dry lot)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /target moisture/i }),
@@ -228,7 +237,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no temperature slider and no heat-damage risk sentence beside one',
+      'gap: there is no temperature slider and no heat-damage risk sentence beside one (results: the air temperature is persisted dryer state, and a caller dryingTempC is echoed as ignored)',
     );
     await expect(
       office.getByRole('slider', { name: /temperature/i }),
@@ -260,7 +269,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no batch can start or stop, so the "stopped is not dry" claim cannot be exercised on the desk',
+      'gap: no batch can start or stop, so the "stopped is not dry" claim cannot be exercised on the desk (results stage 5: a partial batch merges the overflow at its original moisture)',
     );
     await expect(office.getByText(/not claimed dry/i)).toBeVisible();
   });

@@ -13,6 +13,15 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * dashboard mode offers a conduct picker, a fairness page or a settlement
  * comparison, and a run's stance is absent from the run header and manifest; it
  * survives only in server settings and result provenance.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/stance-freeze-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 2 high
+ * (S1 runPersona cannot vary stance - persona is a fixed script plus label,
+ * S2 the separability verdict is computed but never gates anything), 3 medium
+ * (S3 the shipped persona matrix is not separable, S4 custom has no guidance
+ * input, S5 stance is not persisted with the run), 2 low (S6, S7). The freeze
+ * half holds: stance reaches only the prompt, never FarmState, a tool payload
+ * or settlement.
  */
 const prompt = loadPrompt('extra-prompts/information/11-stance-freeze-farmer.md');
 
@@ -57,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: no separability measure or threshold is computed or displayed anywhere in the Guided Farm',
+      'gap: no separability measure or threshold is displayed anywhere in the Guided Farm - S2 shows buildStanceSeparabilityReport has no in-repo production caller, and S3 shows the shipped persona matrix returns separable: false against the 50% threshold',
     );
     await expect(page.getByText(/separability/i)).toBeVisible();
   });
@@ -93,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no stance radio group and no "same seed as this run" shortcut',
+      'gap: there is no stance radio group and no "same seed as this run" shortcut - S1 shows runPersona has no stance input, so the shipped harness cannot even run the same script across stances',
     );
     await expect(page.getByRole('radio', { name: 'Patient' })).toBeVisible();
   });
@@ -105,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: no fairness bundle exists with a measured separability, a threshold or a sample size',
+      'gap: no fairness bundle exists with a measured separability, a threshold or a sample size - the report computes separabilityPct with a 50% threshold, but S2 shows nothing publishes it and S3 shows the only measured matrix fails it',
     );
     await expect(page.getByText(/separability threshold/i)).toBeVisible();
   });
@@ -117,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: no run header carries a stance label and no tool payload viewer exists to show its absence',
+      'gap: no run header carries a stance label and no tool payload viewer exists to show its absence - S5 adds that the stance is not persisted in the run manifest or FarmState, so the header could not read it',
     );
     await expect(page.getByText(/no stance field/i)).toBeVisible();
   });

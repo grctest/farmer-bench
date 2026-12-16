@@ -14,6 +14,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * work window refuses untrafficable ground, and the engine prices mud wear and
  * fuel, but the reading's age, the job preview, the wear attribution and the
  * stuck-risk band have no surface.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/mud-trafficability-machine-wear-farmer):
+ * verdict Real gates, inconsistent authorities; findings 1 high, 5 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/47-mud-trafficability-machine-wear-farmer.md');
 
@@ -35,7 +38,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByText(/trafficable/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the field card has no frozen flag with a temperature and stamps no age for the reading; frozen only appears inside the reason string when it happens to be the cause',
+      'gap: the field card has no frozen flag with a temperature and stamps no age for the reading; frozen only appears inside the reason string when it happens to be the cause - MT-03 has several trafficability authorities and rejection vocabularies, and MT-01 lets the scheduler read a cached verdict',
     );
     await expect(fields.getByText(/Frozen/).first()).toBeVisible();
     await expect(fields.getByText(/Reading day \d+/).first()).toBeVisible();
@@ -50,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no work-order queue chip names a field-fit block or points at the next fit window; a blocked order is simply not shown',
+      'gap: no work-order queue chip names a field-fit block or points at the next fit window; a blocked order is simply not shown - MT-02 has saturated ground taxed (2.5x wear, +15% fuel) rather than paused, and MT-01 lets the cached verdict differ from live soil',
     );
     await expect(fields.getByText(/blocked by field fit/i)).toBeVisible();
   });
@@ -64,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-job receipt with wear added and litres burned; machine wear and fuel live on a separate desk with no link to a pass',
+      'gap: there is no per-job receipt with wear added and litres burned; machine wear and fuel live on a separate desk with no link to a pass - MT-04 books 1x weather wear in cash while condition wears 2.5x, and MT-08 publishes no per-order multipliers',
     );
     await expect(fields.getByText(/wear (added|\+\d)/i)).toBeVisible();
   });
@@ -88,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no next fit window is shown anywhere, so it is neither estimated nor dated',
+      'gap: no next fit window is shown anywhere, so it is neither estimated nor dated; results stage 1 notes there is no projected trafficability from the forecast, and MT-01 makes any estimate less reliable than live soil',
     );
     await expect(fields.getByText(/next fit window/i)).toBeVisible();
   });
@@ -102,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: field rows print raw field ids in monospace, and there is no job preview showing estimated wear, litres and stuck risk before commitment',
+      'gap: field rows print raw field ids in monospace, and there is no job preview showing estimated wear, litres and stuck risk before commitment; MT-08 also keeps mud hours and weather wear delta off the machine row',
     );
     await expect(fields.getByText(/stuck risk/i)).toBeVisible();
   });
@@ -116,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no reading age is stamped, and an absent moisture or wear value is omitted rather than shown as "unavailable"',
+      'gap: no reading age is stamped, and an absent moisture or wear value is omitted rather than shown as "unavailable" - MT-08 keeps mud hours and applied multipliers unpublished, and MT-03 splits one physical condition across several codes',
     );
     await expect(
       fields.getByText(/moisture unavailable|wear unavailable/i),
@@ -132,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no field or machine picker for a job, so nothing is listed disabled with a fit reason',
+      'gap: there is no field or machine picker for a job, so nothing is listed disabled with a fit reason; MT-03 means the same field can answer differently by entry point',
     );
     await expect(
       fields.getByRole('button', { name: /saturated.*(blocked|disabled)/i }),
@@ -162,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no scheduling action reads field fit, so a saturated field cannot block a job, and no forced-job receipt posts wear or fuel',
+      'gap: no scheduling action reads field fit, so a saturated field cannot block a job, and no forced-job receipt posts wear or fuel - MT-02 taxes saturated ground instead of pausing it, and MT-04 posts cash wear on a different basis from condition wear',
     );
     await expect(
       fields.getByRole('button', { name: /saturated.*(blocked|disabled)/i }),

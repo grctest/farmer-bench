@@ -26,6 +26,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createHarvestWorkOrder } from '../../../src/farmbench/tools/registry-work-order-harvest.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#crops-sugar-beet]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

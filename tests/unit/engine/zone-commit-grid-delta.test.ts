@@ -30,6 +30,7 @@ import {
   weatherForField,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#zone-commit-grid-delta]]
 const catalog = await loadCatalogBundle();
 const SEED = 'zone-commit-grid-delta-1';
 const FIELD_ID = 'F-ZCD';

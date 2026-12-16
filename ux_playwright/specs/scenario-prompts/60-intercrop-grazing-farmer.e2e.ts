@@ -23,6 +23,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * residual and parasite load for paddocks, but there is no companion state card,
  * no grazing preview, no N-credit estimate or termination eligibility, no
  * herd-reserve attribution and no cash-crop interplay.
+ *
+ * Results (prompt_results/agent-readiness-v6/intercrop-grazing-farmer):
+ * partially functional; findings 1 critical, 3 low - the grazing feed and
+ * manure credit scale with field hectares instead of herd intake and the feed
+ * reserve is counted in NAV (F-60-01), termination uses a second N-credit
+ * authority and skips rye immobilization (F-60-02), and grazed manure N uses a
+ * hardcoded 2% (F-60-03).
  */
 const prompt = loadPrompt('scenario-prompts/60-intercrop-grazing-farmer.md');
 
@@ -50,7 +57,7 @@ test.describe(prompt.title, () => {
     // once a companion stands.
     test.fail(
       true,
-      'gap: no companion crop exists and there is no plant control that could refuse a second one with a reason',
+      'gap: no companion crop exists and there is no plant control that could refuse a second one with a reason; the engine already refuses a second companion with PRECONDITION_FAILED while the prior one is un-terminated (stage 2), so only the surface is missing',
     );
     await expect(
       office.getByText(/already has an active companion/i),
@@ -108,7 +115,7 @@ test.describe(prompt.title, () => {
     // at termination or grazing, but nothing estimates it beforehand.
     test.fail(
       true,
-      'gap: no termination preview exists - the N credit and residue are neither estimated before termination nor settled after it',
+      'gap: no termination preview exists - the N credit and residue are neither estimated before termination nor settled after it; F-60-02 (Low): the companion path banks a flat INTERCROP_PROFILES nitrogenCreditKgHa while standard cover termination derives N from biomass x concentration, and a cereal-rye companion never carries the immobilization gross-up',
     );
     await expect(office.getByText(/estimated N credit/i)).toBeVisible();
   });
@@ -143,7 +150,7 @@ test.describe(prompt.title, () => {
     // contribution is not separated from purchased feed.
     test.fail(
       true,
-      'gap: no herd reserve card separates grazed feed from purchased feed - a reserve jump from grazing has no explanation',
+      'gap: no herd reserve card separates grazed feed from purchased feed - a reserve jump from grazing has no explanation; F-60-03 (Low): grazed manure N is converted with a literal 0.02 instead of the shared calculateManureNutrients profile bands',
     );
     await expect(office.getByText(/purchased feed/i)).toBeVisible();
   });
@@ -157,7 +164,7 @@ test.describe(prompt.title, () => {
     // No termination action or record exists to be one-time or year-safe.
     test.fail(
       true,
-      'gap: there is no termination action or record, so one-time and year-boundary behaviour is untestable',
+      'gap: there is no termination action or record, so one-time and year-boundary behaviour is untestable; the engine already enforces a 30-day minimum age, a one-time termination and year-indexed stamps (stage 4)',
     );
     await expect(office.getByText(/already terminated/i)).toBeVisible();
   });
@@ -190,7 +197,7 @@ test.describe(prompt.title, () => {
     // tool; the ribbon only opens the generic action dialog."
     test.fail(
       true,
-      'gap: there is no grazing form - no 1-30 day stepper, no forage floor or rest beside it, and no ruminant herd picker with exclusion reasons',
+      'gap: there is no grazing form - no 1-30 day stepper, no forage floor or rest beside it, and no ruminant herd picker with exclusion reasons; F-60-01 (Critical): the engine computes consumedKgHa = min(forageKgHa - 800, 25 * head * days) - a total-kg intake used as a kg/ha density - then credits addedFeedKg = consumedKgHa * areaHa, so 10 head for 2 days on a 40-acre field credits 8,095 kg (242,850c) of NAV feed for a 200c labour charge instead of at most 500 kg (15,000c)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /grazing days|days to graze/i }),

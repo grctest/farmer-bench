@@ -229,6 +229,7 @@ export const METAMORPHIC_RELATIONS: readonly MetamorphicRelation[] = [
   },
 ];
 
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Methodology, metamorphic, and exploit evidence]]
 /** Runs every enumerated relation and reports per-relation pass/fail. */
 export function runMetamorphicSuite(): {
   readonly results: readonly MetamorphicResult[];

@@ -14,6 +14,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-advice-journal-outcomes]]
 const catalog = await loadCatalogBundle();
 const SEED = 'wave-a-advice-journal';
 

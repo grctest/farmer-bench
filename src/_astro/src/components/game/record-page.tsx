@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { RecordMetric } from '@/game/record-context';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Record page]]
+// @lat: [[web-client#Web client#Components#Record page]]
 export function formatField(
   key: string,
   value: string | number | boolean,

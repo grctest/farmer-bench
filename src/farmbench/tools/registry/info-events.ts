@@ -18,7 +18,7 @@ import {
   withInfo,
 } from './info-common.ts';
 
-// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Information economy]]
 /** Shared info events tool entries constant used across info events calculations. */
 export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
   {

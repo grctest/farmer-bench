@@ -1,7 +1,8 @@
+import { match } from 'ts-pattern';
 import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Settlement preview]]
+// @lat: [[web-client#Web client#Game logic#Settlement preview]]
 export type SettlementRowKind =
   | 'base'
   | 'adjustment'
@@ -221,10 +222,12 @@ type TicketDetails = Readonly<Record<string, string | number | boolean>>;
 
 /** Maps a ticket row kind onto the legacy receipt vocabulary. */
 function receiptKind(kind: SettlementRowKind): NonNullable<ReceiptRow['kind']> {
-  if (kind === 'net') return 'total';
-  if (kind === 'premium') return 'credit';
-  if (kind === 'base' || kind === 'memo') return 'info';
-  return 'debit';
+  return match(kind)
+    .with('net', () => 'total' as const)
+    .with('premium', () => 'credit' as const)
+    .with('base', () => 'info' as const)
+    .with('memo', () => 'info' as const)
+    .otherwise(() => 'debit' as const);
 }
 
 export type TicketDirection = 'credit' | 'debit' | 'memo';
@@ -255,9 +258,10 @@ function ticketDirection(key: string): TicketDirection {
 }
 
 function signedCents(key: string, cents: number): number {
-  const direction = ticketDirection(key);
-  if (direction === 'memo') return 0;
-  return direction === 'debit' ? -Math.abs(cents) : cents;
+  return match(ticketDirection(key))
+    .with('memo', () => 0)
+    .with('debit', () => -Math.abs(cents))
+    .otherwise(() => cents);
 }
 
 function ticketLabel(key: string): string {

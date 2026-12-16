@@ -1,4 +1,5 @@
 import type { Subprocess } from 'bun';
+import type { JsonValue, UnknownRecord } from 'type-fest';
 import { jobLimit } from '../errors.ts';
 import { repositoryRoot } from '../paths.ts';
 import type { JobProgressView, JobRequest, JobView } from '../protocol.ts';
@@ -8,7 +9,7 @@ import { loadJobHistory, saveJobHistory } from './persistence.ts';
 import { type ProgressTailer, tailSeasonProgress } from './progress-tailer.ts';
 import { JobRegistry } from './registry.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job registry and runner]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job registry and runner]]
 export interface JobRunnerOptions {
   readonly dataDir: string;
   readonly maxConcurrent: number;
@@ -22,20 +23,27 @@ interface QueuedJob {
   readonly command: BuiltJobCommand;
 }
 
+function asRecord(value: unknown): UnknownRecord {
+  return typeof value === 'object' && value !== null
+    ? (value as UnknownRecord)
+    : {};
+}
+
 function progressFromLine(line: string): JobProgressView | undefined {
   const trimmed = line.trim();
   if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return undefined;
-  let parsed: unknown;
+  let parsed: JsonValue;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const record = parsed as Record<string, unknown>;
+  const record = asRecord(parsed);
+  const progressValue = record['progress'];
   const source =
-    typeof record['progress'] === 'object' && record['progress'] !== null
-      ? (record['progress'] as Record<string, unknown>)
+    typeof progressValue === 'object' && progressValue !== null
+      ? asRecord(progressValue)
       : record;
   const progress: {
     attemptsTotal?: number;

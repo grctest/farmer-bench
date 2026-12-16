@@ -9,6 +9,7 @@ import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#power-seam-view]]
 const catalog = await loadCatalogBundle();
 
 function withPower(base: FarmState): FarmState {

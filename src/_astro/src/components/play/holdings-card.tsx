@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import type { ToolView, TurnContext } from '@/api/types.ts';
 import {
   Card,
@@ -9,7 +10,7 @@ import {
 import { speciesModule } from '@/game/herd-plan';
 import { money, titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Holdings Card]]
+// @lat: [[web-client#Web client#Components#Holdings Card]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
@@ -76,7 +77,7 @@ function machineRows(machines: readonly unknown[]): HoldingRow[] {
         condition === undefined ? undefined : `cond ${condition}%`,
         record['outOfService'] === true ? 'down' : undefined,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     };
   });
@@ -94,7 +95,7 @@ function workerRows(workers: readonly unknown[]): HoldingRow[] {
         record['injured'] === true ? 'injured' : undefined,
         record['ill'] === true ? 'ill' : undefined,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     };
   });
@@ -112,7 +113,7 @@ function buildingRows(housings: readonly unknown[]): HoldingRow[] {
         capacity === undefined ? undefined : `cap ${capacity}`,
         condition === undefined ? undefined : `cond ${condition}%`,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     };
   });
@@ -133,7 +134,7 @@ function inventoryRows(inventory: readonly unknown[]): HoldingRow[] {
         valueCents === undefined ? undefined : money(valueCents),
         lots === undefined ? undefined : `${lots} lot${lots === 1 ? '' : 's'}`,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     };
   });
@@ -158,7 +159,7 @@ function shortcuts(
 ): ToolView[] {
   return names
     .map((name) => tools.find((tool) => tool.name === name))
-    .filter((tool): tool is ToolView => tool !== undefined);
+    .filter(isDefined);
 }
 
 function HoldingSection({

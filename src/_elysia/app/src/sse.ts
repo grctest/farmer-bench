@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Server entry and HTTP#Streaming transport]]
+// @lat: [[operator-dashboard#Operator dashboard#Server entry and HTTP#Streaming transport]]
 export interface SseStreamOptions {
   readonly ringSize?: number;
   readonly heartbeatMs?: number;

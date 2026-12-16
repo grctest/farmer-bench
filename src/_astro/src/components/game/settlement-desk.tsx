@@ -22,7 +22,7 @@ import { DestinationBoard } from './destination-board';
 import { HaulSettleWizard } from './haul-settle-wizard';
 import { SettlementReceiptBoard } from './market-depth';
 
-// @lat: [[operator-dashboard#Web client#Components#Settlement desk]]
+// @lat: [[web-client#Web client#Components#Settlement desk]]
 const BUYER = /buyer|elevator/i;
 const CONTRACT = /contract|position/i;
 const TOOL = /settle|delivery|haul|elevator|ticket|contract|sale|price|queue/i;

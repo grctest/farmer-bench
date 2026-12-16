@@ -30,6 +30,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import { beesToolEntries } from '../../../src/farmbench/tools/livestock/bees.ts';
 
+// @lat: [[unit-engine#Engine unit tests#bees-w7-environmental]]
 const catalog = await loadCatalogBundle();
 
 function colony(overrides: Record<string, unknown> = {}) {

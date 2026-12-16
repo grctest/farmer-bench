@@ -9,7 +9,7 @@ import type { SimClock } from './clock.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[compliance-trade#Records and logbooks]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 /** Upper bound on retained operations-log entries. */
 export const MAX_OPERATIONS_LOG_ENTRIES = 120;
 /** Upper bound on due-record alerts in one observation. */

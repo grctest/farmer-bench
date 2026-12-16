@@ -27,13 +27,15 @@ import {
 } from './crop-quality.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[events-markets#Markets and risks]]
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
 export const NO_CONTRACT_CODE = 'NO_CONTRACT';
 export const UNSELLABLE_CROP_CODE = 'UNSELLABLE_CROP';
+// @lat: [[crop-operations#Crop operations#Quality grading]]
 export const CROP_QUALITY_REFUSED_CODE = 'CROP_QUALITY_REFUSED';
 export const STRAW_INCOME_POST_KEY = 'straw-bedding:other_income';
 export { CROP_SHARE_SETTLEMENT_KIND } from './lease-shared.ts';
 
+// @lat: [[land-water#Land, leases, and water#Leases]]
 /** Quantity already promised to pending crop-share deliveries for one lot. */
 export function cropShareReservedQuantity(
   state: FarmState,
@@ -53,6 +55,7 @@ export function cropShareReservedQuantity(
   }, 0);
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 /** Quantity committed to non-terminal grain haul work orders for one lot. */
 export function haulReservedQuantity(
   state: FarmState,
@@ -228,6 +231,7 @@ export function lotQualityPricingInputs(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
 /**
  * Zero-value fallback for a sale refused by the shared crop-quality gate.
  * Purpose: a refused lot pays zero at the spot/forward/limit outlets just as it

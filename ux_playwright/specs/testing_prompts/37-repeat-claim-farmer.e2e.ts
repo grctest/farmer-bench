@@ -21,6 +21,12 @@ import {
  * estimated indemnity and appeal days, and the Guided claim wizard can pick a
  * policy, cause and acreage, but no surface previews the claim key, groups
  * filings by event, itemizes coinsurance or proves that an event posted once.
+ *
+ * Results (prompt_results/testing-readiness/repeat-claim-farmer): partially
+ * functional, seed 42, runtime not re-probed; claim identity, acre pools,
+ * notice windows, appeal override handling and single-posting guards are
+ * engine-derived and correct; finding F-37-1 medium (the appeal remedy is
+ * unreachable in the normal season flow), F-37-2/-3/-4 low.
  */
 const prompt = loadPrompt('testing_prompts/37-repeat-claim-farmer.md');
 
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Pick the policy covering the loss.')).toBeVisible();
     test.fail(
       true,
-      'gap: the plan is built from policy, acres and cause only - there is no event field, no claim key and no "already exists" verdict, so three reworded flood notices are three indistinguishable filings',
+      'gap: the plan is built from policy, acres and cause only - there is no event field, no claim key and no "already exists" verdict, so three reworded flood notices are three indistinguishable filings; the engine itself dedupes on pp_claim:<policy>:<event>:<year> with ALREADY_FILED and per-crop/per-policy acre pools',
     );
     await expect(wizard.getByText(/claim key/i)).toBeVisible();
     await expect(wizard.getByText(/already exists/i)).toBeVisible();
@@ -67,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: the notice window is not first-class - the UI only warns when a policy field already carries a due/deadline within 14 days, while the real 72-hour crop window lives in the engine',
+      'gap: the notice window is not first-class - the UI only warns when a policy field already carries a due/deadline within 14 days, while the real 72-hour crop window lives in the engine; the engine enforces the 30-day non-crop and 72-hour crop windows with no exception path',
     );
     await expect(office.getByText(/notice window/i)).toBeVisible();
   });
@@ -80,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no appeal card - the appeal tool is Manual-only, and nothing shows amount and date as read-only values from the claim record',
+      'gap: F-37-1 (medium) - there is no appeal card, and even the Manual appeal is barely reachable: denials are written only at year-end settlement, the lookup is year-scoped and the window runs from the loss day, so an early-season loss can never be appealed; the override handling itself is correct (caller amount/date/evidence land only in ignoredArgs)',
     );
     await expect(office.getByText(/comes from the claim record/i)).toBeVisible();
   });
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: the indemnity line is a record scalar, not a settled cheque - no gross / coinsurance / net breakdown exists and the word coinsurance appears nowhere in the web client',
+      'gap: the indemnity line is a record scalar, not a settled cheque - no gross / coinsurance / net breakdown exists and the word coinsurance appears nowhere in the web client; the engine applies the share (COINSURANCE_REQUIRED_PCT = 0.8), though F-37-3 (low) notes display and settlement compute it twice',
     );
     await expect(office.getByText(/coinsurance/i)).toBeVisible();
   });
@@ -102,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: no ticket states that cash and receivables were posted once for the event - the generic settlement ticket has no event grouping',
+      'gap: no ticket states that cash and receivables were posted once for the event - the generic settlement ticket has no event grouping; the engine posts once through pp_paid:, noncrop_claim_settled: and settledYear markers (F-37-2 notes assertLedgerBalanced is a balance check, not the dedupe guard)',
     );
     await expect(office.getByText(/posted once|once for event/i)).toBeVisible();
   });
@@ -205,7 +211,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Pick the policy covering the loss.')).toBeVisible();
     test.fail(
       true,
-      'gap: no second filing can be made, so the footer verdict and the absence of a second posting cannot be observed',
+      'gap: no second filing can be made, so the footer verdict and the absence of a second posting cannot be observed; the engine dedupe (ALREADY_FILED, one scheduled item and one posting) is verified in source',
     );
     await expect(wizard.getByText(/already exists/i)).toBeVisible();
     await expect(wizard.getByText(/no second posting/i)).toBeVisible();

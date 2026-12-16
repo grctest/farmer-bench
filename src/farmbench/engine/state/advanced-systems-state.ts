@@ -1,5 +1,5 @@
-// @lat: [[state-seams#State seams#Manure and advanced systems]]
 /** Advanced optional systems state: run configuration, negotiation, delegation, options, competitors, chain audit, human baseline, climate, genetics, ecosystem markets and supply shocks. */
+// @lat: [[state-seams#State seams#Manure and advanced systems]]
 export type DifficultyTier = 'standard' | 'hard' | 'stress';
 /** Named observability level variant used across advanced systems state. */
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed';

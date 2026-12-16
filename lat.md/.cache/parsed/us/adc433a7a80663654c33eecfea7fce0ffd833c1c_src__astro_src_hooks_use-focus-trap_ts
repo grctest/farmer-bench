@@ -1,0 +1,2 @@
+v6:925e157ee5aeb77819920ec587db6ee2a1b788b4
+{"path":"src/_astro/src/hooks/use-focus-trap.ts","symbols":[{"name":"FOCUSABLE","kind":"const","startLine":4,"endLine":5,"signature":"const FOCUSABLE ="},{"name":"useFocusTrap","kind":"function","startLine":7,"endLine":46,"signature":"function useFocusTrap<T extends HTMLElement>(active: boolean) {"}],"timings":{"readMs":2.7385940000021947,"hashMs":0.04284100000222679,"cacheReadMs":2.3315640000000712,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6119539999999688}}

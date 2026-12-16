@@ -17,6 +17,7 @@ import {
 import { createLeaseAgreement } from '../../../src/farmbench/engine/lease-engine.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-night-exactly-once]]
 /** Pins a state to a Night clock so each subsystem runs as it would on that day. */
 function withNightClock(
   state: FarmState,

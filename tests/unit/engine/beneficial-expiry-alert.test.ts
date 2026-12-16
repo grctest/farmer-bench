@@ -5,6 +5,7 @@ import { beneficialExpiryAlerts } from '../../../src/farmbench/engine/observe-al
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#beneficial-expiry-alert]]
 const catalog = await loadCatalogBundle();
 const clock = { yearIndex: 0, day: 100, phase: 'morning' as const, ticks: 396 };
 

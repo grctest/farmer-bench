@@ -21,6 +21,10 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * standing cards and a ticket-versus-posted reconciliation; but there is no
  * stale-quote state, no refusal card with a release action, no outlet matrix,
  * no distressed-sale dialog and no lien on the sale path.
+ *
+ * Results (prompt_results/consequences/cross-system/07-valuation-refusal-and-distressed-sale):
+ * gates 9/10 pass (8 fails on the hold-gate/lien parity and the elevator
+ * standing double-application); findings 1 high, 5 medium, 2 low.
  */
 const prompt = loadPrompt('consequences/cross-system/07-valuation-refusal-and-distressed-sale.md');
 
@@ -47,6 +51,8 @@ test.describe(prompt.title, () => {
       'gap: no sale ticket itemizes fees and discounts either before confirm or on the receipt - the wizard estimate and the settlement ticket share no line order, and a persisted receipt keeps the net only',
     );
     await expect(office.getByText(/itemized/i)).toBeVisible();
+    await expect(office.getByText(/gross/i).first()).toBeVisible();
+    await expect(office.getByText(/net/i).first()).toBeVisible();
   });
 
   test('Every outlet consumes the same grade, hold, withdrawal, safety and standing truth.', async ({
@@ -55,9 +61,10 @@ test.describe(prompt.title, () => {
     const office = await market(page);
     test.fail(
       true,
-      'gap: no outlet matrix compares the same grade, hold, withdrawal, safety and standing at each buyer - one channel family is shown at a time',
+      'gap: no outlet matrix compares the same grade, hold, withdrawal, safety and standing at each buyer - one channel family is shown at a time; F07-02/F07-03 show the elevator and specialty settlement skipping the shared hold gate, and F07-04 shows donation/livestock product skipping the lien guard',
     );
     await expect(office.getByText(/outlet matrix/i)).toBeVisible();
+    await expect(office.getByText(/hold/i).first()).toBeVisible();
   });
 
   test('A refusal names its code in plain words and the enabling action.', async ({
@@ -69,6 +76,7 @@ test.describe(prompt.title, () => {
       'gap: no refusal card states a code in plain words with the action that releases it - a suspended buyer is greyed with no code and no release',
     );
     await expect(office.getByText(/release action/i)).toBeVisible();
+    await expect(office.getByText(/code/i).first()).toBeVisible();
   });
 
   test('A distressed sale shows the normal value, the offered value and the difference.', async ({
@@ -77,9 +85,11 @@ test.describe(prompt.title, () => {
     const office = await market(page);
     test.fail(
       true,
-      'gap: no distressed window shows the normal value against the offered value; the only distress reason is an emergency-loan borrowing note',
+      'gap: no distressed window shows the normal value against the offered value; the only distress reason is an emergency-loan borrowing note, while forced liquidation applies published haircuts (inventory 0.85, machinery 0.75, structures 0.5)',
     );
     await expect(office.getByText(/normal value/i)).toBeVisible();
+    await expect(office.getByText(/offered value/i)).toBeVisible();
+    await expect(office.getByText(/haircut/i).first()).toBeVisible();
   });
 
   test('Replaying a ticket or auction cannot double-post cash or double-remove a head.', async ({
@@ -88,7 +98,7 @@ test.describe(prompt.title, () => {
     const office = await market(page);
     test.fail(
       true,
-      'gap: no ticket row reports an already-settled replay or a once-only removal - the receipt board exists but the confirm path never warns',
+      'gap: no ticket row reports an already-settled replay or a once-only removal - the receipt board exists but the confirm path never warns; the engine itself is once-only by elevatorSettlementTicketId and auction listing status',
     );
     await expect(office.getByText(/already settled/i)).toBeVisible();
   });
@@ -99,7 +109,7 @@ test.describe(prompt.title, () => {
     const office = await market(page);
     test.fail(
       true,
-      'gap: the buyer card does not name the recorded event that moved standing or the terms it changed',
+      'gap: the buyer card does not name the recorded event that moved standing or the terms it changed - and F07-05 shows the elevator applying both the price and terms reputation multipliers to one sale',
     );
     await expect(office.getByText(/suspended|event that moved/i)).toBeVisible();
   });
@@ -113,6 +123,7 @@ test.describe(prompt.title, () => {
       'gap: no sale wizard previews a line order and reconciles it against the receipt - the two surfaces are different line sets',
     );
     await expect(office.getByText(/net after/i)).toBeVisible();
+    await expect(office.getByText(/delta/i).first()).toBeVisible();
   });
 
   test("Outlets are pickers filtered to those that accept the lot's unit and grade, with incompatible ones disabled and their reason visible.", async ({
@@ -137,6 +148,7 @@ test.describe(prompt.title, () => {
       'gap: no confirm is disabled with a written stale-quote or hold reason and a link to the release action - a lot quote has no day or tick stamp at all',
     );
     await expect(office.getByText(/stale quote|refresh the quote/i)).toBeVisible();
+    await expect(office.getByText(/withdrawal ends day/i).first()).toBeVisible();
   });
 
   test('The distress dialog shows normal value, offered value, the difference and the window close time before accept, and the receipt repeats them.', async ({

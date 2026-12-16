@@ -19,6 +19,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * notice, no suspension or reinstatement surface, no grouped records binder
  * with a readiness score and no certified-premium badge at the outlet, so the
  * "records survive an inspection" story is never played.
+ *
+ * Results (prompt_results/entity-readiness/contractors/certification-auditor):
+ * partially functional; findings 1 high, 2 medium, 5 low - duplicate records
+ * satisfy completeness and evade the audit (CERT-01), the audit-schedule
+ * readout overstates the once-per-year Night audit (CERT-02) and the local_csa
+ * outlet flag reaches only one sale path (CERT-03).
  */
 const prompt = loadPrompt('plan-prompt/contractors-19-certification-auditor.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: with nothing enrolled there is no comparison table, and even when there is, it lists premium, fee, records, audit chance and transition without the trade-off sentence explaining why Organic takes three years while Local CSA takes none',
+      'gap: with nothing enrolled there is no comparison table, and even when there is, it lists premium, fee, records, audit chance and transition without the trade-off sentence explaining why Organic takes three years while Local CSA takes none; CERT-06 adds that the prompt states welfare/grass-fed/pollinator transitions of 1/1/2 years while the catalog (the authority) says 0 for all three',
     );
     await expect(office.getByRole('columnheader', { name: 'Premium' })).toBeVisible();
     await expect(office.getByText(/takes \d+ years?/i).first()).toBeVisible();
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: no transition timeline is rendered - the program card can show a "N yr transition" badge at most, with no year markers, no "Year 2 of 3" and no next milestone',
+      'gap: no transition timeline is rendered - the program card can show a "N yr transition" badge at most, with no year markers, no "Year 2 of 3" and no next milestone. The engine sets the transition end to start + transition_years x 365 and asks CONFIRM_REQUIRED when it cannot finish inside the run; the fee is integer cents (per-acre x acres) debited once',
     );
     await expect(office.getByText(/Year \d of \d/)).toBeVisible();
   });
@@ -93,7 +99,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: audits are seeded by the Night pass, but no UI sentence says they are random and unannounced; a student may hunt for an inspector button that does not exist',
+      'gap: audits are seeded by the Night pass, but no UI sentence says they are random and unannounced; a student may hunt for an inspector button that does not exist (CERT-05: no hire_inspector tool exists by design). CERT-02 adds that the published audit schedule lists every per-day draw (~91 days at 25%) although the Night audit runs once per application-year',
     );
     await expect(
       office.getByText(/audits are (random|scheduled at random)|random, not bookable/i),
@@ -108,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Records: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no audit notice, result card or readiness score - a missing record only shows as a count on a selected record, never as the exact gap that failed an audit',
+      'gap: there is no audit notice, result card or readiness score - a missing record only shows as a count on a selected record, never as the exact gap that failed an audit. CERT-01 makes it worse: the same completed work logged twice counts as two records, so a duplicate-filled application reads complete and is never drawn by the audit',
     );
     await expect(office.getByText(/audit result/i)).toBeVisible();
     await expect(office.getByText(/missing record/i)).toBeVisible();
@@ -122,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Certifications: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: a sale with an invalid certificate carries premium, fraud and withheld-reason fields that no outlet renders, and there is no suspension banner',
+      'gap: a sale with an invalid certificate carries certificationPremiumPct, certificationFraudCaught and premiumWithheldReason fields that no outlet renders, and there is no suspension banner (suspension lasts 365 days by default); CERT-03 adds that the local_csa outlet flag is forwarded by only one of six sale paths',
     );
     await expect(office.getByText(/suspended/i).first()).toBeVisible();
   });
@@ -135,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: reinstate_certification is a specialist tool with no curated action, no reason display and no fix-and-explain dialog',
+      'gap: reinstate_certification is a specialist tool with no curated action, no reason display and no fix-and-explain dialog. It requires a suspended status (VALIDATION_ERROR otherwise) and cash for the fee (INSUFFICIENT_FUNDS), and CERT-08 says it sets lastAuditPassed true while records may still be incomplete',
     );
     await expect(office.getByRole('button', { name: 'Reinstate' })).toBeVisible();
     await expect(office.getByText(/what will be checked/i)).toBeVisible();
@@ -149,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: no outlet shows base price and certified premium separately, so a certified sale and a withheld premium look the same',
+      'gap: no outlet shows base price and certified premium separately, so a certified sale and a withheld premium look the same; the engine applies the best premium as a multiplier (never a sum) only to active certified applications with complete records',
     );
     await expect(office.getByText(/certified premium/i)).toBeVisible();
   });
@@ -162,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Premiums tracked: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the transition is a badge at most, with no persisted multi-year strip or "Year N of M" memory on the desk',
+      'gap: the transition is a badge at most, with no persisted multi-year strip or "Year N of M" memory on the desk (startedAt/certifiedAt persist across years, and a multi-year program cannot certify inside one 365-day run)',
     );
     await expect(office.getByText(/Year \d of \d/)).toBeVisible();
   });
@@ -192,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Pick the program, certification or contract/)).toBeVisible();
     test.fail(
       true,
-      'gap: the program picker lists record ids first, the acres input has min 0 but no upper bound or eligible-acres default, and the preview shows no per-acre cost x acres total',
+      'gap: the program picker lists record ids first, the acres input has min 0 but no upper bound or eligible-acres default, and the preview shows no per-acre cost x acres total (the engine does bound acres by the farm total and charges integer cents per acre)',
     );
     const acres = office.getByRole('spinbutton', { name: 'Application acres' });
     await expect(acres).toHaveAttribute('max', /\d+/);

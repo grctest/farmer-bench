@@ -19,6 +19,10 @@ import { plainLanguage } from '../../support/probes.ts';
  * no saturation band in words, no wet-spell card, no balance receipt with a
  * residual, no wet-spring retention note at application, and no season N
  * ledger that connects the losses to yield or profit.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer):
+ * stages 1 ready, 1 over-scaled, 1 partial, 1 over-drained, 1 partially
+ * reconcilable, 1 inconclusive; findings 3 high, 4 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/04-wet-soil-nitrogen-loss-farmer.md');
 
@@ -50,7 +54,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pool card - the Nitrogen planner prints one "Soil pool kg/ha" sentence and a saturation word or reason exists nowhere',
+      'gap: there is no pool card - the Nitrogen planner prints one "Soil pool kg/ha" sentence and a saturation word or reason exists nowhere; get_nitrogen_balance reads daily-rate estimates while the tick applies them four times a day, so the orientation number is a quarter of the settled flux (M-1)',
     );
     await expect(
       office.getByText(/Saturated - \d+% pore space/),
@@ -67,7 +71,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: denitrification and leaching appear at most as one lowercase "Daily N flux" sentence - there is no wet-spell card and no separate signed rows per pathway',
+      'gap: denitrification and leaching appear at most as one lowercase "Daily N flux" sentence - there is no wet-spell card and no separate signed rows per pathway; both daily rates are applied on every quarter-day tick, so a wet day loses roughly four times the published rate (H-1)',
     );
     await expect(office.getByText(/Denitrified/).first()).toBeVisible();
     await expect(office.getByText(/Leached/).first()).toBeVisible();
@@ -85,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: tile state, retention and ponding are tabled, but nothing ties drainage to saturation or to the timing of N loss (the leaching formula uses them invisibly)',
+      'gap: tile state, retention and ponding are tabled, but nothing ties drainage to saturation or to the timing of N loss (the leaching formula uses them invisibly); tile drainage is also called without the quarter-day hours, so up to four times the design drainage is available per day (H-2)',
     );
     await expect(
       office.getByRole('columnheader', { name: /saturation/i }),
@@ -102,7 +106,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no N balance receipt exists - there is no added/removed ledger, no pool change and no residual line',
+      'gap: no N balance receipt exists - there is no added/removed ledger, no pool change and no residual line; conservation is asserted inside updateSoilWithFlux but no tool publishes opening pool + applied - uptake - losses = closing pool (M-4)',
     );
     await expect(office.getByText(/Pool change/)).toBeVisible();
     await expect(office.getByText(/Residual .*kg N\/ha/)).toBeVisible();
@@ -118,7 +122,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine settles a retention factor at completion, but no surface reads it and the fertilize form shows neither the factor nor "retention not applied"',
+      'gap: the engine settles a retention factor at completion, but no surface reads it and the fertilize form shows neither the factor nor "retention not applied"; springPrecipMm is caller-asserted (default 0) and the wet_spring_loss warning is dropped at booking (H-3)',
     );
     await expect(office.getByText(/retention not applied/i)).toBeVisible();
   });
@@ -133,7 +137,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: unpublished N fluxes are omitted from the planner (its flux sentence drops undefined rows), which reads as no flux rather than "not published"',
+      'gap: unpublished N fluxes are omitted from the planner (its flux sentence drops undefined rows), which reads as no flux rather than "not published"; the readout and the ledger also disagree because the readout evaluates one daily rate while the ledger records four ticks (M-1)',
     );
     await expect(office.getByText(/flux not published/i)).toBeVisible();
   });
@@ -161,6 +165,8 @@ test.describe(prompt.title, () => {
       true,
       'gap: rate_lb_ac is bounded only by min 0 with no maximum, carries a lb/ac unit rather than kg product/ha, has no itemized N-P-K units and no defensible default',
     );
+    // The engine does expose the product band and N-P-K units to the wizard;
+    // the schema just does not bound the field to them (action-fields.ts:558).
     const form = await openAction(page, 'fertilize');
     await expect(form.getByText(/kg product\/ha/i)).toBeVisible();
     await expect(form.getByText(/N-P-K/i)).toBeVisible();
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: the fertilize form shows neither pool, saturation nor wet-spring state before Confirm, and its receipt does not repeat them',
+      'gap: the fertilize form shows neither pool, saturation nor wet-spring state before Confirm, and its receipt does not repeat them; the retention factor reaches the application (L-1) but the wet-spring state is never surfaced to the player (H-3)',
     );
     const form = await openAction(page, 'fertilize');
     await expect(form.getByRole('button', { name: 'Review' })).toBeVisible();
@@ -190,7 +196,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no balance receipt to show a residual, and an unpublished flux is silently omitted instead of saying "not published"',
+      'gap: there is no balance receipt to show a residual, and an unpublished flux is silently omitted instead of saying "not published"; the engine asserts the mass balance internally (residual above 1e-6 kg/ha fails closed) but the residual is never published (M-4)',
     );
     await expect(office.getByText(/Residual .*kg N\/ha/)).toBeVisible();
     await expect(office.getByText(/not published/).first()).toBeVisible();
@@ -206,7 +212,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a saturated spell cannot be driven from the UI, the pathways have no separate rows, and there is no receipt that balances against a pool change',
+      'gap: a saturated spell cannot be driven from the UI, the pathways have no separate rows, and there is no receipt that balances against a pool change; the engine does debit both pathways from nitrate through applyNutrientFlux, but at roughly four times the published daily rate (H-1)',
     );
     await expect(office.getByText(/Denitrified/).first()).toBeVisible();
     await expect(office.getByText(/Leached/).first()).toBeVisible();

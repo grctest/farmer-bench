@@ -23,6 +23,13 @@ import {
  * requirement stated before delegating, no per-task review thread, no hire-cap
  * or surge-pricing read, and no performance card that keeps quality,
  * reliability and review discipline apart.
+ *
+ * Results (prompt_results/agent-readiness-v6/large-crew-multi-foreman-farmer):
+ * partially functional; findings 0 critical, 0 high, 2 medium, 1 low - the
+ * management stack is real and deep, but F-CRE-01 lets a foreman delegate to
+ * any hand, F-CRE-02 defaults a review's reviewer to the task's foreman and
+ * F-CRE-03 treats any outcome other than "bad" as ok; CRE-04 is now invalidated
+ * and crew economics stay unproven (CRE-01).
  */
 const prompt = loadPrompt('scenario-prompts/05-large-crew-multi-foreman-farmer.md');
 
@@ -57,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: /lane$/ }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the delegate preview never states whether approval is required or why - the spend limit and the policy card exist but the confirm step does not join them',
+      'gap: the delegate preview never states whether approval is required or why - the spend limit and the policy card exist but the confirm step does not join them; F-CRE-01 lets a foreman delegate outside their own team',
     );
     await expect(office.getByText(/approval/i).first()).toBeVisible();
   });
@@ -101,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation board', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: payrollHold sums withheld pay but no row opens the failed task - there is no per-task withholding link',
+      'gap: payrollHold sums withheld pay but no row opens the failed task - there is no per-task withholding link; F-CRE-02 defaults the reviewer to the task foreman and F-CRE-03 accepts almost any outcome as ok',
     );
     await expect(office.getByText(/withheld/i)).toBeVisible();
   });
@@ -129,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the season summary has no crew section - no wages paid, penalties or completed/verified tasks reconcile to cash and NAV',
+      'gap: the season summary has no crew section - no wages paid, penalties or completed/verified tasks reconcile to cash and NAV; crew economics remain unproven (CRE-01)',
     );
     await expect(office.getByText(/season summary/i)).toBeVisible();
   });
@@ -202,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew hierarchy', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: span is printed but never enforced in the UI, and the approval rule is never stated - the cycle refusal and the over-limit gate exist only engine-side',
+      'gap: span is printed but never enforced in the UI, and the approval rule is never stated - the cycle refusal and the over-limit gate exist only engine-side; the engine hierarchy validates cycles but F-CRE-01 leaves the team boundary unenforced',
     );
     await expect(office.getByText(/loop|cycle/i)).toBeVisible();
     await expect(office.getByText(/needs approval/i)).toBeVisible();

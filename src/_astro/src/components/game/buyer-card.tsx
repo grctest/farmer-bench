@@ -5,7 +5,7 @@ import type {
 } from '@/game/desk-views';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Buyer card]]
+// @lat: [[web-client#Web client#Components#Buyer card]]
 const MUTED = 'text-muted-foreground';
 
 export interface BuyerFact {

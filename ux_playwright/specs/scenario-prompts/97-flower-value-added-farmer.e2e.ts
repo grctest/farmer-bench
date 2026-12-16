@@ -20,6 +20,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * packaging control, no lineage drawer to the raw stem lot or field, no
  * shelf-life board, no outlet acceptance view and no flower-workshop
  * orientation.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional; bouquet, wreath and dried-stem lines exist with capital,
+ * capacity, yield ratios and dated shelf life, but FL-01 leaves their economics
+ * at estimate/low provenance, FL-03 carries no separate flower NAV line and
+ * FL-04 prices florist sales from the grain elevator counterparty standing.
  */
 const prompt = loadPrompt('scenario-prompts/97-flower-value-added-farmer.md');
 
@@ -40,7 +46,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing batch').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard caps the quantity at the lot and the remaining capacity, but no preview line states the input lot is consumed exactly once - the note says only that the engine settles yield, grade and value',
+      'gap: the wizard caps the quantity at the lot and the remaining capacity, but no preview line states the input lot is consumed exactly once - the note says only that the engine settles yield, grade and value; Results FL-01 leaves the yield ratio and economics estimate/low',
     );
     await expect(office.getByText(/consumed once|input consumed/i).first()).toBeVisible();
   });
@@ -54,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the batch aging clock publishes days to expiry per line, but no finished-lot row carries a shelf-life date, and no minting receipt exists',
+      'gap: the batch aging clock publishes days to expiry per line, but no finished-lot row carries a shelf-life date, and no minting receipt exists; Results stage 6 verifies a dated graded shelf life and a one-time Night write-down',
     );
     await expect(office.getByText(/shelf[- ]life date|expires? (on|day)/i).first()).toBeVisible();
   });
@@ -68,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no shelf-life board of finished lots and no packaging control - the guided form exposes only line and lot, and the packaged boolean is not projected on the wire',
+      'gap: there is no shelf-life board of finished lots and no packaging control - the guided form exposes only line and lot, and the packaged boolean is not projected on the wire; Results FL-02 makes the cooler energy a real fixed cost on this path',
     );
     await expect(
       office.getByRole('heading', { name: /Shelf-life board/i }),
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: Night applies the haircut once and notifies the inbox, but the board shows no per-lot spoilage notice with a loss amount, and no spoiled lot can be offered for sale to be refused',
+      'gap: Night applies the haircut once and notifies the inbox, but the board shows no per-lot spoilage notice with a loss amount, and no spoiled lot can be offered for sale to be refused; Results stage 6 verifies the one-time Night write-down and expiry notice',
     );
     await expect(office.getByText(/spoiled|spoilage/i).first()).toBeVisible();
     await expect(office.getByText(/loss/i).first()).toBeVisible();
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the read-only sale panel shows a register price and a lien gate but no outlet acceptance list, and no price field is shown as read-only with a rejection reason for a spoiled or untraceable lot',
+      'gap: the read-only sale panel shows a register price and a lien gate but no outlet acceptance list, and no price field is shown as read-only with a rejection reason for a spoiled or untraceable lot; Results FL-04 (Medium) ties florist standing to the grain elevator counterparty',
     );
     await expect(office.getByText(/set by the market|engine-settled/i).first()).toBeVisible();
   });
@@ -114,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lot inspector stops one hop at the source lot - there is no drawer chain to the raw stem lot and the field, and get_lot_provenance is a Manual-only read tool',
+      'gap: the lot inspector stops one hop at the source lot - there is no drawer chain to the raw stem lot and the field, and get_lot_provenance is a Manual-only read tool; Results FL-03 shows the NAV side is likewise shared rather than per flower lot',
     );
     await expect(
       office.getByRole('heading', { name: /Lineage/i }),
@@ -135,7 +141,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no processing line exists yet on a fresh farm, so the capacity, cost and condition the line card publishes cannot be read before a batch',
+      'gap: no processing line exists yet on a fresh farm, so the capacity, cost and condition the line card publishes cannot be read before a batch; Results FL-05 (Low) shows grading throughput (300 kg/day) is far below florist channel capacity (2,400 bunches/day)',
     );
     await expect(office.getByText(/of \d+ kg today/i).first()).toBeVisible();
     await expect(office.getByText(/condition/i).first()).toBeVisible();
@@ -211,7 +217,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine applies the 60% haircut once at Night, but no expired lot can be advanced from the desk, so the one-time haircut, the re-sale refusal and the single loss line cannot be exercised or shown',
+      'gap: the engine applies the 60% haircut once at Night, but no expired lot can be advanced from the desk, so the one-time haircut, the re-sale refusal and the single loss line cannot be exercised or shown; Results stage 6 verifies the write-down is cash-neutral and the graded sale gate blocks expired lots',
     );
     await expect(office.getByText(/haircut/i).first()).toBeVisible();
   });

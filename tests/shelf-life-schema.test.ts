@@ -21,6 +21,7 @@ import {
   findTool,
 } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#shelf-life-schema]]
 const TOOL = 'process_value_added_batch';
 const BONUS_DAYS = 7;
 const CHEESE_SHELF_LIFE_DAYS = 60;

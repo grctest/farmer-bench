@@ -21,6 +21,15 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * advisory action threshold, the economic threshold is a bare three-decimal
  * number, there is no scouting history, and the treatment path never shows an
  * expected pressure reduction or a band-before/after receipt.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 2 high (W1
+ * get_wildlife_status publishes hidden-pressure-derived values, W2 the install
+ * payback gate and result leak hidden pressure), 3 medium (W3 scouting reports
+ * activation when nothing was recorded, W4 spray_field is not connected to
+ * vertebrate pressure, W5 damage cliff and fixed valuation), 2 low (W6, W7).
+ * The seeded wildlife stream, noisy sightings and the economic-threshold gate
+ * are real.
  */
 const prompt = loadPrompt('extra-prompts/information/16-hidden-pressure-threshold-farmer.md');
 
@@ -124,7 +133,7 @@ test.describe(prompt.title, () => {
     ).not.toMatch(/[{[]\s*"[^"]+"\s*:/);
     test.fail(
       true,
-      'gap: the scouting board publishes the raw pressure number, which is more precise than the band the prompt allows',
+      'gap: the scouting board publishes the raw pressure number, which is more precise than the band the prompt allows - W1/W2: fieldDamageFactor and the stale-sighting net-benefit figures are deterministic functions of the hidden draw and can be inverted',
     );
     await expect(scouting.getByText(/Pressure (low|watch|high)/i).first()).toBeVisible();
   });
@@ -190,7 +199,7 @@ test.describe(prompt.title, () => {
     ).not.toMatch(/hidden draw|seeded pressure|true pressure/i);
     test.fail(
       true,
-      'gap: the board shows a raw pressure number instead of a band, and no UI compares two same-seed runs to demonstrate reproducibility without leaking the draw',
+      'gap: the board shows a raw pressure number instead of a band, and no UI compares two same-seed runs to demonstrate reproducibility without leaking the draw - W1 shows the hidden pressure is recoverable from published derived values',
     );
     await expect(office.getByText(/same seed/i)).toBeVisible();
   });

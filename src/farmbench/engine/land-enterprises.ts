@@ -9,6 +9,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Reconsidered land enterprises]]
 function nextLandEnrollmentSequence(state: FarmState): number {
   const fromIds = (
     state.extendedSystems?.landEnterprises?.enrollments ?? []
@@ -24,7 +25,6 @@ function nextLandEnrollmentSequence(state: FarmState): number {
   return Math.max(fromIds, fromCounter) + 1;
 }
 
-// @lat: [[land-water#Reconsidered land enterprises]]
 declare module './state/field-state.ts' {
   interface FieldState {
     /** Acres committed to a land enterprise and excluded from cropping. */
@@ -55,7 +55,6 @@ export function croppingAcresZoneIds(
     .map((zone) => zone.id);
 }
 
-// @lat: [[land-water#Reconsidered land enterprises]]
 /** Published land enterprises with annual payment bands. */
 export const LAND_ENTERPRISES = {
   conservation_easement: {
@@ -728,6 +727,7 @@ function landEnterpriseNavCents(state: FarmState): number {
     .reduce((total, entry) => total + entry.annualPaymentCents, 0);
 }
 
+// @lat: [[validity-evidence#Validity evidence#Counterfactual lens harness]]
 /** Named NAV bucket for scoring to expose with a matching haircut key. */
 export function landEnterpriseNavBucket(state: FarmState): {
   readonly key: typeof LAND_ENTERPRISE_NAV_HAIRCUT_KEY;

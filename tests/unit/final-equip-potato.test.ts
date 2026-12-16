@@ -11,6 +11,7 @@ import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 import { createHarvestWorkOrder } from '../../src/farmbench/tools/registry-work-order-harvest.ts';
 
+// @lat: [[unit#Unit test suite#final-equip-potato]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

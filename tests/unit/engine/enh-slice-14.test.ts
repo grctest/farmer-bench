@@ -33,6 +33,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { cropAnimalExpansionToolEntries } from '../../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 import { perennialBlockToolEntries } from '../../../src/farmbench/tools/registry/perennial-blocks.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-14]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

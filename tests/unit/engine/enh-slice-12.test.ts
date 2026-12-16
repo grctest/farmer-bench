@@ -13,6 +13,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { observabilityToolEntries } from '../../../src/farmbench/tools/registry/observability.ts';
 import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-12]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 const SEED = 'enh-slice-12';

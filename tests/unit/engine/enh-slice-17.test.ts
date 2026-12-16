@@ -31,6 +31,7 @@ import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-17]]
 const SEED = 'enh-slice-17';
 const catalog = await loadCatalogBundle();
 

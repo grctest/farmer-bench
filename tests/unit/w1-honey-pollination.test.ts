@@ -12,6 +12,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../src/farmbench/tools/livestock/registry-livestock.ts';
 
+// @lat: [[unit#Unit test suite#w1-honey-pollination]]
 const catalog = await loadCatalogBundle();
 
 function acceptedContractState(): FarmState {

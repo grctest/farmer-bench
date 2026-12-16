@@ -36,6 +36,7 @@ import {
 import { animalCareToolEntries } from '../../../src/farmbench/tools/registry/animal-care.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-layer-hen]]
 const catalog = await loadCatalogBundle();
 const SEED = 'animals-layer-hen';
 

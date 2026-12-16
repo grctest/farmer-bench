@@ -1,2 +1,2 @@
-v6:f96dfe26b54b1313c6e726ef3b476fec4dbbdf2d
-{"path":"src/farmbench/tools/livestock/registry-livestock-bees-storage.ts","symbols":[{"name":"manageBeesStorage","kind":"function","startLine":17,"endLine":133,"signature":"function manageBeesStorage("}],"timings":{"readMs":1.253658000001451,"hashMs":0.0341100000005099,"cacheReadMs":1.2493689999973867,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8309379999991506}}
+v6:a2b274703772c1ccb9d45e7ae88f9684ec7c5dc6
+{"path":"src/farmbench/tools/livestock/registry-livestock-bees-storage.ts","symbols":[{"name":"manageBeesStorage","kind":"function","startLine":17,"endLine":133,"signature":"function manageBeesStorage("}],"timings":{"readMs":2.495541999996931,"hashMs":0.03273099999933038,"cacheReadMs":2.294912999997905,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7602780000015628}}

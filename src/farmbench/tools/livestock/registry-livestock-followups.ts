@@ -81,6 +81,7 @@ type InventoryLotWithSafetyHold = FarmState['inventory'][number] & {
 };
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
+// @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]
 /** Manage livestock followups. */
 export function manageLivestockFollowups(
   state: FarmState,

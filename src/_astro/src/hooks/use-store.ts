@@ -1,7 +1,7 @@
 import type { ReadableAtom } from 'nanostores';
 import { useCallback, useSyncExternalStore } from 'react';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
+// @lat: [[web-client#Web client#API client and state#Stores and hooks#Store, stream and resource hooks]]
 /**
  * Subscribes a component to a nanostores atom through useSyncExternalStore.
  *

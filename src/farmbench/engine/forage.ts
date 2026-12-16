@@ -3,7 +3,6 @@
  * seam is optional (unused runs keep their hashes), and baled lots mint ordinary
  * `hay` inventory so ration paths consume them without a parallel feed economy.
  */
-// @lat: [[crops#Forage enterprise]]
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
@@ -64,6 +63,7 @@ const MAX_FORAGE_BUDGET_HEAD_DAYS =
         NOMINAL_FEED_VALUE_CENTS_PER_KG),
   ) - 1;
 
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /**
  * Published forage crops with provisional yield and quality bands. Only
  * plantable catalog ids are eligible; moisture bands come from the catalog
@@ -190,6 +190,7 @@ export function setPastureAcres(
 /** Bounds on retained forage records. */
 export const MAX_FORAGE_FIELDS = 24;
 export const MAX_FORAGE_LOTS = 24;
+// @lat: [[livestock-systems#Livestock systems#Forage test turnaround]]
 export const MAX_FORAGE_TESTS = 24;
 
 /** Lab cost and turnaround for a forage quality test. */

@@ -271,6 +271,7 @@ export const SEED_DISPOSAL_COST_CENTS_PER_UNIT = 25;
 /** Paid remediation/cleanout/flush clearing one contaminated lot (integer cents). */
 export const SEED_REMEDIATION_COST_CENTS = 15_000;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /**
  * Contamination share 0..1 stamped on a seed lot. Purpose: one clamp read by
  * emergence and by every lot exit (sale, processing, donation, feed diversion,
@@ -558,6 +559,7 @@ export function harvestDelayDays(
   return Math.max(0, harvestOrdinal - maturityOrdinal);
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest grading and settlement]]
 /**
  * Days of growth still short of maturity, estimated from the stand's own GDD
  * history. Purpose: early potato lifting must carry a thin-skin/storability
@@ -1346,6 +1348,7 @@ export function potatoBlightProtectantWindow(input: {
   };
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /**
  * Settles one repeat-cut ornamental harvest: bunch inventory, so grain moisture,
  * test weight, futures and combine logic never touch it. Readiness, grade and cut
@@ -1708,7 +1711,7 @@ export function applyFlowerHarvestCompletion(
   };
 }
 
-// @lat: [[crops#Crops and soil#Crop development]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 export function applyCropWorkOrderCompletion(
   state: FarmState,
   order: WorkOrderState,

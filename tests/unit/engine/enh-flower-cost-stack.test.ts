@@ -24,6 +24,7 @@ import {
   processValueAddedBatch,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-flower-cost-stack]]
 const catalog = await loadCatalogBundle();
 
 const workerId = 'W-STACK';

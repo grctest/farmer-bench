@@ -34,6 +34,7 @@ import {
   frostGuardActiveOn,
 } from '../../src/farmbench/engine/water-rights.ts';
 
+// @lat: [[unit#Unit test suite#w3-land-water]]
 const catalog = await loadCatalogBundle();
 
 function base(): FarmState {

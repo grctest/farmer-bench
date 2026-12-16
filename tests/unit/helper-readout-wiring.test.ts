@@ -40,6 +40,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#helper-readout-wiring]]
 const catalog = await loadCatalogBundle();
 
 describe('cross-file helper readouts', () => {

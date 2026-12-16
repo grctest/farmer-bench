@@ -11,6 +11,7 @@ import {
 } from '../../../src/farmbench/providers/session.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-providers#Provider unit tests#p0-prompt-pipeline]]
 /** Adds many synthetic events so the bounded alert slice must engage. */
 async function alertHeavySession() {
   const run = await createRun({ seed: 'p0-alert-trim' });

@@ -2,7 +2,7 @@ import type { PreviewResult } from '@/api/types.ts';
 import { explainCode } from '@/game/language';
 import { money, shortHash } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Outcome banner]]
+// @lat: [[web-client#Web client#Components#Outcome banner]]
 export type OutcomeKind = 'held' | 'failed' | 'ok';
 
 /** Minimal shape shared by preview results and final turn/tool results. */
@@ -210,8 +210,7 @@ export function truncationDetail(
 /** Human byte count with a unit, so a limit is never a bare number. */
 export function formatBytes(value: number): string {
   if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024)
-    return `${Math.round((value / 1024) * 10) / 10} kB`;
+  if (value < 1024 * 1024) return `${Math.round((value / 1024) * 10) / 10} kB`;
   return `${Math.round((value / (1024 * 1024)) * 10) / 10} MB`;
 }
 
@@ -244,9 +243,7 @@ const LIEN_ASSET_KEYS = [
   'herdId',
 ] as const;
 
-function lienAssetOf(
-  details: OutcomeResult['details'],
-): string | undefined {
+function lienAssetOf(details: OutcomeResult['details']): string | undefined {
   for (const key of LIEN_ASSET_KEYS) {
     const value = details?.[key];
     if (typeof value === 'string' && value.length > 0) return value;
@@ -386,7 +383,10 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
         <p className="flex flex-wrap items-center gap-1">
           <span className="text-muted-foreground">Ignored</span>
           {ignored.map((key) => (
-            <span key={key} className="rounded border px-1 font-mono line-through">
+            <span
+              key={key}
+              className="rounded border px-1 font-mono line-through"
+            >
               {key}
             </span>
           ))}

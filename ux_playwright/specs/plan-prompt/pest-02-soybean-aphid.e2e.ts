@@ -22,6 +22,12 @@ import {
  * and drawn in the Pest desk, but the beneficial population is never measured,
  * the spray never warns what it does to allies, and the 420-degree-day band and
  * resistance delta are missing from the decision.
+ *
+ * Results (prompt_results/entity-readiness/crops/soybean): partially
+ * functional; findings 0 critical, 2 high, 3 medium, 4 low - SBA-01 the seed
+ * SKU is priced above maximum gross revenue, SBA-03 the 70 bu/ac ceiling is not
+ * a bound, SBA-05 the harvest window is advisory, SBA-06 the high-oleic premium
+ * has no oil test; the sale path keeps one quote authority for every outlet.
  */
 const prompt = loadPrompt('plan-prompt/pest-02-soybean-aphid.md');
 
@@ -129,7 +135,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no resistance delta is previewed before a spray - the persisted factor appears only in Review and History after the fact',
+      'gap: no resistance delta is previewed before a spray - the persisted factor appears only in Review and History after the fact; resistance itself is live and consequential (spray efficacy falls, a pass is blocked at >= 0.9), while projectResistanceTrajectory stays advisory-only',
     );
     await expect(
       pestsDesk.getByRole('meter', { name: /resistance/i }).first(),
@@ -143,7 +149,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: the harvest attribution drops the parsed grade from its lot table, so no aphid loss reaches a settled grade or an outlet price',
+      'gap: the harvest attribution drops the parsed grade from its lot table, so no aphid loss reaches a settled grade or an outlet price; the outlet side is live - every channel settles through settledLotPriceCents and caller prices are ignored (stage 10) - and the 70 bu/ac ceiling is not enforced as a bound (SBA-03)',
     );
     await expect(page.getByText(/aphids cut this lot by \d+ bu/i)).toBeVisible();
   });
@@ -153,7 +159,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no aphid action can be attempted on the opening farm, and the generic refusal is a code sentence with no recovery step',
+      'gap: no aphid action can be attempted on the opening farm, and the generic refusal is a code sentence with no recovery step; the engine\'s pest refusals are specific in source (stage gate, DUPLICATE_SPRAY, label/PHI) but the desk has no player-facing sentence for them',
     );
     await expect(
       page.getByText(/not vulnerable at this stage|try instead/i),
@@ -197,7 +203,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no acre control exists for an aphid spray, and no beneficial-harm share with its base is stated anywhere',
+      'gap: no acre control exists for an aphid spray, and no beneficial-harm share with its base is stated anywhere; the spray form carries only rate, water volume and nozzle, so neither a bounded acre stepper nor a species-based harm share can be shown',
     );
     await expect(
       pestsDesk.getByRole('spinbutton', { name: /acres/i }).first(),

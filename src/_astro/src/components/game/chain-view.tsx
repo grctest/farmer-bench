@@ -11,7 +11,7 @@ import {
   NO_TRACKED_LINK,
 } from '@/game/chain-plan';
 
-// @lat: [[operator-dashboard#Web client#Components#Chain map panel]]
+// @lat: [[web-client#Web client#Components#Chain map panel]]
 /**
  * Chain map, hop inspector and break card over persisted carriers.
  *

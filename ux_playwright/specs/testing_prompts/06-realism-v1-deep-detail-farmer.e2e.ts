@@ -1,7 +1,19 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
-import { axeClean, noOverflow360 } from '../../support/probes.ts';
+import {
+  axeClean,
+  escapeClosesAndFocusReturns,
+  noOverflow360,
+  plainLanguage,
+} from '../../support/probes.ts';
 
 /**
  * Realism_v1 deep-detail farmer - gameplay UX prompt
@@ -15,13 +27,30 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * `realism_v1` ruleset with no standard mode to compare against, individual
  * livestock detail is never projected to the UI, and the zone order form is
  * still a comma-separated list.
+ *
+ * Results (prompt_results/testing-readiness/realism-v1-deep-detail-farmer):
+ * largely functional with reachability gaps; findings 0 high, 2 medium
+ * (RVF-01 livestockDetail ignored, RVF-03 unpruned per-head table), 3 low
+ * (RVF-02 stale configuration surface, RVF-04 cap bypass on read, RVF-05 stale
+ * comment) and 2 info (RVF-06 snapshot duplication, RVF-07 zoneFactor guard).
  */
 const prompt = loadPrompt('testing_prompts/06-realism-v1-deep-detail-farmer.md');
 
 /** The farm office with the Fields desk open. */
-async function fieldsDesk(page: Parameters<typeof openOffice>[0]) {
+async function fieldDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Fields');
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The farm office with the Animals desk open on the first herd's page. */
+async function herdPage(page: Page): Promise<Locator> {
+  await openOffice(page, 'Animals');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await office
+    .getByRole('button', { name: /Open herd page for/ })
+    .first()
+    .click();
+  return office;
 }
 
 test.describe(prompt.title, () => {
@@ -33,15 +62,31 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    // The run header prints the ruleset it ran with, read-only.
     await page.getByText('Run details').click();
+    // The run header states the one shipped ruleset.
     await expect(page.getByText('realism_v1').first()).toBeVisible();
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const detail = await sessionDetail(page.request, sessionId);
+      const session = detail.context?.session as
+        | { rulesetId?: string }
+        | undefined;
+      expect(
+        session?.rulesetId,
+        'the session publishes its ruleset',
+      ).toBe('realism_v1');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: there is no ruleset picker and no invalid-ruleset refusal - `RulesetId` is the single literal `realism_v1` and the run header only prints the id (farm-summary.tsx:277-283)',
+      'gap: there is no ruleset choice to validate - RunConfigSelection has no ruleset field, resolveRunConfig returns realism_v1 unconditionally (run-config.ts:210-304,241) and the UI only prints the id (farm-summary.tsx:277-283); an unknown id is never rejected with the valid choices named',
     );
     await expect(
-      page.getByText(/standard or realism|choose standard or realism_v1/i).first(),
+      page.getByText(/choose standard or realism_v1/i),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('radio', { name: /standard/i }),
     ).toBeVisible();
   });
 
@@ -49,62 +94,91 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    await expect(office.getByText('Field desk').first()).toBeVisible();
-    await office.getByRole('button', { name: 'History', exact: true }).click();
-    await expect(
-      office.getByRole('region', { name: 'Run history' }),
-    ).toBeVisible();
+    // Determinism of the shipped mode: two sessions on the same seed open on
+    // the same cash and NAV.
+    const left = await createSession(page.request, { seed: '1' });
+    const right = await createSession(page.request, { seed: '1' });
+    try {
+      const a = await sessionDetail(page.request, left.sessionId);
+      const b = await sessionDetail(page.request, right.sessionId);
+      expect(
+        a.context?.finance?.cashCents,
+        'the same seed opens on the same cash',
+      ).toBe(b.context?.finance?.cashCents);
+      const nav = (view: typeof a): number | undefined =>
+        (view.context?.finance as { navCents?: number } | undefined)?.navCents;
+      expect(nav(a), 'the same seed opens on the same NAV').toBe(nav(b));
+    } finally {
+      await stopSession(page.request, left.sessionId);
+      await stopSession(page.request, right.sessionId);
+    }
     test.fail(
       true,
-      'gap: a realism ruleset cannot be deselected, so a standard run and a realism run with the same seed can never be compared by state hash',
+      'gap: RVF-02 (Low) - the prompt-named parseRulesetId / STANDARD_SPATIAL / REALISM_SPATIAL exports and the --ruleset/--cellM/--livestock-detail switches no longer exist; there is one mode, so the standard-versus-realism hash comparison cannot be expressed at all',
     );
-    await expect(office.getByText(/identical hash|hashes? (are )?identical/i).first()).toBeVisible();
+    await expect(page.getByText(/standard run/i).first()).toBeVisible();
+    await expect(page.getByText(/identical hash|hash match/i)).toBeVisible();
   });
 
   test('Zone coverage is exact or explicitly labeled as a fallback.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // The Zone board is the published zone surface, with acres and weights.
-    await expect(office.getByText('Zone board').first()).toBeVisible();
+    const office = await fieldDesk(page);
+    // The Zone board publishes per-zone rows with their acres and weight.
+    await expect(office.getByText('Zone board')).toBeVisible();
+    await expect(
+      office.getByText(/\d+ zones? across \d+ fields?/),
+    ).toBeVisible();
     await expect(
       office.getByText(/field quality is weighted by acres/),
     ).toBeVisible();
+    await expect(
+      office.getByRole('table').first().getByRole('columnheader', {
+        name: 'Acres',
+      }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the Zone board lists published zone rows, but no zone work order exists to state its coverage and no order result is labelled exact coverage versus a legacy acres fallback (registry-work-order-zones.ts resolves the fallback but does not report it)',
+      'gap: the work-order result does not label which coverage path it took - registry-work-order-zones.ts resolves exact zone scope or falls back to legacy acres, and beyond WORK_ORDER_MASK_RUN_CAP the legacy permille bands are used with only a server-side log (stage-zones-grid-commits.md); no receipt says "coverage was approximated"',
     );
-    await expect(office.getByText(/legacy field coverage|approximated/i).first()).toBeVisible();
+    const order = await openAction(page, 'irrigate');
+    await expect(order.getByText(/fallback|approximated/i)).toBeVisible();
   });
 
   test('The per-zone effect and the whole-field effect are shown together and agree.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // Per-zone quality is published as a percentage beside the field mean.
-    await expect(office.getByText('Zone board').first()).toBeVisible();
-    await expect(office.getByText(/\d+(\.\d+)?%/).first()).toBeVisible();
+    const office = await fieldDesk(page);
+    // Per-zone weight shares are already shown beside the field-level note.
+    await expect(
+      office.getByRole('table').first().getByText(/\d+(\.\d+)?%/).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/field quality is weighted by acres/),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the board reports per-zone quality and says the field quality is acre-weighted, but no per-zone effect is composed against a whole-field effect with an agreement check',
+      'gap: no reconciliation receipt - the work order records committed zones (field-desk.tsx:586-590) and per-zone quality exists (grid-telemetry.tsx:498-525), but the dialog never shows per-zone factors beside the field total with a check chip; the engine composition itself is exact (stage-zones-grid-commits.md: prod factor^(a_i/A) = factor)',
     );
-    await expect(office.getByText(/whole-field|field total/i).first()).toBeVisible();
-    await expect(office.getByText(/reconcil/i).first()).toBeVisible();
+    const order = await openAction(page, 'irrigate');
+    await expect(order.getByText(/per-zone/i).first()).toBeVisible();
+    await expect(order.getByText(/reconcil/i).first()).toBeVisible();
   });
 
   test('A herd page always states its cap and total.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board').first()).toBeVisible();
+    const office = await herdPage(page);
+    await expect(
+      office.getByRole('region', { name: 'Species header' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: individual livestock detail is never projected - the herd page renders herd-level sections only, with no paged individual list and no cap or total',
+      'gap: RVF-01/RVF-04 - the herd page renders herd-level sections only (animals-desk.tsx:1780-1900), with no individual list, so it never states ANIMAL_PAGE_LIMIT (50), FULL_INDIVIDUAL_TABLE_CAP (2,500) or "showing 50 of N - capped"; the published cap is not enforced on read either (ensureIndividuals early-returns the persisted table)',
     );
-    await expect(office.getByText(/showing \d+ of \d+,? capped/i).first()).toBeVisible();
+    await expect(office.getByText(/showing \d+ of \d+/)).toBeVisible();
+    await expect(office.getByText(/capped/i).first()).toBeVisible();
   });
 
   test('A system-set divergence stops the run with the names, never changes physics silently.', async ({
@@ -113,15 +187,21 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts').first()).toBeVisible();
+    // The Integrity desk already keeps a divergence log.
+    await expect(
+      office.getByText('Divergence log', { exact: true }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: a tick divergence is a thrown TypeError (tick.ts:143-163), not a player-facing card - no surface names the divergent systems or offers a report',
+      'gap: a tick divergence is a thrown TypeError (tick.ts:143-163), not a player-facing card - assertSameSystemSet compares names exactly but the refusal never reaches the UI with the system names and a report action',
     );
     await expect(
       office.getByText(
-        /The tick ran with a different set of systems than the canonical order\. The run stopped instead of changing the physics\./,
+        'The tick ran with a different set of systems than the canonical order. The run stopped instead of changing the physics.',
       ),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /report/i }).first(),
     ).toBeVisible();
   });
 
@@ -131,13 +211,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'History');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByRole('region', { name: 'Run history' })).toBeVisible();
+    // Each run's ruleset is published in the history desk.
+    await expect(office.getByText('Ruleset').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Runs desk has no compare view - the only mixed-ruleset treatment is a warning on the standalone Compare screen that still draws both runs',
+      'gap: the comparison warns but does not refuse - CompareScreen.tsx:130-149 prints "mixed rulesets ... descriptive only" while the chart still draws both runs, and there is no "not ranked" chip',
     );
+    await expect(page.getByText(/not ranked/i).first()).toBeVisible();
     await expect(
-      office.getByText(/not comparable.*ruleset|Compare within a ruleset/i).first(),
+      page.getByText(/different rulesets|not comparable/i).first(),
     ).toBeVisible();
   });
 
@@ -145,18 +227,19 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // Acres are published, but the rows lead with raw field and zone ids.
-    const zoneTable = office.getByRole('table').filter({
-      has: office.getByRole('columnheader', { name: 'Acres' }),
-    });
-    await expect(zoneTable.first()).toBeVisible();
+    const office = await fieldDesk(page);
+    await expect(office.getByText('Zone board')).toBeVisible();
+    // The board currently identifies the field and zone by raw engine ids.
+    await expect(office.getByText('F-001').first()).toBeVisible();
+    await plainLanguage(page);
     test.fail(
       true,
-      'gap: the Zone board prints the field id and zone id in monospace as the row labels (field-desk.tsx:801-802), and no zone or animal picker by label, area or tag exists',
+      'gap: the Zone board prints the raw field id and zone id in monospace (field-desk.tsx table), and the irrigate zone input renders as a free list with the placeholder "Comma-separated values" because entityOptions has no zones entry (action-catalog.ts:2246-2273); no picker offers "Zone B - 6.2 ac - sandy loam" or an animal tag',
     );
+    await expect(office.getByText('F-001')).toHaveCount(0);
+    const order = await openAction(page, 'irrigate');
     await expect(
-      office.getByRole('option', { name: /Zone .+ - [\d.]+ ac/ }).first(),
+      order.getByRole('listbox', { name: /zones/i }),
     ).toBeVisible();
   });
 
@@ -164,47 +247,54 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // The Zone board publishes acres, weight percent and GDD with headers.
-    await expect(office.getByRole('columnheader', { name: 'Acres' })).toBeVisible();
-    await expect(office.getByRole('columnheader', { name: 'Weight' })).toBeVisible();
-    await expect(office.getByRole('columnheader', { name: 'GDD' })).toBeVisible();
-    await expect(office.getByText(/\d+(\.\d+)?%/).first()).toBeVisible();
+    const office = await fieldDesk(page);
+    // Weight shares already carry their percent sign.
+    await expect(
+      office.getByRole('table').first().getByText(/\d+(\.\d+)?%/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no herd footer with cap and total, and no zone selection control that states how many of how many zones are chosen',
+      'gap: the Acres and GDD columns print bare numbers with the unit only in the header, the zone order input has no "N of M zones" count and no unit chips, and the herd page has no capped footer (RVF-04)',
     );
-    await expect(office.getByText(/\d+ of \d+ zones/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/\d+(\.\d+)? ac\b/).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/\d+ of \d+ zones/),
+    ).toBeVisible();
   });
 
   test('The per-zone factors and the whole-field total are shown together before the confirm and again on the receipt with a reconciliation check.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // Per-zone quality is published as a percentage beside the field mean.
-    await expect(office.getByText('Zone board').first()).toBeVisible();
+    const order = await openAction(page, 'irrigate');
+    // The order dialog still has its review step before confirmation.
     await expect(
-      office.getByRole('columnheader', { name: 'Quality' }),
+      order.getByRole('button', { name: 'Review' }),
     ).toBeVisible();
-    await expect(office.getByText(/\d+(\.\d+)?%/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no zone order preview or receipt exists, so per-zone factors and the field total are never shown together with a reconciliation check',
+      'gap: the zone order is the generic tool form - no per-zone factors, no field total and no reconciliation check before the confirm or on the receipt',
     );
-    await expect(office.getByText(/reconcil/i).first()).toBeVisible();
+    await order.getByRole('button', { name: 'Review' }).click();
+    await expect(order.getByText(/per-zone/i).first()).toBeVisible();
+    await expect(order.getByText(/field total/i).first()).toBeVisible();
+    await expect(order.getByText(/reconcil/i).first()).toBeVisible();
   });
 
   test('A missing value under realism reads "not available under this ruleset", and a standard run\'s figures are never shown beside realism\'s as if comparable.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    // Missing cells are honest, but in the generic words "not published".
-    await expect(office.getByText(/not published|not settled/).first()).toBeVisible();
+    const office = await fieldDesk(page);
+    // The board is honest about unpublished values, in its own wording.
+    await expect(
+      office.getByText(/not published|not settled/).first(),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: missing figures read "not published" or "not settled" everywhere, never "not available under this ruleset", and realism cannot be deselected at all',
+      'gap: missing values read "not published" / "not settled", not the ruleset-aware "not available under this ruleset", and with one ruleset there is no guard that keeps standard and realism figures apart',
     );
     await expect(
       office.getByText(/not available under this ruleset/i).first(),
@@ -215,15 +305,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const office = await fieldsDesk(page);
-    await expect(office.getByText('Field desk').first()).toBeVisible();
+    await escapeClosesAndFocusReturns(page);
+    const office = await herdPage(page);
     await noOverflow360(page, { dialog: true });
-    await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: the zone order dialog and the herd page this criterion names do not exist, and the Farm office itself does not close on Escape',
+      'gap: the herd page has no individual pager to page with the keyboard (RVF-01), the zone order dialog is a comma-separated list rather than a multiselect, and the herd surface carries serious axe violations (color-contrast)',
     );
-    await page.keyboard.press('Escape');
-    await expect(office).toBeHidden({ timeout: 1_000 });
+    await axeClean(page, { dialog: true });
+    await expect(
+      office.getByRole('navigation', { name: /individuals/i }),
+    ).toBeVisible();
   });
 });

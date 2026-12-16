@@ -24,6 +24,7 @@ import {
   weatherForRunDay,
 } from '../../engine/weather.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /** Caps a zone's yield-potential index at 100 so downstream zone math stays coherent. */
 function capZoneYieldPotential<
   T extends { readonly yieldPotentialPct?: number },
@@ -93,7 +94,6 @@ export function precisionGridPrescription(
  * Purpose: the scout card must name the profile settlement uses. Owner: this
  * advisory module delegates to `profileForCropState`; Sync: pass a persisted
  * profile id or stage so a settled disease is not shadowed by a weed. */
-// @lat: [[precision-agronomy#Pest pressure]]
 export function pestProfileForCrop(
   cropId: string,
   components: {

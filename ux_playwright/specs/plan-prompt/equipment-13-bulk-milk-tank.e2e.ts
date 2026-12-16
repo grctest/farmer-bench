@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +29,13 @@ import {
  * sale gate, and cooler service and cool-down are real actions; but there is no
  * volume or headroom, no pickup scheduler, no dump confirmation, no temperature
  * history and no cooler-failure recovery flow.
+ *
+ * Results (prompt_results/entity-readiness/equipment/bulk-milk-tank):
+ * partially functional; stages 1-7 and 9-11 pass, stage 8 is partial (no hard
+ * six-night cap, dead lay-up request branch), stage 12 not verifiable; findings
+ * 1 medium (BT-F01 fill/headroom absent from the primary observation) and 3 low
+ * (BT-F02 cold wear multiplier 4, BT-F03 no annual six-night cap, BT-F04
+ * unreachable lay-up request).
  */
 const prompt = loadPrompt('plan-prompt/equipment-13-bulk-milk-tank.md');
 
@@ -112,7 +126,7 @@ test.describe(prompt.title, () => {
     const office = await dairy(page);
     test.fail(
       true,
-      'gap: capacity is not projected (ParlourCrewView carries only tankTempC), so milking is silently clamped and no block offers pickup or dump',
+      'gap: capacity is not projected (ParlourCrewView carries only tankTempC; BT-F01 keeps fill/headroom out of bulkTankObservation), so milking is silently clamped and no block offers pickup or dump',
     );
     await expect(
       office.getByText(/Schedule pickup or dump/i),
@@ -142,9 +156,50 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Engine authority (stage 1): the 2,000 L tank is a real specialist asset
+    // (2,200,000 c new, 14-day lead) and one order posts its cash exactly once.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'bulk_tank' } },
+      ]);
+      expect(
+        bought.ok,
+        `the 2,000 L bulk tank should be orderable: ${bought.code}`,
+      ).toBe(true);
+      const details = bought.results[0]?.details ?? {};
+      expect(details['equipmentId']).toBe('bulk_tank');
+      expect(details['purchasePriceCents']).toBe(2_200_000);
+      expect(details['leadTimeDays']).toBe(14);
+      expect(details['delivered'], 'a new order waits out its lead').toBe(false);
+      expect(details['milkCapacityL']).toBe(2000);
+      const afterFirst = await sessionDetail(request, sessionId);
+      expect(
+        cashBefore - (afterFirst.context?.finance?.cashCents ?? 0),
+        'one order debits the catalog price once',
+      ).toBe(2_200_000);
+      const again = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'bulk_tank' } },
+      ]);
+      const afterSecond = await sessionDetail(request, sessionId);
+      expect(
+        afterSecond.context?.finance?.cashCents,
+        'a repeated order re-posts nothing',
+      ).toBe(afterFirst.context?.finance?.cashCents);
+      expect(
+        again.ok === false ||
+          again.results[0]?.details?.['idempotentReplay'] === true,
+        'a repeated order is refused or replayed, never re-posted',
+      ).toBe(true);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: a failed batch is not rolled back for the player - no receipt carries the rolledBack flag, so a retry cannot be shown to avoid a double post',
+      'gap: the pickup/repair batch has no player-facing rollback receipt - no receipt carries the rolledBack flag, so a retry cannot be shown to avoid a double post',
     );
     await batchRollsBack(page);
   });

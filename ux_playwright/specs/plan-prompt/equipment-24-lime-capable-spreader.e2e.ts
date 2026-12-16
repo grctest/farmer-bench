@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +27,13 @@ import {
  * kit state and one-click buy/kit paths, but the incorporation choice that
  * decides whether the pH step is 30% or full is not on the form, lime lots have
  * no freshness date, and the 7-day spreader lead has no tracker.
+ *
+ * Results (prompt_results/entity-readiness/equipment/lime-capable-spreader):
+ * partially functional; the lime loop is source-verified end to end and
+ * economics are not established; findings 1 high (LIME-WIDTH-CAPACITY the order
+ * is planned at 6 m, not the 12.2 m spreader), 4 medium (LIME-HOPPER-CAP,
+ * LIME-INVENTORY-OVERSOLD, COLD-EXPOSURE-CAP, USED-BASIS) and 2 low
+ * (COLD-WEAR-VALUE, LAYUP-DEAD-BRANCH).
  */
 const prompt = loadPrompt('plan-prompt/equipment-24-lime-capable-spreader.md');
 
@@ -84,7 +96,7 @@ test.describe(prompt.title, () => {
     const office = await lime(page);
     test.fail(
       true,
-      'gap: the kit requirement is explained, but no spreader is owned so no one-click Add lime kit action is offered',
+      'gap: the kit requirement is explained, but no spreader is owned so no one-click Add lime kit action is offered; the engine refusal is LIME_SPREADER_REQUIRED with enablingTool configure_machine (buy_machine when no spreader is owned)',
     );
     await expect(
       office.getByRole('button', { name: /Add lime kit/ }),
@@ -144,6 +156,27 @@ test.describe(prompt.title, () => {
     // The dealer row states the lead before purchase.
     await expect(shop.getByText('7 day lead')).toBeVisible();
     await shop.getByRole('button', { name: 'Close' }).click();
+    // Engine authority (stage 2): a new spreader is 2,400,000 c and unusable
+    // until the seven-day lead clears.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'lime_capable_spreader' } },
+      ]);
+      expect(
+        bought.ok,
+        `the spreader should be orderable: ${bought.code}`,
+      ).toBe(true);
+      expect(bought.results[0]?.details?.['purchasePriceCents']).toBe(2_400_000);
+      expect(bought.results[0]?.details?.['leadTimeDays']).toBe(7);
+      expect(
+        bought.results[0]?.details?.['delivered'],
+        'the spreader is not usable before its lead clears',
+      ).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     await openOffice(page, 'Fields');
     test.fail(
       true,
@@ -246,7 +279,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: the kit refusal path cannot complete - no spreader is owned, so the kit can never be added and Spread lime can never be allowed',
+      'gap: the kit refusal path cannot complete - no spreader is owned, so the kit can never be added and Spread lime can never be allowed (LIME_SPREADER_REQUIRED, enablingTool configure_machine); LIME-WIDTH-CAPACITY also plans every lime order at the legacy 6 m width rather than the spreader\'s published 12.2 m',
     );
     await axeClean(page, { dialog: true });
     await expect(

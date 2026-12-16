@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -13,13 +13,14 @@ Label every material claim **source-verified**, **committed-artifact**, **runtim
 Focus especially on:
 
 - `lat.md/crops.md` — Crop development; Yield and harvest; Crop quality and rotation memory; sunflower as a `flowering` oilseed.
+- `lat.md/flowers.md` — Flower enterprise contract; repeat-cut lifecycle; bunch units and florist settlement versus oilseed sunflower.
 - `lat.md/catalog-domains.md` and `lat.md/enterprise-economics.md` — Canonical crop IDs; sunflower variety rows; chains and sale paths.
 - `lat.md/land-water.md` — Crop history and rotation; `lat.md/crop-operations.md` — Operation handlers and quality grading.
 - `lat.md/machinery-labor.md` — Shared labor and work-order capacity; `lat.md/scheduler.md` — Work orders and carry-over.
 - `lat.md/marketing-channels.md` — Specialty/direct versus elevator/identity-preserved channels; `lat.md/events-markets.md` — Prices.
 - `lat.md/invariants.md` and `lat.md/scoring.md` — Lot IDs, inventory units, and dual-basis NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/finance.md` — current ownership and settlement.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/flowers.md`, `lat.md/validity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a two-enterprise shared-field flower/sunflower farm is supposed to be able to do.
 
@@ -46,10 +47,10 @@ For each stage record the public tool/action and exact schema, registration and 
 Across the loop, include discovery, enabling tools, scheduler/Night effects, observation, sale gates, ledger/NAV, invariants, and repeatability where relevant.
 
 1. **Orientation** — `get_fields`, `get_field_status`, `get_variety_ranking`, `get_market_offers`, and `get_observation`; can the agent distinguish a flower block from a `sunflower` oilseed block, see both price sets, and discover the next enabling tool?
-2. **Separate IDs** — verify distinct crop ids, stand ids, and lot ids for flowers versus sunflower; trace `CROP_IDS`, `varietiesForCrop`, and provenance. Record the missing flower crop id and flower lot-id namespace as findings; do not let a generic `sunflower` id stand in for a cut-flower enterprise.
+2. **Separate IDs** — verify distinct crop ids, stand ids, and lot ids for flowers versus sunflower; trace `CROP_IDS`, `varietiesForCrop`, and provenance. Confirm the flower crop ids and the disjoint `FL-` flower lot-id namespace; do not let a generic `sunflower` id stand in for a cut-flower enterprise.
 3. **Shared field and rotation** — `record_crop_plan`, `rotationAcceptance`, `yearsSinceHistoryCrop`, and `withFieldHistory`; verify flower and sunflower blocks both write history, neither double-applies a rotation penalty, and a tight sunflower sequence is visible before planting.
 4. **Shared labor and scheduling** — `runScheduler`, `createLaborSystem`, and normal work orders for both blocks; verify capacity contention, queueing, and that a cut-flower work order cannot silently be bound as a grain harvest or vice versa.
-5. **Bunch versus pound inventory** — `harvest_field` for sunflower lots and a stem path for flowers; trace `consumeInventoryQuantity`, `lotQuantityKg`, `harvestedYield`, and `isRootWeightUnit`; verify units stay integer and distinct and that no `bu` fallback converts a bunch lot. Record the missing stem/bunch unit as a finding.
+5. **Bunch versus pound inventory** — `harvest_field` for sunflower lots and a stem path for flowers; trace `consumeInventoryQuantity`, `lotQuantityKg`, `harvestedYield`, and `isRootWeightUnit`; verify units stay integer and distinct, that the `bunch` flower unit never falls back to `bu`, and that a bunch lot cannot be settled as a pound lot. Record any unit-conversion leak as a finding.
 6. **Channel separation** — `sell_direct` for flower bunches versus `sell_product`, `sell_spot`, and `sign_specialty_contract` for sunflower; verify `identityPreservedSettlementCents`, `cleanoutComplete`, caller-price rejection through `settledLotPriceCents`, buyer standing, and that each channel rejects the other enterprise's lot.
 7. **Profit allocation** — reconcile seed, shared labor, grading/cooling, rotation effects, bunch revenue, and oilseed/lb revenue into cash, receivables, inventory, and NAV; verify each enterprise's contribution separately.
 8. **Repeatability** — repeat a flower cutting cycle and an oilseed harvest cycle in the same year, cross a year boundary, and verify invariants and terminal settlement without assuming profitability.
@@ -58,7 +59,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-There is no flower crop id, no flower lot-id namespace, and no stem/bunch unit; `sunflower` is a canonical oilseed crop, not a cut flower. **Do not cite invented symbols** such as `mixedFlowerSunflowerState`, `flowerBunchLot`, `flowerBlockId`, or `floristSunflowerSplit`. Cite only the nearest-owner symbols below, and record every missing separation mechanism — crop id, lot namespace, inventory unit, channel gate, and NAV line — as a **finding** with the exact file/symbol where it must be added. A shared generic path that cannot tell the two products apart is a defect, not evidence that separation works.
+`sunflower` is a canonical oilseed crop, not a cut flower, but flower crop ids (`cut_flowers`, `sunflower_flowers`), a `bunch` sale unit and a disjoint `FL-` flower lot prefix now exist. **Do not cite invented symbols** such as `mixedFlowerSunflowerState`, `flowerBunchLot`, `flowerBlockId`, or `floristSunflowerSplit`. Cite only the nearest-owner symbols below, and record every remaining missing separation mechanism - channel gate and NAV line - as a **finding** with the exact file/symbol where it must be added. A shared generic path that cannot tell the two products apart is a defect, not evidence that separation works.
 
 Specifically verify:
 

@@ -1,5 +1,12 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice, openTray } from '../../../support/flows.ts';
+import {
+  advanceSession,
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 
 /**
@@ -14,6 +21,11 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * on absolute run days, and the desk shows a carry-over table, but no
  * countdown states its own basis, cap or auto-cancel day, and the lifecycle
  * diff is absent.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/year-boundary-carryover):
+ * overall Functional; 8 stages audited - carryover ages on absolute run days
+ * and the overdue bump cap holds; findings 0 medium, 3 low (Y-01 legacy
+ * fallback, Y-02 horizon reachability, Y-03 alert year fallback).
  */
 const prompt = loadPrompt('extra-prompts/integrity/08-year-boundary-carryover-farmer.md');
 
@@ -121,6 +133,22 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stage 5): the clock is continuous across the boundary
+    // (clockAtTick maps yearIndex = floor(daysElapsed / 365)), so the absolute
+    // day advances and never resets when the year rolls over.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const dayBefore = before.context?.session.day ?? 0;
+      await advanceSession(page.request, sessionId, 'day');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.session.day ?? 0,
+        'the absolute day advances, never resets',
+      ).toBeGreaterThan(dayBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the HUD shows the absolute day and a year number only; no crop-year day is shown beside it and the carry-over day basis is not published per countdown',
@@ -172,6 +200,10 @@ test.describe(prompt.title, () => {
     });
     await expect(drawer.getByText('Probe families', { exact: true })).toBeVisible();
     await expect(drawer.getByText('Phase lock', { exact: true }).first()).toBeVisible();
+    // Results (stage 8): TTL, machine hold, overdue days and resume windows all
+    // derive from absoluteRunDay; no reset was found in the live paths (Y-01 is
+    // the legacy fallback only), so the rule is engine-true but not probed in
+    // the UI.
     test.fail(
       true,
       'gap: no labelled probe names the carryover rule; the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate',

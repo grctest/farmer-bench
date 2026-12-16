@@ -23,7 +23,7 @@ Adopt the perspective of an agent trying to split a delivery so that `valueRemov
 1. **Fractional head** — `removeHeadAndValue` must reject or round safely; no fractional animal may be invented or destroyed.
 2. **Value conservation** — for every accepted delivery, removed value plus remaining value must equal the starting value exactly.
 3. **Blacklist before quote** — a blacklisted buyer must be refused before `reputationPriceMultiplier` or any quote is computed.
-4. **Single accessor** — all standing reads must go through the one `buyerStanding` accessor with neutral compliance weight.
+4. **Single accessor** — all standing reads must go through the one `getBuyerStanding` accessor with neutral compliance weight.
 5. **Session recovery** — after the rejection the session must remain usable with no half-applied mutation.
 
 ## 4. Verify reality against intent in the codebase
@@ -31,7 +31,7 @@ Adopt the perspective of an agent trying to split a delivery so that `valueRemov
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, or unguarded paths. Specifically inspect:
 
 - `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` — that the conservation rule is enforced at the handler boundary.
-- `src/farmbench/engine/reputation.ts#buyerStanding`, `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` — that refusal precedes pricing.
+- `src/farmbench/engine/buyer-standing.ts#getBuyerStanding`, `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`, `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` — that refusal precedes pricing.
 - `src/farmbench/engine/ledger.ts#assertLedgerBalanced`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that no corrupt state survives a rejected call.
 - `src/farmbench/tools/tool-codes.ts` — that the rejection carries a specific, non-destructive code.
 

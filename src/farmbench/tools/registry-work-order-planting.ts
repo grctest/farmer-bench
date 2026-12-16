@@ -601,6 +601,7 @@ export function replantAssumptionsFor(input: {
 }
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
+// @lat: [[scheduler#Work scheduling#Work orders]]
 /** Initializes planting work order from the supplied inputs, applying required defaults. */
 export function createPlantingWorkOrder(
   state: FarmState,

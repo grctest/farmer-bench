@@ -23,6 +23,16 @@ import {
  * board, offering calendar, insurance gate card, digester herd-gate card, cap
  * meter, retirement checklist or portfolio NAV strip, and agritourism revenue
  * has no estimate-versus-settled surface.
+ *
+ * Results (prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer):
+ * partially functional; findings 1 high, 2 medium - record_ancillary_income
+ * trusts caller cost fields, so omitting them pays the full capped gross with
+ * no cost posted (DI-01), energy retirement can leave an unrecovered
+ * decommission shortfall (F18-01), and agritourism/ancillary owner hours
+ * bypass the shared wellbeing band (DI-02). Verified: sell_power_export is
+ * canonical with settle_power_export as its labelled alias over one
+ * meter-sequence once key, and energy/biogas capital and settlement are
+ * once-keyed.
  */
 const prompt = loadPrompt('scenario-prompts/18-diversified-ancillary-income-farmer.md');
 
@@ -60,9 +70,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: nothing shows the year a settlement covered or refuses a duplicate annual payment - the energy card only offers Settle export when the phase allows it',
+      'gap: nothing shows the year a settlement covered or refuses a duplicate annual payment - the energy card only offers Settle export when the phase allows it; results stage 3 verifies a per-site per-year ledger once key plus lastSettledYearIndex refuses a repeat with ALREADY_SETTLED, and that sell_power_export is canonical while settle_power_export is its labelled alias over the same meter-sequence once key',
     );
     await expect(office.getByText(/settled this year/i)).toBeVisible();
+    await expect(office.getByText(/already settled/i).first()).toBeVisible();
   });
 
   test('The ancillary cap and the dominance guard are visible before accepting a job.', async ({
@@ -76,9 +87,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/cap/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the side-income card shows the cap as one remaining amount but never the phase-versus-season split nor the dominance guard, so a player cannot see when farm work must come first',
+      'gap: the side-income card shows the cap as one remaining amount but never the phase-versus-season split nor the dominance guard, so a player cannot see when farm work must come first; results stage 5 verifies phase caps of 6,000 c morning, 9,000 c afternoon, 4,500 c evening and a 4,000,000 c season cap with the dominance guard blocking further capped work, while DI-01 lets the caller choose its own costs and DI-02 uses a local 12-hour owner constant instead of the shared wellbeing seam',
     );
     await expect(office.getByText(/dominance/i)).toBeVisible();
+    await expect(office.getByText(/4,000,000|phase cap|season cap/i).first()).toBeVisible();
   });
 
   test('Energy conversion stops crop development and enters NAV once.', async ({
@@ -109,10 +121,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no digester exists and the manure desk has no digestate application control, nutrient return preview, setback or capacity rule',
+      'gap: no digester exists and the manure desk has no digestate application control, nutrient return preview, setback or capacity rule; results stage 4 verifies the herd gate DIGESTER_MIN_HEAD = 100 returns SCALE_NOT_MET with the head count, NAV delta and buy_livestock, digestate is a valued inventory lot whose application posts to applyNutrients once per field-day and refuses an energy field',
     );
     await expect(office.getByText(/digestate/i)).toBeVisible();
     await expect(office.getByText(/setback/i)).toBeVisible();
+    await expect(office.getByText(/100 head|needs 100/i).first()).toBeVisible();
   });
 
   test('Retirement shows disposal proceeds, remaining payables and the NAV effect.', async ({
@@ -125,9 +138,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Decommission liability')).toBeVisible();
     test.fail(
       true,
-      'gap: retire_enterprise is a registry-only tool - there is no retirement checklist showing disposal proceeds, remaining payables and the NAV effect together',
+      'gap: retire_enterprise is a registry-only tool - there is no retirement checklist showing disposal proceeds, remaining payables and the NAV effect together; results F18-01 verifies retireDiversifiedEnterprise posts condition-scaled proceeds, discharges each asset decommission once up to the pooled accounts_payable balance, removes sites/structures/field seams and refuses INSUFFICIENT_FUNDS when cash plus proceeds cannot cover the payable - but when the pooled balance is below the booked liability the shortfall is only reported as unpaidDecommissionCents after the assets are gone',
     );
     await expect(office.getByText(/retirement checklist/i)).toBeVisible();
+    await expect(office.getByText(/unpaid|shortfall/i).first()).toBeVisible();
   });
 
   test('Estimated revenue is visually distinct from settled revenue everywhere.', async ({
@@ -239,8 +253,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: neither a duplicate-settlement refusal nor the agritourism insurance gate can be named, because neither surface exists',
+      'gap: neither a duplicate-settlement refusal nor the agritourism insurance gate can be named, because neither surface exists; the engine side is verified - ALREADY_SETTLED is returned on a repeat annual settlement and agritourism refuses without active non-crop cover naming enroll_non_crop_policy - while DI-01 lets record_ancillary_income accept caller fuel, labour, wear and travel costs',
     );
     await expect(office.getByText(/insurance gate/i)).toBeVisible();
+    await expect(office.getByText(/already settled|non-crop policy/i).first()).toBeVisible();
   });
 });

@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 
 /**
@@ -17,6 +23,12 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * tab and the Runs verify tab - there is no close dialog, no difference row,
  * no unbalanced or post-close probe, no reversal path, and neither close tool
  * appears in the Guided Farm action catalog.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/closed-period-ledger-integrity):
+ * Fails the closed-period half, passes the double-entry half; findings 1 high
+ * (LED-01 close_period reopens the ledger), 4 low (LED-02 closed status,
+ * LED-03 once-key before the closed check, LED-04 close skips the balance
+ * assert, LED-05 no tool-level close test).
  */
 const prompt = loadPrompt('extra-prompts/integrity/12-closed-period-ledger-integrity-farmer.md');
 
@@ -63,9 +75,12 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('tab', { name: 'Money' }).click();
     await expect(office.getByText('open period', { exact: true })).toBeVisible();
+    // Results (stage 5, LED-01): close_period does run the sealed closePeriod,
+    // but stores the ledger with `closed` reset, so the tool-level close seals
+    // nothing even though postLedgerEntry rejects a closed ledger.
     test.fail(
       true,
-      'gap: there is no period-close control, so the post-close guard cannot be exercised from the desk',
+      'gap: there is no period-close control, so the post-close guard cannot be exercised from the desk; LED-01 records that the only live closer reopens the ledger in the same call',
     );
     await expect(office.getByRole('button', { name: /Close period/ })).toBeVisible();
   });
@@ -166,6 +181,31 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stages 3 and 8): the double-entry half holds - every accepted
+    // posting is balance-asserted and the hub re-checks cash against the
+    // ledger cash account on every validated tick.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const posted = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {} },
+      ]);
+      expect(posted.ok, 'a normal posting commits').toBe(true);
+      const detail = await sessionDetail(page.request, sessionId);
+      const ledger = (
+        detail.context as unknown as {
+          desks?: {
+            ledger?: { cashAccountCents: number; cashOnHandCents: number };
+          };
+        }
+      )?.desks?.ledger;
+      expect(ledger, 'the ledger desk slice is published').toBeDefined();
+      expect(
+        (ledger?.cashOnHandCents ?? 0) - (ledger?.cashAccountCents ?? 0),
+        'cash equals the ledger cash account',
+      ).toBe(0);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();

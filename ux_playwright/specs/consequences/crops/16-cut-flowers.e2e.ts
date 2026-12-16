@@ -23,6 +23,13 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../../support/probes.ts
  * grade ladder, but the four cut windows, bloom readiness, hive and pollination
  * on the flower card, a per-shelf cooler board, a lot-level hold and settle
  * flow, and a grade estimate before the cut are missing.
+ *
+ * Results (prompt_results/consequences/crops/16-cut-flowers): overall Partially
+ * functional; gates 1-3, 6 and 9 met (5 and 8 with defects; 4, 7 and 10
+ * partially met); findings 2 high, 2 medium, 1 low - a one-year flower stand is
+ * not expired at the year boundary and its cut allowance renews (CF-01), cut
+ * labour, PPE and shift-cap preconditions are advisory at completion (CF-02)
+ * and a partial settlement force-culls the remainder (CF-03).
  */
 const prompt = loadPrompt('consequences/crops/16-cut-flowers.md');
 
@@ -54,9 +61,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Stand & replant')).toBeVisible();
     test.fail(
       true,
-      'gap: the cutting windows are catalog truth enforced at harvest but never projected, so no window can be shown or refused with the next one named.',
+      'gap: CF-05 - the cutting windows are catalog truth enforced at harvest but never projected, so no window can be shown or refused with the next one named, and the deadline is not observable before it closes.',
     );
     await expect(office.getByText(/cut window/i).first()).toBeVisible();
+    // Four windows, four cuts: the card must show the counter out of four.
+    await expect(office.getByText(/of 4 cuts|four cuts/i).first()).toBeVisible();
     await expect(office.getByText(/next window/i)).toBeVisible();
   });
 
@@ -68,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: pollination is keyed to hives, never to the flower field, and no stress reading is tied to a grade decision.',
+      'gap: Gate 4 (Partially met) - pollination is keyed to hives, never to the flower field, and no stress reading is tied to a grade decision.',
     );
     await expect(office.getByText(/pollination chip/i)).toBeVisible();
     await expect(office.getByText(/grade/i).first()).toBeVisible();
@@ -82,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: the cooler is an aggregate on the florist bench with no capacity against the season\'s cuts and no per-shelf warm-hold warning.',
+      'gap: the cooler is an aggregate on the florist bench with no capacity against the season\'s cuts and no per-shelf warm-hold warning; the hold is only a storage-action option, not a lot-level Hold.',
     );
     await expect(office.getByText(/cooler/i).first()).toBeVisible();
     await expect(office.getByText(/vase life/i).first()).toBeVisible();
@@ -96,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: the bench has no Dispose entry for a cull lot and no outlet list repeats the refusal.',
+      'gap: CF-03 and Gate 8 (Met with one settlement-truth defect) - the bench has no Dispose entry for a cull lot and no outlet list repeats the refusal, and a partial settlement force-culls the untouched remainder while a zero-priced settlement still records and blocks retry.',
     );
     await expect(office.getByText(/cull/i).first()).toBeVisible();
     await expect(office.getByRole('button', { name: /Dispose/ }).first()).toBeVisible();
@@ -110,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: no year-boundary carry line shows the four-cut counter, cull grades or demand settlements.',
+      'gap: CF-01 and Gate 5 (Met, with one year-boundary defect) - no year-boundary carry line shows the four-cut counter, cull grades or demand settlements, and a one-year stand is not expired while its cut allowance renews.',
     );
     await expect(office.getByText(/cut count|four cuts/i).first()).toBeVisible();
   });
@@ -151,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: no flower sale gate is visible on the desk - headroom, cooler hold and grade are not shown beside the choice before confirm.',
+      'gap: the florist bench has a gate, but no flower sale gate is visible on the desk - headroom, cooler hold and grade are not shown beside the choice before confirm.',
     );
     await expect(office.getByText(/headroom/i).first()).toBeVisible();
     await expect(office.getByText(/cooler hold/i)).toBeVisible();
@@ -165,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: the settlement receipt carries money lines only, with no excluded-cull section and no in-dialog grade summary.',
+      'gap: CF-03 - the settlement receipt carries money lines only, with no excluded-cull section and no in-dialog grade summary.',
     );
     await expect(office.getByText(/excluded culls/i)).toBeVisible();
     await expect(office.getByText(/^cash/i)).toBeVisible();
@@ -179,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: no Cut or Sell control on the flower surface carries a disabled reason, and no next action is named beside it.',
+      'gap: CF-05 - no Cut or Sell control on the flower surface carries a disabled reason, and no next action is named beside it.',
     );
     await expect(
       office.getByRole('button', { name: /^Cut/ }).first(),

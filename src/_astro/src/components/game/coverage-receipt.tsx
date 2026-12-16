@@ -1,8 +1,9 @@
+import { match } from 'ts-pattern';
 import type { TurnContext } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 
-// @lat: [[operator-dashboard#Web client#Components#Coverage receipt]]
+// @lat: [[web-client#Web client#Components#Coverage receipt]]
 type WorkOrderView = TurnContext['workOrders'][number];
 
 /** One zone's worked share for an active zoned pass. */
@@ -92,28 +93,40 @@ export function coverageMapState(row: CoverageReceiptRow): string {
     return 'Map withheld - the engine invariant check failed.';
   }
   const note = row.coverageNote;
-  if (note?.mapState === 'full') {
-    return 'Map: full detail.';
-  }
-  if (note?.mapState === 'simplified') {
-    return `Map simplified - over ${capLabel(note.capValue)} coverage runs. The percentage stays exact.`;
-  }
-  if (note?.mapState === 'unavailable') {
-    if (note.reason === 'cell-cap') {
-      return `Map unavailable - over ${capLabel(note.capValue)} cells. The percentage stays exact.`;
-    }
-    if (note.reason === 'unsupported-resolution') {
-      return 'Map unavailable - this order uses a cell size the mask does not support.';
-    }
-    return 'Map unavailable - the engine did not publish a mask for this order.';
-  }
-  if (note?.mapState === 'unknown') {
-    return 'Map: not available for this order - no detail state was published.';
-  }
-  if (row.coverageRuns === undefined) {
-    return 'Map: unavailable - no mask runs are published for this order.';
-  }
-  return `Map: ${row.coverageRuns} coverage run(s) published.`;
+  return match(note)
+    .with({ mapState: 'full' }, () => 'Map: full detail.')
+    .with(
+      { mapState: 'simplified' },
+      (value) =>
+        `Map simplified - over ${capLabel(value.capValue)} coverage runs. The percentage stays exact.`,
+    )
+    .with({ mapState: 'unavailable' }, (value) =>
+      match(value.reason)
+        .with(
+          'cell-cap',
+          () =>
+            `Map unavailable - over ${capLabel(value.capValue)} cells. The percentage stays exact.`,
+        )
+        .with(
+          'unsupported-resolution',
+          () =>
+            'Map unavailable - this order uses a cell size the mask does not support.',
+        )
+        .otherwise(
+          () =>
+            'Map unavailable - the engine did not publish a mask for this order.',
+        ),
+    )
+    .with(
+      { mapState: 'unknown' },
+      () =>
+        'Map: not available for this order - no detail state was published.',
+    )
+    .otherwise(() =>
+      row.coverageRuns === undefined
+        ? 'Map: unavailable - no mask runs are published for this order.'
+        : `Map: ${row.coverageRuns} coverage run(s) published.`,
+    );
 }
 
 function CoverageReasonChip({
@@ -121,33 +134,30 @@ function CoverageReasonChip({
 }: {
   note: CoverageReceiptRow['coverageNote'];
 }) {
-  if (note === undefined) {
-    return <Badge variant="outline">detail not published</Badge>;
-  }
-  if (note.mapState === 'full') {
-    return <Badge variant="outline">full detail</Badge>;
-  }
-  if (note.reason === 'run-cap') {
-    return (
+  return match(note)
+    .with(undefined, () => (
+      <Badge variant="outline">detail not published</Badge>
+    ))
+    .with({ mapState: 'full' }, () => (
+      <Badge variant="outline">full detail</Badge>
+    ))
+    .with({ reason: 'run-cap' }, (value) => (
       <Badge variant="secondary">
-        run cap · {capLabel(note.capValue)} runs
+        run cap · {capLabel(value.capValue)} runs
       </Badge>
-    );
-  }
-  if (note.reason === 'cell-cap') {
-    return (
+    ))
+    .with({ reason: 'cell-cap' }, (value) => (
       <Badge variant="destructive">
-        cell cap · {capLabel(note.capValue)} cells
+        cell cap · {capLabel(value.capValue)} cells
       </Badge>
-    );
-  }
-  if (note.reason === 'unsupported-resolution') {
-    return <Badge variant="destructive">cell size unsupported</Badge>;
-  }
-  if (note.mapState === 'unknown') {
-    return <Badge variant="outline">detail not available</Badge>;
-  }
-  return <Badge variant="destructive">map unavailable</Badge>;
+    ))
+    .with({ reason: 'unsupported-resolution' }, () => (
+      <Badge variant="destructive">cell size unsupported</Badge>
+    ))
+    .with({ mapState: 'unknown' }, () => (
+      <Badge variant="outline">detail not available</Badge>
+    ))
+    .otherwise(() => <Badge variant="destructive">map unavailable</Badge>);
 }
 
 function CoverageUnavailable({
@@ -319,8 +329,8 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
           A zone's worked mask is rasterized cell by cell; the grid status view
           publishes the zone strips and headland rows. A buffer hatch, drift
           forecast-versus-actual and pest-movement card are not published by the
-          work-order projection. A simplified picture is not a wrong number:
-          the map is a view, the percentage is the engine's worked share.
+          work-order projection. A simplified picture is not a wrong number: the
+          map is a view, the percentage is the engine's worked share.
         </p>
       </CardContent>
     </Card>

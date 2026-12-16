@@ -14,6 +14,7 @@ import {
   processValueAddedBatch,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-settlement-economy]]
 const catalog = await loadCatalogBundle();
 
 function stateWithMilkLot(valueCents: number) {

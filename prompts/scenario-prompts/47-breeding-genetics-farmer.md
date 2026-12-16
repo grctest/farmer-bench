@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycles and reports.
 - `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — livestock, depth, advanced reproduction, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
@@ -78,5 +78,6 @@ Write results to `prompt_results/agent-readiness-v6/breeding-genetics-farmer/`, 
 
 New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`.
 Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-Resolved since audit: BG-17 (correct public sale surface), BG-07 `donorGeneticsStamp` stamps donor EPDs on embryo pregnancies, and BG-15 `ledgerBreedingCandidates` is hypothetical-only.
-Still open (Low): BG-16 - `advancedReproductionAlerts` emits timed-AI events without `enablingTool`.
+Resolved since audit: BG-17 (correct public sale surface), BG-15 `ledgerBreedingCandidates` is the ledger-sourced candidate authority, and BG-16 (`advancedReproductionAlerts` now sets `enablingTool: 'get_advanced_reproduction_status'`).
+Still open (High): F-BG-09 - the embryo-donor stamp (`embryoDonorGenetics`) is set on a successful transfer but never cleared, so every later calf from that herd inherits the donor EPDs, dam id and inbreeding coefficient.
+Matching audit re-read: `prompt_results/agent-readiness-v6/breeding-genetics-farmer/findings-and-fixes.md`.

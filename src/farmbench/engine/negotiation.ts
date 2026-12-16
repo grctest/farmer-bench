@@ -22,6 +22,7 @@ export type CounterpartyKind =
   | 'labour'
   | 'unknown';
 
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /**
  * Classifies a counterparty id without trusting a caller-supplied kind.
  * Purpose: sale gates must not treat the co-op buyer as a generic NPC farm.
@@ -520,6 +521,7 @@ export function negotiationAcceptedOffer(
   return null;
 }
 
+// @lat: [[tool-domains#Tool domains#Negotiation session redaction#Public negotiation sessions]]
 /** Returns the agreed price when a session has been accepted. */
 export function negotiationAgreedPriceCents(
   session: NegotiationSessionState,

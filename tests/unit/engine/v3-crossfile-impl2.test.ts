@@ -25,6 +25,7 @@ import {
 } from '../../../src/farmbench/engine/workforce.ts';
 import { marketChannelsToolEntries } from '../../../src/farmbench/tools/registry/market-channels.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-crossfile-impl2]]
 const catalog = await loadCatalogBundle();
 
 describe('v3 cross-file: shop pricing and downtime', () => {

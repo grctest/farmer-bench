@@ -13,6 +13,7 @@ import type {
   InventoryLotState,
 } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-26]]
 const { buildSettlementTicket, elevatorSettlementCents } = elevator;
 
 const TICK = 400;

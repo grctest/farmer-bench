@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/precision-agronomy.md` — Soil testing, Variable rate; `lat.md/environmental-systems.md` — Manure application, Environmental readiness integration.
 - `lat.md/weather.md` — Daily weather, Field weather; `lat.md/scheduler.md` — Work orders, Scheduling loop, Carry-over and resume.
 - `lat.md/tool-catalog.md` — Observation and memory, Field and animals; `lat.md/tool-plumbing.md` — Work-order variants; `lat.md/tool-domains.md` — Work-order tools, Schema fallbacks, Argument normalization.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation map and prior-audit leads only; re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a nitrogen-steward operation is supposed to be able to do.
 
@@ -75,5 +75,6 @@ Write results to `prompt_results/agent-readiness-v6/nitrogen-mrtn-steward-farmer
 
 New/relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`.
 Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/observability.ts`.
-Resolved since audit: none in this re-run - all four MRTN findings remain open; do not mark `nitrateCreditDecay` or the credit-band constants as wired.
-Still open (High): V29-04 - MRTN guidance is unreachable at the dispatcher boundary and the read tools cannot surface the builder's final credited rate.
+Resolved since audit: the MRTN read tool is registered and reachable (`get_corn_mrtn_n_rate_band` in `src/farmbench/tools/registry/observe.ts`), and `nitrateCreditDecay` has live callers in the work-order builder; the soybean/alfalfa credit-band constants remain unwired.
+Still open (High): N29-R1 - no caller builds a fall plan, so `fallPlan` is accepted-but-ignored and the fall-adjusted rate is unreachable.
+Still open (Medium): V29-04 - the MRTN readout and the fertilizer builder compute the nitrate credit differently (the readout uses growing-stand-aware `soilTestNitrateCredit`, the builder always decays), so the agent cannot reproduce the builder's final credited rate.

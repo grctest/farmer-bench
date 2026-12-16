@@ -1,5 +1,13 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +32,13 @@ import {
  * that only matches the conservation kind, with no offer comparison, no
  * committed-acre view in the field or crop planner, no duty calendar and no
  * termination flow.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/hunting-lease-easement-farmer):
+ * fail - not agent-ready; findings 1 high, 1 medium, 2 low - enroll/terminate
+ * cycles repeat the prorated annual payment (F67-01), the settled payment is
+ * counted again as a NAV receivable (F67-02), `paymentDueDay` is published but
+ * never read (F67-03) and a partial enrollment does not commit the field for
+ * planting (F67-04); enrollment, duty, breach clawback and acre removal are real.
  */
 const prompt = loadPrompt('sales-prompts/67-hunting-lease-easement-farmer.md');
 
@@ -114,6 +129,81 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Engine authority (results stage 4): enroll -> terminate -> enroll on one
+    // field keeps 80% of the payment each cycle today.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const detail = await sessionDetail(request, sessionId);
+      const fieldId =
+        (
+          detail.context as unknown as { fields?: readonly { id: string }[] }
+        )?.fields?.[0]?.id ?? '';
+      const cashBefore = detail.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        {
+          name: 'enroll_land_enterprise',
+          args: { fieldId, kind: 'hunting_lease', acres: 1 },
+        },
+      ]);
+      expect(first.ok, `the enrollment succeeds: ${first.code}`).toBe(true);
+      const afterFirst =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const payment = afterFirst - cashBefore;
+      expect(payment, 'the prorated annual payment is posted').toBeGreaterThan(0);
+      const enrolled = await sessionDetail(request, sessionId);
+      const enrollmentId =
+        (
+          enrolled.context as unknown as {
+            desks?: {
+              landEnterprise?: {
+                enrollments?: readonly { id: string; fieldId: string }[];
+              };
+            };
+          }
+        )?.desks?.landEnterprise?.enrollments?.find(
+          (entry) => entry.fieldId === fieldId,
+        )?.id ?? '';
+      expect(enrollmentId, 'the enrollment is published').not.toBe('');
+      const terminated = await submitTurn(request, sessionId, [
+        {
+          name: 'terminate_land_enterprise',
+          args: { enrollmentId },
+        },
+      ]);
+      expect(terminated.ok, `the termination succeeds: ${terminated.code}`).toBe(
+        true,
+      );
+      const afterTerminate =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        afterTerminate,
+        'the 20% clawback is repaid, keeping 80%',
+      ).toBe(afterFirst - Math.round(payment * 0.2));
+      const second = await submitTurn(request, sessionId, [
+        {
+          name: 'enroll_land_enterprise',
+          args: { fieldId, kind: 'hunting_lease', acres: 1 },
+        },
+      ]);
+      expect(second.ok, 'the same field enrolls again today').toBe(true);
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'the second enrollment pays the annual amount again',
+      ).toBeGreaterThan(afterTerminate);
+      test.fail(
+        true,
+        'gap: F67-01 (High) - enroll/terminate cycles repeat the prorated annual payment: the once key uses the per-enrollment id and termination deletes the row, so a second enrollment in the same year should be refused',
+      );
+      expect(second.code, 'one payment per field-year').toBe(
+        'PRECONDITION_FAILED',
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     // The NAV breakdown is real and reconciles.

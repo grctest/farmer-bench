@@ -7,7 +7,7 @@ import {
   themeStore,
 } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Preferences applier]]
+// @lat: [[web-client#Web client#Islands and pages#Preferences applier]]
 export function PreferencesApplier() {
   const theme = useStore(themeStore);
   const density = useStore(densityStore);

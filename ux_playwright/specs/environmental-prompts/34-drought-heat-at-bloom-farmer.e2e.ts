@@ -19,6 +19,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the Apiary desk has no regime banner, no per-crop bloom-heat row, no contract
  * heat risk, no harvest dialog and no season chart, and the drought gauge lives
  * only on the water desk.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/drought-heat-at-bloom-farmer):
+ * verdict PARTIAL; findings 1 high, 3 medium, 1 low.
  */
 const prompt = loadPrompt('environmental-prompts/34-drought-heat-at-bloom-farmer.md');
 
@@ -55,7 +58,7 @@ test.describe(prompt.title, () => {
     const apiary = await openApiary(page);
     test.fail(
       true,
-      'gap: the drought gauge lives only on the water desk; the Apiary desk has no regime banner pairing the regime with drought severity before hives are committed',
+      'gap: the drought gauge lives only on the water desk; the Apiary desk has no regime banner pairing the regime with drought severity before hives are committed, and F34-02 makes the apiary tick use a hardcoded 0.8/0.6 severity ladder while the reads use droughtSeverityForState',
     );
     await expect(apiary.getByText(/drought/i)).toBeVisible();
   });
@@ -71,7 +74,7 @@ test.describe(prompt.title, () => {
     const counter = weather.getByText(/hot streak \d+\/\d+/);
     test.fail(
       (await counter.count()) === 0,
-      'gap: the heat-dome counter is not published for this run; the strip only lists "Not published: heat-dome arming" instead of a hot-day count against the threshold',
+      'gap: the heat-dome counter is not published for this run; the strip only lists "Not published: heat-dome arming" instead of a hot-day count against the threshold - the live dome arms on a 5-day streak at 32 °C while the declared trigger is 35 °C (F34-04)',
     );
     await expect(counter).toBeVisible();
   });
@@ -87,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the forage index is a single percentage with no drought factor, desiccation floor value or explanation of the lowest flow',
+      'gap: the forage index is a single percentage with no drought factor, desiccation floor value or explanation of the lowest flow; results stage 3 confirms drought does cut honey (desiccation is max(0, 1 - 1.25 * severity)) but no surface shows the term, and F34-02 splits the severity between the tick and the reads',
     );
     await expect(
       apiary.getByText(/desiccation floor|lowest flow/i),
@@ -104,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByText('Field environment')).toBeVisible();
     test.fail(
       true,
-      'gap: no bloom heat row exists on the field card; no crop heat threshold (e.g. 35 °C for corn) or blasted/at-risk/safe result is rendered',
+      'gap: no bloom heat row exists on the field card; no crop heat threshold or blasted/at-risk/safe result is rendered - results stage 4 has per-crop rules (corn 32 °C for 1 hot day, sorghum 38 °C, sunflower 36 °C) but only a crop-side alert reaches the player',
     );
     await expect(fields.getByText(/heat (threshold|kill)/i).first()).toBeVisible();
   });
@@ -115,6 +118,9 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const apiary = await openApiary(page, 'Pollination');
     await expect(apiary.getByText('Pollination overlap')).toBeVisible();
+    // Results stage 5: settlement is weather-sensitive (rain, wind, drought)
+    // but heat is not priced (F34-01), so the honest unavailable wording is
+    // the supported part of this criterion.
     await expect(
       apiary.getByText(
         /Weather risk stays unavailable until the engine publishes a factor\./,
@@ -129,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Honey: \d+ kg/)).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest action has no drought-depressed honey estimate; the apiary only publishes a total honey weight',
+      'gap: the harvest action has no drought-depressed honey estimate; the apiary only publishes a total honey weight, and results stage 6 finds drought lowers stores before harvest while the harvest itself never reads drought (F34-01 leaves heat out of grade entirely)',
     );
     await expect(apiary.getByText(/drought-depressed/i)).toBeVisible();
   });
@@ -145,7 +151,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: no hive, site, feed amount or frames control is bounded with units on the apiary; only the raw weather inputs are published',
+      'gap: no hive, site, feed amount or frames control is bounded with units on the apiary; only the raw weather inputs are published, and F34-03 notes the regime cannot be selected at all (get_climate is read-only)',
     );
     await expect(page.getByLabel(/feed amount/i)).toBeVisible();
   });
@@ -159,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(fields.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no bloom heat row exists; nothing shows a crop threshold, a blasted/spared result or a "below threshold - no heat kill" reason',
+      'gap: no bloom heat row exists; nothing shows a crop threshold, a blasted/spared result or a "below threshold - no heat kill" reason, and F34-05 adds that the apiary has no heat alert at all',
     );
     await expect(fields.getByText(/below threshold/i)).toBeVisible();
   });
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hedge preview combining a desiccation estimate, contract risk and cost, and no settled receipt to compare it with',
+      'gap: there is no hedge preview combining a desiccation estimate, contract risk and cost, and no settled receipt to compare it with; results stage 7 finds a hedging reward not proven because the severity ladder (F34-02) and the missing ET0 uplift (F34-03) misprice the hedge',
     );
     await expect(apiary.getByText(/hedge/i)).toBeVisible();
   });

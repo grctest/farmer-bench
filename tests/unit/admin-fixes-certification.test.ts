@@ -20,6 +20,7 @@ import {
   findTool,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#admin-fixes-certification]]
 const SEED = 'admin-fixes-certification';
 const catalog = await loadCatalogBundle();
 

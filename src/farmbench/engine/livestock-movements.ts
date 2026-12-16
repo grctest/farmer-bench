@@ -1,10 +1,12 @@
 /** Premises identity, movement records and movement paperwork for herds. */
+
+import type { UnknownRecord } from 'type-fest';
 import { feedHazard, feedSafetyAssay } from './livestock-depth.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import { assessCopperPoisoning } from './livestock-nutrition.ts';
-import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type { HealthEpisodeState } from './state/foundation-seams.ts';
+import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type {
   FarmState,
   HerdMovementRecordState,
@@ -50,6 +52,7 @@ export interface MovementInput {
 }
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Cohort and animal limits]]
 /** Raised movement-ledger cap with pagination (livestock). */
 export const HERD_MOVEMENT_CAP = 256;
 /** Default page size for movement observations. */
@@ -96,7 +99,7 @@ function ignoredMovementArgs(input: MovementPermitInput): readonly string[];
 function ignoredMovementArgs(
   input: MovementInput | MovementPermitInput,
 ): readonly string[] {
-  const record = input as unknown as Record<string, unknown>;
+  const record = input as unknown as UnknownRecord;
   return IGNORED_MOVEMENT_CLEAR_FLAGS.filter(
     (key) => record[key] !== undefined && record[key] !== false,
   );
@@ -120,6 +123,7 @@ function movementCertificateId(
   return `${prefix}${highWater + 1}`;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Baselines]]
 /** Append herd movement. */
 export function appendHerdMovement(
   herd: HerdState,
@@ -549,7 +553,8 @@ export function resolveMaterialVectorExposure(input: {
   readonly inventory: readonly InventoryLotState[];
   readonly amountKgPerHead?: number;
 }): { readonly materialLotId: string; readonly pathogen: string } | null {
-  const lotId = input.herd.feedLot?.feedLotId ?? input.herd.feedQuality?.sourceId;
+  const lotId =
+    input.herd.feedLot?.feedLotId ?? input.herd.feedQuality?.sourceId;
   if (lotId === undefined) return null;
   const lot = input.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined || lot.unit !== 'kg') return null;
@@ -632,6 +637,7 @@ export function appendMaterialVectorEpisode(
   };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health#Aggregate tick exposure and material-vector episodes]]
 /**
  * Single idempotent material-transfer call for an unclean changeover: exposure
  * comes from persisted lot state and stamps both the herd marker and the farm

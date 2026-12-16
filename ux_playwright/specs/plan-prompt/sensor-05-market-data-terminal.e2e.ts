@@ -16,6 +16,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the 1% sale cap, but the dashboard reads none of those, has no terminal
  * coverage view, and the guided sale estimate never shows the advice shift it
  * will feed into settlement.
+ *
+ * Results (prompt_results/entity-readiness/sensor/market-data-terminal):
+ * partially ready (Partially functional); findings 0 high, 4 medium, 5 low -
+ * MT-01 a field-bound farm-wide terminal is silently dead and blocks
+ * replacement for its lifetime, MT-03 quantity > 1 bypasses the duplicate
+ * guard, MT-04 the bundled catalog omits the terminal. The catalog row is
+ * 12,000c, 0.5 owner-hours, farm-wide, 1,825 days and 0.7 noise.
  */
 const prompt = loadPrompt('plan-prompt/sensor-05-market-data-terminal.md');
 
@@ -64,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the field picker stays visible for a farm-wide terminal and there is no named terminal card to buy from - the only entry is the raw buy_sensor form',
+      'gap: MT-01 (Medium) and MT-04 (Medium) - the field picker stays visible for a farm-wide terminal and there is no named terminal card to buy from: the only entry is the raw buy_sensor form (12,000c, 0.5 owner-hours, 1,825 days, 0.7 noise), and a supplied field id silently disables the terminal while blocking any replacement; the bundled catalog omits it',
     );
     await action.getByLabel('Sensor').fill('market_terminal');
     await expect(action.getByLabel('Field')).toBeHidden();
@@ -80,7 +87,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no advice read carries a terminal-backed label, and no covered/uncovered distinction is shown as a tighter or unchanged band - the published multiplier and before/after bands are never rendered',
+      'gap: MT-07 (Low) and stage-03 - no advice read carries a terminal-backed label, and no covered/uncovered distinction is shown as a tighter or unchanged band: the published 0.7 multiplier and before/after bands are never rendered, and the result key marketSensorMultiplier is published for every topic, not only price reads',
     );
     await expect(page.getByText(/terminal-backed/i).first()).toBeVisible();
   });
@@ -93,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Futures curve')).toBeVisible();
     test.fail(
       true,
-      'gap: the sale preview prices from the lot quote only - no capped advice shift and no "advice, not price" disclaimer is rendered',
+      'gap: stage-04 - the sale preview prices from the lot quote only: no capped advice shift and no "advice, not price" disclaimer is rendered, although sell_spot already applies the delivered signal inside ADVICE_SALE_PRICE_CAP_BPS = 100 and rejects unknown or stale signals',
     );
     await expect(office.getByText(/advice, not price/i).first()).toBeVisible();
   });
@@ -106,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records')).toBeVisible();
     test.fail(
       true,
-      'gap: no report-day calendar or active-feed indicator exists, so no timing decision can be shown as changed by the terminal',
+      'gap: MT-01 (Medium) and stage-04 - no report-day calendar or active-feed indicator is linked to a timing decision; the terminal sharpens the read but the report rhythm never reads sensors, and a field-bound terminal produces no multiplier at all',
     );
     await expect(office.getByText(/report day/i).first()).toBeVisible();
   });
@@ -119,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase form cannot prevent or explain a duplicate terminal - the refusal only exists as a tool error code and the copy is written for a field probe',
+      'gap: MT-03 (Medium) - the purchase form cannot prevent or explain a duplicate terminal: the refusal only exists as a tool error code (DUPLICATE_SENSOR), the copy is written for a field probe, and quantity > 1 installs multiple terminals because the guard runs once before the loop',
     );
     await expect(
       page.getByText(/already have a market-data terminal/i),
@@ -135,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: no terminal is ever purchased, and the NAV breakdown has no terminal line with a counted-once note - the residual is a record-field sum in the Info desk',
+      'gap: MT-02 (Medium) and MT-09 (Low) - no terminal is ever purchased, and the NAV breakdown has no terminal line with a counted-once note: the residual is a record-field sum in the Info desk, expired records consume the 40-slot cap forever, and the forced-liquidation basis halves the carried value',
     );
     await expect(office.getByText(/market data terminal/i).first()).toBeVisible();
   });
@@ -150,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the terminal is never named in words on any surface - the only purchase entry is the raw tool form with catalog ids',
+      'gap: MT-08 (Low) - the terminal is never named in words on any surface: the only purchase entry is the raw tool form with catalog ids, and the handler aliases sensor/sensor_id are rejected at the boundary',
     );
     await expect(office.getByText(/Market data terminal/i).first()).toBeVisible();
   });
@@ -163,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Record details')).toBeVisible();
     test.fail(
       true,
-      'gap: no sale preview renders the engine quote beside a capped advice shift with its source - capBps and signalExpiry are dropped from the desk view',
+      'gap: stage-04 - no sale preview renders the engine quote beside a capped advice shift with its source: capBps and signalExpiry are dropped from the desk view, so the preview and the capped settlement can differ with no explanation',
     );
     await expect(office.getByText(/capped advice shift/i).first()).toBeVisible();
   });
@@ -188,7 +195,7 @@ test.describe(prompt.title, () => {
     ).toBe('SELECT');
     test.fail(
       true,
-      'gap: the quantity field carries no maximum bounded to the chosen lot, and the lot is not named on the form',
+      'gap: stage-04 - the quantity field carries no maximum bounded to the chosen lot, and the lot is not named on the form; the sale itself resolves the signal by persisted signalRef, never a caller price',
     );
     await expect(action.getByLabel(/quantity/i)).toHaveAttribute('max', /\d+/);
   });
@@ -200,7 +207,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: no advice band with a stale or uncovered state is rendered on the sources surface - stale advice only appears inside the Market desk with its age and no fresh-read action',
+      'gap: stage-03 - no advice band with a stale or uncovered state is rendered on the sources surface: stale advice only appears inside the Market desk with its age and no fresh-read action, and an uncovered source has no "published band applies" badge',
     );
     await expect(page.getByText(/expired on day/i).first()).toBeVisible();
   });
@@ -213,7 +220,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Futures curve')).toBeVisible();
     test.fail(
       true,
-      'gap: no advice shift is shown anywhere, so neither the cap nor the settlement-price boundary can be observed',
+      'gap: stage-04 - no advice shift is shown anywhere, so neither the cap (ADVICE_SALE_PRICE_CAP_BPS = 100) nor the settlement-price boundary can be observed; the engine already applies the delivered signal within the cap and keeps market truth as the price authority',
     );
     await expect(office.getByText(/1% (maximum|cap)|cap of 1%/i).first()).toBeVisible();
   });

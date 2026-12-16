@@ -28,6 +28,7 @@ import { machineWorkRateFactor } from './machinery.ts';
 import { layerProductionFactor } from './poultry.ts';
 import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /** Resolves predator-pressure headcount and the ranging flag for one tick. */
 export function applyFoxRaid(input: {
   readonly herd: HerdState;
@@ -123,6 +124,7 @@ export function diseasePenalties(input: {
   return { diseaseHealthPenalty, diseaseMortality };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 /** Draws pasture forage into the tick ration and debits the grazed field. */
 export function pastureIntake(input: {
   readonly fields: FarmState['fields'];
@@ -165,6 +167,7 @@ export function pastureIntake(input: {
   return { pastureFeedKgPerHead, fields };
 }
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 /** Computes drinkable-water fraction, sizing and the freeze notice. */
 export function waterAvailabilityForHerd(input: {
   readonly herd: HerdState;
@@ -230,6 +233,7 @@ export function waterAvailabilityForHerd(input: {
   return { waterAvailability, waterSizing };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** Derives condition, deficiency and hunger/thirst sufficiency for one tick. */
 export function herdSufficiency(input: {
   readonly herd: HerdState;
@@ -358,7 +362,6 @@ export function herdSufficiency(input: {
   };
 }
 
-// @lat: [[livestock#Herds]]
 /** Settles daily losses, the mortality debt and the combined loss rate. */
 export function settleMortality(input: {
   readonly speciesId: string;

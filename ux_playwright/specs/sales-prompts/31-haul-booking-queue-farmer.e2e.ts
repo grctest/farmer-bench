@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +21,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * net-ranked destination list on the board, no delivery calendar or
  * missed-window notice, the "Delivery queue" table is not fed by real delivery
  * bookings, and the haul form cannot supply the fieldId the engine requires.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/31-haul-booking-queue-farmer):
+ * functional with material defects; findings 0 high, 6 medium, 4 low - four
+ * slot-availability readouts disagree (G31-01), the daily cap constant is a
+ * duplicated fallback haul never re-checks (G31-02), queue wait never becomes
+ * a charge (G31-03), the miss marker is written and cleared in one Night pass
+ * (G31-04) and standing is split across keys and scores (G31-05).
  */
 const prompt = loadPrompt('sales-prompts/31-haul-booking-queue-farmer.md');
 
@@ -71,6 +83,33 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await haulWizard(page);
     await expect(destinationBoard(office)).toBeVisible();
+    // Engine authority (stage 2): 10,000 bu is over every receiving band, and
+    // the refusal publishes booked versus capacity and reserves nothing.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const overbook = async () =>
+        submitTurn(page.request, sessionId, [
+          {
+            name: 'schedule_delivery',
+            args: { dest: 'spot_elevator', bushels: 10_000, deliveryDay: 1 },
+          },
+        ]);
+      const first = await overbook();
+      expect(first.ok, 'an overbook is refused').toBe(false);
+      expect(first.results[0]?.code).toBe('SLOT_FULL');
+      const booked = first.results[0]?.details?.['booked'];
+      const capacity = first.results[0]?.details?.['capacityBu'];
+      expect(typeof booked, 'the refusal names booked bushels').toBe('number');
+      expect(typeof capacity, 'the refusal names capacity').toBe('number');
+      expect(booked as number).toBeLessThanOrEqual(capacity as number);
+      const second = await overbook();
+      expect(
+        second.results[0]?.details?.['booked'],
+        'the refused overbook reserved nothing',
+      ).toBe(booked);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the board shows capacity but no remaining-slot figure beside Book, and the wizard never bounds or explains the daily cap - an overbook is refused only inside the engine (SLOT_FULL with booked, capacity and the next available day)',
@@ -90,6 +129,27 @@ test.describe(prompt.title, () => {
     await expect(
       board.getByText(/The ranking is computed by get_elevator_matrix/),
     ).toBeVisible();
+    // Engine authority (stage 3): the matrix ranks by net and prices the top
+    // buyer after freight and queue, even though the board does not project it.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const matrix = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_matrix', args: { crop: 'corn', bushels: 100 } },
+      ]);
+      expect(matrix.ok, `the matrix answers: ${matrix.code}`).toBe(true);
+      const details = matrix.results[0]?.details ?? {};
+      expect(details['rankedBuyerId']).toEqual(expect.any(String));
+      expect(
+        details['dest'],
+        'the chosen buyer is the top-ranked net offer',
+      ).toBe(details['rankedBuyerId']);
+      expect(details['marketQuoteCentsPerBu']).toEqual(expect.any(Number));
+      expect(details['queueWaitHours']).toEqual(expect.any(Number));
+      expect(details['remainingCapacityBu']).toEqual(expect.any(Number));
+      expect(details['settlementCents']).toEqual(expect.any(Number));
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the board lists unranked shared slots and deliberately does not project the ranked net matrix (MATRIX_NOT_PUBLISHED names destination net estimates and per-buyer capacity), so the booking is never tied back to a ranking',

@@ -34,6 +34,7 @@ import {
   type FarmState,
 } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-asset-watch-list]]
 const catalog = await loadCatalogBundle();
 
 function firstFieldId(state: FarmState): string {

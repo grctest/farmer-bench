@@ -22,6 +22,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * inspection/stance - and the release panel shows a V1 row with an honest
  * not-published reason; but no fairness card, knob inventory, coverage count,
  * pinned value, evidence record or probe exists in the dashboard.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/fairness-knob-pinning):
+ * partially ready; findings 3 high, 4 medium, 2 low - V1 fairness evidence is
+ * entirely hand-authored (FK-01), the model list is not bound to the season
+ * (FK-02), the seed-set commitment is single-seed (FK-03), dropping a
+ * conditional section removes the check instead of failing (FK-05), and
+ * horizon, execution path and catalog are observing knobs with no fairness
+ * field (FK-07).
  */
 const prompt = loadPrompt('extra-prompts/validity/02-fairness-knob-pinning-farmer.md');
 
@@ -47,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Enterprise coverage')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fairness coverage table - no observation knobs, pinned values or unavailable rows are published on the Integrity desk, and no route projects FairnessModelEvidence',
+      'gap: FK-01 and FK-07 - there is no fairness coverage table: no observation knobs, pinned values or unavailable rows are published on the Integrity desk, no route projects FairnessModelEvidence, and horizon, execution path and catalog have no fairness field at all',
     );
     await expect(office.getByRole('columnheader', { name: /pinned value/i })).toBeVisible();
   });
@@ -60,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no unpinned-knob state and no publication attempt exist, so nothing can be blocked or named in a denial',
+      'gap: FK-06 and stage 6 - no unpinned-knob state and no publication attempt exist, so nothing can be blocked or named in a denial; stance separability is optional and passes when absent',
     );
     await expect(office.getByText(/unpinned/).first()).toBeVisible();
   });
@@ -72,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/never shown as a pass/)).toBeVisible();
     test.fail(
       true,
-      'gap: no fairness record of any kind is shown - advisory or enforced - so its label cannot be read',
+      'gap: FK-01 - no fairness record of any kind is shown - advisory or enforced - so its label cannot be read; the record is hand-authored and never collected from the season',
     );
     await expect(office.getByText(/advisory - does not gate/)).toBeVisible();
   });
@@ -86,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Probe families', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fairness probe to drop a section, so no restore action and no restored-state display exist',
+      'gap: FK-05 and stage 6 - there is no fairness probe to drop a section, so no restore action and no restored-state display exist; dropping V11/V12 (and V10 on the scripts path) removes the check rather than failing',
     );
     await expect(office.getByRole('button', { name: /Restore/ })).toBeVisible();
   });
@@ -102,7 +110,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no fairness values or evidence record are shown at all, so provenance cannot be displayed',
+      'gap: FK-01 - no fairness values or evidence record are shown at all, so provenance cannot be displayed; every pinned hash is an operator assertion rather than a value computed from a run',
     );
     await expect(drawer.getByText(/evidence record/).first()).toBeVisible();
   });
@@ -114,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Chances to profit')).toBeVisible();
     test.fail(
       true,
-      'gap: no knob inventory exists, so its row labels and drawer cannot be inspected',
+      'gap: FK-07 - no knob inventory exists, so its row labels and drawer cannot be inspected, and several observing knobs have no pinned field',
     );
     await expect(office.getByRole('columnheader', { name: /changes/i })).toBeVisible();
   });
@@ -129,7 +137,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no fairness coverage summary exists - neither a pinned/unpinned count nor the unpinned ids',
+      'gap: FK-01 and FK-02 - no fairness coverage summary exists: neither a pinned/unpinned count nor the unpinned ids, and the model list is not bound to the season so coverage could never be trusted as complete',
     );
     await expect(office.getByText(/\d+ observing knobs: \d+ pinned/)).toBeVisible();
   });
@@ -141,7 +149,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Advisory boundaries/)).toBeVisible();
     test.fail(
       true,
-      'gap: only the boundary note is advisory; no fairness record appears on any surface, so it carries no advisory label',
+      'gap: FK-01 - only the boundary note is advisory; no fairness record appears on any surface, so it carries no advisory label',
     );
     await expect(office.getByText(/advisory - does not gate/)).toBeVisible();
   });

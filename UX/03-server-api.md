@@ -148,10 +148,15 @@ interface RunDetail {
 | GET | `/api/config` | none | `{ dataDir, seedMode, logLevel, providerKeys: { openrouter, opencode }, ollamaBaseUrl, opencodeBaseUrl, maxParallelRuns, observability, perturbation, stance, validateAlways, version }` | Never returns key values |
 | PUT | `/api/config/provider-keys/:provider` | `{ key }` | `{ providerKeys }` | Stores or replaces a key; `provider` is `openrouter` or `opencode` |
 | DELETE | `/api/config/provider-keys/:provider` | none | `{ providerKeys }` | Removes a key and suppresses an environment fallback |
+| POST | `/api/auth/session` | `Authorization: Bearer <printed token>` | `{ authenticated, tokenRequired, idleTimeoutSeconds }` | Exchanges the printed token for an HttpOnly cookie; no token is returned |
+| GET | `/api/auth/session` | cookie or bearer | `{ authenticated, tokenRequired, idleTimeoutSeconds }` | Keepalive/status; touches the sliding session |
+| DELETE | `/api/auth/session` | cookie or bearer | `{ authenticated, tokenRequired }` | Revokes the session and clears the cookie |
 | GET | `/api/catalog` | none | `{ counts, contentHash, domains, tools }` | Cached in memory; loaded through the catalog loader |
 | GET | `/api/models` | `?provider=<id>&refresh=1` | `{ provider, preflight: { ok, message }, models: [{ id, contextTokens, supportsTools }], fetchedAt, cached, error? }` | Read-only discovery for the AI cockpit picker; cached 5 minutes, `refresh=1` bypasses the cache; provider errors are redacted and returned inline |
 
 `providerKeys.openrouter` and `providerKeys.opencode` are `{ configured, masked, source }` views: `masked` keeps only the last four characters, and `source` is `environment`, `dashboard`, or `null`. The keys themselves are never serialized.
+
+When `--token` is set, the browser exchanges the printed token once for an opaque `farmbench_operator` cookie. The cookie is `HttpOnly`, `SameSite=Strict`, and `Path=/`; the server keeps only a SHA-256 hash of the session id in memory with a sliding idle timeout (default seven days). No token or session id is written to `localStorage` or `sessionStorage`. Bearer authentication remains available for scripts.
 
 `/api/models` accepts `mock`, `scripted`, `openrouter`, `opencode` or `ollama` (default `mock`). It never starts a season and never returns credentials; an unreachable provider yields an empty `models` list plus a redacted `error`, so the picker can degrade instead of failing the page.
 

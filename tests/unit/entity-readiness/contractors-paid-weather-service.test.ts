@@ -36,6 +36,7 @@ import {
 } from '../../../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-paid-weather-service]]
 const SEED = 'contractors-paid-weather-service';
 
 async function base(): Promise<FarmState> {

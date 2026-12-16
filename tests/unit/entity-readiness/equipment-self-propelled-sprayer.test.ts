@@ -29,6 +29,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-self-propelled-sprayer]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 

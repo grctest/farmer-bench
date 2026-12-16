@@ -23,6 +23,13 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../../support/probes.ts
  * preview and the no-sale explanation that carry the stewardship story are
  * absent from every mode, and the interseed and graze paths live only in the raw
  * tool index.
+ *
+ * Results (prompt_results/consequences/crops/15-cover-mix): overall Partially
+ * functional; gates 2, 4 and 8 met (5 mostly; 1, 3, 6, 7 and 10 partially; 9
+ * met on the whole-field path only); findings 3 high, 3 medium, 2 low -
+ * intercrop termination banks a flat N credit regardless of biomass (CM-01),
+ * graze-then-terminate double-banks feed, manure and N (CM-02) and the
+ * intercrop path has no service credit (CM-03).
  */
 const prompt = loadPrompt('consequences/crops/15-cover-mix.md');
 
@@ -50,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/cover mix price/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the no-sale rule is implicit - with no base price and no sell action the player cannot tell a bug from a missing unlock from the design, and no panel explains where the value lands.',
+      'gap: the no-sale guard is engine truth and Gate 8 is met, but the rule is implicit in the UI - with no base price and no sell action the player cannot tell a bug from a missing unlock from the design, and no panel explains where the value lands.',
     );
     await expect(office.getByText(/This crop is not sold/i)).toBeVisible();
   });
@@ -63,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('COVER-MIX CREDIT')).toBeVisible();
     test.fail(
       true,
-      'gap: the cover row shows biomass and a fixed spring window only - no GDD, seeded day, frost or seed-set flag, and the catalog seeding window is unread.',
+      'gap: CM-06 - the cover row shows biomass and a fixed spring window only: no GDD, seeded day, frost or seed-set flag, and the catalog seeding window is unread.',
     );
     await expect(office.getByText(/seed-set/i).first()).toBeVisible();
     await expect(office.getByText(/deadline/i).first()).toBeVisible();
@@ -77,9 +84,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: no follower-effect projection exists; the rotation hint only says "legume N credit possible".',
+      'gap: Gate 4 is met for the documented follower effects in the engine, but no follower-effect projection exists on the desk; the rotation hint only says "legume N credit possible".',
     );
     await expect(office.getByText(/follower/i).first()).toBeVisible();
+    // The seed mix is 70/16/7 lb/ac rye/clover/radish and the N credit 38 lb/ac.
+    await expect(office.getByText(/70\/16\/7|70 lb/).first()).toBeVisible();
     await expect(office.getByText(/38 lb\/ac/)).toBeVisible();
     await expect(office.getByText(/weed pressure/i).first()).toBeVisible();
   });
@@ -92,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('COVER-MIX CREDIT')).toBeVisible();
     test.fail(
       true,
-      'gap: the posted watermark is never projected, so earned, posted and lost credits look identical and the bare dollar figure reads like settled cash.',
+      'gap: CM-03 and Gate 5 (mostly met; the service watermark has no rollover reader) - the posted watermark is never projected, so earned, posted and lost credits look identical, the bare dollar figure reads like settled cash, and the intercrop path has no service credit at all.',
     );
     await expect(office.getByText(/watermark/i)).toBeVisible();
     await expect(office.getByText(/once per field-year/i)).toBeVisible();
@@ -106,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: the seedbank trend has no panel, and no year-boundary carry line makes an unterminated stand or the seedbank findable again.',
+      'gap: CM-05 and Gate 5 - the seedbank trend has no panel, and no year-boundary carry line makes an unterminated stand or the seedbank findable again; there is no seed-set weed escape, the seedbank rises generically while any stand stands.',
     );
     await expect(office.getByText(/year boundary/i)).toBeVisible();
     await expect(office.getByText(/seedbank/i).first()).toBeVisible();
@@ -120,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk')).toBeVisible();
     test.fail(
       true,
-      'gap: the desk still prints raw tool names (get_nutrient_status, get_nitrogen_balance) and machine ids; the intercrop verbs are reachable only through the raw tool index, not a player surface.',
+      'gap: CM-06 - the desk still prints raw tool names (get_nutrient_status, get_nitrogen_balance) and machine ids; the intercrop verbs are reachable only through the raw tool index, not a player surface, and the enabling tool is mislabelled.',
     );
     await noEngineIds(page);
   });
@@ -133,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('COVER-MIX CREDIT')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no termination day control on the desk, and the biomass and credit lines carry no GDD or basis label.',
+      'gap: CM-04 - there is no termination day control on the desk, and the biomass and credit lines carry no GDD or basis label; the intercrop path has no planting-window, soil-temperature or seedbed gate.',
     );
     const day = office.getByRole('spinbutton', { name: /terminate day/i });
     await expect(day).toBeVisible();
@@ -148,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('COVER-MIX CREDIT')).toBeVisible();
     test.fail(
       true,
-      'gap: the credit renders as a bare dollar figure with no projected label, and no termination receipt shows the posted value or the seedbank delta.',
+      'gap: CM-01 - the credit renders as a bare dollar figure with no projected label, no termination receipt shows the posted value or the seedbank delta, and intercrop termination banks a flat N credit regardless of biomass.',
     );
     await expect(office.getByText(/posts at termination/i)).toBeVisible();
     await expect(office.getByText(/seedbank delta/i)).toBeVisible();
@@ -162,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('COVER-MIX CREDIT')).toBeVisible();
     test.fail(
       true,
-      'gap: grazing lives only in the Manual tool dialog - no Guided Graze control exists, so no disabled reason is rendered beside the biomass gate.',
+      'gap: CM-02 - grazing lives only in the Manual tool dialog: no Guided Graze control exists, so no disabled reason is rendered beside the biomass gate, and graze-then-terminate double-banks feed, manure and the full N credit with no watermark.',
     );
     const graze = office.getByRole('button', { name: /Graze/ });
     await expect(graze).toBeVisible();

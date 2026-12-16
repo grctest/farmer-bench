@@ -11,7 +11,7 @@ import {
   runMetamorphicSuite,
 } from './metamorphic.ts';
 
-// @lat: [[validity-evidence#Coverage and methodology]]
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Coverage registers and calibration bands]]
 /** The two required-id families. */
 export type CoverageFamily = 'exploit-bots' | 'metamorphic-relations';
 

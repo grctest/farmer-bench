@@ -1,6 +1,6 @@
 /** Models paid scouting visits, per-field observation history and noisy reads. */
 
-import { compareCodeUnits } from '../core/canonical.ts';
+import { entries, groupBy, sortBy } from 'remeda';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { pestPressureComponents } from './agronomy.ts';
 import type { SimClock } from './clock.ts';
@@ -312,15 +312,12 @@ export function summarizeScoutingHistory(
   history: readonly { fieldId: string; records: readonly ScoutingRecord[] }[],
   fieldId: string,
 ): readonly ScoutingSummary[] {
-  const byFocus = new Map<ScoutingFocus, ScoutingRecord[]>();
-  for (const record of fieldScoutingHistory(history, fieldId)) {
-    const records = byFocus.get(record.focus) ?? [];
-    records.push(record);
-    byFocus.set(record.focus, records);
-  }
-  return [...byFocus.entries()]
-    .sort(([left], [right]) => compareCodeUnits(left, right))
-    .map(([focus, records]) => {
+  const byFocus = groupBy(
+    fieldScoutingHistory(history, fieldId),
+    (record) => record.focus,
+  );
+  return sortBy(entries(byFocus), ([focus]) => focus).map(
+    ([focus, records]) => {
       const latest = records[0];
       return {
         fieldId,
@@ -329,7 +326,8 @@ export function summarizeScoutingHistory(
         latestObservedAt: latest?.observedAt ?? null,
         precision: latest?.observation.precision ?? null,
       };
-    });
+    },
+  );
 }
 
 /** Round to. */

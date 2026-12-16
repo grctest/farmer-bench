@@ -43,6 +43,7 @@ import {
   sellLivestockProduct,
 } from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit#Unit test suite#v6-livestock-sales]]
 const catalog = await loadCatalogBundle();
 
 /** Starting state for each focused case. */

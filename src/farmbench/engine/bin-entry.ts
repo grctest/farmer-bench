@@ -13,6 +13,7 @@ import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[environmental-systems#Environmental systems#Worker safety]]
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly binEntries?: readonly BinEntryState[];
@@ -339,7 +340,6 @@ export function binSafetyStatus(
   };
 }
 
-// @lat: [[environmental-systems#Worker safety]]
 /** Records an entry and applies a dust/fire consequence when risk is high. */
 export function recordBinEntry(
   state: FarmState,

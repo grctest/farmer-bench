@@ -1,0 +1,2 @@
+v6:f48ba906450a30d52e16012708025017d9c61b2d
+{"path":"src/farmbench/core/records.ts","symbols":[{"name":"isRecord","kind":"function","startLine":5,"endLine":7,"signature":"function isRecord(value: unknown): value is UnknownRecord {"}],"timings":{"readMs":2.22065400000065,"hashMs":0.036549999998896965,"cacheReadMs":1.7552770000002056,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.19589799999994284}}

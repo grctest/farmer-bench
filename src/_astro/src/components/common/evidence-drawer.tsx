@@ -9,7 +9,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 
-// @lat: [[operator-dashboard#Web client#Components#Evidence Drawer]]
+// @lat: [[web-client#Web client#Components#Evidence Drawer]]
 /** How a value reached the drawer: from the run, from a person, or nowhere. */
 export type EvidenceProvenance =
   | 'produced by run'
@@ -79,13 +79,11 @@ export function EvidenceDrawer({
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 {section.heading}
               </h3>
-              {section.rows === undefined || section.rows.length === 0 ? null : (
+              {section.rows === undefined ||
+              section.rows.length === 0 ? null : (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                   {section.rows.map((row, index) => (
-                    <div
-                      key={`${row.label}-${index}`}
-                      className="contents"
-                    >
+                    <div key={`${row.label}-${index}`} className="contents">
                       <dt className="text-muted-foreground">{row.label}</dt>
                       <dd className="flex items-baseline justify-end gap-1 text-right tabular-nums">
                         <span className="break-all">{row.value}</span>

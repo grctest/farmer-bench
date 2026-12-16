@@ -29,6 +29,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * coefficient, there is no price-per-acre preview, no blowout banner with
  * `Repair now`, no waterlogging band word, and annual maintenance is charged
  * automatically rather than paid or deferred.
+ *
+ * Results (prompt_results/entity-readiness/water/tile-drainage-system): overall
+ * partially functional; findings 0 critical, 0 high, 2 medium, 3 low -
+ * installed tile capital never enters NAV (TD-01) and the winterisation alert
+ * fires on dryland (TD-02).
  */
 const prompt = loadPrompt('plan-prompt/water-06-tile-drainage-system.md');
 
@@ -99,6 +104,39 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Effective' }),
     ).toBeVisible();
+    // Engine authority (stage-02/11): the install posts exactly its acreage
+    // price (acres x 95,000¢) once, and a supplied design key is echoed in
+    // ignoredArgs instead of being applied (TD-05).
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const priced = await submitTurn(page.request, sessionId, [
+        { name: 'install_tile', args: { fieldId: 'F-001', spacingM: 10 } },
+      ]);
+      expect(priced.ok, `install should price the grid: ${priced.code}`).toBe(
+        true,
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      const posted = priced.results
+        .flatMap((entry) => Object.entries(entry.details ?? {}))
+        .filter(
+          (entry): entry is [string, number] =>
+            entry[0] === 'costCents' && typeof entry[1] === 'number',
+        )
+        .reduce((sum, [, cents]) => sum + cents, 0);
+      expect(posted, 'the install publishes its price').toBeGreaterThan(0);
+      expect(
+        (after.context?.finance?.cashCents ?? 0) - cashBefore,
+        'the install posts exactly its published price, once',
+      ).toBe(-posted);
+      expect(
+        JSON.stringify(priced),
+        'the design key is echoed as ignored, not applied',
+      ).toMatch(/ignoredArgs/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no installation offer exists on the desk - the 95,000¢/acre price appears only in the dry-run details and the deal summary has no install_tile case, so nothing previews total or days',
@@ -125,6 +163,27 @@ test.describe(prompt.title, () => {
     const office = await openDrainage(page);
     // The Tile column already says whether a field is tiled.
     await expect(office.getByRole('columnheader', { name: 'Tile' })).toBeVisible();
+    // Engine authority (stage-02): one install charges once, a second is a
+    // VALIDATION_ERROR "field is already tiled", never a doubled grid.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'install_tile', args: { fieldId: 'F-001' } },
+      ]);
+      expect(first.ok, `the first install should succeed: ${first.code}`).toBe(
+        true,
+      );
+      const second = await submitTurn(page.request, sessionId, [
+        { name: 'install_tile', args: { fieldId: 'F-001' } },
+      ]);
+      expect(second.ok, 'a second installation is refused').toBe(false);
+      expect(second.code).toBe('VALIDATION_ERROR');
+      expect(JSON.stringify(second), 'the refusal names the existing tile').toMatch(
+        /already tiled/i,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no installation action on the desk, so the "already has tile drainage" refusal is not reachable from a player surface',
@@ -161,7 +220,7 @@ test.describe(prompt.title, () => {
     });
     test.fail(
       true,
-      'gap: annual maintenance posts automatically at Night on day 1 - there is no maintenance card, due badge, Pay or Defer, and no decay line',
+      'gap: annual maintenance posts automatically at Night on day 1 - there is no maintenance card, due badge, Pay or Defer, and no decay line; results: TD-03 leaves the inspection stamps with no reader and TD-04 posts the bill without a cash guard',
     );
     await expect(
       office.getByRole('button', { name: /Pay.*maintenance/i }),
@@ -179,7 +238,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a blowout is a badge, not an emergency - no coefficient drop ("12 → 1.8 mm/day"), no repair price before commit and no Repair now on the card',
+      'gap: a blowout is a badge, not an emergency - no coefficient drop ("12 → 1.8 mm/day"), no repair price before commit and no Repair now on the card; results: a blowout multiplies the effective coefficient by 0.15 (12 → 1.8), drops condition x0.6 and waterway x0.7, and repair costs 8% of the install rate (stage-07)',
     );
     await expect(
       office.getByRole('button', { name: /Repair (now|blowout)/i }),
@@ -195,7 +254,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Outlet' })).toBeVisible();
     test.fail(
       true,
-      'gap: the outlet column only prints blocked/open/none as a word; the block/unblock verb lives in a separate specialist form, not on the card',
+      'gap: the outlet column only prints blocked/open/none as a word; the block/unblock verb lives in a separate specialist form, not on the card; results: a blocked outlet throttles drainage to 25% (the prompt\'s "reduced 75%") and a blowout to 15% (stage-03)',
     );
     const outletRow = office.getByRole('row').filter({ hasText: /blocked/i }).first();
     await expect(outletRow.getByRole('button', { name: /Unblock/i })).toBeVisible();
@@ -208,7 +267,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Retention' })).toBeVisible();
     test.fail(
       true,
-      'gap: the card shows retention and outlet state separately and never explains that irrigation and drainage share the same soil water, so the double hit is invisible',
+      'gap: the card shows retention and outlet state separately and never explains that irrigation and drainage share the same soil water, so the double hit is invisible; results: both write field.soil.waterMm - controlled outlets retain 35-60% while a blocked outlet removes only a quarter of what it should (stage-09)',
     );
     await expect(
       office.getByText(/blocked outlet.*(irrigation|compounds)/i),
@@ -236,6 +295,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused pass leaves cash unchanged',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -264,6 +327,25 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     const office = await openDrainage(page);
+    // Engine authority (stage-01/02): TILE_DESIGN_BOUNDS is 5-60 m spacing,
+    // 0.3-3 m depth and 1-50 mm/day; today install_tile accepts and ignores
+    // the design keys, so an out-of-range value is not refused.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const outOfRange = await submitTurn(page.request, sessionId, [
+        { name: 'install_tile', args: { fieldId: 'F-001', spacingM: 2 } },
+      ]);
+      expect(
+        JSON.stringify(outOfRange),
+        'an out-of-range spacing is currently ignored, not validated',
+      ).toMatch(/ignoredArgs/);
+      expect(
+        outOfRange.ok,
+        'spacing below the 5 m engine bound is refused inline',
+      ).toBe(false);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no spacing, depth or coefficient input exists with a valid range, a unit chip or a validated default - the engine bounds are unreachable from install_tile',

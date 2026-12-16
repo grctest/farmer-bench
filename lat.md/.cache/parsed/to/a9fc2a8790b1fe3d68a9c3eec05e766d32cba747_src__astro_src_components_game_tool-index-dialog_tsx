@@ -1,0 +1,2 @@
+v6:2dbc68d9ffe3f856cc3d5981745b50c65d18331b
+{"path":"src/_astro/src/components/game/tool-index-dialog.tsx","symbols":[{"name":"ToolIndexDialog","kind":"function","startLine":8,"endLine":132,"signature":"function ToolIndexDialog({"}],"timings":{"readMs":3.0291790000046603,"hashMs":0.03190999999787891,"cacheReadMs":2.367485000002489,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7826490000006743}}

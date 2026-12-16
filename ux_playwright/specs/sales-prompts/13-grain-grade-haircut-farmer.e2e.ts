@@ -5,6 +5,9 @@ import {
   openOffice,
   sessionDetail,
   stopSession,
+  submitTurn,
+  turnContext,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
@@ -22,6 +25,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * or grade guide, buyer comparison only varies standing rather than grade
  * standards, and the elevator's own grade-and-dockage matrix is explicitly not
  * projected into the dashboard.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/13-grain-grade-haircut-farmer):
+ * overall Functional; findings 3 low - the ticket grade line is display-only
+ * with no equality assertion (GG-1), a frozen derived multiplier comes from an
+ * unfrozen canonical table (GG-2) and two grade-resolution seams serve the same
+ * lot (GG-3).
  */
 const prompt = loadPrompt('sales-prompts/13-grain-grade-haircut-farmer.md');
 
@@ -36,6 +45,23 @@ async function guidedSale(page: Page): Promise<Locator> {
   const office = await marketDesk(page);
   await office.getByRole('button', { name: 'Guided sale' }).click();
   return office;
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
+}
+
+/** The canonical grade ladder the engine publishes for a crop. */
+async function gradeLadder(
+  page: Page,
+  sessionId: string,
+): Promise<Record<string, number>> {
+  const schedule = await submitTurn(page.request, sessionId, [
+    { name: 'get_quality_schedule', args: { crop: 'corn' } },
+  ]);
+  expect(schedule.ok, `the schedule should read: ${schedule.code}`).toBe(true);
+  return detailsOf(schedule)['gradeDiscounts'] as Record<string, number>;
 }
 
 test.describe(prompt.title, () => {
@@ -57,6 +83,18 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('No saleable lots in storage.').first(),
     ).toBeVisible();
+    // Engine authority (stage 3): the published ladder is the canonical table,
+    // US No. 1 = 0, US No. 2 = 0.02, US No. 3 = 0.05, sample = 0.15.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const ladder = await gradeLadder(page, sessionId);
+      expect(ladder['US No. 1'], 'top grade has no haircut').toBe(0);
+      expect(ladder['US No. 2'], 'grade 2 pays 2%').toBe(0.02);
+      expect(ladder['US No. 3'], 'grade 3 pays 5%').toBe(0.05);
+      expect(ladder['sample'], 'sample grade pays 15%').toBe(0.15);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the grade is a bare cell on the lot row (or "ungraded"), and its factors sit two disclosures down in Quality detail - there is no grade chip with a cause on the lot, and the elevator offer card does not exist',
@@ -74,7 +112,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pick a lot first.')).toBeVisible();
     test.fail(
       true,
-      'gap: the sale estimate carries one merged "Haircut (engine quote)" line in $/unit and the settlement receipt collapses the grade into a generic Discount row - no ticket line names the grade discount with $/bu and the total',
+      'gap: the sale estimate carries one merged "Haircut (engine quote)" line in $/unit and the settlement receipt collapses the grade into a generic Discount row - no ticket line names the grade discount with $/bu and the total; GG-1 leaves that line a display-only restatement with no equality assertion against the canonical haircut',
     );
     await expect(office.getByText(/grade discount/i).first()).toBeVisible();
   });
@@ -104,9 +142,28 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: /Saleable lots/ }),
     ).toBeVisible();
+    // Engine authority (stage 3, stage 6): the ladder and its canonical copy
+    // are one table, so the two grade helpers cannot numerically disagree.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const schedule = await submitTurn(page.request, sessionId, [
+        { name: 'get_quality_schedule', args: { crop: 'corn' } },
+      ]);
+      const published = detailsOf(schedule);
+      expect(
+        published['gradeDiscounts'],
+        'the forwarded table equals the canonical table',
+      ).toEqual(published['canonicalGradeDiscounts']);
+      expect(
+        published['defaultDiscountRate'],
+        'US No. 1 is the zero-haircut default',
+      ).toBe(0);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: SaleableLotView.grade and StorageLotView.grade are separate projections, and no panel labels one authoritative grade or offers a disagreement report - a sample can add a second grade with no authority label',
+      'gap: SaleableLotView.grade and StorageLotView.grade are separate projections, and no panel labels one authoritative grade or offers a disagreement report - a sample can add a second grade with no authority label; GG-3 keeps two grade-resolution seams for the same lot',
     );
     await expect(office.getByText(/authoritative grade/i)).toBeVisible();
   });
@@ -126,6 +183,18 @@ test.describe(prompt.title, () => {
     await expect(
       index.getByRole('button', { name: /Dry stored grain/ }).first(),
     ).toBeVisible();
+    // Engine authority (stage 7): drying is a priced regrade lever that can
+    // lift a high-moisture lot and change its realized price.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      expect(
+        (context.tools ?? []).some((tool) => tool.name === 'manage_storage'),
+        'the engine publishes the storage/drying tool',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the dry form shows no cost, no expected grade and no break-even, and there is no clean or legal-blend lever at all - the action catalog offers dry, store, move, aerate and prep only',
@@ -195,6 +264,21 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await guidedSale(page);
     await expect(office.getByText('Pick a lot first.')).toBeVisible();
+    // Engine authority (stage 3): every published rung is a bounded rate.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const ladder = await gradeLadder(page, sessionId);
+      const rates = Object.values(ladder);
+      expect(rates.length, 'the ladder has its published rungs').toBeGreaterThan(
+        1,
+      );
+      expect(
+        rates.every((rate) => rate >= 0 && rate <= 0.15),
+        'every rung is bounded between no haircut and sample grade',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the only ladder is Base / Grade / Standing / Net - there is no per-grade discount ladder with $/bu and total for a stated bushel count, and no worked example',

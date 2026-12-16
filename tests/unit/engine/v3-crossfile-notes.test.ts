@@ -17,6 +17,7 @@ import {
   createSprayWorkOrder,
 } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-crossfile-notes]]
 const catalog = await loadCatalogBundle();
 
 function base(): FarmState {

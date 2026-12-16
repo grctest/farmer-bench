@@ -1,5 +1,11 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -15,8 +21,25 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * gauge, no named bands with meanings, no danger card carrying the enabling
  * response, no forecast strip and no season band calendar, and the THI colour
  * uses UI-fixed 80/72 cutoffs rather than the engine's own threshold.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/thermal-index-early-warning-farmer):
+ * Partially ready - THI, wind chill and the danger bands are live and cold
+ * danger settles; findings 1 high, 2 medium, 3 low (TIE-01..TIE-06).
  */
 const prompt = loadPrompt('environmental-prompts/31-thermal-index-early-warning-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -32,9 +55,23 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('group', { name: /^Herd / }).first(),
     ).toBeVisible();
+    // Results layer: THI, wind chill and both thresholds are published.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'THI and wind chill are published').toMatch(
+        /thi|windChillC/,
+      );
+      expect(text, 'the thresholds are published').toMatch(
+        /heatThreshold|coldThreshold/,
+      );
+    });
     test.fail(
       true,
-      'gap: the indices are rows inside the Grazing tab (not offered for the opening poultry herd), band words exist only as engine constants and are never shown, and THI is toned at UI-fixed 80/72 instead of the engine threshold',
+      'gap: the indices are rows inside the Grazing tab (not offered for the opening poultry herd), band words exist only as engine constants and are never shown, and THI is toned at UI-fixed 80/72 instead of the engine threshold (TIE-02: the two heat-danger rules disagree and the THI-80 rule is dead)',
     );
     await expect(office.getByText(/heat index/i)).toBeVisible({
       timeout: 2_000,
@@ -68,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: danger appears as 'Heat danger: yes' / 'Cold danger: yes' rows with no action beside them, and the global suggestion is not attached to the flag",
+      "gap: danger appears as 'Heat danger: yes' / 'Cold danger: yes' rows with no action beside them, and the global suggestion is not attached to the flag (TIE-04: the danger booleans carry no enabling tool)",
     );
     await expect(office.getByText(/danger flag/i)).toBeVisible({
       timeout: 2_000,

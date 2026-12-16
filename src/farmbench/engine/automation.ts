@@ -311,6 +311,7 @@ function chargeAutomationLabourNight(
   };
 }
 
+// @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
 export interface DrainageContainmentInput {
   readonly yardRunoffTowardDitch?: boolean;
   readonly contained?: boolean;
@@ -533,6 +534,7 @@ function advanceWasteInspectionNight(
 
 /** Applies enabled Night rules, returning the next state and execution log. */
 // @lat: [[scheduler#Work scheduling#Standing night automations]]
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 export function runNightAutomations(
   state: FarmState,
   clock: SimClock,

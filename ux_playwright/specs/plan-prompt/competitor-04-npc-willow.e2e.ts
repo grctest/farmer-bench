@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -19,7 +24,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no supply chart or attribution to read, and pollination contracts are a
  * bare id-and-label list with no terms, availability or acceptance in the
  * desk.
- */
+ *
+ * Results (prompt_results/entity-readiness/competitor/npc-willow): partially
+ * functional; findings 3 high, 2 medium, 3 low - NW-01 NPC contractor capacity
+ * is display-only, NW-02 shared-market clearing is display-only, NW-03 the
+ * shared elevator is saturated (removing Willow changes nothing), NW-04 NPC
+ * NAV has no downside path, NW-05 two arena models; NW-06 no refusal on the
+ * read-only tool, NW-07 starting_parcel_ids unused, NW-08 a cancelled delivery
+ * leaves farmBookedUnits. */
 const prompt = loadPrompt('plan-prompt/competitor-04-npc-willow.md');
 
 async function openNeighbours(page: Page) {
@@ -39,6 +51,47 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     await expect(office.getByText('Apiary channel')).toBeVisible();
     await expect(office.getByText('Willow Creek Apiary').first()).toBeVisible();
+    // Engine authority (stage 1, fully functional): the catalog row is Willow Creek Apiary,
+    // 60 acres, 10% contractor capacity and 500 elevator bu/day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(result.ok, `get_competitors should answer: ${result.code}`).toBe(
+        true,
+      );
+      const details = result.results[0]?.details as
+        | {
+            competitors?: readonly {
+              id: string;
+              name: string;
+              acres: number;
+              contractorCapacityPct?: number;
+            }[];
+            bookedUnitsByOwner?: readonly {
+              ownerId: string;
+              bookedUnits: number;
+            }[];
+            elevatorCapacityUnits?: number;
+          }
+        | undefined;
+      const row = details?.competitors?.find(
+        (candidate) => candidate.id === 'npc-willow',
+      );
+      expect(row?.name).toBe('Willow Creek Apiary');
+      expect(row?.acres).toBe(60);
+      expect(row?.contractorCapacityPct).toBe(10);
+      expect(
+        details?.bookedUnitsByOwner?.find(
+          (owner) => owner.ownerId === 'npc-willow',
+        )?.bookedUnits,
+        'Willow Creek Apiary books 500 bu of the shared elevator',
+      ).toBe(500);
+      expect(details?.elevatorCapacityUnits).toBe(7 * 5000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the honey and pollination channels model no NPC supply at all - the code says the arena shares elevator and contractor capacity only (apiary-plan.ts:568-569), so Willow\'s apiary and forage operation never registers in a channel',
@@ -88,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Willow Creek Apiary').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the table shows no acreage band or one-line description for Willow - the Band cell falls back to "not reported" and catalog crops are links, not rendered, so "Small apiary and forage operation" and her 60 acres never surface',
+      'gap: the table shows no acreage band or one-line description for Willow - the Band cell falls back to "not reported" and catalog crops are links, not rendered, so "Small apiary and forage operation" and her 60 acres never surface; results NW-03: her 500 bu barely changes a saturated elevator, and NW-01 makes her contractor share a readout only',
     );
     await expect(office.getByText(/Small apiary and forage operation/)).toBeVisible();
   });

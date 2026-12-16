@@ -3,6 +3,8 @@
  * persisted manifests. Labels are descriptive only: they never change the
  * engine, scoring formula or tool semantics.
  */
+
+import type { UnknownRecord } from 'type-fest';
 import type {
   DifficultyTier,
   FarmState,
@@ -78,7 +80,7 @@ const STATE_PROVENANCE_KEY = '__farmbenchRunProvenance';
 /** Narrows an unknown value to a complete run-provenance record. */
 function isRunProvenance(value: unknown): value is RunProvenance {
   if (value === null || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   return (
     typeof record['rulesetId'] === 'string' &&
     typeof record['difficulty'] === 'string' &&
@@ -90,9 +92,7 @@ function isRunProvenance(value: unknown): value is RunProvenance {
 
 /** Reads run provenance from a farm state's optional out-of-band seam. */
 export function runProvenanceFromState(state: FarmState): RunProvenance {
-  const direct = (state as unknown as Record<string, unknown>)[
-    STATE_PROVENANCE_KEY
-  ];
+  const direct = (state as unknown as UnknownRecord)[STATE_PROVENANCE_KEY];
   if (isRunProvenance(direct)) return direct;
   return runProvenanceFromConfig(state.runConfig);
 }

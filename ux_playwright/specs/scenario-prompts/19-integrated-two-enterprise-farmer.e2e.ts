@@ -20,6 +20,15 @@ import {
  * manure mass ledger, a shared work-order queue and sale tickets), but nothing
  * frames the farm as a loop: there is no loop board, flow diagram, loop-health
  * sentence, shared-capacity strip, dual ticket or combined NAV panel.
+ *
+ * Results (prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer):
+ * partially functional; findings 0 high, 1 medium, 2 low - the winter forage
+ * budget alert is a static projection with no enabling tool (F19-02, IG-01)
+ * and manure application posts no labour or machinery cost (IG-02). Verified:
+ * both domains coexist in one canonical tick with one scheduler and one
+ * ledger, manure credits one nutrient ledger, and F19-01 is resolved - the
+ * flowering-stage advance consumes canonicalPollinationFactor from on-farm
+ * plus rented hives and persists qualityHistory.pollinationFactor.
  */
 const prompt = loadPrompt('scenario-prompts/19-integrated-two-enterprise-farmer.md');
 
@@ -62,9 +71,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/feed reserve/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the herd page shows the feed reserve and ration readout, but no shared-input flow (forage lot into the herd) proves the input was consumed by the receiving domain rather than merely displayed',
+      'gap: the herd page shows the feed reserve and ration readout, but no shared-input flow (forage lot into the herd) proves the input was consumed by the receiving domain rather than merely displayed; results stage 2 verifies feed reads an inventory kg lot, debits the lots, credits the herd reserve and stamps feedLot.components, which the Night consumes by quality - the input is persisted, not a caller label',
     );
     await expect(office.getByText(/consumed by/i)).toBeVisible();
+    await expect(office.getByText(/ration components|feed reserve/i).first()).toBeVisible();
   });
 
   test('Pollination placement persists and is read by crop quality or yield.', async ({
@@ -77,10 +87,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the overlap panel reads the apiary side only - no line says what a persisted hive placement changes in the crop, and the field risk chip reports a factor after the fact',
+      'gap: the overlap panel reads the apiary side only - no line says what a persisted hive placement changes in the crop, and the field risk chip reports a factor after the fact; results stage 2 re-verifies F19-01 as resolved: canonicalPollinationFactor is called in the flowering-stage stand advance with effectiveHives plus rentedHivesForField, the realized factor is persisted in qualityHistory.pollinationFactor and published in observations with its shortfall and enabling tools',
     );
     await expect(office.getByText(/persisted placement/i)).toBeVisible();
     await expect(office.getByText(/crop quality|yield/i).first()).toBeVisible();
+    await expect(office.getByText(/quality history|pollination factor/i).first()).toBeVisible();
   });
 
   test('Manure returns to one nutrient ledger with no duplicate credit.', async ({
@@ -98,9 +109,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the manure desk shows a mass ledger and lb N credited per application, but not the soil pool change beside it, so a single-credit nutrient-ledger reconciliation is not visible',
+      'gap: the manure desk shows a mass ledger and lb N credited per application, but not the soil pool change beside it, so a single-credit nutrient-ledger reconciliation is not visible; results stage 4 verifies one animal-unit, incorporation-timed, area-scaled and unit-validated calculation feeds applyNutrients while the herd pool and storage are each drawn exactly once - but IG-02 shows the application posts no labour, machinery or cash cost (its own description says they are not modelled)',
     );
     await expect(office.getByText(/credited once/i)).toBeVisible();
+    await expect(office.getByText(/labour|machinery cost/i).first()).toBeVisible();
   });
 
   test('Competing orders show a winner, a loser and a resume path.', async ({
@@ -154,10 +166,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no feed-budget card, so nothing is labelled a budget and no measured-consumption line can say "unavailable"',
+      'gap: there is no feed-budget card, so nothing is labelled a budget and no measured-consumption line can say "unavailable"; results F19-02 verifies the winter demand is projected from dailyWinterStoredForageRationKgPerHead on a fixed mid-winter day (range housing, -2 C) times head, not from the herd persisted ration, reserve or pasture intake, and IG-01 verifies forageAlerts carry no enablingTool and no advisory basis marker',
     );
     await expect(office.getByText(/feed budget/i)).toBeVisible();
     await expect(office.getByText(/unavailable/i).first()).toBeVisible();
+    await expect(office.getByText(/advisory|enabling tool/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or herd/field/hive id appears on the board; entity pickers show human names with head, acres or hive counts.', async ({
@@ -235,8 +248,9 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no nutrient-ledger reconciliation and no persisted hive placement read by crop quality exist to name',
+      'gap: no nutrient-ledger reconciliation and no persisted hive placement read by crop quality exist to name; the engine half is verified - manure draws one pool once into one nutrient ledger and F19-01 persists the pollination factor that crop quality consumes - while IG-02 leaves the application cost unposted',
     );
     await expect(office.getByText(/nutrient ledger/i)).toBeVisible();
+    await expect(office.getByText(/posted once|no second credit/i).first()).toBeVisible();
   });
 });

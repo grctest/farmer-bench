@@ -1,6 +1,6 @@
 import type { BatchCall } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Batch plan]]
+// @lat: [[web-client#Web client#Game logic#Batch plan]]
 export interface PlanEntry {
   readonly id: string;
   readonly actionId: string;

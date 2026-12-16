@@ -1,7 +1,8 @@
+import { groupBy, sort } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Pest plan]]
+// @lat: [[web-client#Web client#Game logic#Pest plan]]
 export type Scalar = string | number | boolean;
 export type ScalarFields = Readonly<Record<string, Scalar>>;
 
@@ -111,21 +112,21 @@ export interface PestGroup {
 
 /** Groups pest-domain records under the seven known kinds, keeping scalar fields. */
 export function pestGroups(records: readonly EntityRecordView[]): PestGroup[] {
-  const buckets = new Map<PestGroupKind, PestGroupRecord[]>();
-  for (const record of records) {
+  const known = records.flatMap((record) => {
     const kind = groupKindFor(record.kind);
-    if (kind === undefined) continue;
-    const entry: PestGroupRecord = {
-      id: record.id,
-      ...(record.label === undefined ? {} : { label: record.label }),
-      fields: scalarFields(record.fields),
-    };
-    buckets.set(kind, [...(buckets.get(kind) ?? []), entry]);
-  }
-  return PEST_GROUP_KINDS.filter((kind) => buckets.has(kind)).map((kind) => ({
-    kind,
-    records: buckets.get(kind) ?? [],
-  }));
+    return kind === undefined ? [] : [{ kind, record }];
+  });
+  const buckets = groupBy(known, (entry) => entry.kind);
+  return PEST_GROUP_KINDS.filter((kind) => buckets[kind] !== undefined).map(
+    (kind) => ({
+      kind,
+      records: (buckets[kind] ?? []).map(({ record }) => ({
+        id: record.id,
+        ...(record.label === undefined ? {} : { label: record.label }),
+        fields: scalarFields(record.fields),
+      })),
+    }),
+  );
 }
 
 export type ThresholdState = 'above' | 'near' | 'below' | 'unknown';
@@ -247,8 +248,8 @@ export function resistanceRisk(
       };
     }),
   ];
-  return [...modesByTarget(entries).entries()]
-    .map(([target, modes]) => {
+  return sort(
+    [...modesByTarget(entries).entries()].map(([target, modes]) => {
       const list = [...modes];
       const warn = list.length >= 2;
       return {
@@ -260,11 +261,10 @@ export function resistanceRisk(
           ? `${list.length} treatment modes used against ${target} - rotate chemistry to slow resistance`
           : `${list.length} treatment mode used against ${target}`,
       };
-    })
-    .sort(
-      (left, right) =>
-        right.count - left.count || left.target.localeCompare(right.target),
-    );
+    }),
+    (left, right) =>
+      right.count - left.count || left.target.localeCompare(right.target),
+  );
 }
 
 export type ResistanceBand = 'low' | 'watch' | 'high';
@@ -366,18 +366,17 @@ export function resistanceHistory(
     modes.set(mode, entry);
     targets.set(target, modes);
   }
-  return [...targets.entries()]
-    .map(([target, counts]) => {
-      const modes = [...counts.entries()]
-        .map(([mode, info]) => ({
+  return sort(
+    [...targets.entries()].map(([target, counts]) => {
+      const modes = sort(
+        [...counts.entries()].map(([mode, info]) => ({
           mode,
           count: info.count,
           ...(info.lastDay === undefined ? {} : { lastDay: info.lastDay }),
-        }))
-        .sort(
-          (left, right) =>
-            right.count - left.count || left.mode.localeCompare(right.mode),
-        );
+        })),
+        (left, right) =>
+          right.count - left.count || left.mode.localeCompare(right.mode),
+      );
       const total = modes.reduce((sum, entry) => sum + entry.count, 0);
       const repeat = modes[0]?.count ?? 0;
       const distinctModes = modes.length;
@@ -394,12 +393,11 @@ export function resistanceHistory(
         risk,
         note: resistanceNote(modes, total, risk),
       };
-    })
-    .sort(
-      (left, right) =>
-        RESISTANCE_RANK[left.risk] - RESISTANCE_RANK[right.risk] ||
-        left.target.localeCompare(right.target),
-    );
+    }),
+    (left, right) =>
+      RESISTANCE_RANK[left.risk] - RESISTANCE_RANK[right.risk] ||
+      left.target.localeCompare(right.target),
+  );
 }
 
 /** One plain-language sentence for a target's resistance band. */
@@ -465,7 +463,8 @@ export function resistancePrograms(
         : {}),
     });
   });
-  return programs.sort(
+  return sort(
+    programs,
     (left, right) =>
       right.resistance - left.resistance ||
       left.fieldId.localeCompare(right.fieldId),
@@ -838,9 +837,7 @@ export interface BeneficialCatalogue {
  * Static beneficial catalogue the server projects from the same authority the
  * release tool uses. Absent profiles stay absent; nothing is filled in here.
  */
-export function beneficialCatalogue(
-  source: unknown,
-): BeneficialCatalogue {
+export function beneficialCatalogue(source: unknown): BeneficialCatalogue {
   const record = asRecord(source);
   const profiles = Array.isArray(record['profiles'])
     ? record['profiles'].flatMap((raw) => {
@@ -859,7 +856,8 @@ export function beneficialCatalogue(
             name: stringField(fields, /^name$/i) ?? id,
             targetPestIds: targets,
             efficacy: numberField(fields, /efficacy/i) ?? 0,
-            costCentsPerAcre: numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
+            costCentsPerAcre:
+              numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
             persistenceDays: numberField(fields, /persistence.?days/i) ?? 0,
           },
         ];
@@ -1021,10 +1019,12 @@ export function wildlifeCatalogue(source: unknown): WildlifeCatalogue {
             id,
             name: stringField(fields, /^name$/i) ?? id,
             targetIds: targets,
-            costCentsPerAcre: numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
+            costCentsPerAcre:
+              numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
             efficacy: numberField(fields, /efficacy/i) ?? 0,
             persistenceDays: numberField(fields, /persistence.?days/i) ?? 0,
-            habituationPerDay: numberField(fields, /habituation.?per.?day/i) ?? 0,
+            habituationPerDay:
+              numberField(fields, /habituation.?per.?day/i) ?? 0,
           },
         ];
       })
@@ -1047,9 +1047,11 @@ export function wildlifeCatalogue(source: unknown): WildlifeCatalogue {
             crops,
             peakDay: numberField(fields, /peak.?day/i) ?? 0,
             spreadDays: numberField(fields, /spread.?days/i) ?? 0,
-            vulnerableFromDay: numberField(fields, /vulnerable.?from.?day/i) ?? 0,
+            vulnerableFromDay:
+              numberField(fields, /vulnerable.?from.?day/i) ?? 0,
             vulnerableToDay: numberField(fields, /vulnerable.?to.?day/i) ?? 365,
-            damagePerAnimalDay: numberField(fields, /damage.?per.?animal.?day/i) ?? 0,
+            damagePerAnimalDay:
+              numberField(fields, /damage.?per.?animal.?day/i) ?? 0,
             economicThreshold: numberField(fields, /economic.?threshold/i) ?? 0,
           },
         ];
@@ -1183,8 +1185,7 @@ export function wildlifeFieldChips(
         fieldId,
         pressure: typeof pressure === 'number' ? pressure : null,
         ageDays: typeof ageDays === 'number' ? ageDays : null,
-        confidencePct:
-          typeof confidencePct === 'number' ? confidencePct : null,
+        confidencePct: typeof confidencePct === 'number' ? confidencePct : null,
         stale: observation['stale'] === true,
         ...(typeof birdDamagePct === 'number' ? { birdDamagePct } : {}),
       },
@@ -1312,8 +1313,7 @@ export function protectionReadouts(
           : {
               leafWetnessThresholdHours: profile.leafWetnessThresholdHours,
             }),
-        ...(pestProfileId === profile.profileId &&
-        typeof pressure === 'number'
+        ...(pestProfileId === profile.profileId && typeof pressure === 'number'
           ? { pressure }
           : {}),
         ...(pestProfileId === profile.profileId &&
@@ -1331,8 +1331,7 @@ export function protectionReadouts(
         ...(profile.susceptibleStages === undefined || stage === undefined
           ? {}
           : {
-              stageSusceptible:
-                profile.susceptibleStages.includes(stage),
+              stageSusceptible: profile.susceptibleStages.includes(stage),
             }),
       });
     }

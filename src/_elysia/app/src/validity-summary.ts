@@ -10,7 +10,8 @@ import type {
   ValiditySummaryView,
 } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Server evidence#Validity summary and benchmark readout]]
+// @lat: [[operator-dashboard#Operator dashboard#Server evidence#Validity summary and benchmark readout]]
+// @lat: [[operator-dashboard#Operator dashboard#Server evidence]]
 export interface ValiditySummaryInput {
   readonly manifestPresent: boolean;
   readonly manifestVerified?: boolean;

@@ -1,6 +1,6 @@
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Power plan]]
+// @lat: [[web-client#Web client#Game logic#Power plan]]
 type Scalar = string | number | boolean;
 type Fields = Readonly<Record<string, Scalar>>;
 
@@ -87,7 +87,9 @@ export interface PowerSeamReadout {
 export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
 
 function finiteNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function pausedAutomationOf(value: unknown): PausedAutomation[] {
@@ -113,13 +115,10 @@ function pausedAutomationOf(value: unknown): PausedAutomation[] {
  * the observation carries no seam (or no grid truth), so the card prints
  * `Not published` instead of inferring an outage from machine fields.
  */
-export function powerSeamReadout(
-  raw: unknown,
-): PowerSeamReadout | undefined {
+export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
   const record = asRecord(raw);
   if (typeof record['gridUp'] !== 'boolean') return undefined;
-  const outageDaysRemaining =
-    finiteNumber(record['outageDaysRemaining']) ?? 0;
+  const outageDaysRemaining = finiteNumber(record['outageDaysRemaining']) ?? 0;
   const generatorFuelL = finiteNumber(record['generatorFuelL']) ?? 0;
   const generatorKw = finiteNumber(record['generatorKw']);
   const autoTransfer =

@@ -20,6 +20,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { landAuctionsToolEntries } from '../../../src/farmbench/tools/registry/land-auctions.ts';
 import { leasesToolEntries } from '../../../src/farmbench/tools/registry/leases.ts';
 
+// @lat: [[unit-engine#Engine unit tests#agent-readiness-wave-f]]
 /** Invokes a registry tool by name. */
 function invoke(
   entries: typeof leasesToolEntries,

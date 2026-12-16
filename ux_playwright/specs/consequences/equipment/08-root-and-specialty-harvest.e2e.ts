@@ -21,6 +21,11 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * price ladder) and root lots carry clamp and prep facts, but there is no
  * lifting planner with a scope verdict, bruise risk, holding-window or frost
  * card, and no receipt, cull or sort flow on the root side.
+ *
+ * Results (prompt_results/consequences/equipment/08-root-and-specialty-harvest):
+ * overall Partially functional - the scope, grade, holding, frost, cooler and
+ * settlement seams are live, but F1/F2/F5/F6/F7 are caller-declared or
+ * unreachable; findings 4 medium (F1-F4), 5 low (F5-F9), none high.
  */
 const prompt = loadPrompt('consequences/equipment/08-root-and-specialty-harvest.md');
 
@@ -40,7 +45,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest form has a plain machine picker with no scope chip, so a wrong machine is discovered only from the engine refusal, which does not name the crop in the UI',
+      'gap: the harvest form has a plain machine picker with no scope chip, so a wrong machine is discovered only from the engine refusal, which does not name the crop in the UI (report; gate 1 proves the engine refuses with IMPLEMENT_INCOMPATIBLE and names the crop plus configure_machine)',
     );
     await expect(office.getByText(/wrong scope/i).first()).toBeVisible();
   });
@@ -58,7 +63,7 @@ test.describe(prompt.title, () => {
     // holding or frost forecast for a lift.
     test.fail(
       true,
-      'gap: no lifting planner exists - the field card shows water and microclimate, but no bruise risk, holding-window countdown or frost forecast before a lift',
+      'gap: no lifting planner exists - the field card shows water and microclimate, but no bruise risk, holding-window countdown or frost forecast before a lift (report; gate 1 proves stone dockage and frost exposure are live engine-side, but F8: the holding alert fires only after the window is exceeded)',
     );
     await expect(office.getByText(/bruise risk/i).first()).toBeVisible();
     await expect(office.getByText(/frost forecast/i).first()).toBeVisible();
@@ -74,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(bench).toBeVisible();
     test.fail(
       true,
-      'gap: the cooler card reads held lots and wilting, but cooler capacity in bunches is not shown and the decay rate is explicitly not published, so neither reaches the buyer grade',
+      'gap: the cooler card reads held lots and wilting, but cooler capacity in bunches is not shown and the decay rate is explicitly not published, so neither reaches the buyer grade (report; F3: flower harvest stamps cooler setpoints without reserving capacity or linking the lot, so a later cooler failure cannot downgrade it)',
     );
     await expect(bench.getByText(/decay risk/i).first()).toBeVisible();
   });
@@ -90,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the demand cap is a budget line on the bench, but no cut planner uses it to decide bunch size before cutting, and no sale surface shows it before the sale',
+      'gap: the demand cap is a budget line on the bench, but no cut planner uses it to decide bunch size before cutting, and no sale surface shows it before the sale (report; floristDemandCapBunches is 120-480 and settleFloristDemand is once-keyed per year/crop/day)',
     );
     await expect(
       page
@@ -118,7 +123,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: the repair quote and downtime live in the dossier and the crop window lives elsewhere - no card weighs a 42-day parts lead against a 10-day beet window',
+      'gap: the repair quote and downtime live in the dossier and the crop window lives elsewhere - no card weighs a parts lead against a beet window (report; verification refutes the 42-day parts lead: 35/42 days is the acquisition lead, repairPartsDelayDays is 0/5/2)',
     );
     await expect(office.getByText(/lead days/i).first()).toBeVisible();
   });
@@ -133,7 +138,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no lot, cull, repair or specialty-sale lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no lot, cull, repair or specialty-sale lines settle once where the player can read them (report; gate 9 finds the source-level once-key design holds for deterministic lot ids, repair keys and florist settlements)',
     );
     await expect(office.getByText(/cull/i).first()).toBeVisible();
   });
@@ -165,7 +170,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no depth, bunch-size or acres control exists for a specialty lift, so nothing is bounded, labelled or defaulted',
+      'gap: no depth, bunch-size or acres control exists for a specialty lift, so nothing is bounded, labelled or defaulted (report; gate 3 bounds the cure/storability curves 0.45-0.95 and the cumulative storage loss at 0.95)',
     );
     await expect(office.getByText(/bunch size/i).first()).toBeVisible();
   });
@@ -181,7 +186,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lift dialog with expected cwt or bunches, bruise risk, holding days, fuel or cash before -> after, and no in-dialog receipt',
+      'gap: there is no lift dialog with expected cwt or bunches, bruise risk, holding days, fuel or cash before -> after, and no in-dialog receipt (report; F1: store_root_crop accepts a caller-declared protected clamp for free)',
     );
     await expect(office.getByText(/cash before/i).first()).toBeVisible();
   });
@@ -197,7 +202,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lift dialog to test, and the scope, frost and demand chips are not rendered with words beside their colour anywhere a lift is planned',
+      'gap: there is no lift dialog to test, and the scope, frost and demand chips are not rendered with words beside their colour anywhere a lift is planned (report; gate 1 names the refusal in words engine-side, but F4 keeps the potato outlet refusal advisory only)',
     );
     await expect(office.getByText(/without colour/i).first()).toBeVisible();
   });

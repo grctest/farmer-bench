@@ -1,6 +1,6 @@
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /** Constants shared by forage storage writers and readers, kept dependency-free to avoid engine import cycles. */
 
-// @lat: [[livestock-systems#Forage test turnaround]]
 export const FORAGE_TEST_TURNAROUND_DAYS = 3;
 
 /** Published storage kinds with monthly spoilage bands. */

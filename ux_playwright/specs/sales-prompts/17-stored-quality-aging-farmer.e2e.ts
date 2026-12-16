@@ -6,6 +6,8 @@ import {
   openTray,
   sessionDetail,
   stopSession,
+  submitTurn,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -22,6 +24,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * trend: there is no projection, no sell-or-hold with quality loss (the
  * existing store-or-sell card explicitly excludes storage cost and shrink), no
  * nightly per-bin journal line and no quality alert.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/17-stored-quality-aging-farmer):
+ * Ready with defects; findings 3 medium, 2 low - drying cannot recover a
+ * storage-aged grade (F-17-01), observation hides stored days, loss share and
+ * expected degradation (F-17-02), three Night grade writers share no partition
+ * invariant (F-17-03), malting/feed regrades skip the value write-down so NAV
+ * lags (F-17-04), and no combined hold/dry/sell surface exists (F-17-05).
  */
 const prompt = loadPrompt('sales-prompts/17-stored-quality-aging-farmer.md');
 
@@ -50,6 +59,11 @@ async function structureDetail(page: Page): Promise<Locator> {
   return office;
 }
 
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
+}
+
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
   sharedChecks();
@@ -67,7 +81,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a bin row shows free capacity and condition only - grade, temperature, days held and estimated value are not on the bin card, and the lot line publishes moisture but no value',
+      'gap: a bin row shows free capacity and condition only - grade, temperature, days held and estimated value are not on the bin card, and the lot line publishes moisture but no value; F-17-02 leaves stored days, loss share and projected grade out of the observation',
     );
     await expect(office.getByText(/estimated value/i)).toBeVisible();
   });
@@ -84,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no per-bin nightly line posts a moisture, grade or value change with a cause - only special wet-holding and root-frost notices exist',
+      'gap: no per-bin nightly line posts a moisture, grade or value change with a cause - only special wet-holding and root-frost notices exist; F-17-03 has three Night grade writers with no partition invariant and no persisted lastGradeAge record to audit',
     );
     await expect(page.getByText(/nightly quality/i)).toBeVisible();
   });
@@ -105,7 +119,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the one sell-or-hold surface is price-only and openly excludes storage cost, shrink and fees - the exact costs this feature is about',
+      'gap: the one sell-or-hold surface is price-only and openly excludes storage cost, shrink and fees - the exact costs this feature is about; F-17-05 finds no combined hold/dry/sell decision surface anywhere',
     );
     await expect(office.getByText(/sell or hold/i)).toBeVisible();
   });
@@ -125,9 +139,36 @@ test.describe(prompt.title, () => {
       .getByRole('dialog')
       .filter({ has: page.getByRole('button', { name: 'Review' }) });
     await expect(action).toBeVisible();
+    // Engine authority (stage 4, stage 5): the estimate prices the batch, but
+    // it publishes no post-dry grade - drying only regrades high-moisture lots.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const estimate = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_storage',
+          args: {
+            action: 'estimate',
+            cropId: 'corn',
+            bushels: 1000,
+            moisturePct: 20,
+          },
+        },
+      ]);
+      const priced = detailsOf(estimate);
+      expect(
+        priced['dryingCostCents'],
+        'the drying estimate prices the batch',
+      ).toBe(6000);
+      expect(
+        priced['projectedGradeAfterDrying'],
+        'the estimate states the expected post-dry grade',
+      ).toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the dry form is a generic target-moisture number - the engine reconditions grade and restarts the clock, but no cost or expected grade recovery is shown before or after the call',
+      'gap: the dry form is a generic target-moisture number - the engine reconditions grade and restarts the clock, but no cost or expected grade recovery is shown before or after the call; F-17-01 shows grainGradeAfterDrying only handles high moisture, so an aged lot pays the fee and fuel and recovers no grade',
     );
     await expect(action.getByText(/grade recovery/i)).toBeVisible();
   });
@@ -142,7 +183,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the ticket shows a merged Discount row, not the regraded value or the original-versus-applied grade pair',
+      'gap: the ticket shows a merged Discount row, not the regraded value or the original-versus-applied grade pair; F-17-04 also leaves the booked NAV at the pre-aging value for malting/feed lots',
     );
     await expect(office.getByText(/regraded value/i)).toBeVisible();
   });

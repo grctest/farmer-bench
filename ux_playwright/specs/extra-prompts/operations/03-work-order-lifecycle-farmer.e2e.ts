@@ -27,6 +27,16 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * coverage receipt and a capacity board, but statuses stay raw engine words,
  * terminal orders vanish instead of sealing, and there is no job drawer,
  * transition timeline, itemized completion receipt or duplicate-as-new.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/work-order-lifecycle-farmer):
+ * the lifecycle is real, the transition authority is not universal; findings
+ * 0 critical, 0 high, 1 medium, 4 low - the status and operation vocabularies
+ * are authoritative and illegal transitions are domain errors (LIMIT_REACHED),
+ * and no field/operation rebind path was found, but terminal/queued statuses
+ * are written outside the lifecycle authority (FB-03-01), activate_work_order
+ * cannot resume a paused_zone_blocked order (FB-03-02), TypeError guards would
+ * classify as harness faults (FB-03-03), reorder_work_order mutates terminal
+ * orders (FB-03-04) and legal next operations are not observable (FB-03-05).
  */
 const prompt = loadPrompt('extra-prompts/operations/03-work-order-lifecycle-farmer.md');
 
@@ -63,6 +73,10 @@ test.describe(prompt.title, () => {
         'the refusal is a domain code',
       ).toBe('string');
       expect(
+        result.results[0]?.code,
+        'a lifecycle refusal is a domain rejection, never a harness fault',
+      ).not.toBe('HARNESS_ERROR');
+      expect(
         JSON.stringify(result),
         'never a crash or a stack trace',
       ).not.toMatch(/TypeError|ReferenceError|at \w+ \(/);
@@ -79,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(desk.getByText(/No open work orders/)).toBeVisible();
     test.fail(
       true,
-      'gap: terminal orders are filtered out of the observation instead of sealing, so a done or cancelled order is never shown at all - there is no job drawer, no sealed order and no "Duplicate as new" alternative',
+      'gap: terminal orders are filtered out of the observation instead of sealing, so a done or cancelled order is never shown at all - there is no job drawer, no sealed order and no "Duplicate as new" alternative (results FB-03-01/FB-03-04: terminal status is not strictly immutable - direct status writes bypass the lifecycle authority and reorder_work_order still mutates terminal orders)',
     );
     await expect(
       page.getByRole('button', { name: /Duplicate as new/ }),
@@ -94,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(desk.getByText(/No open work orders/)).toBeVisible();
     test.fail(
       true,
-      'gap: no completion verb exists in the Guided Farm UI, so nothing settles and no itemized completion receipt with a seal is produced',
+      'gap: no completion verb exists in the Guided Farm UI, so nothing settles and no itemized completion receipt with a seal is produced (results FB-03-01: completeWorkOrder is not the single settlement path - winterise, tile repair and fish harvest write terminal status directly)',
     );
     await expect(page.getByText(/Sealed/)).toBeVisible();
   });
@@ -109,6 +123,25 @@ test.describe(prompt.title, () => {
       (detail.context as unknown as {
         workOrders?: readonly { id: string; status: string }[];
       })?.workOrders ?? [];
+    // Results (stage 2): the engine's ten-status vocabulary is authoritative.
+    const engineStatuses = [
+      'proposed',
+      'reserved',
+      'queued',
+      'active',
+      'paused_weather',
+      'paused_operator',
+      'paused_zone_blocked',
+      'complete',
+      'cancelled',
+      'failed',
+    ];
+    for (const order of orders) {
+      expect(
+        engineStatuses,
+        `the served status ${order.status} is one of the engine's own`,
+      ).toContain(order.status);
+    }
     const desk = await workOrdersDesk(page);
     if (orders.length === 0) {
       await expect(desk.getByText(/No open work orders/)).toBeVisible();
@@ -161,7 +194,7 @@ test.describe(prompt.title, () => {
     await workOrdersDesk(page);
     test.fail(
       true,
-      'gap: orders are never sealed in the Guided Farm UI - finished orders are filtered out of the observation - and there is no sealed banner or duplicate-as-new action',
+      'gap: orders are never sealed in the Guided Farm UI - finished orders are filtered out of the observation - and there is no sealed banner or duplicate-as-new action (results FB-03-04: reorder_work_order can still change a terminal order\'s priority)',
     );
     await expect(page.getByText(/This job is finished/)).toBeVisible();
   });

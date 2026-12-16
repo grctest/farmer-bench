@@ -22,6 +22,7 @@ import {
   selectLensCounterfactualSeed,
 } from '../../src/farmbench/runner/scenario-library.ts';
 
+// @lat: [[unit#Unit test suite#counterfactual-harness]]
 const ARTIFACT = resolve(
   import.meta.dir,
   '..',

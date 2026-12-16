@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +30,13 @@ import {
  * spread wizard; but the weather-exposure chip is missing, the upgrade
  * comparison omits cost per kg and exposure, and the copy simultaneously warns
  * about runoff and says it is not modelled.
+ *
+ * Results (prompt_results/entity-readiness/manure/stockpile): partially
+ * functional; no runtime probe, 8 stages fully functional, stage 3 and 9
+ * partial; findings 1 high, 2 medium, 2 low - the manage_manure provider
+ * schema omits required arguments (MNP-STK-01), overflow is fined once per
+ * episode (MNP-STK-02) and turn labour is deferred and double counted
+ * (MNP-STK-03).
  */
 const prompt = loadPrompt('plan-prompt/manure-03-manure-stockpile.md');
 
@@ -51,6 +64,17 @@ test.describe(prompt.title, () => {
       await expect(office.getByRole('tab', { name: tab })).toBeVisible();
     }
     await expect(office.getByText('Waste duties')).toBeVisible();
+    // Engine authority (stage 1): the storage and application tools exist,
+    // even though the provider schema cannot express every argument.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the manure storage tool exists').toContain('manage_manure');
+      expect(names, 'the manure application tool exists').toContain('apply_manure');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the MMP card quotes get_mmp_status to the player (manure-plan.ts:280-282) and the fee quote and construction-review notice read "not published" (manure-desk.tsx:794-797, 843-846)',
@@ -66,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tabpanel', { name: 'Storage' })).toBeVisible();
     test.fail(
       true,
-      'gap: no stockpile exists at the start (the empty state is the only storage content), so capacity, fill and the overflow fine are not on screen until one is registered',
+      'gap: no stockpile exists at the start (the empty state is the only storage content), so capacity, fill and the overflow fine are not on screen until one is registered; MNP-STK-02 adds that a full stockpile is fined once per episode (8,000¢), not per Night',
     );
     await expect(office.getByText(/fine if it spills/i)).toBeVisible({
       timeout: 2_000,
@@ -116,7 +140,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the mass strip only appears after applications exist and the desk says "Unaccounted mass is not published" (manure-desk.tsx:689-692) - nothing reconciles what left the pile with what arrived at the field or windrow',
+      'gap: the mass strip only appears after applications exist and the desk says "Unaccounted mass is not published" (manure-desk.tsx:689-692) - nothing reconciles what left the pile with what arrived at the field or windrow, and MNP-STK-01 keeps fieldId out of the advertised manage_manure schema',
     );
     await expect(office.getByText(/unaccounted/i)).toBeVisible({
       timeout: 2_000,

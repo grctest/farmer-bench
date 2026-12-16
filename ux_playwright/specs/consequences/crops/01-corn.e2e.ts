@@ -23,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * sale estimate, but the planting-window card, stage ribbon, tassel-stress card,
  * harvest-window card and bin heat/aeration controls that carry the prompt's
  * causal story are missing, and several published readings are unread.
+ *
+ * Results (prompt_results/consequences/crops/01-corn): overall Partially
+ * functional; findings 0 critical, 1 high, 4 medium, 1 low - unharvested-corn
+ * carryover is never priced (C-01), there is no harvest-window gate (C-02),
+ * terminate_crop clears an unharvested stand at no cost (C-03) and the
+ * continuous-corn penalty can be dodged by not harvesting (C-04).
  */
 const prompt = loadPrompt('consequences/crops/01-corn.md');
 
@@ -57,11 +63,13 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Whole number · 0 or more/)).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form has no date control at all - no frost band and no date factor before commit; the late-planting tiers are only counted on the Needs-you board',
+      'gap: C-02/C-05 - the plant form has no date control at all: no frost band and no date factor before commit; the calibrated window prices late tiers at 0.5%/day (131-140) and 1.5%/day (141+) but early planting is unpriced, and the tiers are only counted on the Needs-you board',
     );
     await expect(action.getByLabel(/plant date/i)).toBeVisible();
     await expect(action.getByText(/frost/i)).toBeVisible();
     await expect(action.getByText(/date factor/i)).toBeVisible();
+    // Calibrated tiers: 0.5%/day late 131-140, 1.5%/day from 141.
+    await expect(action.getByText(/0\.5%\/day|1\.5%\/day/).first()).toBeVisible();
   });
 
   test('Water and N stress at tassel are visible before yield is lost.', async ({
@@ -75,10 +83,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NUTRIENT CHECK')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no R1/tassel card, no Ky diagnostic and no 30 °C heat note; water and N are generic field chips, not flowering-stage stress',
+      'gap: there is no R1/tassel card, no Ky diagnostic and no 30 °C heat note; water and N are generic field chips, not flowering-stage stress. The engine already carries Ky 1.3 overall and 1.5 at VT_R1 (verification #9)',
     );
     await expect(office.getByRole('region', { name: /tassel/i })).toBeVisible();
     await expect(office.getByText(/Ky/)).toBeVisible();
+    // The engine carries Ky 1.3 overall and 1.5 at VT_R1.
+    await expect(office.getByText(/1\.5/).first()).toBeVisible();
     await expect(office.getByText(/30 °C|heat note/i)).toBeVisible();
   });
 
@@ -92,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('L-001').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the bin strip shows no mycotoxin risk index and no spoilage to date, has no heat trend, and offers no Dry or Aerate controls; a missing moisture renders nothing instead of "not measured"',
+      'gap: C-01 - the bin strip shows no mycotoxin risk index and no spoilage to date, has no heat trend, and offers no Dry or Aerate controls; a missing moisture renders nothing instead of "not measured", and unharvested carryover is never priced',
     );
     await expect(office.getByText(/mycotoxin/i).first()).toBeVisible();
     await expect(office.getByText(/spoilage/i).first()).toBeVisible();
@@ -109,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Not ready')).toBeVisible();
     test.fail(
       true,
-      'gap: the grain sale gate has no mycotoxin row and no per-outlet view; contract, PHI, traceability, moisture, sample grade and buyer test are built engine-side but not shown together',
+      'gap: the grain sale gate has no mycotoxin row and no per-outlet view; contract, PHI, traceability, moisture, sample grade and buyer test are built engine-side but not shown together, even though settledLotPriceCents is the one pricing authority (verification #12)',
     );
     await expect(office.getByRole('region', { name: /sale gate|outlets/i })).toBeVisible();
     await expect(office.getByText(/mycotoxin/i).first()).toBeVisible();
@@ -125,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('button', { name: 'Apply' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no recovery record reconciles a single charge against residual field damage - the amendment list has no residual field on the record',
+      'gap: C-03 - no recovery record reconciles a single charge against residual field damage: terminate_crop clears an unharvested stand with no charge, history row or writedown, and the amendment list has no residual field on the record',
     );
     await expect(office.getByText(/residual damage/i)).toBeVisible();
   });
@@ -140,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation & calendar')).toBeVisible();
     test.fail(
       true,
-      'gap: rotation history is current-run only; the weed seedbank is a hidden raw value and no year-boundary carry-over of seedbank, compaction or the continuous-corn penalty is displayed',
+      'gap: C-01/C-04 - rotation history is current-run only; the weed seedbank is a hidden raw value, unharvested corn never carries over into the fitness of the next crop, and the continuous-corn penalty (5/10/15% at 2/3/4+ seasons) can be dodged by not harvesting',
     );
     await expect(office.getByText(/year boundary/i)).toBeVisible();
     await expect(office.getByText(/weed seedbank/i).first()).toBeVisible();
@@ -172,7 +182,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Whole number · 0 or more/)).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form has no date field, so there is no bounded date, no Apr 25-May 20 optimum marker and no date factor; the window only appears in the season wizard',
+      'gap: C-02 - the plant form has no date field, so there is no bounded date, no Apr 25-May 20 optimum marker and no date factor; the window only appears in the season wizard and the harvest window (Sep 20-Nov 10) is a warning rather than a gate',
     );
     const date = action.getByLabel(/plant date/i);
     await expect(date).toBeVisible();
@@ -189,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no drying control and no drying receipt - bins have no Dry action, target-moisture default or shrink line',
+      'gap: there is no drying control and no drying receipt - bins have no Dry action, target-moisture default or shrink line; the delay penalty after maturity (0.3%/day plus the shatter curve, verification #5) is also unshown',
     );
     await expect(
       office.getByRole('spinbutton', { name: /target moisture/i }),
@@ -206,7 +216,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: the Crops desk has no sale preview with bushels, price, moisture discount, dockage and cash after, and no settled stamp exists anywhere',
+      'gap: the Crops desk has no sale preview with bushels, price, moisture discount, dockage and cash after, and no settled stamp exists anywhere; the estimate ladder is shown without the settlement that replaces it',
     );
     await expect(office.getByText(/bushels/i).first()).toBeVisible();
     await expect(office.getByText(/dockage/i)).toBeVisible();

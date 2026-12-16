@@ -21,7 +21,8 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Shared auction tool entries constant used across machinery auction calculations. */
 export const auctionToolEntries: readonly OrderedToolDefinition[] = [
   {

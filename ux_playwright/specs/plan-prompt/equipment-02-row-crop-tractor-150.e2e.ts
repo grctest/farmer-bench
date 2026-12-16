@@ -17,6 +17,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * but the 75-versus-150 upgrade comparison, the season-overlap warning at order
  * time, an on-order card, and the T2 implement ceiling are not presented as a
  * decision.
+ *
+ * Results (prompt_results/entity-readiness/equipment/row-crop-tractor-150):
+ * overall Partially functional; technical support partial and economic
+ * viability not established; stages 1, 2, 4-7 and 9-11 fully functional, 3 and
+ * 8 partially functional and 12 not established; findings 0 critical, 0 high,
+ * 4 medium, 3 low - a used purchase posts a day-0 NAV far below its price
+ * (RT1-01), routine service raises NAV far beyond its cost (RT1-05), the
+ * cold-exposure cap is not enforced (RT1-03) and the 30 kph rating governs
+ * switch travel only (RT1-04).
  */
 const prompt = loadPrompt('plan-prompt/equipment-02-row-crop-tractor-150.md');
 
@@ -43,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText(/7 day lead/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lead is a column cell - the compare sheet has no arrival date and no on-order card, so the arrival can never be seen after ordering',
+      'gap: stage 1 source-verifies the 7-day lead delaying availability (used delivers immediately, T2 needs the equipment_training qualification), but the lead is a column cell - the compare sheet has no arrival date and no on-order card, so the arrival can never be seen after ordering',
     );
     await expect(shop.getByText(/arrives/i).first()).toBeVisible();
   });
@@ -57,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Row-crop tractor (150 hp)').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no 75 hp versus 150 hp upgrade comparison - no implement ceiling, tank (70 vs 250 L) or burn (7 vs 14 L/h) rows, although both catalog rows are served',
+      'gap: stage 1/2 Fully functional in the engine (T2 150 hp, 250 L tank, 14 L/h, a 150-hp ceiling enforced at configure and activation) but there is no 75 hp versus 150 hp upgrade comparison - no implement ceiling, tank (70 vs 250 L) or burn (7 vs 14 L/h) rows, although both catalog rows are served',
     );
     await expect(
       office.getByText(/upgrade compare|unlocks 150/i).first(),
@@ -72,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText(/7 day lead/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lead appears in the shop row only - the order confirm does not repeat it with a date and Holdings shows no on-order card or countdown',
+      'gap: stage 1 source-verifies the 7-day lead and delivery gating, but the lead appears in the shop row only - the order confirm does not repeat it with a date and Holdings shows no on-order card or countdown',
     );
     await expect(
       page.getByText(/on order|arrives in \d+ days/i).first(),
@@ -87,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Machine')).toBeVisible();
     test.fail(
       true,
-      'gap: the machine picker offers every tractor for every implement with no tier check - the power check only runs after attaching',
+      'gap: stage 2 Fully functional in the engine (a 200-hp implement against the 150-hp unit is refused with IMPLEMENT_INCOMPATIBLE and both horsepower figures) but the machine picker offers every tractor for every implement with no tier check - the power check only runs after attaching',
     );
     await expect(
       action.getByText(/needs a T[23] tractor|over-tier/i).first(),
@@ -100,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the job form shows no trafficability, mud or frost warning and no wear multiplier before the work order starts',
+      'gap: RT1-02/RT1-03 (Low/Medium; stage 3 Partially functional) - the engine prices mud x2.5 wear (water >= 0.85), frozen x1.6 (below 2 °C) and forced x1.5, with fuel +15% mud and +5% frozen, but the job form shows no trafficability, mud or frost warning and no wear multiplier before the work order starts; the cold wear factor is 4, not the brief\'s 2, and the 6-exposure cold cap is not enforced',
     );
     await expect(action.getByText(/wear multiplier|wear ×|wear x/i).first()).toBeVisible();
   });
@@ -115,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resale value')).toBeVisible();
     test.fail(
       true,
-      'gap: resale value is shown, but there is no repair quote and no sale preview with net cash or a NAV delta',
+      'gap: RT1-01/RT1-05 (Medium; stages 6 and 10) - resale value is shown, but there is no repair quote and no sale preview with net cash or a NAV delta; scheduled service costs 85,500¢ yet can raise NAV by ~2,940,000¢ before factors, and the used NAV basis (1,522,500¢) is far below the 3,675,000¢ price',
     );
     await expect(office.getByText(/net proceeds|NAV delta/i).first()).toBeVisible();
   });
@@ -125,7 +134,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads a machine, so persistence across a save and a year cannot be shown in the UI',
+      'gap: stage 12 source-verifies that machine records persist across ticks and years with no year-boundary reset, but there is no year-boundary review in the UI that re-reads a machine, so persistence across a save and a year cannot be shown to the player',
     );
     await expect(
       page.getByText(/year-end (NAV )?review|season recap/i).first(),
@@ -144,7 +153,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: price and delivery are on every row, but condition is missing (the used row claims "now" and hides 58% condition) and Holdings never repeats the lead',
+      'gap: RT1-01 (Medium; stage 1) - price and delivery are on every row, but condition is missing (the used row claims "now" and hides 58% condition / 2,000 h, with a day-0 NAV basis 2,152,500¢ below its price) and Holdings never repeats the lead',
     );
     await expect(table.getByText(/condition/i)).toBeVisible();
   });
@@ -159,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(refuel.getByText(/Whole number .* L/)).toBeVisible();
     test.fail(
       true,
-      'gap: the litres input has no maximum (empty max attribute, not the 250 L tank) and no default value - the clamp is discovered after submit',
+      'gap: RT1-04 (Medium; stage 5 Fully functional) - the engine has a 250 L tank, 14 L/h, a 5 L reserve, a 2,000 L yard tank and 120¢/L + 15¢ delivery with bulk tiers, but the litres input has no maximum (empty max attribute, not the 250 L tank) and no default value; the clamp is discovered after submit and the 30 kph rating governs only switch travel',
     );
     await expect(litres).toHaveAttribute('max', /[1-9]/);
     await expect(litres).not.toHaveValue('');
@@ -175,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(order.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the order form shows no crop-window overlap warning before the deposit - the delivery DateWindow is only in the dossier after purchase',
+      'gap: stage 1 source-verifies the 7-day lead, but the order form shows no crop-window overlap warning before the deposit - the delivery DateWindow is only in the dossier after purchase',
     );
     await expect(order.getByText(/season|planting window/i).first()).toBeVisible();
   });
@@ -190,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(order.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the order form has no NAV delta line and no auction receipt exists',
+      'gap: RT1-01/RT1-05 (Medium; stages 1 and 10) - the order form has no NAV delta line and no auction receipt exists; the used NAV basis and the service NAV gain make the displayed economics untrustworthy',
     );
     await expect(order.getByText(/NAV delta/i)).toBeVisible();
   });

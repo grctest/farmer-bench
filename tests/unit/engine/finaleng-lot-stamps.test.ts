@@ -7,6 +7,7 @@ import {
   hasCombineLossApplied,
 } from '../../../src/farmbench/engine/harvest.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 const grainLot = {
   id: 'L-FINALENG',
   cropId: 'corn',

@@ -18,6 +18,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * overlap days, delivery basis and settlement risk, but the player cannot see
  * the rental window against a bloom range, the offer's alignment, the deposit
  * before accepting, the hive meter or a settlement ticket.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/pollination-contract-timing-farmer):
+ * verdict PARTIAL; findings 0 high, 5 medium, 3 low.
  */
 const prompt = loadPrompt('environmental-prompts/38-pollination-contract-timing-farmer.md');
 
@@ -47,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the pollination tab lists contract records by id and label only; no offer card shows a rental window, hive requirement, fee or booking fee',
+      'gap: the pollination tab lists contract records by id and label only; no offer card shows a rental window, hive requirement, fee or booking fee - F38-03 also makes offer ids churn with the daily GDD projection, and F38-07 makes the in-season fallback offer unacceptable',
     );
     await expect(apiary.getByText(/booking fee/i)).toBeVisible();
   });
@@ -60,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no contract detail card, so the rental window and bloom range are never drawn on one axis with the overlap shaded and described',
+      'gap: there is no contract detail card, so the rental window and bloom range are never drawn on one axis with the overlap shaded and described; F38-04 also counts bloomOverlapDays per tick (four per day), so any published overlap would read four times too high',
     );
     await expect(apiary.getByText(/overlap .*estimate/i)).toBeVisible();
   });
@@ -72,7 +75,7 @@ test.describe(prompt.title, () => {
     const windows = apiary.getByText(/Bloom window \d/);
     test.fail(
       (await windows.count()) === 0,
-      'gap: no bloom window is rendered on a fresh apiary (no hive is placed), so no range or estimate label can be read',
+      'gap: no bloom window is rendered on a fresh apiary (no hive is placed), so no range or estimate label can be read; results stage 1 notes the offer window is a GDD point window with no uncertainty band, and F38-01 finds nextPollinationOffer does not exist under that name',
     );
     await expect(windows.first()).toBeVisible();
     await expect(
@@ -86,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Accept flow, no hive assignment and no relocation stress preview; the pollination tab is read-only',
+      'gap: there is no Accept flow, no hive assignment and no relocation stress preview; the pollination tab is read-only, and F38-02 shows acceptance actually relocates hives for free with no reposition cost, move stress or notice',
     );
     await expect(apiary.getByText(/relocation stress/i)).toBeVisible();
   });
@@ -99,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement ticket exists; neither a full-fee nor a booking-fee outcome with its reason is ever shown',
+      'gap: no settlement ticket exists; neither a full-fee nor a booking-fee outcome with its reason is ever shown - F38-05 counts raw colonies as coverage instead of health-weighted hives, and F38-06 silently keeps a deposit larger than the computed settlement',
     );
     await expect(apiary.getByText(/full fee|booking fee:/i)).toBeVisible();
   });
@@ -113,7 +116,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has no contract ledger rows reconciling each pollination contract with its window, bloom outcome and amount paid',
+      'gap: the season recap has no contract ledger rows reconciling each pollination contract with its window, bloom outcome and amount paid; F38-08 adds that calendar-fallback contracts have no target field and usually cannot deliver at all',
     );
     await expect(
       recap.getByText(/pollination contract.*(full fee|booking fee)/i),
@@ -128,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: contract records are listed with a raw id in monospace, and there is no Accept dialog or settlement receipt to show the deal',
+      'gap: contract records are listed with a raw id in monospace, and there is no Accept dialog or settlement receipt to show the deal; F38-02 leaves the relocation unstressed and F38-06 leaves the deposit reconciliation out of the ticket',
     );
     await expect(apiary.getByText(/booking-fee floor/i)).toBeVisible();
   });
@@ -141,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: no hive requirement meter exists, the booking fee is not shown as a share and bloom days carry no estimate label on this tab',
+      'gap: no hive requirement meter exists, the booking fee is not shown as a share and bloom days carry no estimate label on this tab; F38-05 makes any hive count unweighted by health or placement, and F38-04 makes the overlap day count four ticks per day',
     );
     await expect(apiary.getByText(/\d+ of \d+ hives/i)).toBeVisible();
   });
@@ -154,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hive assignment picker, so hives are neither grouped Available / On another contract / Too weak nor disabled with reasons',
+      'gap: there is no hive assignment picker, so hives are neither grouped Available / On another contract / Too weak nor disabled with reasons; results stage 3 confirms the engine does already reserve only unreserved colonies',
     );
     await expect(apiary.getByText(/on another contract/i)).toBeVisible();
   });
@@ -181,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Accept button to block on a hive shortfall and no settlement reason line',
+      'gap: there is no Accept button to block on a hive shortfall and no settlement reason line; F38-02 also means a successful accept hides a free hive relocation',
     );
     await expect(apiary.getByText(/\d+ of \d+ hives assigned/i)).toBeVisible();
   });

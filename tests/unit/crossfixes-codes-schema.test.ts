@@ -13,6 +13,7 @@ import {
   isKnownToolCode,
 } from '../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit#Unit test suite#crossfixes-codes-schema]]
 const CROSS_WAVE_CODES = [
   'SOURCE_UNAVAILABLE_DROUGHT',
   'ALREADY_WINTERISED',

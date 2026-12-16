@@ -1,4 +1,6 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Wizard state]]
+import { match } from 'ts-pattern';
+
+// @lat: [[web-client#Web client#Game logic#Wizard state]]
 export type WizardStage = 'step' | 'preview' | 'receipt';
 
 export interface WizardState {
@@ -18,16 +20,23 @@ export function wizardReducer(
   event: WizardEvent,
 ): WizardState {
   const last = state.stepCount - 1;
-  if (event === 'restart') return initialWizard(state.stepCount);
-  if (event === 'confirm') {
-    return state.stage === 'preview' ? { ...state, stage: 'receipt' } : state;
-  }
-  if (event === 'back') {
-    if (state.stage === 'preview') return { ...state, stage: 'step' };
-    if (state.step > 0) return { ...state, step: state.step - 1 };
-    return state;
-  }
-  if (state.stage !== 'step') return state;
-  if (state.step < last) return { ...state, step: state.step + 1 };
-  return { ...state, stage: 'preview' };
+  return match(event)
+    .with('restart', () => initialWizard(state.stepCount))
+    .with('confirm', () =>
+      state.stage === 'preview'
+        ? { ...state, stage: 'receipt' as const }
+        : state,
+    )
+    .with('back', () => {
+      if (state.stage === 'preview')
+        return { ...state, stage: 'step' as const };
+      if (state.step > 0) return { ...state, step: state.step - 1 };
+      return state;
+    })
+    .with('next', () => {
+      if (state.stage !== 'step') return state;
+      if (state.step < last) return { ...state, step: state.step + 1 };
+      return { ...state, stage: 'preview' as const };
+    })
+    .exhaustive();
 }

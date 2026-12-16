@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +22,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the feature to a generic schema form, four forecast rows inside the marketing
  * card and a count/mean-error table, with no studio, range feedback,
  * calibration card or forecast-to-sale link.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/price-forecast-farmer):
+ * partially functional; findings 1 high, 2 medium, 3 low; PF-1 leaves forecast
+ * accuracy with no settlement effect, PF-2 never resolves the persisted
+ * forecast records and PF-3 mints duplicate ids once the 500-entry ring is
+ * full.
  */
 const prompt = loadPrompt('sales-prompts/07-price-forecast-farmer.md');
 
@@ -33,10 +45,6 @@ test.describe(prompt.title, () => {
   test('A forecast always shows its commodity, unit, target day, point and range.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no forecast studio or forecast record exists, so commodity, unit, target day, point and range are never shown.',
-    );
     await startFarm(page);
     const office = await deskMarket(page);
     // Forecast rows already exist in the marketing card...
@@ -45,6 +53,36 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     const action = await openAction(page, 'forecast');
     await expect(action.getByLabel('Forecast value')).toBeVisible();
+    // Engine authority (stage 3): a price forecast with an interval is
+    // validated and persisted by the live tool.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const submitted = await submitTurn(page.request, sessionId, [
+        {
+          name: 'submit_forecast',
+          args: {
+            variable: 'price',
+            subjectId: 'corn',
+            targetDay: 2,
+            value: 500,
+            p10: 450,
+            p90: 550,
+          },
+        },
+      ]);
+      expect(
+        submitted.ok,
+        `the price forecast should be accepted: ${submitted.code}`,
+      ).toBe(true);
+      const details = submitted.results[0]?.details as
+        | { submission?: { p10?: number; p90?: number; subjectId?: string } }
+        | undefined;
+      expect(details?.submission?.subjectId).toBe('corn');
+      expect(details?.submission?.p10).toBe(450);
+      expect(details?.submission?.p90).toBe(550);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await page.keyboard.press('Escape');
     test.fail(
       true,
@@ -58,7 +96,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no forecast status table, so pending versus scored and "not scored: no price" do not exist.',
+      'gap: there is no forecast status table, so pending versus scored and "not scored: no price" do not exist; persisted forecast records never resolve (PF-2) and an unverifiable price forecast silently stays pending (PF-6).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -71,7 +109,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no calibration card with plain-language MAE, RMSE or bias.',
+      'gap: there is no calibration card with plain-language MAE, RMSE or bias; the top-level pending field reports the total submissions, not the pending count (PF-5).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -84,7 +122,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: no forecast-to-plan link or working-order confirmation exists.',
+      'gap: no forecast-to-plan link or working-order confirmation exists; no sale path reads a forecast or plan target, so accuracy has no settlement effect (PF-1).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -110,10 +148,6 @@ test.describe(prompt.title, () => {
   test('No raw tool name, JSON or commodity id appears on the forecast form, table or calibration card; each reads by its plain name and unit.', async ({
     page,
   }) => {
-    test.fail(
-      true,
-      'gap: no forecast form, table or calibration card exists, and commodity rows print raw product ids elsewhere.',
-    );
     await startFarm(page);
     const office = await deskMarket(page);
     // Forecast rows already exist in the marketing card...
@@ -135,7 +169,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no forecast form, so no bounds, defaults or invalid-range block exist.',
+      'gap: there is no forecast form, so no bounds, defaults or invalid-range block exist; the record has no realized value, scoring day or status, and never resolves (PF-2).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -148,7 +182,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no forecast confirmation or pending record.',
+      'gap: there is no forecast confirmation or pending record; the horizon alert compares day-of-year only, so it can fire on the wrong day across a year boundary (PF-4).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');

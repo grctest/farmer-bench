@@ -21,6 +21,7 @@ import {
   contractSettlementMode,
 } from '../src/farmbench/engine/timing-curves.ts';
 
+// @lat: [[unit-root#Top-level tests#contract-sale-gate]]
 const catalog = await loadCatalogBundle();
 
 function pricedLot() {

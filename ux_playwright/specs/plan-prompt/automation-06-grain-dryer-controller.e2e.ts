@@ -19,6 +19,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * planner, no moisture gauge with the 15% target or wet band, no bushels cap or
  * air-temperature control on screen, and the desk itself says the batch queue
  * is not persisted - so the overnight drying story has no surface of its own.
+ *
+ * Results (prompt_results/entity-readiness/automation/grain-dryer-controller):
+ * partially functional; findings 0 critical, 0 high, 5 medium, 6 low - each wet
+ * lot is planned against the full dryer capacity so a multi-lot Night can
+ * accept N x MAX_DRYER_BUSHELS_PER_CALL (GD-M1); service re-bills the annual fee
+ * per wear cycle (GD-M2), labour is credited for worn or unbound assets
+ * (GD-M3), schemas hide `linkedId`/`assetId` (GD-M4) and outage args are
+ * rejected (GD-M5).
  */
 const prompt = loadPrompt('plan-prompt/automation-06-grain-dryer-controller.md');
 
@@ -49,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no dryer batch planner exists and the controller has no guided buy or bind flow - buy_automation has no catalog chore',
+      'gap: no dryer batch planner exists and the controller has no guided buy or bind flow - buy_automation has no catalog chore; the desk itself says the batch queue is not persisted, so only the asset is shown',
     );
     await expect(
       office.getByRole('region', { name: /Batch planner/ }),
@@ -64,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the manual Dry stored grain form carries only action, structure, lot and target moisture - bushels, moisture change, fuel gallons and delivery cost are never previewed together',
+      'gap: the manual Dry stored grain form carries only action, structure, lot and target moisture - bushels, moisture change, fuel gallons and delivery cost are never previewed together; the engine also accepts availableHours and applies the per-call cap, heat-damage plan and moisture bands',
     );
     await expect(office.getByText(/bushels/i).first()).toBeVisible();
     await expect(office.getByText(/gallons/i).first()).toBeVisible();
@@ -79,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no drying result with moisture before -> after is posted to the journal, and the lot moisture update is not shown as a receipt',
+      'gap: no drying result with moisture before -> after is posted to the journal, and the lot moisture update is not shown as a receipt; the nightly notice is one engine sentence with the cap and metered fuel, not a per-lot outcome',
     );
     await expect(turns.getByText(/moisture/i)).toBeVisible();
   });
@@ -90,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no moisture gauge, so the 15% target is not drawn - the target exists only as a form input bound (min 8, max 25, default 15)',
+      'gap: there is no moisture gauge, so the 15% target is not drawn - the target exists only as a form input bound (min 8, max 25, default 15) and AUTO_DRYER_TARGET_MOISTURE_PCT = 15 in the engine',
     );
     await expect(
       office.getByRole('progressbar', { name: /moisture/i }),
@@ -106,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the per-call bushel cap is engine-only - no planner shows it, and the manual form has no bushels field at all',
+      'gap: the per-call bushel cap is engine-only - no planner shows it, and the manual form has no bushels field at all; GD-M1 (Medium) also plans every wet lot against the full capacity, so the aggregate can exceed MAX_DRYER_BUSHELS_PER_CALL N-fold',
     );
     await expect(office.getByText(/per-call maximum/i)).toBeVisible();
   });
@@ -119,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: airTemperatureC is projected but never rendered, and the maximum safe drying temperature is not shown anywhere',
+      'gap: airTemperatureC is projected but never rendered, and the maximum safe drying temperature (MAX_DRYING_AIR_TEMP_C) is not shown anywhere; heat damage is capped in the engine only',
     );
     await expect(
       office.getByRole('spinbutton', { name: /air temperature/i }),
@@ -134,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no fuel gallons or delivery cost line is shown, so the published values are never used and no estimate is labelled',
+      'gap: no fuel gallons or delivery cost line is shown, so the published values are never used and no estimate is labelled; the engine prices fuel through `dryerBatchFuelGallons` and `fuelDeliveryCostCents`, so a UI estimate must derive from those and never invent a per-point fee',
     );
     await expect(office.getByText(/delivery cost/i)).toBeVisible();
   });
@@ -149,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the dryer block shows a bare condition percentage and an out-of-service warning, but no stopped state with a named next action for power or wear',
+      'gap: the dryer block shows a bare condition percentage and an out-of-service warning, but no stopped state with a named next action for power or wear; the 8 kW power gate itself is live (`power_unavailable` notice)',
     );
     await expect(office.getByText(/Check power/)).toBeVisible();
   });
@@ -164,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Products: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the wet-lot table is not an alert - it names no lot in a warning, does not pre-select it in the dryer form, and never says spoilage or mycotoxin',
+      'gap: the wet-lot table is not an alert - it names no lot in a warning, does not pre-select it in the dryer form, and never says spoilage or mycotoxin; the wet-holding clock and mycotoxin/heat-damage paths are engine truth',
     );
     await expect(office.getByText(/mycotoxin|spoilage/i).first()).toBeVisible();
   });
@@ -177,7 +185,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no dryer controller asset exists to resell, so no resale line, single cash update or NAV removal is shown',
+      'gap: no dryer controller asset exists to resell, so no resale line, single cash update or NAV removal is shown; the engine prices resale at capital x condition and posts once, but GD-L5 leaves the bound rule pointing at the sold asset',
     );
     await expect(office.getByText(/resale/i).first()).toBeVisible();
   });
@@ -190,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no planner exists with capped, unit-labelled bushels and air-temperature fields, and the 15% target is not on a gauge',
+      'gap: no planner exists with capped, unit-labelled bushels and air-temperature fields, and the 15% target is not on a gauge; the bounds are MAX_DRYER_BUSHELS_PER_CALL and MAX_DRYING_AIR_TEMP_C from the engine',
     );
     await expect(office.getByText(/bu max|bushels max/i)).toBeVisible();
     await expect(office.getByText(/°C/)).toBeVisible();
@@ -204,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the generic preview ticket shows no moisture before -> after, bushels, gallons or delivery cost, and nothing is marked "(estimate)"',
+      'gap: the generic preview ticket shows no moisture before -> after, bushels, gallons or delivery cost, and nothing is marked "(estimate)"; GD-L1 can also fall back to a provisional capacity/fuel rate without saying so',
     );
     await expect(office.getByText(/\(estimate\)/).first()).toBeVisible();
   });
@@ -217,7 +225,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(NIGHT_WORK_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the generic receipt prints money lines only - settled moisture, gallons and storage location are missing, and a rejected batch is not shown leaving the lot unchanged',
+      'gap: the generic receipt prints money lines only - settled moisture, gallons and storage location are missing, and a rejected batch is not shown leaving the lot unchanged; the Night itself is idempotent through a batch-derived once key',
     );
     await expect(office.getByText(/settled moisture/i)).toBeVisible();
   });
@@ -231,7 +239,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Products: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the dryer form and lot rows have no "not available" state for a missing moisture reading - an absent value can read as dry.',
+      'gap: the dryer form and lot rows have no "not available" state for a missing moisture reading - an absent value can read as dry; the wet-grain warning must stay until a real reading exists',
     );
     await expect(office.getByText(/moisture not available/i)).toBeVisible();
   });

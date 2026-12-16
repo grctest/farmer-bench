@@ -4,7 +4,7 @@ import { notFound, ok } from '../errors.ts';
 import type { RequestContext } from '../http.ts';
 import { readLensEvidence } from '../lens-evidence.ts';
 
-// @lat: [[operator-dashboard#Read-only evidence routes#Run, season and lens routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Run, season and lens routes#Lens evidence routes]]
 /**
  * The committed lens counterfactual artifact, reconciled read-only. There is
  * deliberately no replay endpoint: a replay runs the engine for minutes and

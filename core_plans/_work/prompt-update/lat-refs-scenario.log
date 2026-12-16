@@ -1,0 +1,55 @@
+# lat.md reference uplift - prompts/scenario-prompts
+
+Date: 2026-12-15
+Scope: all .md files under prompts/scenario-prompts/ except README.md (116 files)
+Map: core_plans/_work/prompt-update/LAT_REF_UPLIFT_MAP.md
+
+Ownership check: `git -c safe.directory=/workspace/farmer-bench status --short <file>` before editing.
+79 files (21-... through 99-...) were already modified in the working tree by another session and were skipped.
+
+changed: 37 (01-20, 100-106, 108-115, 119, 121)
+verified: 0 (every unowned file contained at least one stale reference)
+skipped: 79 files owned by another session; README.md excluded from scope
+
+Changes applied:
+- Removed the standard reading-list parenthetical
+  "(`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout)"
+  from the reading-list sentence (and the Oxford-comma variant).
+- 01 had the inline list form instead: retargeted to `lat.md/lat.md`, `lat.md/provenance-integrity.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`.
+- Retargeted retired-doc bullets and removed their "(absent from this checkout)" annotations:
+  - agent-readiness.md#V4 scenario sweep (current implemented state) -> lat.md/runner-scripts.md#Stress packs and scenario families
+  - agent-readiness.md#Certified and ecosystem-services farmer -> lat.md/marketing-channels.md#Ecosystem markets
+  - remediation-state.md#Agent-readiness v4 remediation sweep / v4 wave 1 -> lat.md/validity-evidence.md#Coverage and methodology
+  - code-quality-improvements.md#Error handling and trust boundaries -> lat.md/error-model.md#Validation boundaries
+  - code-quality-improvements.md#Gates and verification -> lat.md/validity.md#Publication gates
+  - plan-prompts.md#Crop entities -> lat.md/crops.md
+  - doc-level agent-readiness.md / remediation-state.md / navigation.md / plan-prompts.md (and unmapped sections) -> lat.md/lat.md (index); code-quality-improvements.md -> lat.md/provenance-integrity.md
+- Kept trailing descriptions attached to the mapped targets; deduplicated repeated `lat.md/lat.md` targets within a single bullet.
+- No other prose, structure, titles, checklists or code references changed.
+
+Remaining occurrences: 81 matching lines
+- 80 lines across the 79 skipped files (21-... through 99-...): another session owns them (uncommitted modifications present), so they were left untouched.
+- prompts/scenario-prompts/README.md:116: README.md is explicitly out of scope.
+No matches remain in the 37 files changed here. VERIFY grep over the directory still reports only the skipped/contended files and README.md.
+
+---
+
+# Follow-up: contested scenario files completed
+
+Date: 2026-12-15
+Ownership clarification: the 79 files previously skipped as "owned by another session" are our team's own uncommitted prompt-update work and are ours to edit. The only foreign-owned prompt files are prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md and prompts/testing_prompts/04-worker-illness-reassignment-farmer.md; neither is under prompts/scenario-prompts/.
+
+changed: 159 lines across 79 files (21-24, 25-32, 33-36, 37-44, 45-48, 49-60, 61-72, 73-80, 81-84, 85-91, 92, 93-98, 99-seed-production)
+verified: 0 (all 79 contained stale references)
+
+Transformations applied (minimal edits only):
+- Deleted the absent-doc parenthetical from the standard reading-list sentence (48 plain + 24 Oxford-comma + 6 flower + 1 seed-production variants); no "(absent...)" annotations added.
+- Deleted parentheticals that only listed absent docs in focus bullets (21-24) and after current refs (93-98, including the "former navigation.md" variant in 96).
+- Retargeted retired-doc bullets to the mapped targets and removed their "(absent from this checkout)" annotations, keeping trailing descriptions:
+  - agent-readiness.md / remediation-state.md / navigation.md (doc level) -> lat.md/lat.md (deduplicated when repeated in one bullet)
+  - code-quality-improvements.md (doc level) -> lat.md/provenance-integrity.md
+  - remediation-state.md#Agent-readiness v4 remediation sweep (named in bullet text) -> lat.md/validity-evidence.md#Coverage and methodology
+  - agent-readiness.md#V4 scenario sweep (current implemented state) -> lat.md/runner-scripts.md#Stress packs and scenario families
+- No renamed-section refs from the map were present in these files; no other prose, structure, titles, checklists or code references changed.
+
+VERIFY grep result: 1 remaining occurrence, in prompts/scenario-prompts/README.md (explicitly excluded from scope). No occurrences remain in the other 116 scenario prompt files.

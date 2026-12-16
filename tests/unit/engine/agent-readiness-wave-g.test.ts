@@ -27,6 +27,7 @@ import {
   eggShellQualityMultiplier,
 } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#agent-readiness-wave-g]]
 const catalog = await loadCatalogBundle();
 const context = { catalog };
 

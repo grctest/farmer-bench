@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import type { UnknownRecord } from 'type-fest';
 
-// @lat: [[operator-dashboard#Path safety and redaction#Run references]]
+// @lat: [[operator-dashboard#Operator dashboard#Path safety and redaction#Run references]]
 const MAX_SEGMENT_LENGTH = 128;
 const MAX_RUN_REF_LENGTH = 1024;
 
@@ -36,7 +37,7 @@ export function assertRunIdentity(value: unknown): RunRefIdentity {
   if (typeof value !== 'object' || value === null) {
     throw new RangeError('run identity must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   const keys = Object.keys(record);
   if (
     keys.length !== 3 ||

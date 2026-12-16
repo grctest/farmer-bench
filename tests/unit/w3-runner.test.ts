@@ -19,6 +19,7 @@ import {
 } from '../../src/farmbench/runner/rankability.ts';
 import { isKnownToolCode } from '../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit#Unit test suite#w3-runner]]
 /** Opens the reflection window on day two. */
 async function reflectingSession() {
   const run = await createRun({ seed: 'w3-reflection-reads' });

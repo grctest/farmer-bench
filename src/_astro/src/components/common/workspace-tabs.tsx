@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { useRef } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 
-// @lat: [[operator-dashboard#Web client#Components#Workspace Tabs]]
+// @lat: [[web-client#Web client#Components#Workspace Tabs]]
 /** One tab a workspace can show. */
 export interface WorkspaceTab {
   readonly id: string;

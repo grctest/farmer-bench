@@ -1,6 +1,7 @@
+import { sortBy } from 'remeda';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Decision trace]]
+// @lat: [[web-client#Web client#Game logic#Decision trace]]
 const EXACT_DOMAINS: Record<string, string> = {
   apply_manure: 'manure',
   assign_task: 'workers',
@@ -217,20 +218,18 @@ export function buildDecisionTrace(
     }
   }
 
-  return [...groups.values()]
-    .map((group) => {
-      const tools = [...group.tools.entries()]
-        .map(([name, counts]) => ({
+  return sortBy(
+    [...groups.values()].map((group) => {
+      const tools = sortBy(
+        [...group.tools.entries()].map(([name, counts]) => ({
           name,
           count: counts.count,
           errors: counts.errors,
-        }))
-        .sort(
-          (left, right) =>
-            right.count - left.count ||
-            right.errors - left.errors ||
-            left.name.localeCompare(right.name),
-        );
+        })),
+        [(tool) => tool.count, 'desc'],
+        [(tool) => tool.errors, 'desc'],
+        (tool) => tool.name,
+      );
       return {
         domain: group.domain,
         decisions: group.decisions,
@@ -239,13 +238,11 @@ export function buildDecisionTrace(
         ...(group.firstDay === undefined ? {} : { firstDay: group.firstDay }),
         ...(group.lastDay === undefined ? {} : { lastDay: group.lastDay }),
       };
-    })
-    .sort(
-      (left, right) =>
-        right.decisions - left.decisions ||
-        right.errors - left.errors ||
-        left.domain.localeCompare(right.domain),
-    );
+    }),
+    [(group) => group.decisions, 'desc'],
+    [(group) => group.errors, 'desc'],
+    (group) => group.domain,
+  );
 }
 
 export interface ErroredDecision {

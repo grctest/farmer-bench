@@ -42,6 +42,8 @@ import {
 import { asRecord, type ToolInvocationResult } from './registry-types.ts';
 import type { ZoneSprayLegalContext } from './work-order-label-checks.ts';
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Planting windows and deadlines]]
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Fall nitrogen and split-N staging]]
 /** Split-N notes use completed N applications from the current crop year. */
 export function splitNStagingNotes(
   state: FarmState,
@@ -78,6 +80,7 @@ export function splitNStagingNotes(
   };
 }
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Activation view and spill records]]
 /** Records a metered mixing-pad spill as a bounded waste record. */
 export function recordFertilizerSpill(
   state: FarmState,
@@ -171,7 +174,6 @@ function tierToRunDay(
   };
 }
 
-// @lat: [[scheduler#Work-order planning helpers#Planting windows and deadlines]]
 /**
  * Canonical planting window in March-based run days, or null when unpublished.
  * When the catalog crop definition is supplied its `window`/`optimal_window`
@@ -384,6 +386,7 @@ const NITROGEN_FORMS: readonly NitrogenForm[] = [
   'manure',
 ];
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 /** State-timed fall-N gate and wet-spring retention with optional forecasts. */
 export function fallNitrogenOrderCheck(input: {
   readonly productId: string;
@@ -431,6 +434,7 @@ export function fallNitrogenOrderCheck(input: {
 /** Hours represented by one simulation tick in the REI arithmetic. */
 const SPRAY_HOURS_PER_TICK = 6;
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Spray legal context and standing]]
 /**
  * Spray label context for a booking: persisted state takes precedence over
  * caller hints, so a caller cannot relax a gate once its state authority exists.
@@ -534,6 +538,7 @@ export function sprayLegalContextWithBuffer(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /**
  * Standing multiplier applied to a priced spray after a community complaint.
  * One accessor keeps the gate and the price on the same neighbour standing.

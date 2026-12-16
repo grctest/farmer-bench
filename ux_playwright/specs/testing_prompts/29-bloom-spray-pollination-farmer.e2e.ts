@@ -22,6 +22,13 @@ import {
  * loss; but no contract card shows the booking share against the conditional
  * remainder, no spray sheet previews the breach it would record, no honey grade
  * chip explains the downgrade, and there is no settlement ticket at all.
+ *
+ * Results (prompt_results/testing-readiness/bloom-spray-pollination-farmer):
+ * source-only audit, runtime not re-probed; the 25% booking share and its
+ * invariant, the colony-derived pollination factor, the humid-storage
+ * downgrade at harvest and the Night settlement recompute PASS; findings F1
+ * high (storage action can upgrade lots from caller input), F2-F3 medium, F4
+ * low, F5 info.
  */
 const prompt = loadPrompt('testing_prompts/29-bloom-spray-pollination-farmer.md');
 
@@ -41,7 +48,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field nectar')).toBeVisible();
     test.fail(
       true,
-      'gap: bloom lives on the Apiary desk and the label check on the Equipment desk - nothing joins them at the moment of spraying, and no breach chip or fee change is recorded',
+      'gap: bloom lives on the Apiary desk and the label check on the Equipment desk - nothing joins them at the moment of spraying, and no breach chip or fee change is recorded; F2 (medium) shows a bloom-spray breach does not change the booking-only payable, F3 gates the dock on the field flowering at settlement, and F4 counts an unapplied active spray order as a breach',
     );
     await expect(office.getByText(/breach recorded/i)).toBeVisible();
   });
@@ -56,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the booking share (POLLINATION_BOOKING_FEE_SHARE = 0.25) is engine-owned but never shown - no contract card splits the fee into paid share and conditional remainder',
+      'gap: the booking share (POLLINATION_BOOKING_FEE_SHARE = 0.25) is engine-owned but never shown - no contract card splits the fee into paid share and conditional remainder; the engine itself pays exactly the quarter share and assertApiaryContracts pins it',
     );
     await expect(office.getByText(/booking share/i)).toBeVisible();
     await expect(office.getByText(/conditional remainder/i)).toBeVisible();
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: overlap rows exist only per real hive - there is no pollination factor and no "colonies present at bloom" count behind it',
+      'gap: overlap rows exist only per real hive - there is no pollination factor and no "colonies present at bloom" count behind it; the engine factor is colony-derived (effectiveHives), never a contract flag, though F5 notes a split doubles hive credit',
     );
     await expect(office.getByText(/pollination factor/i)).toBeVisible();
     await expect(office.getByText(/colonies present/i)).toBeVisible();
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
     test.fail(
       true,
-      'gap: storage humidity and the stored grade are separate hive-fact numbers with no grade chip and no causal reason line - there is no bottling preview either',
+      'gap: storage humidity and the stored grade are separate hive-fact numbers with no grade chip and no causal reason line - there is no bottling preview either; F1 (high) also lets the storage action accept caller moisture/humidity/days and re-grade a lot upward, multiplying its value by up to 2.5',
     );
     await expect(office.getByText(/too humid|humidity/i)).toBeVisible();
     await expect(office.getByText(/downgrade/i)).toBeVisible();
@@ -103,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contracts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket for pollination - no payable is recomputed from breach, delivery and grade rows',
+      'gap: there is no settlement ticket for pollination - no payable is recomputed from breach, delivery and grade rows; the engine recompute itself passes (Night derives feeFactor and settlement, posts once under pollinationSettlementOnceKey, and the invariant re-derives the amount)',
     );
     await expect(office.getByText(/recomputed from breach/i)).toBeVisible();
   });
@@ -136,7 +143,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollinator notices')).toBeVisible();
     test.fail(
       true,
-      'gap: the label pre-flight is a read-only card and the spray form has no breach block - there is no contract sheet with paid share and remainder',
+      'gap: the label pre-flight is a read-only card and the spray form has no breach block - there is no contract sheet with paid share and remainder; the pre-flight card itself lists the real buffer, pending-harvest, plant-back and block reasons',
     );
     await expect(office.getByText(/label check/i)).toBeVisible();
     await expect(office.getByText(/conditional remainder/i)).toBeVisible();
@@ -183,7 +190,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket, so no payable can drop by a documented breach deduction',
+      'gap: there is no settlement ticket, so no payable can drop by a documented breach deduction (and F2 means a breach would not move the booking-only payable even if it existed)',
     );
     await expect(office.getByText(/documented deduction/i)).toBeVisible();
   });

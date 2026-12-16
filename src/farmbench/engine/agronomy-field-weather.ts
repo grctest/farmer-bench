@@ -67,6 +67,7 @@ import {
   type weatherForRunDay,
 } from './weather.ts';
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Field weather, frost, and pipe hazards]]
 export function blowoutProbabilityForField(input: {
   readonly field: FarmState['fields'][number];
   readonly rainMm: number;
@@ -98,7 +99,6 @@ export function blowoutProbabilityForField(input: {
 }
 
 /** Prefix of the agronomy per-field settlement that derives weather and soil state. */
-// @lat: [[weather#Field weather#Per-field weather and soil settlement]]
 /**
  * Emergent-compounding invariant: heat-then-flood exceeds each single hazard
  * with no explicit multiplier because settlement runs in order against already

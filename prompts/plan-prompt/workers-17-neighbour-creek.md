@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `nei
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -84,4 +84,4 @@ Resolved in current source (do not re-report as open):
 - Audit now-fixed items hold: per-role wage bands, the overtime multiplier, `orderHours = 0` at Night, named-lessor standing in NAV, supplier/buyer standing, and certification gates.
 - FOR-01 is refined by `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`: a high-scoring foreman can override a failed critical review instead of owner-only.
 - `MAX_SPEND_AUTHORITY_CENTS` bounds delegated spend and `regulatorStandingView` publishes standing on the observation path.
-Remaining caveat: the matching audit resolved no neighbour-creek findings and the persisted-standing math remained reproducible; no runtime probe was performed.
+Remaining caveat: NC-M1 (a caller-declared field water distance shadows the water body's catalog distance), NC-M2 (the 30 m water-setback gate is advisory-only, reported by `get_spray_conditions` but not enforced on spray or manure), NC-M3 (the bare neighbour id reports a fabricated neutral score), NC-L1..L2 remain open in the matching audit; re-verify before closing. No runtime probe was performed.

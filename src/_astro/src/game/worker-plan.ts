@@ -1,6 +1,6 @@
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Worker plan]]
+// @lat: [[web-client#Web client#Game logic#Worker plan]]
 export interface WorkerChoice {
   readonly id: string;
   readonly name: string;
@@ -99,7 +99,7 @@ export function taskWageEstimate(
     );
   }
   if (worker?.owner === true && hours > 8) {
-    warnings.push("owner overtime is tracked but not paid");
+    warnings.push('owner overtime is tracked but not paid');
   }
   return { baseCents, overtime: hours > 8, warnings };
 }

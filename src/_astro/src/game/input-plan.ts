@@ -1,7 +1,8 @@
+import { unique } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Input plan]]
+// @lat: [[web-client#Web client#Game logic#Input plan]]
 type Scalar = string | number | boolean;
 type ScalarFields = Record<string, Scalar>;
 type NutrientKey = 'n' | 'p' | 'k';
@@ -340,8 +341,8 @@ export function phStatus(fields: readonly unknown[]): PhStatus {
         parts.push(`Lime ${limeStatus.replace(/_/g, ' ')}`);
       }
       if (record['limeStale'] === true) parts.push('Lime stale');
-      const unique = [...new Set(parts)];
-      if (unique.length > 0) lagNote = unique.join(' · ');
+      const uniqueParts = unique(parts);
+      if (uniqueParts.length > 0) lagNote = uniqueParts.join(' · ');
     }
   }
   return {

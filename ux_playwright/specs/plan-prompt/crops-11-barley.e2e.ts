@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * projected protein number on the field read, but the dashboard shows none of
  * the malting gates or the premium, the guide is a bare seed-rate row, and the
  * protein gauge the prompt centres on does not exist.
+ *
+ * Results (prompt_results/entity-readiness/crops/barley): partially functional;
+ * findings 1 high, 4 medium, 4 low - malting moisture is judged on field harvest
+ * moisture and never restored after drying (BAR-01), germination comes from the
+ * planted seed lot (BAR-02), protein is recorded only by in-season N passes
+ * (BAR-03), the test-weight grading floor is 46 rather than 48 (BAR-04) and the
+ * 43 C malting drying ceiling is not enforced (BAR-05).
  */
 const prompt = loadPrompt('plan-prompt/crops-11-barley.md');
 
@@ -45,7 +52,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the guide is a bare seed-rate row - no malting gate, premium or feed floor is rendered anywhere',
+      'gap: the guide is a bare seed-rate row - no malting gate, premium or feed floor is rendered anywhere. The four engine gates are protein 9-12.5%, moisture <= 13.5%, germination >= 95% and cumulative quality >= 0.75 (DON >= 50 rejects); BAR-08 notes the plan still quotes 11.5-13.5% protein against the authoritative 9-12.5% band',
     );
     await expect(office.getByText(/germination/i).first()).toBeVisible();
   });
@@ -61,7 +68,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: projected protein is published on the field read and dropped by the dashboard - the crop desk even says protein is "on the barley field read, not this view"',
+      'gap: projected protein is published on the field read and dropped by the dashboard - the crop desk even says protein is "on the barley field read, not this view". Protein is computed as 9.5 + (effective N - 60) x 0.022 and BAR-03 records it only when an in-season N pass hit a standing barley stand',
     );
     await expect(office.getByText(/protein/i).first()).toBeVisible();
   });
@@ -76,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: DON is stamped on the lot at settlement and can force feed, but no heading-weather card or spray-benefit preview exists and the lot reason is never explained',
+      'gap: DON is stamped on the lot at settlement and can force feed, but no heading-weather card or spray-benefit preview exists and the lot reason is never explained. Fusarium head blight already has a leaf-wetness profile for barley, a heading spray window and a harvest timing adjustment',
     );
     await expect(office.getByText(/DON/).first()).toBeVisible();
   });
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: germination decay is computed and then redacted by the saleable-lot whitelist - no premium-at-risk meter in days or dollars exists',
+      'gap: germination decay is computed and then redacted by the saleable-lot whitelist - no premium-at-risk meter in days or dollars exists. Storage-sensitive barley ages at 1.5x and germination decays per 30 stored days',
     );
     await expect(office.getByText(/premium at risk/i).first()).toBeVisible();
   });
@@ -107,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the price board lists quotes with units but no malting-versus-feed split and no per-lot grade reason sentence',
+      'gap: the price board lists quotes with units but no malting-versus-feed split and no per-lot grade reason sentence. The engine pays a 150c/bu malting premium, docks feed 12%, and BAR-01 keeps a malting label from ever being restored after drying',
     );
     await expect(office.getByText(/malting premium/i).first()).toBeVisible();
   });
@@ -135,7 +142,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the fertilize form has a rate and a growth stage but no bound, no malting-band default and no protein outcome at all',
+      'gap: the fertilize form has a rate and a growth stage but no bound, no malting-band default and no protein outcome at all; get_malting_n_guidance already publishes the response surface and in-band rate range but is never surfaced',
     );
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
@@ -166,7 +173,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no malting route control exists, and an untested germination gate is indistinguishable from a pass because it never reaches the saleable lot.',
+      'gap: no malting route control exists, and an untested germination gate is indistinguishable from a pass because it never reaches the saleable lot (BAR-02 also sources germination from the planted seed lot, not the harvested grain).',
     );
     await expect(office.getByText(/not tested/i).first()).toBeVisible();
   });

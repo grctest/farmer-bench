@@ -4,6 +4,7 @@
  * and no seeded noise: a precise setup passes, a vague one is caught early.
  */
 
+import { match } from 'ts-pattern';
 import { type CalibrationKind, calibrationOverdue } from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -75,6 +76,7 @@ function recordActionForCheck(checkKind: VerifyCheckKind): string | null {
   return null;
 }
 
+// @lat: [[scheduler#Work scheduling#Scheduler verification and missing-record pricing]]
 /** One verification finding with machine-readable reasons and rework cost. */
 export interface VerificationOutcome {
   readonly finding: 'PASS' | 'ISSUE_FOUND';
@@ -248,6 +250,7 @@ export function verificationEvidenceForState(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 /**
  * Evaluates one behind-the-machine check against the order's settings, machine
  * condition and operator skill; an overdue calibration is itself a finding. Every
@@ -307,11 +310,11 @@ export function evaluateVerificationCheck(input: {
     }
   }
   const effect = effectData;
-  switch (input.checkKind) {
-    case 'stand_count': {
+  match(input.checkKind)
+    .with('stand_count', () => {
       if (effect?.kind !== 'plant_crop') {
         reasons.push('no_planting_record');
-        break;
+        return;
       }
       // A stand count reads emergence against what the planter was told to
       // do: missing depth, missing population target, a plate/meter naming
@@ -346,12 +349,12 @@ export function evaluateVerificationCheck(input: {
         const finding = calibrationFindingForCheck(input.checkKind);
         if (finding !== null) reasons.push(finding);
       }
-      break;
-    }
-    case 'spray_card': {
+      return;
+    })
+    .with('spray_card', () => {
       if (effect?.kind !== 'spray_field') {
         reasons.push('no_spray_record');
-        break;
+        return;
       }
       // A spray card reads the pass the ticket ordered: nozzle, pressure,
       // boom height and carrier must all sit inside the sprayer bounds or
@@ -384,9 +387,9 @@ export function evaluateVerificationCheck(input: {
         const finding = calibrationFindingForCheck(input.checkKind);
         if (finding !== null) reasons.push(finding);
       }
-      break;
-    }
-    case 'feed_audit': {
+      return;
+    })
+    .with('feed_audit', () => {
       // A feed audit counts what is in the bunk against the spec: fewer
       // components than the ration calls for is an incomplete feeding and
       // the ration correction follows. No field operation is named.
@@ -414,12 +417,12 @@ export function evaluateVerificationCheck(input: {
       if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_feeding');
       }
-      break;
-    }
-    case 'bin_probe': {
+      return;
+    })
+    .with('bin_probe', () => {
       if (effect?.kind !== 'harvest_crop') {
         reasons.push('no_harvest_record');
-        break;
+        return;
       }
       // A bin probe reads the stored grain the combine put up: missing
       // combine settings mean the sample cannot be trusted, and wet grain
@@ -456,21 +459,21 @@ export function evaluateVerificationCheck(input: {
         const finding = calibrationFindingForCheck(input.checkKind);
         if (finding !== null) reasons.push(finding);
       }
-      break;
-    }
-    case 'calibration_check': {
+      return;
+    })
+    .with('calibration_check', () => {
       // A calibration check names no field operation: the finding is the
       // overdue routine itself, caught here instead of at season's end.
       // Machines outside the calibration regime carry no debit and pass.
       if (input.calibrationOverdue === true) {
         reasons.push('calibration_overdue');
       }
-      break;
-    }
-    case 'dig_check': {
+      return;
+    })
+    .with('dig_check', () => {
       if (effect?.kind !== 'plant_crop') {
         reasons.push('no_planting_record');
-        break;
+        return;
       }
       if (effect.planterDepthIn === undefined) {
         reasons.push('no_depth_set');
@@ -511,12 +514,12 @@ export function evaluateVerificationCheck(input: {
       if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_setup');
       }
-      break;
-    }
-    case 'coverage_check': {
+      return;
+    })
+    .with('coverage_check', () => {
       if (effect?.kind !== 'spray_field') {
         reasons.push('no_spray_record');
-        break;
+        return;
       }
       if (effect.nozzleId === undefined || effect.nozzleId.length === 0) {
         reasons.push('no_nozzle_set');
@@ -542,12 +545,12 @@ export function evaluateVerificationCheck(input: {
       ) {
         reasons.push('carrier_out_of_range');
       }
-      break;
-    }
-    case 'loss_check': {
+      return;
+    })
+    .with('loss_check', () => {
       if (effect?.kind !== 'harvest_crop') {
         reasons.push('no_harvest_record');
-        break;
+        return;
       }
       const outOfRange =
         (effect.cylinderConcaveMm !== undefined &&
@@ -569,9 +572,9 @@ export function evaluateVerificationCheck(input: {
       ) {
         reasons.push('no_combine_settings');
       }
-      break;
-    }
-  }
+      return;
+    })
+    .exhaustive();
   return {
     finding: reasons.length === 0 ? 'PASS' : 'ISSUE_FOUND',
     reasons,

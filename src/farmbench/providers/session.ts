@@ -79,9 +79,11 @@ export type DayOutcome =
   | 'context_overflow'
   | 'interrupted';
 
+// @lat: [[providers#Providers#Prompt module]]
 /** Call channel that produced a transcript entry's tool calls. */
 export type ToolCallChannel = 'native' | 'text' | 'none';
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /** Structured transcript entry exchanged between session callers. */
 export interface TranscriptEntry {
   readonly day: number;
@@ -147,6 +149,7 @@ export interface TranscriptEntry {
 }
 
 // @lat: [[providers#Providers#Retries, telemetry, and evidence]]
+// @lat: [[runner-internals#Runner internals#Failure evidence]]
 /** Structured provider day result exchanged between session callers. */
 export interface ProviderDayResult {
   readonly transcript: readonly TranscriptEntry[];
@@ -212,6 +215,7 @@ export interface ProviderTelemetry {
   readonly now?: () => Date;
 }
 
+// @lat: [[providers#Providers#Session loop]]
 /** Structured provider day options exchanged between session callers. */
 export interface ProviderDayOptions {
   readonly model: string;
@@ -309,6 +313,7 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
+// @lat: [[providers#Providers#Agent observability]]
 /** Default floor for the usable provider prompt window. */
 export const MIN_USABLE_PROMPT_CHARS = 4_000;
 
@@ -404,7 +409,6 @@ export async function discoverObservationChars(
   };
 }
 
-// @lat: [[providers#Session loop]]
 // @lat: [[scoring#Scoring and benchmark#Season orchestration]]
 /** Bounded non-fatal evidence retained on a provider-day result. */
 function dayEvidenceFields(
@@ -516,6 +520,7 @@ function recordProviderTurn(
   }
 }
 
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy]]
 /**
  * Drives one full recorded day through the provider: morning to night with
  * per-phase prompts, recorded transcript windows, and explicit failure

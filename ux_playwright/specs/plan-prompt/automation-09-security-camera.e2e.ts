@@ -20,6 +20,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * says "Ran" or "Skipped: no power", no theft-loss comparison or labelled
  * deterrence breakdown, and the Security desk declares the already-published
  * deterrence factor "unavailable".
+ *
+ * Results (prompt_results/entity-readiness/automation/security-camera):
+ * partially functional; findings 0 critical, 0 high, 6 medium, 6 low - the
+ * deterrence seam is real (CAMERA_LOSS_SHARE = 0.25, times controls, fresh
+ * patrol and exposure, clamped to [0.05, 1]) and the Night effect is honestly
+ * notice-only, but an unbound camera never wears (SC-M6), `security` is shared
+ * with the transfer switch (SC-M1), service re-bills the annual fee (SC-M2),
+ * labour is credited for worn or unbound cameras (SC-M3), schemas hide
+ * `linkedId`/`assetId` (SC-M4) and outage args are rejected (SC-M5).
  */
 const prompt = loadPrompt('plan-prompt/automation-09-security-camera.md');
 
@@ -59,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(SECURITY_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no camera asset exists and buy_automation has no catalog chore, so there is no buy, bind or power flow in the Guided UI',
+      'gap: no camera asset exists and buy_automation has no catalog chore, so there is no buy, bind or power flow in the Guided UI; SC-M1 shares the `security` rule kind with the transfer switch, so with both installed an unbound rule is ambiguous',
     );
     await expect(
       office.getByRole('region', { name: /Rule drawer/ }),
@@ -74,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(SECURITY_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no camera card - the generic asset row shows a condition gauge and raw rule badge but no power source and no single next action',
+      'gap: there is no camera card - the generic asset row shows a condition gauge and raw rule badge but no power source and no single next action; SC-M6: condition only decays when a rule executes the camera, so an unbound camera deters at full share forever',
     );
     await expect(office.getByRole('region', { name: /Yard camera/ })).toBeVisible();
   });
@@ -87,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase path is a generic tool-index form - the 400,000¢ capital, 30,000¢ yearly service and 0.5 kW load are never previewed together',
+      'gap: the purchase path is a generic tool-index form - the 400,000¢ capital, 30,000¢ yearly service and 0.5 kW load are never previewed together; SC-M2 re-bills 30,000 c per wear cycle (~140k/year against the advertised 30,000)',
     );
     await expect(office.getByText(/400,000/)).toBeVisible();
     await expect(office.getByText(/0\.5 kW/)).toBeVisible();
@@ -102,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/does not itself reduce theft/)).toBeVisible();
     test.fail(
       true,
-      'gap: no surface explains deterrence as shared across camera, controls and patrol freshness, and no labelled contributions or clamped range exist',
+      'gap: no surface explains deterrence as shared across camera, controls and patrol freshness, and no labelled contributions or clamped range exist; the engine multiplies the 0.25 camera share by control coverage x condition, a fresh patrol (x0.9) and theft exposure, then clamps to [0.05, 1]',
     );
     await expect(office.getByText(/shared/i).first()).toBeVisible();
   });
@@ -115,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no installed camera to wear, so no service-due warning at 10% and no one-click service appear on the HUD or a camera card',
+      'gap: there is no installed camera to wear, so no service-due warning at 10% and no one-click service appear on the HUD or a camera card; the 10% threshold and the condition alert exist in the engine',
     );
     await expect(
       office.getByRole('progressbar', { name: 'Condition' }),
@@ -133,7 +142,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the security notice is classified as "Delivered" even though the camera is notice-only and changes no state, and no per-asset night report says "Ran" or "Skipped: no power"',
+      'gap: the security notice is classified as "Delivered" even though the camera is notice-only (AUTOMATION_ASSET_EFFECTS.security_camera = "notice_only") and changes no state, and no per-asset night report says "Ran" or "Skipped: no power"',
     );
     await expect(office.getByText(/Monitored - no state change/)).toBeVisible();
   });
@@ -148,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no camera asset exists, so no resale preview and no unbound-rule statement is shown before the sale',
+      'gap: no camera asset exists, so no resale preview and no unbound-rule statement is shown before the sale; resale is condition-scaled and posted once, but SC-L4 leaves the bound rule pointing at the sold asset',
     );
     await expect(office.getByText(/unbinds/i)).toBeVisible();
   });
@@ -162,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no theft-loss history or 30-day comparison is published or posted to the journal; the only theft trace is free-text inbox filtering',
+      'gap: no theft-loss history or 30-day comparison is published or posted to the journal; the only theft trace is free-text inbox filtering, although the theft Night settles `lossBySeverity * theftDeterrenceFactor` in cash',
     );
     await expect(turns.getByText(/theft/i)).toBeVisible();
   });
@@ -175,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no camera purchase dialog exists with the capital, yearly service, 0.5 kW and the asset count against the cap; the cap appears only on refusal',
+      'gap: no camera purchase dialog exists with the capital, yearly service, 0.5 kW and the asset count against the cap; the cap (20 assets) appears only on refusal',
     );
     await expect(office.getByText(/\d+ of \d+/).first()).toBeVisible();
   });
@@ -189,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Theft exposure/)).toBeVisible();
     test.fail(
       true,
-      'gap: only one deterrence number is projected - no per-source rows (camera, lighting, patrol, exposure, clamp) and no range or shared-deterrence sentence is shown',
+      'gap: only one deterrence number is projected - no per-source rows (camera, lighting, patrol, exposure, clamp) and no range or shared-deterrence sentence is shown; SC-L6 also saturates the 0.25 share at one camera, so a second adds nothing',
     );
     await expect(office.getByText(/Camera ×/)).toBeVisible();
   });
@@ -203,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Power state:/)).toBeVisible();
     test.fail(
       true,
-      'gap: the desk lists power state as unavailable rather than naming an unpowered camera; a missing reading has no "not available" treatment on a camera card',
+      'gap: the desk lists power state as unavailable rather than naming an unpowered camera; a missing reading has no "not available" treatment on a camera card, and an unpowered camera silently stops counting toward deterrence',
     );
     await expect(office.getByText(/not available/i).first()).toBeVisible();
   });
@@ -235,7 +244,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Security desk renders theftDeterrenceFactor in Gate access yet tells the player the factor is "not a dashboard value" and that the desk "cannot show" it; the night notice is labelled Delivered for a notice-only effect',
+      'gap: the Security desk renders theftDeterrenceFactor in Gate access yet tells the player the factor is "not a dashboard value" and that the desk "cannot show" it; the night notice is labelled Delivered for a notice-only effect, and patrol freshness is computed but not projected',
     );
     await expect(office.getByText(/not a dashboard value/)).toHaveCount(0);
     await expect(office.getByText(/deterrence factor \d/).first()).toBeVisible();
@@ -249,7 +258,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(SECURITY_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no camera card - the generic asset row has a condition gauge and a rule badge but no power source and no single next action, and a disabled verb carries only a hover title',
+      'gap: there is no camera card - the generic asset row has a condition gauge and a rule badge but no power source and no single next action, and a disabled verb carries only a hover title; SC-M4 hides `assetId` from the provider schema',
     );
     await expect(
       office.getByRole('region', { name: /Yard camera/ }),

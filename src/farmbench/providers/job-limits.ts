@@ -1,9 +1,9 @@
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events]]
 /** Bounds shared by the operator API schemas and the AI cockpit form.
  *
  * Kept in a self-contained module (no imports) so the browser bundle can use
  * the same numbers as the server schema without pulling in the protocol.
  */
-// @lat: [[operator-dashboard#Jobs and live events]]
 export const JOB_YEARS_MAX = 100;
 export const JOB_RUNS_MAX = 101;
 export const JOB_DAYS_MAX = 3_650;

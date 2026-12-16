@@ -29,7 +29,7 @@ export interface ProviderTimeoutOptions {
   readonly onTimeout?: () => void;
 }
 
-// @lat: [[providers#Providers#Adapters]]
+// @lat: [[providers#Providers#Adapters#Shared transport and preflight]]
 /**
  * Races a provider promise against its timeout and operator abort: a timeout rejects
  * with a retryable TIMEOUT, an abort with a non-retryable one (callers map aborts via

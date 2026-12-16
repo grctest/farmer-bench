@@ -187,6 +187,12 @@ export interface TurnResultView {
     readonly dedupeOutcome?: string;
     readonly ignoredArgs?: readonly string[];
     readonly details?: Record<string, unknown>;
+    /** Canonical state hash after this call, when the dispatcher reports it. */
+    readonly stateHash?: string;
+    /** Canonical state hash before this call, for previews and rollbacks. */
+    readonly stateHashBefore?: string;
+    /** Index of the call that failed a batch, when one did. */
+    readonly failedIndex?: number;
   }[];
 }
 

@@ -1,4 +1,6 @@
 import { type ReactNode, useState } from 'react';
+import { isDefined } from 'remeda';
+import { match } from 'ts-pattern';
 import type { EntityRecordView } from '@/api/types.ts';
 import {
   DateWindow,
@@ -29,7 +31,7 @@ import type { GameActionView } from '@/game/types';
 import { titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Apiary desk]]
+// @lat: [[web-client#Web client#Components#Apiary desk]]
 type ApiaryTab = 'hives' | 'bloom' | 'forage' | 'pollination' | 'siting';
 
 const TABS: readonly { id: ApiaryTab; label: string }[] = [
@@ -162,7 +164,7 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
             ? undefined
             : `${hive.storageHumidityPct}% RH`,
         ]
-          .filter((part): part is string => part !== undefined)
+          .filter(isDefined)
           .join(' · '),
   );
   add('Placement', hive.placement);
@@ -226,13 +228,11 @@ function HiveCard({
         {hive.splitReady ? <Chip tone="info">split ready</Chip> : null}
         <span className="ml-auto">
           <Chip tone={tone}>
-            {tone === 'success'
-              ? 'steady'
-              : tone === 'danger'
-                ? 'act now'
-                : tone === 'warning'
-                  ? 'watch'
-                  : 'note'}
+            {match(tone)
+              .with('success', () => 'steady')
+              .with('danger', () => 'act now')
+              .with('warning', () => 'watch')
+              .otherwise(() => 'note')}
           </Chip>
         </span>
       </div>

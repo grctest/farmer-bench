@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,14 @@ import {
  * a forecast, flower futures have no curve, daily capacity is not projected, a
  * bunch lot's vase life is absent from the sale dialog, and unsold holiday
  * stock has no write-down or held-value view.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer):
+ * partial - the mechanism is real but the holiday pulse is generic and weak;
+ * findings 0 high, 2 medium, 2 low - the "holiday pulse" is the shared +4%
+ * pre-harvest curve with no flower-specific holiday event (F64-01), peak days
+ * are code literals with low-confidence provenance (F64-02), the bid read
+ * refuses flower crops with NON_BUSHEL_LOT (F64-03) and an unprofiled crop
+ * silently gets a generic grain season (F64-04).
  */
 const prompt = loadPrompt('sales-prompts/64-flower-holiday-demand-farmer.md');
 
@@ -65,6 +79,30 @@ test.describe(prompt.title, () => {
       'gap: the only band is the historical same-day spread, documented as "never a forecast" but not labelled so on screen, and no holiday marker is drawn',
     );
     await expect(office.getByText(/not a forecast/i)).toBeVisible();
+  });
+
+  test('The price chart marks holidays and shows the forecast band separately from actual closes. - flower bid read', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    // Engine authority (results stage 1): the per-bunch close exists, but the
+    // bid read refuses the flower crop instead of quoting it.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bid = await submitTurn(request, sessionId, [
+        { name: 'manage_markets', args: { action: 'bid', crop: 'cut_flowers' } },
+      ]);
+      expect(bid.ok, 'the flower bid read is refused').toBe(false);
+      expect(bid.code).toBe('NON_BUSHEL_LOT');
+      test.fail(
+        true,
+        'gap: F64-03 (Low) - manage_markets action=bid refuses cut_flowers with NON_BUSHEL_LOT even though the market carries a per-bunch close; it should quote per bunch or name the unit',
+      );
+      expect(bid.ok, 'a bunch crop can be read per bunch').toBe(true);
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('Daily capacity is visible and enforced, with a clear message when it is reached.', async ({

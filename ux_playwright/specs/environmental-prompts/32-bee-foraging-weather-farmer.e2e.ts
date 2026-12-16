@@ -19,6 +19,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * but there is no flyable badge, no gate named when the window closes, no
  * seven-day forage strip, no harvest or feed dialog tied to the window, and no
  * season chart.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/bee-foraging-weather-farmer):
+ * verdict Partially ready; findings 0 high, 4 medium, 3 low.
  */
 const prompt = loadPrompt('environmental-prompts/32-bee-foraging-weather-farmer.md');
 
@@ -54,10 +57,11 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Rain')).toBeVisible();
     await expect(apiary.getByText(/m\/s/).first()).toBeVisible();
     await expect(apiary.getByText(/mm/).first()).toBeVisible();
+    await expect(apiary.getByText(/°C/).first()).toBeVisible();
     await expect(apiary.getByText('Engine forage index')).toBeVisible();
     test.fail(
       true,
-      'gap: the hive card publishes only `forage N%`; the temperature band (12/32/35 °C) with a "you are here" marker and the flyable state are not published - the tab itself says "Per-gate breakdowns are not published."',
+      'gap: the hive card publishes only `forage N%`; the temperature band (12/32/35 °C) with a "you are here" marker and the flyable state are not published - the tab itself says "Per-gate breakdowns are not published", while the engine bands are 12/32/35 °C, 4 m/s wind and 5 mm rain (results stage 3)',
     );
     await expect(apiary.getByText(/temperature band/i)).toBeVisible();
   });
@@ -70,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Hives: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: no flyable/grounded day state or deciding gate exists; the apiary shows one forage index and no flight-window strip',
+      'gap: no flyable/grounded day state or deciding gate exists; the engine already distinguishes them (forageIndex is 0 above 5 mm rain and 0.2 outside 12-35 °C, results stage 3) but the apiary shows one forage index and no flight-window strip',
     );
     await expect(apiary.getByText(/flyable/i).first()).toBeVisible();
   });
@@ -83,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Honey: \d+ kg/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Apiary desk shows only a honey total; there is no per-day honey gain or weather-gated loss readout to compare optimal with blocked days',
+      'gap: the Apiary desk shows only a honey total; results stage 4 says no per-day nectar-flow history is published, and F32-02 scores honey and pollination from two inconsistent weather models, so optimal and blocked days cannot be compared',
     );
     await expect(apiary.getByText(/honey gain \d+ kg/i).first()).toBeVisible();
   });
@@ -96,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Hives: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest action has no weather-depressed nectar estimate, no grade preview and no capacity meter; the apiary publishes no harvest ticket',
+      'gap: the harvest action has no weather-depressed nectar estimate, no grade preview and no capacity meter; the apiary publishes no harvest ticket, and F32-04 shows grade never follows foraging weather (only smoke taint links weather to grade)',
     );
     await expect(apiary.getByText(/weather-depressed/i)).toBeVisible();
     await expect(apiary.getByText(/capacity/i).first()).toBeVisible();
@@ -109,7 +113,9 @@ test.describe(prompt.title, () => {
     const apiary = await openApiary(page, 'Pollination');
     await expect(apiary.getByText('Pollination overlap')).toBeVisible();
     // The report calls this a supported, honest unavailable chip: no weather
-    // factor is published, so the card says exactly that.
+    // factor reaches the UI, so the card says exactly that. Results stage 5
+    // adds that the live path is canonicalPollinationFactor while the
+    // published pollinationForageWeather helper is dead (F32-05).
     await expect(
       apiary.getByText(
         /Weather risk stays unavailable until the engine publishes a factor\./,
@@ -130,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap lists weather rows but never answers whether the forage weather changed the apiary outcome (no honey gained/lost against flyable days)',
+      'gap: the season recap lists weather rows but never answers whether the forage weather changed the apiary outcome; results stage 7 finds the mechanics live but incoherent (mis-dated calendar, two weather models, no weather-to-grade link), with no honey gained/lost against flyable days',
     );
     await expect(
       recap.getByText(/weather was (consequential|cosmetic)/i),
@@ -147,7 +153,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no feed or harvest form is reachable from the Apiary desk with a hive picker, a default feed amount or frames bounded by stores',
+      'gap: no feed or harvest form is reachable from the Apiary desk with a hive picker, a default feed amount or frames bounded by stores; results stage 6 notes harvest capacity is real but booked, not derived from the day nectar',
     );
     await expect(apiary.getByRole('combobox', { name: /hive/i }).first()).toBeVisible();
     await expect(apiary.getByText(/days of cover/i)).toBeVisible();
@@ -164,7 +170,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no grounded-day line names a gate or a value against a limit; the Forage tab publishes raw weather inputs without thresholds',
+      'gap: no grounded-day line names a gate or a value against a limit; the Forage tab publishes raw weather inputs without thresholds, though the engine gates are 12/32/35 °C, 4 m/s wind and 5 mm rain (results stage 3)',
     );
     await expect(
       apiary.getByText(/above the \d+ (km\/h|mm|°C) limit/i),
@@ -179,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Hives: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no harvest estimate or settled ticket in the apiary, so the estimate label and the preview rows cannot be compared',
+      'gap: there is no harvest estimate or settled ticket in the apiary, so the estimate label and the preview rows cannot be compared; F32-04 also leaves foraging weather out of the grade',
     );
     await expect(apiary.getByText(/weather-depressed/i).first()).toBeVisible();
     await expect(apiary.getByText(/ticket/i).first()).toBeVisible();

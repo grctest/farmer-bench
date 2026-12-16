@@ -1,5 +1,4 @@
 /** Tools for the daily operations logbook and audit-readiness readouts. */
-// @lat: [[compliance-trade#Records and logbooks]]
 import {
   fileOperationsLog,
   operationsLogCoverage,
@@ -16,6 +15,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 /** Tool entries for logging field work and checking audit readiness. */
 export const recordsToolEntries: readonly OrderedToolDefinition[] = [
   {

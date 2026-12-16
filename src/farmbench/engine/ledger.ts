@@ -1,4 +1,5 @@
 /** Maintains the farm's accounting ledger and validates balanced financial postings. */
+import { sumBy } from 'remeda';
 import { assertSafeInteger } from '../core/money.ts';
 import type { Phase, SimClock } from './clock.ts';
 
@@ -58,6 +59,7 @@ export interface LedgerState {
 }
 
 // @lat: [[finance#Finance and capital#Ledger]]
+// @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
 /** Canonical chart of accounts; ids are referenced by every ledger posting. */
 export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'cash', name: 'Cash', type: 'asset' },
@@ -143,6 +145,7 @@ export const SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit';
 
 export const FLOWER_COOLER_OPERATING_MEMO_PREFIX = 'Flower cooler ';
 
+// @lat: [[crop-operations#Crop operations#Agronomy charge settlement]]
 /** Appends one balanced double-entry posting to the ledger journal. */
 export function postLedgerEntry(
   ledger: LedgerState,
@@ -194,12 +197,14 @@ export function postLedgerEntry(
     if (posted.length === 0) {
       return account;
     }
-    const debits = posted
-      .filter((entry) => entry.direction === 'debit')
-      .reduce((total, entry) => total + entry.amountCents, 0);
-    const credits = posted
-      .filter((entry) => entry.direction === 'credit')
-      .reduce((total, entry) => total + entry.amountCents, 0);
+    const debits = sumBy(
+      posted.filter((entry) => entry.direction === 'debit'),
+      (entry) => entry.amountCents,
+    );
+    const credits = sumBy(
+      posted.filter((entry) => entry.direction === 'credit'),
+      (entry) => entry.amountCents,
+    );
     return {
       accountId: account.accountId,
       debitsCents: assertSafeInteger(account.debitsCents + debits),
@@ -223,17 +228,14 @@ export function postLedgerEntry(
               : highest;
           }, 0) + 1,
         );
-  const highestExistingSequence = ledger.postings.reduce(
-    (highest, posting) => {
-      const match = /^POST-(\d{6,})$/.exec(posting.id);
-      if (match === null) return highest;
-      const sequence = Number(match[1]);
-      return Number.isSafeInteger(sequence)
-        ? Math.max(highest, sequence)
-        : highest;
-    },
-    0,
-  );
+  const highestExistingSequence = ledger.postings.reduce((highest, posting) => {
+    const match = /^POST-(\d{6,})$/.exec(posting.id);
+    if (match === null) return highest;
+    const sequence = Number(match[1]);
+    return Number.isSafeInteger(sequence)
+      ? Math.max(highest, sequence)
+      : highest;
+  }, 0);
   if (currentSequence <= highestExistingSequence) {
     currentSequence = highestExistingSequence + 1;
   }
@@ -263,6 +265,7 @@ export function postLedgerEntry(
   return next;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /** True when a completion key is already stamped in the posting journal. */
 export function hasLedgerOnceKey(
   ledger: LedgerState,
@@ -293,6 +296,7 @@ export function postOnceKeyedLedgerEntry(
   };
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /** Stable ledger marker binding one paid repair to its machine and job. */
 export function repairLedgerOnceKey(machineId: string, jobId: string): string {
   if (machineId.length === 0 || jobId.length === 0) {
@@ -409,6 +413,7 @@ export function payOrAccrue(
   return postLedgerEntry(ledger, clock, memo, entries, onceKey);
 }
 
+// @lat: [[scheduler#Work scheduling#Scheduler verification and missing-record pricing#Priced re-filing]]
 /** Returns the signed balance in the account's normal direction. */
 export function accountBalanceCents(
   ledger: LedgerState,
@@ -445,10 +450,7 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
     );
   }
   const onceKeys = new Set<string>();
-  const fromJournal = new Map<
-    string,
-    { debits: number; credits: number }
-  >();
+  const fromJournal = new Map<string, { debits: number; credits: number }>();
   for (const posting of ledger.postings) {
     validatePostingEntries(posting.entries);
     const postingTotals = posting.entries.reduce(
@@ -467,7 +469,9 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
     }
     if (posting.onceKey !== undefined) {
       if (posting.onceKey.length === 0) {
-        throw new TypeError(`ledger posting ${posting.id} has an empty once key`);
+        throw new TypeError(
+          `ledger posting ${posting.id} has an empty once key`,
+        );
       }
       if (onceKeys.has(posting.onceKey)) {
         throw new TypeError(`duplicate ledger once key ${posting.onceKey}`);
@@ -503,7 +507,9 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
   }
   const unregistered = fromJournal.keys().next().value;
   if (unregistered !== undefined) {
-    throw new TypeError(`ledger journal posts to unregistered account ${unregistered}`);
+    throw new TypeError(
+      `ledger journal posts to unregistered account ${unregistered}`,
+    );
   }
 }
 
@@ -655,9 +661,7 @@ export function closePeriod(
  * Exported so the invariant hub can re-apply exactly the writer's rules to
  * every persisted posting instead of trusting the stored totals.
  */
-export function validatePostingEntries(
-  entries: readonly LedgerEntry[],
-): void {
+export function validatePostingEntries(entries: readonly LedgerEntry[]): void {
   if (entries.length < 2) {
     throw new TypeError('ledger posting requires at least two entries');
   }

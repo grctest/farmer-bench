@@ -14,6 +14,7 @@ import type { TaskAssignmentState } from '../../../src/farmbench/engine/state/fo
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { setAutonomyPolicy } from '../../../src/farmbench/engine/worker-performance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#delegation-policy-projection]]
 const catalog = await loadCatalogBundle();
 const SEED = 'delegation-policy-projection';
 

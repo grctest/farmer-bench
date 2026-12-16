@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +28,14 @@ import {
  * readout, no trigger checklist with evidence, no typed-confirmation
  * settlement flow, no terminal banner and no recap of decisive days after a
  * settlement.
+ *
+ * Results (prompt_results/agent-readiness-v6/fsa-insolvency-recovery-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 2 medium, 1 low
+ * (FSA-01..FSA-03); the bankruptcy trigger, recovery computation, read-only
+ * status tool and post-terminal freeze are live, but no provider-visible tool
+ * runs the settlement (FSA-01), the documented claim priority is actually an
+ * asset-type liquidation order (FSA-02) and the discharge is never journalized
+ * (FSA-03).
  */
 const prompt = loadPrompt('scenario-prompts/121-fsa-insolvency-recovery-farmer.md');
 
@@ -78,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no insolvency event exists on the opening farm, so the secured, FSA and unsecured waterfall with claimed and paid amounts never renders',
+      'gap: no insolvency event exists on the opening farm, so the secured, FSA and unsecured waterfall with claimed and paid amounts never renders; FSA-02: liquidationPriority sorts asset buckets (cash, equipment, land, livestock, inventory) against one aggregate debt, with no claim record and no secured/unsecured/FSA split',
     );
     await expect(
       office.getByRole('list', { name: 'Liquidation priority' }),
@@ -112,7 +125,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: no settlement tool is exposed, so there is no posting to be refused and no receipt to link a second attempt to',
+      'gap: no settlement tool is exposed, so there is no posting to be refused and no receipt to link a second attempt to; FSA-01: terminalSettlementPayout is reachable only through a read tool or the season harness, and FSA-03 leaves discharged debt on the ledger',
     );
     await expect(office.getByText(/already been posted/i)).toBeVisible();
     await expect(office.getByRole('link', { name: /receipt/i })).toBeVisible();
@@ -177,6 +190,32 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/No settlement actions are available now/),
     ).toBeVisible();
+    // Engine authority (stage 1/5): the solvency view is read-only and neutral
+    // while solvent - no payout, no settlement verb behind it.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_insolvency_status' },
+      ]);
+      expect(read.ok, `the solvency view should answer: ${read.code}`).toBe(
+        true,
+      );
+      const status = read.results[0]?.details as {
+        insolvent?: boolean;
+        reason?: string | null;
+        payoutCents?: number;
+        advisoryOnly?: boolean;
+      };
+      expect(status.insolvent, 'the opening farm is solvent').toBe(false);
+      expect(status.reason).toBeNull();
+      expect(status.payoutCents, 'nothing pays out while solvent').toBe(0);
+      expect(
+        status.advisoryOnly,
+        'the readout is advisory, not a settlement action',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the unavailable state names no missing capability - it says no action is available "now", not which settlement step has no engine tool',

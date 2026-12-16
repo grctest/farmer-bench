@@ -20,6 +20,14 @@ import {
  * a real windrow card, but the alfalfa stand itself is invisible - no four-cut
  * strip, no stand-age potential, no hay barn, no wet-bale confirmation and no
  * grade ticket.
+ *
+ * Results (prompt_results/entity-readiness/crops/alfalfa): overall Partially
+ * functional; technical support partially functional and economic viability
+ * not established; stages 5, 7, 8, 9 and 10 partially functional with the rest
+ * fully functional; findings 2 high, 5 medium, 5 low - a four-cut plan needs
+ * 4,000 C-days but the season yields roughly 2,700 (ALF-01), the hay path
+ * allows one cut per field per crop-year (ALF-02) and stand age is applied
+ * twice at harvest (ALF-03).
  */
 const prompt = loadPrompt('plan-prompt/crops-14-alfalfa.md');
 
@@ -37,7 +45,7 @@ test.describe(prompt.title, () => {
     await expect(bale.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no hay lot can be cut, baled, stored or sold from the starting farm - the bale dialog has no lot or sale step and no windrow is ever created',
+      'gap: ALF-02 (High; stage 5 Partially functional) - the forage/hay path refuses a second cut on the same field in the same crop-year (NO_FORAGE_STAND), so the cut -> cure -> bale -> store -> sell loop cannot run past the first cut; the bale dialog has no lot or sale step and no windrow is created from the starting farm',
     );
     await expect(page.getByText(/store hay|hay barn/i).first()).toBeVisible();
   });
@@ -55,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only a three-day dry check and a cut-window sentence are shown - there is no five-day cure forecast and no cut-now-versus-wait comparison of tonnes, grade risk and the next cut',
+      'gap: ALF-04/ALF-01 (High/Medium; stage 8 Partially functional) - predictedHarvestMoistureFor supports hay profiles but is called only for winter wheat, so only a three-day dry check and a cut-window sentence are shown: there is no five-day cure forecast and no cut-now-versus-wait comparison of tonnes, grade risk and the next cut, and the 1,000 C-day per-cut target limits the year to about two cuts',
     );
     await expect(
       office.getByText(/five-day|cut today|wait two days/i).first(),
@@ -70,11 +78,12 @@ test.describe(prompt.title, () => {
     await expect(bale.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the bale dialog shows no moisture reading and no combustion-risk confirmation; 18-22% bales silently carry a combustion draw and above 22% are refused with a bare code',
+      'gap: stage 11 Fully functional in the engine (wet baling at/above the 22% severe gate is a hard refusal, wet bales carry a Night combustion draw and a sale block) but the bale dialog shows no moisture reading and no combustion-risk confirmation; 18-22% bales silently carry a combustion draw and above 22% are refused with a bare code',
     );
     await expect(
       bale.getByText(/spontaneous combustion|moisture/i).first(),
     ).toBeVisible();
+    await expect(bale.getByText(/22%/).first()).toBeVisible();
   });
 
   test('Every cut produces a visible windrow and lot plus a journal/inbox entry that can be inspected.', async ({
@@ -87,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No baled forage on hand.')).toBeVisible();
     test.fail(
       true,
-      'gap: the forage planner only has an empty state - no cut can produce a windrow or a lot from the starting farm, so there is no journal/inbox entry to inspect',
+      'gap: ALF-02 (High; stage 9 Partially functional) - only one forage cut per field per crop-year is allowed, so the forage planner only has an empty state and no cut can produce a second windrow or lot from the starting farm; there is no journal/inbox entry to inspect',
     );
     await expect(office.getByText(/curing \d+%/).first()).toBeVisible();
   });
@@ -101,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: stand age, its productivity factor, expected cuts and cut index are computed but no protocol key or component reads them; the card also calls alfalfa "Annual"',
+      'gap: ALF-03/ALF-09 (Medium/Low; stage 7 Partially functional) - stand age, its productivity factor, expected cuts and cut index are computed but no protocol key or component reads them, the card calls alfalfa "Annual", the -8%/year factor is applied twice at harvest, and the 0.65 floor is unreachable before the four-year expiry (year 4 = 0.76)',
     );
     await expect(
       office.getByText(/Year \d of \d|stand age/i).first(),
@@ -119,7 +128,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the hay grade is stamped at bale time and dropped at the projection boundary (ForageLotView) - a No.1 and a Sample lot look alike, and no ticket shows a moisture or grade discount',
+      'gap: ALF-08/ALF-10 (Low; stage 10 Partially functional) - the hay grade is stamped at bale time and dropped at the projection boundary (ForageLotView), so a No.1 and a Sample lot look alike and no ticket shows a moisture or grade discount; the catalog price is 15,000¢/t against the documented 20,000, and the premium is a per-bushel field and cap for a tonne crop',
     );
     await expect(
       office.getByText(/moisture discount|grade discount/i).first(),
@@ -138,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: the rotation hint says only "legume N credit possible" and the +2% predecessor-legume quality credit is engine-only - no keep-or-rotate preview exists',
+      'gap: stage 2 Fully functional in the engine (+2% legume predecessor quality credit reaches an eligible successor) but the rotation hint says only "legume N credit possible" - no keep-or-rotate preview exists',
     );
     await expect(
       office.getByText(/rotation .*bonus|legume bonus/i).first(),
@@ -150,7 +159,7 @@ test.describe(prompt.title, () => {
     await keyboardShortcuts(page);
     test.fail(
       true,
-      'gap: the global shortcuts work, but the hay loop is not keyboard-complete: no cut planner or windrow step is reachable and no draft is kept across dialogs',
+      'gap: the global shortcuts work, but the hay loop is not keyboard-complete: no cut planner or windrow step is reachable, no draft is kept across dialogs, and ALF-02 allows only one cut per field per crop-year',
     );
     await expect(page.getByRole('button', { name: /Cut forage/ })).toBeVisible();
   });
@@ -179,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(bale.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the bale dialog has no moisture input at all, so it is neither bounded nor unit-labelled, and there is no stored hay lot to bound a sell quantity',
+      'gap: stage 11 Fully functional in the engine (hay profile 14-16% ideal, 15-18% safe, 22% severe, hard refusal above 22%) but the bale dialog has no moisture input at all, so it is neither bounded nor unit-labelled, and there is no stored hay lot to bound a sell quantity',
     );
     await expect(bale.getByRole('spinbutton', { name: /moisture/i })).toBeVisible();
   });
@@ -193,7 +202,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Forage planner')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no tonne figure on the planner and no receipt with settled tonnes, grade and price - only the windrow moisture and quality gauges, when a windrow exists',
+      'gap: ALF-01 (High; stage 13) - there is no tonne figure on the planner and no receipt with settled tonnes, grade and price - only the windrow moisture and quality gauges, when a windrow exists; the per-cut GDD target means yield potential is divided by four while at most two cuts happen',
     );
     await expect(office.getByText(/settled tonnes/i).first()).toBeVisible();
   });
@@ -206,7 +215,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: no cut planner or hay barn exists to test; the forage planner is a flat section with no barn table or capacity bar',
+      'gap: ALF-01/ALF-04 (High/Medium; stage 8 Partially functional) - no cut planner or hay barn exists to test; the forage planner is a flat section with no barn table or capacity bar and no cure forecast',
     );
     await expect(
       page

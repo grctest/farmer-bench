@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { seasonManifestPath } from '../benchmark.ts';
 import type { JobRegistry } from './registry.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job persistence and progress]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job persistence and progress#Season progress tailer]]
 export interface ProgressTailer {
   stop(): void;
 }

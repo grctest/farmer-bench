@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/scoring.md` — **NAV and outcomes** and **Optional NAV buckets and settlement posting**.
 - `lat.md/events-markets.md` — **Events** and **Event magnitude and breadth**.
 - `lat.md/tool-catalog.md` — **Crop and animal expansion**, **Observation and memory**, and **Info, compliance, and systems**; `lat.md/tool-plumbing.md` — **System tool groups**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night theft and automation passes, and the public tool surface are supposed to work, and what a hardened farm is supposed to be able to do.
 
@@ -85,4 +85,4 @@ Changed files: `src/farmbench/engine/farm-security.ts`, `src/farmbench/engine/ev
 Resolved since audit: F4 (High) resolved - `raiseSecurityAlarm` prunes investigated records above `MAX_SECURITY_ALARMS` and ids use `nextSequenceAfter('ALARM', ...)`, so the 12-alarm cap now frees.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F1 - `theftNight` calls `theftDeterrenceFactor(next)` without `siteId`, so a patrol at site A still protects site B; F3 theft loss is cash-capped with no receivable.
+Still open: (High) FS-1 - alarm investigation has no effect on deterrence or theft loss; (High) FS-2 - the security tech tree cannot pay back within 365 days at current theft magnitudes and control costs; (Medium) FS-4 (prior F1) - `theftNight` calls `theftDeterrenceFactor(next)` without `siteId`, so a patrol at site A still protects site B. Prior F3 is not reproduced - the uncovered theft remainder posts to accounts payable and is counted in NAV obligations.

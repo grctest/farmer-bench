@@ -26,6 +26,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-flower-cut-settlement]]
 const catalog = await loadCatalogBundle();
 const cutDay = runDayFromCalendarDate(6, 10);
 const workerId = 'W-CUT';

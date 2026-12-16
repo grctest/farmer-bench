@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: livestock. */
+// @lat: [[api-barrels#API barrels#Engine facets#Core runtime facet]]
 export type { ColonyState } from '../engine/bees.ts';
 export { pollinationContribution, updateColony } from '../engine/bees.ts';
 export type { LivestockGroup, LivestockUpdate } from '../engine/livestock.ts';

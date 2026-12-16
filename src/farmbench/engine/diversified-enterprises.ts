@@ -28,6 +28,7 @@ import { consumeInventoryQuantity } from './storage-logistics.ts';
 
 /** Published agritourism offerings (provisional bands). */
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
+// @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
 export const AGRITOURISM_OFFERINGS = {
   u_pick: {
     id: 'u_pick',
@@ -121,6 +122,7 @@ export function energyCapacityFactor(condition: number): number {
   return Math.max(0, Math.min(1, condition / 100));
 }
 
+// @lat: [[weather#Weather and climate#Seed and rate authority]]
 /**
  * Authoritative weather seed for metered settlement. A runner may publish the
  * run seed on `runConfig.weatherSeed`; otherwise a stable seed is derived from
@@ -268,6 +270,7 @@ export const DIVERSIFIED_DECOMMISSION_SHARE = 0.1;
 /** Smallest purchasable acreage of a staged field-to-energy conversion. */
 export const ENERGY_MIN_STAGE_ACRES = 1;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Automation and energy entities]]
 /**
  * Full annual weather horizon used for metered energy settlement. Purpose:
  * settlement timing cannot select a shorter, more favourable summation window.
@@ -631,6 +634,7 @@ export function hostAgritourism(
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards#Energy lifecycle]]
 /** Converts a field from cropping to an energy installation. */
 export function convertFieldToEnergy(
   state: FarmState,
@@ -799,6 +803,7 @@ export function convertFieldToEnergy(
 /** Mean of the unnormalized clear-sky curve, shared with weather.ts. */
 const CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI;
 
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards]]
 /**
  * Anchor-normalized clear-sky fallback. Purpose: a session without a weather
  * source must not price a different irradiation basis from the published Ames

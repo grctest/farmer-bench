@@ -12,6 +12,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { gradeTaskWork } from '../../src/farmbench/engine/task-assignments.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-v2-crossfile]]
 const catalog = await loadCatalogBundle();
 
 function tool(

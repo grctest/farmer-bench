@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/scoring.md` — **NAV and outcomes**, **Single-authority valuation adjustments**, and **Optional NAV buckets and settlement posting**.
 - `lat.md/community-welfare.md` — **Community standing** and **Counterparty reputation**.
 - `lat.md/tool-catalog.md` — **Money and risk** and **Info, compliance, and systems**; `lat.md/tool-plumbing.md` — **System tool groups**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, event/Night passes, and the public tool surface are supposed to work, and what a conservation-leased operation is supposed to be able to do.
 
@@ -62,7 +62,7 @@ Keep scope focused on annual land enterprises. Specifically verify:
 - `src/farmbench/engine/state/field-state.ts#FieldState` and `src/farmbench/engine/agronomy.ts#createAgronomySystem`; verify the `enterpriseUse` gate at every planting/development path.
 - `src/farmbench/engine/events.ts#createEventSystem`; verify `advanceLandEnterpriseNight` is called on the intended Night phase for owner-only and crew farms.
 - `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`; verify all four public tools, exact schemas, M/A/E versus `*` phases, operations domain, aliases, and result codes.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/foundation-seams.ts#scoreFarmRun`, and `src/farmbench/engine/state/foundation-seams.ts#computeDetailedNav`; prove the annual payment is not counted again as a receivable or NAV asset.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/scoring.ts#computeDetailedNav`; prove the annual payment is not counted again as a receivable or NAV asset.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`, and `src/farmbench/engine/observe-alerts.ts`; verify obligations and enabling tools survive truncation.
 - `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState` and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/agent-readiness-v6/conservation-lease-farmer/`,
 
 New/relevant symbols: No new-export symbol maps directly; re-verified authorities are `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` and `src/farmbench/engine/scoring.ts#assembleNav`.
 Changed files: `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/systems.ts`.
-Resolved since audit: F2 (High) resolved - partial-acre easements set `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles, so enrolled acres are no longer plantable.
+Resolved since audit: none confirmed - F2 remains open in effect because `enrollLandEnterprise` stamps `enterpriseUse` only when every acre is committed (`croppingAcresForLandEnterprise(...) <= 0`), so partial-acre enrollments stay croppable and harvest is not gated.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) F1 - `landEnterpriseNavBucket` value is exposed only as `breakdown.landEnterpriseReceivable` and never added to `assembleNav.total`; F3/F4 id reuse and cash-capped clawback remain Medium.
+Still open: (Critical) a field can enroll, terminate, and re-enroll in the same year to mint cash each cycle (the duplicate guard only sees active entries, and early exit claws back 20%); (High) partial-acre enrolled acres remain croppable; (Low) F1 - `landEnterpriseNavBucket` is exposed only as `breakdown.landEnterpriseReceivable` and excluded from `assembleNav.total` (the payment is already cash at enrollment, but `lat.md/scoring.md` claims it is folded into NAV at par).

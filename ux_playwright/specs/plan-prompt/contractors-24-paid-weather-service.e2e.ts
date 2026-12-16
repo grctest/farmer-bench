@@ -17,6 +17,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * there is no source comparison, no subscribe dialog with the fee and
  * freshness window, no work-window planner with reasons, no alert cards naming
  * affected fields and no forecast-versus-observed journal.
+ *
+ * Results (prompt_results/entity-readiness/contractors/paid-weather-service):
+ * partially functional; findings 1 medium, 3 low - heat advice is advisory-only
+ * with no work-order gate (PW-01), the 2,000c is a per-read fee while the real
+ * subscription is 18,000c/year (PW-02), frost is gated automatically but storm
+ * only when referenced (PW-03) and subscribing is standing-neutral (PW-04).
  */
 const prompt = loadPrompt('plan-prompt/contractors-24-paid-weather-service.md');
 
@@ -40,7 +46,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Extension Bulletin').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no comparison card on the weather strip and no side-by-side tray - the source table is the only place cost, lag and accuracy meet',
+      'gap: there is no comparison card on the weather strip and no side-by-side tray - the source table is the only place cost, lag and accuracy meet. The published rows are paid 0.82 accuracy / 2,000c / 0-day lag, bulletin 0.78 free, coffee 0.55 free',
     );
     await expect(
       office.getByRole('region', { name: /Weather sources/ }),
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Subscription shelf')).toBeVisible();
     test.fail(
       true,
-      'gap: the shelf shows price and term only - the zero-day wait, no owner-hours and the three-day freshness window are never presented as one deal before payment',
+      'gap: the shelf shows price and term only - the zero-day wait, no owner-hours and the three-day freshness window are never presented as one deal before payment. PW-02: the 2,000c is a per-read visit fee; the actual subscription is weather_premium at 18,000c for 365 days, which waives the fee and cuts forecast noise to 0.6',
     );
     // The shelf states the price and the term before payment.
     await expect(office.getByText('$20.00').first()).toBeVisible();
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: weather alerts are generic journal rows - no alert card names the affected fields, recommends a task or links to a planner',
+      'gap: weather alerts are generic journal rows - no alert card names the affected fields, recommends a task or links to a planner. Frost already blocks harvest automatically (FROST_RISK) and a referenced storm signal blocks work (LIGHTNING_WINDOW), while heat is advisory only with heatRisk >= 32C (PW-01, PW-03)',
     );
     await expect(page.getByText(/affected fields?/i).first()).toBeVisible();
     await expect(page.getByText(/recommended action/i).first()).toBeVisible();
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByLabel('Weather strip').getByText('est.').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no freshness chip and no stale refusal in the UI, even though the signal carries signalExpiry',
+      'gap: there is no freshness chip and no stale refusal in the UI, even though the signal carries signalExpiry and a stale reference is refused with STALE_ADVICE; reads stay usable only for 3 days',
     );
     await expect(page.getByText(/stale/i).first()).toBeVisible();
   });
@@ -108,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only today is published as a verdict - there is no task-by-day planner table with reasons for future days',
+      'gap: only today is published as a verdict - there is no task-by-day planner table with reasons for future days, and the planner must never invent a future verdict the engine does not publish',
     );
     await expect(
       page.getByRole('table', { name: /work window/i }),
@@ -196,7 +202,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByLabel('Weather strip')).toBeVisible();
     test.fail(
       true,
-      'gap: no planner and no renewal path exist; the freshness state is not even rendered',
+      'gap: no planner and no renewal path exist; the freshness state is not even rendered. The engine refuses a stale read with STALE_ADVICE and offers renewal via enablingTool subscribe',
     );
     await expect(page.getByRole('button', { name: /Renew/ })).toBeVisible();
   });

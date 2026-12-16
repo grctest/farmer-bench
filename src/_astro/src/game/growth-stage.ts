@@ -1,9 +1,9 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Growth stage bands]]
 /**
  * Reads a crop stage string into a coarse growth band. The engine owns the
  * exact phenology; this only maps its words onto a bar a player can read, and
  * an unrecognised stage stays unbounded rather than being guessed.
  */
+// @lat: [[web-client#Web client#Game logic#Growth stage bands]]
 export type GrowthBand =
   | 'seeded'
   | 'emerged'

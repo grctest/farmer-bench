@@ -18,6 +18,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#water-fixes-drought-acquisition]]
 function withDrought(state: FarmState, severity: 'low' | 'medium' | 'high') {
   return {
     ...state,

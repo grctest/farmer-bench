@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { buttonVariants } from '@/components/ui/button';
 
-// @lat: [[operator-dashboard#Web client#Components#Provider Select Field]]
+// @lat: [[web-client#Web client#Components#Provider Select Field]]
 /** Provider choices, disabling live providers without configured credentials. */
 function ProviderOptions({
   unavailable,
@@ -22,7 +22,6 @@ function ProviderOptions({
 }
 
 /** Provider selector plus a shortcut to manage credentials in Settings. */
-// @lat: [[unit-dashboard-web#Web dashboard tests#provider-field]]
 export function ProviderField({
   provider,
   onChange,

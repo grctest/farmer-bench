@@ -17,6 +17,14 @@ import { noOverflow360 } from '../../support/probes.ts';
  * settleable - but the wind multiplier, the generation breakdown, the
  * solar-versus-wind comparison and the settlement receipt the prompt centres on
  * are absent from every player surface.
+ *
+ * Results (prompt_results/entity-readiness/energy/wind-turbine): overall
+ * Partially functional; technical support partially functional and economic
+ * viability not established; stages 1, 3 and 6 fully functional with 2, 4, 5,
+ * 7, 8, 9 and 10 partially functional; findings 0 critical, 0 high, 5 medium,
+ * 7 low - conversion accepts occupied fields (EN-WIN-01), settlement is not
+ * tied to ownership time (EN-WIN-03) and the published wind revenue exceeds
+ * the metered physics (EN-WIN-05).
  */
 const prompt = loadPrompt('plan-prompt/energy-02-wind-turbine.md');
 
@@ -47,7 +55,7 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: 'Do it' }).click();
     test.fail(
       true,
-      'gap: converting 40 acres needs $360,000 against $100,000 cash, so the wind run is refused with INSUFFICIENT_FUNDS and no turbine ever appears on the map',
+      'gap: EN-WIN-02 (Medium; stage 2 Partially functional) - at 1,400,000¢/acre, converting 40 acres needs $560,000 against $100,000 cash, so the wind run is refused with INSUFFICIENT_FUNDS and no turbine ever appears on the map; a staged conversion would also write whole-field energyUse while only the staged acres earn',
     );
     await expect(action.getByText(/That is done/)).toBeVisible();
     await expect(
@@ -62,10 +70,10 @@ test.describe(prompt.title, () => {
     const action = await openEnergyTool(page, 'Convert a field to energy');
     await action.getByLabel('Technology').selectOption('wind');
     await action.getByRole('button', { name: 'Review' }).click();
-    await expect(action.getByText(/360,000/).first()).toBeVisible();
+    await expect(action.getByText(/560,000/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the review shows the required capital only - no decommission liability and no expected annual revenue',
+      'gap: EN-WIN-06 (Low; stage 1 Fully functional in the engine) - the review shows the required capital only, with no decommission liability and no expected annual revenue; navDeltaCentsPerAcre (-540,000/acre) counts a year of revenue as an asset instead of the real -700,000/acre NAV change',
     );
     await expect(action.getByText(/decommission/i)).toBeVisible();
     await expect(action.getByText(/expected annual revenue/i)).toBeVisible();
@@ -80,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: the season wind multiplier is stored on the site and even exposed by get_enterprise_status, but the observation projects it to no component - there is no wind chip and no generation breakdown',
+      'gap: EN-WIN-07/EN-WIN-12 (Low; stage 4 Partially functional) - stage 3 is Fully functional in the engine (kWh = 6 kW/ac x 0.35 x 8,760 h x multiplier, multiplier clamp 0.4-1.6, persisted and invariant-bounded) but the observation projects it to no component: there is no wind chip, no generation breakdown, and the prospective multiplier is never published before settlement',
     );
     await expect(office.getByText(/wind multiplier/i).first()).toBeVisible();
   });
@@ -98,7 +106,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the desk explains the two streams but offers no Settle contract or Sell export action and no receipts at day 1',
+      'gap: EN-WIN-03/EN-WIN-04 (Medium; stages 5-6) - the desk explains the two streams but offers no Settle contract or Sell export action and no receipts at day 1: settlement ignores installedDay and has no deadline alert, and the export meter is a standing receivable with no settlement prompt',
     );
     await expect(
       office.getByRole('button', { name: /Settle contract/ }),
@@ -113,7 +121,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: with no wind site there is no settlement action, so a duplicate can never be refused - ALREADY_SETTLED has no copy in language.ts and no prior receipt is linked',
+      'gap: EN-WIN-11 (Low; stage 5 Partially functional) - with no wind site there is no settlement action, so a duplicate can never be refused; ALREADY_SETTLED has no copy in language.ts and gives no next-year hint or prior receipt link',
     );
     await expect(page.getByText(/already settled/i).first()).toBeVisible();
   });
@@ -125,7 +133,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: a storm is only a lower condition percentage - there is no storm alert, no inspect or repair verb on an energy site, and no settlement receipt printing the condition factor',
+      'gap: stage 9 Partially functional - a storm lowers structure condition and repair_structure restores it in the engine, but there is no storm alert, no inspect or repair verb on an energy site, and no settlement receipt printing the condition factor',
     );
     await expect(page.getByText(/storm damage|repair.*site/i).first()).toBeVisible();
   });
@@ -137,7 +145,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no wind site is ever created, so its NAV, cash and meter cannot be checked across a save or a year boundary',
+      'gap: EN-WIN-03/EN-WIN-07 (Medium/Low; stages 7 and 10) - no wind site is ever created, so its NAV, cash and meter cannot be checked across a save or a year boundary; settlement ignores ownership time and the capacity factor never reaches NAV',
     );
     await expect(
       page.getByText(/site NAV|export meter balance/i).first(),
@@ -159,7 +167,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no compare sheet - the technology picker offers bare words "solar"/"wind" with no capital, revenue, land use or weather-dependence rows',
+      'gap: stage 1 Fully functional in the engine (wind 6 kW/ac, PR 0.35, $14,000/ac capital, $1,600/ac revenue versus solar 12 kW/ac, PR 0.8, $9,000/ac) but there is no compare sheet - the technology picker offers bare words "solar"/"wind" with no capital, revenue, land use or weather-dependence rows',
     );
     await expect(
       action.getByText(/kW\/acre|weather dependence/i).first(),
@@ -172,10 +180,10 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const action = await openEnergyTool(page, 'Convert a field to energy');
     await action.getByRole('button', { name: 'Review' }).click();
-    await expect(action.getByText(/360,000/).first()).toBeVisible();
+    await expect(action.getByText(/560,000/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: capital is shown as a raw required cents figure; the decommission liability and the expected kWh band are not shown at all, so none of them can be labelled an estimate',
+      'gap: EN-WIN-06 (Low; stage 1 Fully functional in the engine) - capital is shown as a raw required cents figure; the decommission liability and the expected kWh band are not shown at all, so none of them can be labelled an estimate',
     );
     await expect(action.getByText(/decommission/i)).toBeVisible();
     await expect(action.getByText(/kWh band|expected.*kWh/i)).toBeVisible();
@@ -189,7 +197,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no site card and no generation formula - capacity x performance ratio x 8,760 h x wind multiplier is engine-only, so neither axe cleanliness nor a unit-labelled formula can be checked',
+      'gap: EN-WIN-07 (Low; stage 3 Fully functional in the engine) - there is no site card and no generation formula: 6 kW/ac x 0.35 x 8,760 h x wind multiplier is engine-only, so neither axe cleanliness nor a unit-labelled formula can be checked',
     );
     await expect(
       page.getByRole('dialog').getByText(/kW .* .* .* h .* kWh/i),
@@ -205,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Export meter')).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement or export can run at day 1, so no receipt can reconcile to the meter',
+      'gap: EN-WIN-03/EN-WIN-04 (Medium; stages 5-6) - no settlement or export can run at day 1, so no receipt can reconcile to the meter; the settlement window is not ownership-prorated and the export meter has no settlement prompt',
     );
     await expect(page.getByText(/metered kWh/i).first()).toBeVisible();
   });

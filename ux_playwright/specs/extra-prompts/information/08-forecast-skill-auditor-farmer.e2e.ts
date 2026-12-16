@@ -16,6 +16,14 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * a resolved value, the weather strip prints a single temperature band, and the
  * one forecast entry is labelled "Submit a price forecast" even though the form
  * accepts all five variables.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/forecast-skill-auditor-farmer):
+ * 8 stages audited, 6 work, 2 partial (decision effect and the un-reprobed A/B);
+ * findings 2 medium (FC-01 forecasts are generated under the default climate
+ * regime but scored under the year's, FC-02 persisted forecast records are
+ * never resolved so outcome views are dead), 2 low (FC-03 a same-day target is
+ * accepted after the weather is known, FC-04 two ForecastVariable types share a
+ * name). Price forecasts are supported and scored after all.
  */
 const prompt = loadPrompt('extra-prompts/information/08-forecast-skill-auditor-farmer.md');
 
@@ -54,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(index.locator('ul button').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the forecast entry is labelled "Submit a price forecast" while its variable select mixes weather and price, and there is no grouped weather/price picker with units',
+      'gap: the forecast entry is labelled "Submit a price forecast" while its variable select mixes weather and price (parseForecastVariable accepts tMaxC, tMinC, precipMm, rainProbability and price), and there is no grouped weather/price picker with units',
     );
     await expect(index.getByText('Submit a forecast', { exact: true })).toBeVisible();
   });
@@ -70,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No forecasts submitted yet|Mean error/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the audit lists only topics that already have forecasts and never compares the accepted variable set with the scored set, so it cannot state a scoring gap',
+      'gap: the audit lists only topics that already have forecasts and never compares the accepted variable set with the scored set, so it cannot state a scoring gap; FC-02 adds that resolved/actual/error are never written to the forecast records the table reads',
     );
     await expect(office.getByText(/not scored this season/i)).toBeVisible();
   });
@@ -150,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no submission form, so a late submission can neither be kept as a note nor explained before Submit',
+      'gap: there is no submission form, so a late submission can neither be kept as a note nor explained before Submit - FC-03 shows a same-day target is actually accepted and scored against already-known weather',
     );
     await expect(office.getByText(/submitted after the day started/i)).toBeVisible();
   });

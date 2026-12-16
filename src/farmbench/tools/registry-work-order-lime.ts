@@ -275,7 +275,6 @@ export interface LimeVraOrderResult {
   readonly warnings?: readonly string[];
 }
 
-// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /**
  * Emits one priced, spreader-gated `apply_lime` work order per approved zone.
  * Rates are derived from persisted zone pH and the engine target, so a caller

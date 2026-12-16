@@ -1,5 +1,6 @@
 /** Adapts OpenRouter chat completions to the benchmark's agent-provider contract. */
 import { OpenRouter } from '@openrouter/sdk';
+import type { UnknownRecord } from 'type-fest';
 import { requestMessages, toOpenAiMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
@@ -39,17 +40,17 @@ function assertOpenRouterClient(
 ): asserts value is OpenRouterClient {
   const record =
     typeof value === 'object' && value !== null
-      ? (value as Record<string, unknown>)
+      ? (value as UnknownRecord)
       : undefined;
   const chat = record === undefined ? undefined : record['chat'];
   const models = record === undefined ? undefined : record['models'];
   const chatSend =
     typeof chat === 'object' && chat !== null
-      ? (chat as Record<string, unknown>)['send']
+      ? (chat as UnknownRecord)['send']
       : undefined;
   const modelsList =
     typeof models === 'object' && models !== null
-      ? (models as Record<string, unknown>)['list']
+      ? (models as UnknownRecord)['list']
       : undefined;
   if (typeof chatSend !== 'function' || typeof modelsList !== 'function') {
     throw new TypeError(
@@ -58,7 +59,7 @@ function assertOpenRouterClient(
   }
 }
 
-// @lat: [[providers#Providers#Adapters]]
+// @lat: [[providers#Providers#Adapters#Live model adapters]]
 /** Hosted OpenRouter LLM provider adapter implementing the shared provider contract. */
 export class OpenRouterProvider implements ProviderAdapter {
   readonly name = 'openrouter';
@@ -221,9 +222,9 @@ export class OpenRouterProvider implements ProviderAdapter {
 }
 
 /** Coerces an unknown value to a record for defensive response parsing. */
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -247,7 +248,7 @@ function numeric(value: unknown): number | undefined {
 }
 
 /** Reads advertised context length from common OpenRouter shapes. */
-function readContextTokens(model: Record<string, unknown>): number {
+function readContextTokens(model: UnknownRecord): number {
   const topProvider = asRecord(model['top_provider']);
   return Math.max(
     numeric(model['context_length']) ?? 0,
@@ -257,7 +258,7 @@ function readContextTokens(model: Record<string, unknown>): number {
 }
 
 /** Reads native tool support from supported_parameters when advertised. */
-function readSupportsTools(model: Record<string, unknown>): boolean {
+function readSupportsTools(model: UnknownRecord): boolean {
   const supported = model['supported_parameters'];
   if (!Array.isArray(supported)) return true;
   return supported.some(

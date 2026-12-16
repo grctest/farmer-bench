@@ -38,6 +38,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-trucking]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-custom-trucking';
 

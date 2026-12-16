@@ -17,6 +17,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * fallback fields and a field card that shows only mode, setpoint, humidity and
  * a disease factor; the pest list, scout report, release picker, fault, cost
  * preview and night line are all missing.
+ *
+ * Results (prompt_results/entity-readiness/equipment/greenhouse): partially
+ * functional - 5 medium (G2-02, G2-03, G2-04, G2-05, G2-06), 1 low (G2-07),
+ * 0 high; the seam, setpoint validation, nightly energy charge, disease
+ * pressure, validated releases, fault/service and structure weather are live,
+ * but the status disease factor omits the settlement term (G2-02) and a heater
+ * fault never freezes the crop (G2-06).
  */
 const prompt = loadPrompt('plan-prompt/equipment-38-greenhouse.md');
 
@@ -54,11 +61,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: bounds exist (2-40 °C, 30-95% RH) but no setpoint editor shows them, and the per-night energy cost is never previewed',
+      'gap: bounds exist (2-40 °C, 30-95% RH) but no setpoint editor shows them, and the per-night energy cost is never previewed (results stage 5: vent 400c, heat 2,400c, closed 800c per night, times the weather factor)',
     );
     await expect(
       office.getByText(/clamped to the published band/i),
     ).toBeVisible();
+    await expect(office.getByText(/2-40 °C/)).toBeVisible();
   });
 
   test('Disease pressure responds to climate and affects yield/grade.', async ({
@@ -69,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: no disease-pressure meter or yield/grade consequence is shown; the greenhouse board is absent without a greenhouse observation and its disease factor has no meaning beside it',
+      'gap: no disease-pressure meter or yield/grade consequence is shown; the greenhouse board is absent without a greenhouse observation and its disease factor has no meaning beside it (results: G2-02 Medium - the status factor omits the degree-hour term settlement applies)',
     );
     await expect(office.getByText(/disease pressure/i)).toBeVisible();
   });
@@ -82,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: no beneficial release picker validates a species against the active crop and pest',
+      'gap: no beneficial release picker validates a species against the active crop and pest (results stage 2: the engine refuses INCOMPATIBLE_BENEFICIAL before any charge)',
     );
     await expect(
       office.getByText(/does not target the active pest/i),
@@ -112,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: no cold-night, vent-controller fault or storm state with a recovery action is rendered - the fault returned by the status action is not projected to the card',
+      'gap: no cold-night, vent-controller fault or storm state with a recovery action is rendered - the fault returned by the status action is not projected to the card (results: G2-06 Medium - a heater fault raises disease but the protected frost buffer still saves the crop)',
     );
     await expect(office.getByText(/vent controller failed/i)).toBeVisible();
   });
@@ -168,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no setpoint editor, so nothing defaults to the current climate or explains a clamp',
+      'gap: there is no setpoint editor, so nothing defaults to the current climate or explains a clamp (results stage 2: an out-of-range setpoint is a VALIDATION_ERROR with no write)',
     );
     await expect(
       office.getByRole('region', { name: 'Setpoint editor' }),
@@ -196,7 +204,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: no night advance for a greenhouse can run, so no receipt with climate, disease before/after and energy/water cost is produced',
+      'gap: no night advance for a greenhouse can run, so no receipt with climate, disease before/after and energy/water cost is produced (results: G2-03 Medium - the greenhouse consumes no water at all)',
     );
     await expect(
       office.getByRole('region', { name: 'Night receipt' }),
@@ -211,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field records')).toBeVisible();
     test.fail(
       true,
-      'gap: no humidity setpoint can be set and no next-night disease factor is shown, so the causal assertion cannot run',
+      'gap: no humidity setpoint can be set and no next-night disease factor is shown, so the causal assertion cannot run (results stage 3: humidity above 78% raises the factor in the engine)',
     );
     await expect(office.getByText(/disease factor/i)).toBeVisible();
   });

@@ -25,6 +25,7 @@ import { repairStructureToolEntries } from '../../../src/farmbench/tools/registr
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-corn-header-8row]]
 const catalog = await loadCatalogBundle();
 const toolContext = { catalog };
 const HEADER = 'corn_header_8row';

@@ -23,6 +23,13 @@ import {
  * Perennials desk states bearing status honestly, but there is no seam board,
  * no reserved-versus-free colony split, no contract offer with fee or booking
  * fee, no grade-input panel and no apiary-fee settlement ticket.
+ *
+ * Results (prompt_results/agent-readiness-v6/apiary-orchard-pollination-grade-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 2 medium, 0 low
+ * (F106-01, F106-02); contract offer/deposit, placement attribution, bloom
+ * overlap, the pollination factor at flowering and harvest and the once-keyed
+ * apiary fee are implemented, while the bloom-spray breach does not dock fruit
+ * grade and a fresh perennial block cannot bear within the one-year horizon.
  */
 const prompt = loadPrompt('scenario-prompts/106-apiary-orchard-pollination-grade-farmer.md');
 
@@ -56,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no block exists on the opening farm, and the plan queue lists no care actions for the non-bearing years - the bearing line exists only once a block was established (perennial-desk.tsx:532-646)',
+      'gap: no block exists on the opening farm, and the plan queue lists no care actions for the non-bearing years - the bearing line exists only once a block was established (perennial-desk.tsx:532-646); F106-01: a freshly established apple block (bearingAgeYears 4) cannot bear inside the 365-day horizon even though the status card discloses bearsWithinHorizon',
     );
     await expect(office.getByText(/Bearing in year|Not bearing yet/)).toBeVisible();
   });
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the spray hazard is one sentence elsewhere (the pest desk and triage wizard) - the spray dialog shows no standing, fee docket or colony-health effects before Confirm spray',
+      'gap: the spray hazard is one sentence elsewhere (the pest desk and triage wizard) - the spray dialog shows no standing, fee docket or colony-health effects before Confirm spray; F106-02: harvest only multiplies yield by 0.88 and stamps beeHazardLoss - no grade cap reaches the fruit lot',
     );
     await expect(apiary.getByText(/standing/i)).toBeVisible();
     await expect(apiary.getByText(/colony health/i)).toBeVisible();
@@ -101,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fruit lots', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the fruit lot badge is the only grade surface - there is no grade panel breaking the grade into pollination, weather, spray and variety inputs marked estimate or settled',
+      'gap: the fruit lot badge is the only grade surface - there is no grade panel breaking the grade into pollination, weather, spray and variety inputs marked estimate or settled; F106-02 leaves the spray input with no grade effect to show',
     );
     await expect(office.getByText(/Grade inputs|Grade panel/i)).toBeVisible();
     await expect(office.getByText(/pollination/i).first()).toBeVisible();
@@ -118,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV total')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no apiary settlement ticket (fruit lot lines plus one fee line), and no per-enterprise NAV attribution for the orchard and the apiary',
+      'gap: there is no apiary settlement ticket (fruit lot lines plus one fee line), and no per-enterprise NAV attribution for the orchard and the apiary (stage 5: the booking deposit is once-keyed and graded-lot NAV has one authority at computeNav)',
     );
     await expect(office.getByText(/apiary fee/i)).toBeVisible();
     await expect(office.getByText(/orchard/i).first()).toBeVisible();

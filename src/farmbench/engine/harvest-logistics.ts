@@ -2,13 +2,13 @@
  * Harvest logistics: grain-cart assignment, custom crews and straw/stover
  * fate. Records are advisory/bounded; they do not replace the scheduler.
  */
-// @lat: [[crop-operations#Harvest logistics]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { HandHarvestLabourRequirement } from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[crop-operations#Crop operations#Harvest logistics]]
 /** Published cart and crew capacities. */
 export const CART_CAPACITY_BU = 250;
 export const COMBINE_THROUGHPUT_BU_H = 900;

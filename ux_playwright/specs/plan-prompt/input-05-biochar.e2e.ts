@@ -27,6 +27,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the two-season story survives only as a day count, and there is no
  * acres/cost preview, lease note, long-term-investment suggestion or harvest
  * comparison to make the slow payoff legible.
+ *
+ * Results (prompt_results/entity-readiness/inputs/biochar): partially ready;
+ * overall Partially functional, economics not evidenced; findings 0 critical,
+ * 1 high (B-1), 2 medium (B-2, B-3), 5 low (B-4, B-5, B-6, B-7, B-8).
  */
 const prompt = loadPrompt('plan-prompt/input-05-biochar.md');
 
@@ -44,7 +48,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Amendments drawer lists nothing to compare in the opening; biochar is bought through the generic product list with no card of its own, and no surface contrasts 730 d / $98 with compost\'s 365 d / $42',
+      'gap: B-3/B-4 - the Amendments drawer lists nothing to compare in the opening; biochar is bought through the generic product list with no card of its own, no surface contrasts 730 d / $98 with compost\'s 365 d / $42, the profile and catalog each carry a price authority, and no committed fixed-seed biochar response evidences the economics',
     );
     await expect(office.getByText(/costs? more|worth it/i)).toBeVisible({
       timeout: 2_000,
@@ -60,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the 730-day duration is only a number in the compare table and a shrinking bar - nothing groups it into Season 1 / Season 2 before purchase or after application',
+      'gap: B-2 - the 730-day duration is only a number in the compare table and a shrinking bar - nothing groups it into Season 1 / Season 2 before purchase or after application; expired records are never pruned, so the six-record cap becomes permanent',
     );
     await expect(office.getByText(/two seasons|2 seasons/i)).toBeVisible({
       timeout: 2_000,
@@ -92,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no active amendment chip exists to survive a year boundary or show remaining days - the field chip is a generic `Amended N active` count',
+      'gap: B-2 - no active amendment chip exists to survive a year boundary or show remaining days - the field chip is a generic `Amended N active` count, and expired records still occupy the cap',
     );
     await expect(office.getByText(/remaining \d+ days/i)).toBeVisible({
       timeout: 2_000,
@@ -106,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine emits a 30-day expiry alert, but it renders as a plain Journal row with the enabling tool name and no Renew or Lapse buttons',
+      'gap: B-2 - the engine emits a 30-day expiry alert, but it renders as a plain Journal row with the enabling tool name and no Renew or Lapse buttons; expired records are never pruned',
     );
     await expect(office.getByText(/expiry reminder/i)).toBeVisible({
       timeout: 2_000,
@@ -145,7 +149,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no amendment chooser or profile list in the opening, and the picker that exists labels the product `${name} (${id})`, exposing `Biochar (biochar)`',
+      'gap: B-8 - there is no amendment chooser or profile list in the opening, and the picker that exists labels the product `${name} (${id})`, exposing `Biochar (biochar)`; the fallback schema also advertises keys the handler never reads',
     );
     await expect(
       office.getByRole('combobox', { name: /Amendment/ }),
@@ -161,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine multiplies the whole field and the tool has no acres argument, so no acres or cost inputs exist, and no two-season strip is labelled as a duration',
+      'gap: B-6/B-7 - the engine multiplies the whole field and the tool has no acres argument, so no acres or cost inputs exist, and no two-season strip is labelled as a duration; partial inventory is ignored in favour of a full cash charge and no acre or zone scoping exists',
     );
     await expect(
       office.getByRole('spinbutton', { name: /acres/i }),
@@ -193,7 +197,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no biochar chip exists, so neither year-boundary survival nor a pre-lapse reminder can be observed',
+      'gap: B-2 - no biochar chip exists, so neither year-boundary survival nor a pre-lapse reminder can be observed; expired records are never pruned',
     );
     await expect(office.getByText(/remaining \d+ days/).first()).toBeVisible({
       timeout: 2_000,

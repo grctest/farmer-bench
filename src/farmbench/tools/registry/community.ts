@@ -118,7 +118,7 @@ export const COMMUNITY_EQUIPMENT_LOAN_DUE_DAYS = 30;
 
 export const FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT = 100;
 
-// @lat: [[community-welfare#Cooperatives]]
+// @lat: [[community-welfare#Community and welfare#Cooperatives]]
 export const COOP_PREMIUM_NEIGHBOUR_BAND: CommunityStandingBand = 'friendly';
 
 const COMMUNITY_BAND_ORDER: readonly CommunityStandingBand[] = [
@@ -399,7 +399,7 @@ function commitDonation(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Community, events, and diversification]]
 /**
  * Navigation alias for the live `get_elevator_slots` entry point.
  * Purpose: community docs resolve the slot tool here without registering a
@@ -414,6 +414,7 @@ export function communityElevatorSlotEntry():
   );
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared community tool entries constant used across community calculations. */
 export const communityToolEntries: readonly OrderedToolDefinition[] = [
   {

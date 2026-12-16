@@ -26,6 +26,7 @@ import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Routine procedures]]
 /** Published wool yield and price (provisional). */
 export const WOOL_KG_PER_HEAD = 3.5;
 export const WOOL_CENTS_PER_LB = 113;
@@ -49,6 +50,7 @@ export function woolGradeForHerd(
 export const POND_CAPITAL_CENTS_PER_ACRE = 400_000;
 export const FINGERLING_COST_CENTS = 200;
 export const FISH_FEED_CENTS_PER_FINGERLING = 100;
+// @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
 export const FISH_GROWTH_DAYS = 120;
 export const FISH_LB_PER_FINGERLING = 1.5;
 /**
@@ -260,7 +262,6 @@ export type AnimalEnterpriseResult =
       readonly details?: Readonly<Record<string, unknown>>;
     };
 
-// @lat: [[livestock-systems#Routine procedures]]
 /** Takes one annual wool clip and creates a saleable wool lot. */
 export function shearWool(
   state: FarmState,
@@ -359,6 +360,7 @@ export function fishPondFieldBuildBlock(
   return null;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /** Derives the sale grade from recorded pond health instead of a fixed label. */
 export function fishGrade(healthPct: number | undefined): 'A' | 'B' | 'C' {
   const health = healthPct ?? 100;

@@ -1,5 +1,7 @@
 /** Defines the bounded, schema-checked agent memory state stored with a farm run. */
+import { sortBy } from 'remeda';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { isRecord } from '../core/records.ts';
 
 // @lat: [[agent-memory#Agent memory#Memory sections]]
 // @lat: [[engine-support#Engine support utilities#Memory and physics]]
@@ -23,6 +25,7 @@ export function isMemorySection(value: string): value is MemorySection {
   return memorySectionSet.has(value);
 }
 
+// @lat: [[tool-catalog#Tool catalog#Observation and memory]]
 /** Maximum number of structured entries retained in one memory section. */
 export const MEMORY_SECTION_ENTRY_LIMIT = 50;
 
@@ -175,11 +178,6 @@ const memoryEntryFields: Readonly<
   lessons: { required: ['text'], optional: ['source_day'] },
   notes: { required: ['text'], optional: [] },
 };
-
-/** Is record. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** Is positive safe integer. */
 function isPositiveSafeInteger(value: unknown): value is number {
@@ -836,19 +834,14 @@ export function memoryReminderView(
       text,
     });
   }
-  reminders.sort((left, right) => {
-    if (left.day !== right.day) {
-      if (left.day === null) return 1;
-      if (right.day === null) return -1;
-      return left.day - right.day;
-    }
-    const bySection =
-      reminderSectionOrder(left.section) - reminderSectionOrder(right.section);
-    if (bySection !== 0) return bySection;
-    const byId = compareCodeUnits(left.entryId, right.entryId);
-    return byId === 0 ? compareCodeUnits(left.text, right.text) : byId;
-  });
-  return reminders.slice(0, MEMORY_REMINDER_LIMIT);
+  return sortBy(
+    reminders,
+    (reminder) => reminder.day === null,
+    (reminder) => reminder.day ?? 0,
+    (reminder) => reminderSectionOrder(reminder.section),
+    (reminder) => reminder.entryId,
+    (reminder) => reminder.text,
+  ).slice(0, MEMORY_REMINDER_LIMIT);
 }
 
 export function recallByRefs(
@@ -873,13 +866,9 @@ export function recallByRefs(
       hits.push({ section, entryId, entry, matchedRefs: matched });
     }
   }
-  hits.sort((left, right) => {
-    const bySection =
-      (sectionIndex.get(left.section) ?? 0) -
-      (sectionIndex.get(right.section) ?? 0);
-    return bySection === 0
-      ? compareCodeUnits(left.entryId, right.entryId)
-      : bySection;
-  });
-  return hits;
+  return sortBy(
+    hits,
+    (hit) => sectionIndex.get(hit.section) ?? 0,
+    (hit) => hit.entryId,
+  );
 }

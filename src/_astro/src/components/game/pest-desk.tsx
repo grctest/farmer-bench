@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
 import { ModeBadge, RiskBadge } from '@/components/common/game-ui';
+import { WorkspaceTabs } from '@/components/common/workspace-tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { asRecord } from '@/game/format.ts';
 import {
   fieldIdOf,
   harvestLots,
   lossFactors,
 } from '@/game/harvest-attribution';
-import { asRecord } from '@/game/format.ts';
 import {
   beneficialCatalogue,
   beneficialComparison,
@@ -18,12 +19,12 @@ import {
   beneficialRelease,
   efficacyHonesty,
   PEST_GROUP_KINDS,
-  pestGroups,
   type PlantBackGate,
-  plantBackGate,
-  protectionLabelCatalog,
   type ProtectionOption,
+  pestGroups,
+  plantBackGate,
   protectionCompare,
+  protectionLabelCatalog,
   protectionReadouts,
   type ResistanceBand,
   type ResistanceHistoryEntry,
@@ -45,12 +46,11 @@ import {
 } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
-import { WorkspaceTabs } from '@/components/common/workspace-tabs';
 import type { DeskProps } from './desk-types';
 import { FieldConditionCard } from './field-stand-card';
 import { PestTriageWizard } from './pest-triage-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Pest desk]]
+// @lat: [[web-client#Web client#Components#Pest desk]]
 const PEST_KIND =
   /pest|weed|scout|trap|beneficial|wildlife|disease|pressure|forecast|threshold/i;
 const PEST_TOOL =
@@ -194,7 +194,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
       if (installAction.propertyKeys.includes(key)) args[key] = controlId;
     }
     for (const key of ['field_id', 'fieldId']) {
-      if (scoutedFieldId !== undefined && installAction.propertyKeys.includes(key)) {
+      if (
+        scoutedFieldId !== undefined &&
+        installAction.propertyKeys.includes(key)
+      ) {
         args[key] = scoutedFieldId;
       }
     }
@@ -728,8 +731,8 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                           : 'outline'
                       }
                     >
-                      {releases.length} of{' '}
-                      {releaseCatalogue.maxActivePerField} active
+                      {releases.length} of {releaseCatalogue.maxActivePerField}{' '}
+                      active
                     </Badge>
                   )}
                 </div>
@@ -920,7 +923,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                               key={control.id}
                               className="border-b border-border/50"
                             >
-                              <th scope="row" className="py-0.5 text-left font-normal">
+                              <th
+                                scope="row"
+                                className="py-0.5 text-left font-normal"
+                              >
                                 {control.name}
                               </th>
                               <td className="py-0.5 tabular-nums">
@@ -934,7 +940,9 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                               </td>
                               <td className="py-0.5">
                                 {installAction === undefined ? (
-                                  <span className={MUTED}>No install action</span>
+                                  <span className={MUTED}>
+                                    No install action
+                                  </span>
                                 ) : (
                                   <Button
                                     size="sm"
@@ -1246,7 +1254,10 @@ function WeedScreen({ context }: Pick<DeskProps, 'context'>) {
                         <span className="sr-only">
                           {row.stage ?? 'stage not reported'}
                         </span>
-                        <span className={MUTED}> {row.stage ?? 'not reported'}</span>
+                        <span className={MUTED}>
+                          {' '}
+                          {row.stage ?? 'not reported'}
+                        </span>
                       </td>
                       <td className="py-0.5 text-right">
                         {row.pressure === undefined
@@ -1286,8 +1297,8 @@ function WeedScreen({ context }: Pick<DeskProps, 'context'>) {
             <p className={`mt-1 text-[10px] ${MUTED}`}>
               The seedbank projection is a one-season advisory forecast with its
               assumptions named; it is excluded from settlement. A raw seedbank
-              is never reconstructed in the UI - it appears only when the
-              engine publishes it inside a weed alert.
+              is never reconstructed in the UI - it appears only when the engine
+              publishes it inside a weed alert.
             </p>
           </div>
         )}
@@ -1340,9 +1351,7 @@ function OptionCard({
           <span className="tabular-nums">{money(option.costCents)}</span>
         )}
         {option.costPerAcreCents === undefined ? null : (
-          <span className={MUTED}>
-            {money(option.costPerAcreCents)}/ac
-          </span>
+          <span className={MUTED}>{money(option.costPerAcreCents)}/ac</span>
         )}
         {option.efficacyPct === undefined ? null : (
           <Badge variant="outline">
@@ -1398,8 +1407,8 @@ function CropProtectionDrawer({
         <CardContent className="space-y-2">
           <h2 className="font-medium">Crop protection</h2>
           <p className={`text-sm ${MUTED}`}>
-            No standing crop has a pest profile yet. Plant a crop, then scout
-            to start the pressure record.
+            No standing crop has a pest profile yet. Plant a crop, then scout to
+            start the pressure record.
           </p>
         </CardContent>
       </Card>
@@ -1465,7 +1474,7 @@ function CropProtectionDrawer({
       return 'Provisional profile: the loss band is estimate/low and never settles. Treat only on a scout reading.';
     }
     if (selected.stageSusceptible === false) {
-      return 'The stand is outside this pest\'s susceptible stages.';
+      return "The stand is outside this pest's susceptible stages.";
     }
     return undefined;
   };
@@ -1536,8 +1545,7 @@ function CropProtectionDrawer({
               <p className={MUTED}>Susceptible stages not published.</p>
             ) : (
               <p>
-                Vulnerable stages:{' '}
-                {selected.susceptibleStages.join(', ')}
+                Vulnerable stages: {selected.susceptibleStages.join(', ')}
                 {selected.stageSusceptible === undefined
                   ? ' · current stage not published'
                   : selected.stageSusceptible
@@ -1556,8 +1564,8 @@ function CropProtectionDrawer({
             </p>
             {selected.pressure === undefined ? (
               <p className={MUTED}>
-                No live pressure reading for this profile yet - scout the
-                field to publish one.
+                No live pressure reading for this profile yet - scout the field
+                to publish one.
               </p>
             ) : null}
           </div>
@@ -1577,11 +1585,13 @@ function CropProtectionDrawer({
                 />
               ))}
             </div>
-            <p className="text-xs text-warning">{efficacyHonesty(selected.treatmentEfficacy)}</p>
+            <p className="text-xs text-warning">
+              {efficacyHonesty(selected.treatmentEfficacy)}
+            </p>
             {selected.bloomSprayHiveRisk ? (
               <p className="text-xs text-destructive">
-                Bloom spray hazard: foraging hives are beside this field. Do
-                not spray at bloom; release or wait instead.
+                Bloom spray hazard: foraging hives are beside this field. Do not
+                spray at bloom; release or wait instead.
               </p>
             ) : null}
             {selected.provisional ? (
@@ -1604,10 +1614,7 @@ function CropProtectionDrawer({
                     : `${Math.round(selected.resistance * 100)}% · ${resistanceBand(selected.resistance)}`}
                 </span>
               </div>
-              <div
-                aria-hidden="true"
-                className="mt-0.5 flex gap-0.5"
-              >
+              <div aria-hidden="true" className="mt-0.5 flex gap-0.5">
                 {[0, 1, 2, 3].map((index) => (
                   <span
                     key={index}
@@ -1628,17 +1635,12 @@ function CropProtectionDrawer({
                   : `Last spray mode ${selected.lastSprayMode}${selected.lastSprayDay === undefined ? '' : ` on day ${selected.lastSprayDay}`}.`}
               </p>
             </div>
-            <p
-              className={
-                plantBack.open === false ? 'text-warning' : MUTED
-              }
-            >
+            <p className={plantBack.open === false ? 'text-warning' : MUTED}>
               {plantBack.text}
             </p>
             <p className={MUTED}>
               Treated does not mean safe: the efficacy gap stays in the field,
-              and the harvest attribution names causes rather than a final
-              loss.
+              and the harvest attribution names causes rather than a final loss.
             </p>
           </div>
         ) : null}
@@ -1901,7 +1903,10 @@ function ResistancePrograms({
         <tbody>
           {programs.map((program) => (
             <tr key={program.fieldId} className="border-b border-border/50">
-              <th scope="row" className="py-0.5 text-left font-mono font-normal">
+              <th
+                scope="row"
+                className="py-0.5 text-left font-mono font-normal"
+              >
                 {program.fieldId}
               </th>
               <td className="py-0.5 text-right">
@@ -1983,7 +1988,12 @@ function ProtectionLabelCatalogPanel({
       : [{ label: 'Plant-back', value: `${selected.plantBackDays} d` }]),
     ...(selected.stageCutoffStage === undefined
       ? []
-      : [{ label: 'Stage cut-off', value: titleCase(selected.stageCutoffStage) }]),
+      : [
+          {
+            label: 'Stage cut-off',
+            value: titleCase(selected.stageCutoffStage),
+          },
+        ]),
     ...(selected.stageWindow === undefined
       ? []
       : [

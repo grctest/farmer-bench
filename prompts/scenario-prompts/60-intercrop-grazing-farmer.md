@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/nutrient-herd-detail.md` — Recommendations; Uptake shapes; Reserves and mortality.
 - `lat.md/environmental-systems.md` — Manure application; Manure storage and valorization.
 - `lat.md/finance.md` — Ledger; Night settlement.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, Night herd passes, and the public tool surface are supposed to work, and what a grazed-companion operation is supposed to be able to do.
 
@@ -43,7 +43,7 @@ Classify a stage as **fully functional** only when all applicable gates pass:
 For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
 
 1. **Orientation** — use `get_intercrop_status` (`*`), `get_field_status` (`*`), and `get_herd_status` (`*`) to read companion identity/age, standing forage, grazing history, rest, parasite load, termination eligibility, herd feed reserves, and field nutrients. Verify that alerts name `plant_intercrop`, `graze_cover_crop`, or `terminate_intercrop`.
-2. **Planting** — use `plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and closed `companionId`/`companion_id` (`clover`, `vetch`, or `cereal_rye`). Verify one active companion per field, engine-priced seed cost, initial forage, and rejection when a prior companion is still active; this is a direct mutation, not a field work order.
+2. **Planting** — use `plant_intercrop` (`M/A/E`) with `fieldId`/`field_id` and closed `companionId`/`companion_id` (`clover`, `vetch`, `cereal_rye`, `oats_nurse`, `cover_mix`). Verify one active companion per field, engine-priced seed cost, initial forage, and rejection when a prior companion is still active; this is a direct mutation, not a field work order.
 3. **Grazing** — use `graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id`, and integer `days` 1–30; it requires an existing herd and ruminant species. Trace the 21-day rest, residual/forage floor, `checkRotation`, `grazePaddock`, feed-reserve credit, manure return, labor cost, and record cap without assuming scheduler capacity accounting.
 4. **Termination** — use `terminate_intercrop` (`M/A/E`) with `fieldId`/`field_id`. Verify minimum age, one-time termination, per-cover N credit, residue, forage removal, zoned-field behavior, and year-boundary timestamps. Keep this direct companion path distinct from `terminate_crop` work-order cover termination.
 5. **Herd accounts** — trace grazed feed into `feedReserveKg`/`feedReserveValueCents`, manure into `manureKg` and field N, then through `allocateSequentialShares`, `reserveCoverageDays`, and `advanceHerdForTick`. Verify `manureHandlingEconomics` has a live caller before treating it as part of settlement.
@@ -79,5 +79,5 @@ Write results to `prompt_results/agent-readiness-v6/intercrop-grazing-farmer/`, 
 
 New/relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual`, `src/farmbench/engine/soil.ts#runoffForField`.
 Changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/intercropping.ts`.
-Resolved since audit: M-60-1 - `fieldDecisionProjection` emits `field:*:cover_ready` with `requires terminate_intercrop`, `salesAlertEnablingTool` maps that id and `intercropAlerts` is published; the remaining count-only readout is L-60-1r.
-Still open (Critical): C-60-1 - `terminate_intercrop` requires a terminate order that `createTerminateWorkOrder` refuses for companion-only fields, so termination, N credit and residue payoff are unreachable.
+Resolved since audit: M-60-1 - `fieldDecisionProjection` emits `field:*:cover_ready` with `requires terminate_intercrop`, `salesAlertEnablingTool` maps that id and `intercropAlerts` is published; the remaining count-only readout is L-60-1r (F-60-04). C-60-1 no longer reproduces: `terminate_intercrop` terminates a standing companion directly in `src/farmbench/tools/registry/intercropping.ts`.
+Still open: (Critical) F-60-01 - grazing feed and manure credit do not reconcile with herd intake and can mint NAV; (Low) F-60-02 - companion termination uses a second nitrogen-credit authority and skips rye immobilization.

@@ -1,8 +1,10 @@
+import { firstBy, isDefined, isString, meanBy, sortBy, sumBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { asRecord } from './format';
 import { type HealthBand, healthBand } from './view-model';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Apiary plan]]
+// @lat: [[web-client#Web client#Game logic#Apiary plan]]
 export type HiveTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface BloomWindow {
@@ -131,31 +133,31 @@ const RANK: Readonly<Record<HiveTone, number>> = {
   muted: 0,
 };
 
-function num(record: Record<string, unknown>, key: string): number | undefined {
+function num(record: UnknownRecord, key: string): number | undefined {
   const value = record[key];
   return typeof value === 'number' && Number.isFinite(value)
     ? value
     : undefined;
 }
 
-function str(record: Record<string, unknown>, key: string): string | undefined {
+function str(record: UnknownRecord, key: string): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
-function bool(record: Record<string, unknown>, key: string): boolean {
+function bool(record: UnknownRecord, key: string): boolean {
   return record[key] === true;
 }
 
-function records(value: unknown): Record<string, unknown>[] {
+function records(value: unknown): UnknownRecord[] {
   return Array.isArray(value)
     ? value
         .filter((entry) => typeof entry === 'object' && entry !== null)
-        .map((entry) => entry as Record<string, unknown>)
+        .map((entry) => entry as UnknownRecord)
     : [];
 }
 
-function hiveRows(source: unknown): Record<string, unknown>[] {
+function hiveRows(source: unknown): UnknownRecord[] {
   if (Array.isArray(source)) return records(source);
   const record = asRecord(source);
   for (const key of ['hives', 'colonies', 'apiary']) {
@@ -165,7 +167,7 @@ function hiveRows(source: unknown): Record<string, unknown>[] {
   return [];
 }
 
-function bloomWindowsOf(record: Record<string, unknown>): BloomWindow[] {
+function bloomWindowsOf(record: UnknownRecord): BloomWindow[] {
   return records(record['bloomCalendar']).flatMap((entry) => {
     const startDay = num(entry, 'startDay');
     const endDay = num(entry, 'endDay');
@@ -175,7 +177,7 @@ function bloomWindowsOf(record: Record<string, unknown>): BloomWindow[] {
 }
 
 function nectarWindowOf(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
 ): NectarWindowReadout | undefined {
   const raw = asRecord(record['nectarWindow']);
   if (Object.keys(raw).length === 0) return undefined;
@@ -187,9 +189,7 @@ function nectarWindowOf(
   };
 }
 
-function driftOf(
-  record: Record<string, unknown>,
-): DriftGeometryReadout | undefined {
+function driftOf(record: UnknownRecord): DriftGeometryReadout | undefined {
   const raw = asRecord(record['driftGeometry']);
   if (Object.keys(raw).length === 0) return undefined;
   const placement = str(raw, 'placement');
@@ -202,9 +202,7 @@ function driftOf(
   };
 }
 
-function miteOf(
-  record: Record<string, unknown>,
-): MiteDynamicsReadout | undefined {
+function miteOf(record: UnknownRecord): MiteDynamicsReadout | undefined {
   const raw = asRecord(record['miteDynamics']);
   if (Object.keys(raw).length === 0) return undefined;
   return {
@@ -217,9 +215,7 @@ function miteOf(
   };
 }
 
-function holdOf(
-  record: Record<string, unknown>,
-): HoldCountdownReadout | undefined {
+function holdOf(record: UnknownRecord): HoldCountdownReadout | undefined {
   const raw = asRecord(record['holdCountdown']);
   if (Object.keys(raw).length === 0) return undefined;
   return {
@@ -228,7 +224,7 @@ function holdOf(
   };
 }
 
-function parseHive(record: Record<string, unknown>): ApiaryHive | undefined {
+function parseHive(record: UnknownRecord): ApiaryHive | undefined {
   const colonyId = str(record, 'colonyId') ?? str(record, 'id');
   if (colonyId === undefined) return undefined;
   const healthPct = num(record, 'healthPct');
@@ -304,9 +300,7 @@ function parseHive(record: Record<string, unknown>): ApiaryHive | undefined {
       : { winterRisk: str(record, 'winterRisk') }),
     splitReady: bool(record, 'splitReady'),
     splitBlockers: Array.isArray(record['splitBlockers'])
-      ? record['splitBlockers']
-          .filter((entry): entry is string => typeof entry === 'string')
-          .slice(0, 8)
+      ? record['splitBlockers'].filter(isString).slice(0, 8)
       : [],
     ...(num(record, 'starvationTicks') === undefined
       ? {}
@@ -343,7 +337,7 @@ function parseHive(record: Record<string, unknown>): ApiaryHive | undefined {
 export function apiaryHives(context: TurnContext | undefined): ApiaryHive[] {
   return hiveRows(context?.desks?.apiary)
     .map(parseHive)
-    .filter((hive): hive is ApiaryHive => hive !== undefined)
+    .filter(isDefined)
     .sort((left, right) => left.colonyId.localeCompare(right.colonyId));
 }
 
@@ -409,25 +403,19 @@ export function hiveNeeds(hive: ApiaryHive): HiveNeed[] {
 }
 
 export function hiveNeedRank(hive: ApiaryHive): number {
-  return hiveNeeds(hive).reduce((top, need) => Math.max(top, need.rank), 0);
+  return firstBy(hiveNeeds(hive), [(need) => need.rank, 'desc'])?.rank ?? 0;
 }
 
 export function apiarySummary(hives: readonly ApiaryHive[]): ApiarySummary {
   const honeyKg =
-    Math.round(
-      hives.reduce((total, hive) => total + (hive.honeyKg ?? 0), 0) * 10,
-    ) / 10;
+    Math.round(sumBy(hives, (hive) => hive.honeyKg ?? 0) * 10) / 10;
   const forageValues = hives.flatMap((hive) =>
     hive.forageIndex === undefined ? [] : [hive.forageIndex],
   );
   const forageMeanPct =
     forageValues.length === 0
       ? undefined
-      : Math.round(
-          (forageValues.reduce((sum, value) => sum + value, 0) /
-            forageValues.length) *
-            100,
-        );
+      : Math.round(meanBy(forageValues, (value) => value) * 100);
   return {
     hives: hives.length,
     inBloom: hives.filter((hive) => hive.inBloom).length,
@@ -453,19 +441,20 @@ export function bloomWindows(hives: readonly ApiaryHive[]): BloomWindow[] {
       windows.push(window);
     }
   }
-  return windows.sort((left, right) => left.startDay - right.startDay);
+  return sortBy(windows, (window) => window.startDay);
 }
 
 export function nextBloomWindow(
   windows: readonly BloomWindow[],
   today: number,
 ): BloomWindow | undefined {
-  return windows
-    .filter((window) => window.endDay >= today && !window.active)
-    .sort((left, right) => left.startDay - right.startDay)[0];
+  return firstBy(
+    windows.filter((window) => window.endDay >= today && !window.active),
+    (window) => window.startDay,
+  );
 }
 
-function fieldIdOf(record: Record<string, unknown>, index: number): string {
+function fieldIdOf(record: UnknownRecord, index: number): string {
   for (const key of ['id', 'fieldId', 'field_id']) {
     const value = record[key];
     if (typeof value === 'string' && value.length > 0) return value;
@@ -473,7 +462,7 @@ function fieldIdOf(record: Record<string, unknown>, index: number): string {
   return `field-${index + 1}`;
 }
 
-function cropOf(record: Record<string, unknown>): string | undefined {
+function cropOf(record: UnknownRecord): string | undefined {
   for (const key of ['cropId', 'crop', 'cropName']) {
     const value = record[key];
     if (typeof value === 'string' && value.length > 0) return value;

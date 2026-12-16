@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +28,14 @@ import {
  * payment history and per-delivery outcomes are explicitly unpublished, there
  * is no default-recording flow or blacklist banner in the guided loop, and
  * reputation is not carried as an adjustment line into the sale dialog.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer):
+ * works with gaps; findings 4 medium, 3 low - the buyer-default cascade is
+ * unreachable (M1), the default hit lands on the farm and blocks its deliveries
+ * (M2), counterpartySalePriceCents has no caller (M3), the appeal is always
+ * granted (M4), buyerChannelGate is the honey band not the blacklist (L1), the
+ * score-band blacklist has no recovery (L2), and loose counter matching drifts
+ * the score (L3).
  */
 const prompt = loadPrompt('sales-prompts/27-buyer-reputation-farmer.md');
 
@@ -28,6 +43,11 @@ const prompt = loadPrompt('sales-prompts/27-buyer-reputation-farmer.md');
 async function marketDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Market');
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -56,6 +76,34 @@ test.describe(prompt.title, () => {
         .or(office.getByText('No buyer standing reported.'))
         .first(),
     ).toBeVisible();
+    // Engine authority (stage 2): the graph is real bounded state, one row
+    // per counterparty, seeded at neutral.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_reputation', args: {} },
+      ]);
+      expect(read.ok, `reputation should read: ${read.code}`).toBe(true);
+      const rows = detailsOf(read)['counterparties'] as readonly Record<
+        string,
+        unknown
+      >[];
+      expect(rows.length, 'the graph lists counterparties').toBeGreaterThan(0);
+      for (const row of rows) {
+        const score = Number(row['score']);
+        expect(
+          score,
+          `the ${String(row['id'])} score is bounded 0-100`,
+        ).toBeGreaterThanOrEqual(0);
+        expect(score).toBeLessThanOrEqual(100);
+        expect(
+          typeof row['band'],
+          `the ${String(row['id'])} band is a word`,
+        ).toBe('string');
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the card shows an engine band word and a score, but no plain-language meaning of what the band means for price or terms',
@@ -73,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sale preview has no separate reputation adjustment line beside a headline price - the standing multiplier lives in the estimate and the per-buyer table sits outside the dialog',
+      'gap: the sale preview has no separate reputation adjustment line beside a headline price - the standing multiplier lives in the estimate and the per-buyer table sits outside the dialog; M3 leaves counterpartySalePriceCents with no caller',
     );
     await expect(office.getByText(/reputation adjustment/i)).toBeVisible();
   });
@@ -92,7 +140,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no receivable preview shows a haircut and a delay together - a default marker is a text list with no per-receivable amount.',
+      'gap: no receivable preview shows a haircut and a delay together - a default marker is a text list with no per-receivable amount; M1 shows the buyer-default cascade has no writer at all',
     );
     await expect(office.getByText(/haircut and delay/i)).toBeVisible();
   });
@@ -107,7 +155,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no defaulted buyer exists at opening, and no view shows a blacklist marker together with the buyer being removed from offers',
+      'gap: no defaulted buyer exists at opening, and no view shows a blacklist marker together with the buyer being removed from offers; M2 lands the default hit on the farm itself and blocks its own deliveries',
     );
     await expect(office.getByText(/removed from offers/i)).toBeVisible();
   });
@@ -123,7 +171,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a blacklist cause is a short badge qualifier with no date, and the cause enum is the only reason kept',
+      'gap: a blacklist cause is a short badge qualifier with no date, and the cause enum is the only reason kept; L1 also keeps the honey band separate from the general blacklist',
     );
     await expect(office.getByText(/blacklist reason/i)).toBeVisible();
   });
@@ -147,7 +195,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: terms are listed per card, but no side-by-side comparison table renders without a saleable lot',
+      'gap: terms are listed per card, but no side-by-side comparison table renders without a saleable lot; the terms multiplier is applied in scattered cost paths rather than one authority (stage 4)',
     );
     await expect(office.getByText(/side by side/i)).toBeVisible();
   });
@@ -233,7 +281,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no sale or default receipt exists, and no surface states that a blacklisted buyer cannot be contracted',
+      'gap: no sale or default receipt exists, and no surface states that a blacklisted buyer cannot be contracted; M4 makes the paid appeal always granted despite its seeded review draw',
     );
     await expect(office.getByText(/cannot be contracted/i)).toBeVisible();
   });

@@ -20,6 +20,7 @@ import {
   listTools,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#tool-schema-parity]]
 const generated = listTools().filter(
   (tool) => tool.inputSchemaGenerated === true,
 );

@@ -16,6 +16,7 @@ import { logisticsToolEntries } from '../src/farmbench/tools/registry/logistics.
 import { sellSpotToolEntries } from '../src/farmbench/tools/registry/markets-tool-sell-spot.ts';
 import type { OrderedToolDefinition } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#collateral-receipt]]
 const { elevatorSettlementTicketId, persistElevatorSettlement } = await import(
   '../src/farmbench/engine/elevator.ts'
 );

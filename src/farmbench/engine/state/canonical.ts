@@ -1,4 +1,5 @@
 /** Provides versioned canonical envelopes and digests for domain models. */
+import type { UnknownRecord } from 'type-fest';
 import {
   CANONICAL_VERSION,
   canonicalHash,
@@ -38,7 +39,7 @@ export function parseCanonicalEnvelope<T>(
   if (value === null || typeof value !== 'object') {
     throw new TypeError('canonical envelope must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   if (record['version'] !== CANONICAL_VERSION) {
     throw new TypeError(
       `unsupported canonical version: ${String(record['version'])}`,

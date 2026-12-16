@@ -1,0 +1,54 @@
+# lat.md reference uplift - prompts/plan-prompt
+
+Date: 2026-12-15
+Scope: all .md files under prompts/plan-prompt/ except README.md (254 files)
+Map: core_plans/_work/prompt-update/LAT_REF_UPLIFT_MAP.md
+
+Files changed: 243
+Files verified with no change needed: 0
+Files skipped: 11 (workers-13-cooperative-representative.md, workers-14-elevator-buyer.md,
+workers-15-food-bank.md, workers-16-neighbour-orchard.md, workers-17-neighbour-creek.md,
+workers-18-neighbour-town.md, workers-19-landlord-hansen.md, workers-20-processor.md,
+workers-21-regulator.md, workers-22-input-supplier.md, workers-23-flower-cutting-crew.md -
+all already modified by another session; README.md was excluded from the task)
+
+Changes made:
+- 240 standard reading-list parentheticals listing absent docs deleted
+  ("(... are absent from this checkout)"; no "(absent...)" annotations were added).
+- 20 single "(absent from this checkout)" annotations removed after retargeting.
+- Retargeted refs to current docs: plan-prompts.md (Land and water entities -> land-water.md,
+  Financial, input and certification entities -> finance.md, Worker, equipment and contractor
+  entities -> machinery-labor.md, Crop entities -> crops.md, doc-level -> lat.md index),
+  entity-readiness-implementation.md (Workers follow-up -> machinery-labor.md, Finance fixes ->
+  finance.md, Scope of the changes -> lat.md index), agent-readiness.md (V4 scenario sweep ->
+  runner-scripts.md#Stress packs and scenario families, Certified and ecosystem-services farmer ->
+  marketing-channels.md#Ecosystem markets), remediation-state.md (Economy, information and
+  capacity -> scheduler.md#Economy, information and capacity), navigation.md -> lat.md index.
+- Renamed sections from the map needed no fixes: every existing ref already used the current
+  heading names (e.g. #Upkeep, insurance, and lending; #Products, markets, and finance;
+  #Water, sensors, and contracts; #Scripted dispatch, competitors, play, stance;
+  #Machinery wear) and was left untouched.
+
+Remaining occurrences: 13 ref lines in 12 skipped files - README.md (1, excluded from the task)
+and the 11 session-owned workers files (workers-13..22 one each, workers-23 two).
+
+# lat.md reference uplift - prompts/plan-prompt (follow-up pass)
+
+Date: 2026-12-15
+Scope: the 11 workers files previously skipped as "another session" work; per contention
+clarification these are our own team's edits and in scope. README.md still excluded.
+
+Files changed: 11
+Files verified with no change needed: 0
+Files skipped: 0
+
+Changes made:
+- 11 standard reading-list parentheticals listing absent docs deleted
+  ("(`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
+  `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout)").
+- workers-23-flower-cutting-crew.md line 17: `lat.md/navigation.md` (absent from this checkout)
+  retargeted to the `lat.md/lat.md` index; trailing description kept; annotation removed.
+- Renamed sections from the map: none present in these files.
+
+Remaining occurrences: 1 ref line in README.md (excluded from the task). The verification grep
+returns only README.md.

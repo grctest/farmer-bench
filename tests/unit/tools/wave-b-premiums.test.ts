@@ -12,6 +12,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-b-premiums]]
 type Lot = FarmState['inventory'][number];
 
 /** Opens a fresh dispatcher session. */

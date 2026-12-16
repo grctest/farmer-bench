@@ -19,6 +19,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-lien-covenants]]
 const catalog = await loadCatalogBundle();
 
 describe('P1 lien sale guards', () => {

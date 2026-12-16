@@ -1,0 +1,2 @@
+v6:44c2de76c683151eb5e4ce6330f2396e43ac0adc
+{"path":"src/_astro/src/components/game/record-page.tsx","symbols":[{"name":"formatField","kind":"function","startLine":9,"endLine":18,"signature":"function formatField("},{"name":"RecordPage","kind":"function","startLine":20,"endLine":94,"signature":"function RecordPage({"}],"timings":{"readMs":2.3534839999992982,"hashMs":0.022710999997798353,"cacheReadMs":2.1233700000011595,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5495420000006561}}

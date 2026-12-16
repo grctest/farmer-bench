@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Memory notebook]]
+// @lat: [[web-client#Web client#Components#Memory notebook]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 

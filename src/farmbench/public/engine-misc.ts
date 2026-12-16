@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: misc. */
+// @lat: [[api-barrels#API barrels#Engine facets#Core runtime facet]]
 export type { AncillaryPhase } from '../engine/ancillary-income.ts';
 export {
   ancillaryDominanceGuard,

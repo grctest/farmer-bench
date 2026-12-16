@@ -2964,7 +2964,8 @@ const competitorsTool: OrderedToolDefinition = {
   },
 };
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Water and advanced systems]]
+// @lat: [[season-workflows#Season workflows#Pilots and human baselines]]
 /** Shared advanced systems tool entries constant used across advanced systems calculations. */
 export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,
@@ -2992,7 +2993,6 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   supplyShocksTool,
 ];
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Negotiation-only view of the advanced systems entries, for named callers. */
 export const negotiationToolEntries = advancedSystemsToolEntries.filter(
   ({ tool }) => tool.domain === 'negotiation',

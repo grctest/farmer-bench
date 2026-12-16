@@ -1,9 +1,11 @@
 /** Durable job history for the operator dashboard. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isIncludedIn } from 'remeda';
+import type { JsonValue, UnknownRecord } from 'type-fest';
 import type { JobKind, JobStatus } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job persistence and progress]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job persistence and progress#Job history persistence]]
 /** One job record as persisted across server restarts (logs are not kept). */
 export interface PersistedJob {
   readonly jobId: string;
@@ -23,13 +25,23 @@ export const JOB_HISTORY_FILE = 'operator-jobs.json';
 /** Newest jobs retained on disk. */
 export const MAX_PERSISTED_JOBS = 50;
 
+const JOB_KINDS = ['run', 'season'] as const satisfies readonly JobKind[];
+
+const JOB_STATUSES = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'canceled',
+] as const satisfies readonly JobStatus[];
+
 export function jobHistoryPath(dataDir: string): string {
   return join(dataDir, JOB_HISTORY_FILE);
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -39,15 +51,14 @@ function text(value: unknown): string | undefined {
 
 /** Reads persisted job history, tolerating a missing or corrupt file. */
 export function loadJobHistory(dataDir: string): PersistedJob[] {
-  let parsed: unknown;
+  let parsed: JsonValue;
   try {
     parsed = JSON.parse(readFileSync(jobHistoryPath(dataDir), 'utf8'));
   } catch {
     return [];
   }
-  const entries = Array.isArray(asRecord(parsed)['jobs'])
-    ? (asRecord(parsed)['jobs'] as unknown[])
-    : [];
+  const jobsValue = asRecord(parsed)['jobs'];
+  const entries = Array.isArray(jobsValue) ? jobsValue : [];
   const jobs: PersistedJob[] = [];
   for (const entry of entries) {
     const record = asRecord(entry);
@@ -60,12 +71,8 @@ export function loadJobHistory(dataDir: string): PersistedJob[] {
       jobId === undefined ||
       createdAt === undefined ||
       argvSummary === undefined ||
-      (kind !== 'run' && kind !== 'season') ||
-      (status !== 'queued' &&
-        status !== 'running' &&
-        status !== 'completed' &&
-        status !== 'failed' &&
-        status !== 'canceled')
+      !isIncludedIn(kind, JOB_KINDS) ||
+      !isIncludedIn(status, JOB_STATUSES)
     ) {
       continue;
     }

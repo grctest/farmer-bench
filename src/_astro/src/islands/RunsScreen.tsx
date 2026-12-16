@@ -13,7 +13,7 @@ import {
 } from '@/lib/route-query';
 import { RunDetail } from './RunDetail';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Runs list screen]]
+// @lat: [[web-client#Web client#Islands and pages#Runs list screen]]
 function setQuery(query: RunQuery): void {
   window.history.pushState(null, '', `/runs?${serializeRunQuery(query)}`);
 }

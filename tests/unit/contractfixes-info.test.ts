@@ -12,6 +12,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import { isKnownToolCode } from '../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit#Unit test suite#contractfixes-info]]
 const SEED = 'contractfixes-info';
 
 async function base(): Promise<FarmState> {

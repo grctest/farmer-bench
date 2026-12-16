@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import type { UnknownRecord } from 'type-fest';
 import {
   JOB_DAYS_MAX,
   JOB_RUNS_MAX,
@@ -9,9 +10,9 @@ import {
 } from '../../../farmbench/providers/job-limits.ts';
 import { PROVIDER_IDS, type ProviderId } from './benchmark.ts';
 
-// @lat: [[operator-dashboard#Protocol and errors#Protocol shapes]]
 export type { ProviderId };
 
+// @lat: [[public-api#Public API and runtime#Versioning]]
 export const SCHEMA_VERSION = 1 as const;
 
 export const API_ERROR_CODES = [
@@ -47,14 +48,16 @@ export interface ApiErrorEnvelope {
   readonly requestId: string;
   readonly code: ApiErrorCode;
   readonly message: string;
-  readonly details?: Record<string, unknown>;
+  readonly details?: UnknownRecord;
 }
 
 export type ApiResponse<T> = ApiSuccessEnvelope<T> | ApiErrorEnvelope;
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type SeedMode = 'random' | 'fixed';
+// @lat: [[simulation#Simulation core#Phase clock]]
 export type Phase = 'morning' | 'afternoon' | 'evening' | 'night';
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes]]
 export type FarmOutcome =
   | 'completed'
   | 'bankrupt'
@@ -88,6 +91,13 @@ export interface HealthView {
     readonly rssBytes: number;
     readonly heapUsedBytes: number;
   };
+}
+
+/** Operator authentication state; never carries a token or session id. */
+export interface AuthSessionView {
+  readonly authenticated: boolean;
+  readonly tokenRequired: boolean;
+  readonly idleTimeoutSeconds?: number;
 }
 
 /** Browser-safe credential state for one provider; never carries the key. */
@@ -211,6 +221,7 @@ export interface RunsPage {
   readonly total: number;
 }
 
+// @lat: [[web-client#Web client#Islands and pages#Run detail screen]]
 export interface RunDetail {
   readonly item: RunListItem;
   readonly manifest?: RunManifestView;
@@ -1074,7 +1085,7 @@ export interface ToolView {
   readonly acceptsDryRun: boolean;
   readonly available: boolean;
   readonly prerequisite?: string;
-  readonly inputSchema: Record<string, unknown>;
+  readonly inputSchema: UnknownRecord;
   readonly inputSchemaGenerated: boolean;
 }
 
@@ -2308,6 +2319,7 @@ export interface DisasterRecoverySourceView {
   readonly enablingTool: string;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Fail-closed gates and recovery]]
 /** Shared per-event recovery ceiling with what has posted against it. */
 export interface DisasterRecoveryLedgerView {
   readonly ceilingCents: number;
@@ -3395,6 +3407,7 @@ export interface MineralView {
   readonly copper?: MineralCopperView;
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /**
  * Typed herd detail projection. Every member is a subset of the herd row, so
  * the detail can never add engine truth; absent members stay absent.

@@ -1,7 +1,8 @@
+import { sortBy, take, uniqueBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Machine dossier]]
+// @lat: [[web-client#Web client#Game logic#Machine dossier]]
 export type DossierValue = string | number | boolean;
 export type Facts = Readonly<Record<string, DossierValue>>;
 
@@ -331,9 +332,10 @@ export function partsTable(
       ...(valueCents === undefined ? {} : { valueCents }),
     });
   }
-  return rows.sort(
-    (left, right) =>
-      left.kind.localeCompare(right.kind) || left.id.localeCompare(right.id),
+  return sortBy(
+    rows,
+    (row) => row.kind,
+    (row) => row.id,
   );
 }
 
@@ -363,13 +365,11 @@ export function bookingBoard(
       ...(daysLeft === undefined ? {} : { daysLeft }),
     });
   }
-  return rows.sort(
-    (left, right) =>
-      (left.daysLeft ?? Number.POSITIVE_INFINITY) -
-        (right.daysLeft ?? Number.POSITIVE_INFINITY) ||
-      (left.dueDay ?? Number.POSITIVE_INFINITY) -
-        (right.dueDay ?? Number.POSITIVE_INFINITY) ||
-      left.id.localeCompare(right.id),
+  return sortBy(
+    rows,
+    (row) => row.daysLeft ?? Number.POSITIVE_INFINITY,
+    (row) => row.dueDay ?? Number.POSITIVE_INFINITY,
+    (row) => row.id,
   );
 }
 
@@ -399,12 +399,11 @@ export function quoteComparison(
       ...(days === undefined ? {} : { days }),
     });
   }
-  return rows.sort(
-    (left, right) =>
-      left.totalCents - right.totalCents ||
-      (left.days ?? Number.POSITIVE_INFINITY) -
-        (right.days ?? Number.POSITIVE_INFINITY) ||
-      (left.vendor ?? '').localeCompare(right.vendor ?? ''),
+  return sortBy(
+    rows,
+    (row) => row.totalCents,
+    (row) => row.days ?? Number.POSITIVE_INFINITY,
+    (row) => row.vendor ?? '',
   );
 }
 
@@ -493,10 +492,6 @@ function firstValue(
   return undefined;
 }
 
-function compareNumber(left: number, right: number): number {
-  return left === right ? 0 : left < right ? -1 : 1;
-}
-
 interface OrderEntry {
   readonly id: string;
   readonly operation: string;
@@ -519,10 +514,7 @@ function orderEntries(workOrders: readonly unknown[]): OrderEntry[] {
     const machineId = firstString(facts, ORDER_MACHINE_KEYS);
     const priority = facts['priority'];
     const dueDay = facts['dueDay'];
-    const pausedReason = firstString(facts, [
-      'pausedReason',
-      'pauseReason',
-    ]);
+    const pausedReason = firstString(facts, ['pausedReason', 'pauseReason']);
     entries.push({
       id,
       operation: firstString(facts, ORDER_OPERATION_KEYS) ?? 'unknown',
@@ -541,14 +533,6 @@ function orderEntries(workOrders: readonly unknown[]): OrderEntry[] {
     });
   }
   return entries;
-}
-
-function compareQueue(left: OrderEntry, right: OrderEntry): number {
-  return (
-    compareNumber(left.priority, right.priority) ||
-    compareNumber(left.dueDay, right.dueDay) ||
-    left.id.localeCompare(right.id)
-  );
 }
 
 function resumeRank(status: string): number {
@@ -602,9 +586,12 @@ export function resumePlan(
   machineId: string,
 ): ResumeRow[] {
   const entries = orderEntries(workOrders);
-  const queued = entries
-    .filter((entry) => entry.status.toLowerCase() === 'queued')
-    .sort(compareQueue);
+  const queued = sortBy(
+    entries.filter((entry) => entry.status.toLowerCase() === 'queued'),
+    (entry) => entry.priority,
+    (entry) => entry.dueDay,
+    (entry) => entry.id,
+  );
   const rows = entries
     .filter((entry) => entry.machineId === machineId)
     .map((entry): ResumeRow => {
@@ -623,10 +610,10 @@ export function resumePlan(
         nextStep: resumeStep(entry.status, ahead, entry.pausedReason),
       };
     });
-  return rows.sort(
-    (left, right) =>
-      resumeRank(left.status) - resumeRank(right.status) ||
-      left.orderId.localeCompare(right.orderId),
+  return sortBy(
+    rows,
+    (row) => resumeRank(row.status),
+    (row) => row.orderId,
   );
 }
 
@@ -801,10 +788,7 @@ export function calibrationBoard(
     typeof currentDayOrdinal === 'number' && Number.isFinite(currentDayOrdinal)
       ? currentDayOrdinal
       : undefined;
-  const latest = new Map<
-    string,
-    { day?: number; intervalDays?: number }
-  >();
+  const latest = new Map<string, { day?: number; intervalDays?: number }>();
   for (const entry of calibrationPairs(machine)) {
     const day =
       typeof entry.day === 'number' && Number.isFinite(entry.day)
@@ -857,8 +841,7 @@ export function calibrationBoard(
           : {
               tone: overdue
                 ? 'danger'
-                : daysLeft !== undefined &&
-                    daysLeft <= CALIBRATION_WARNING_DAYS
+                : daysLeft !== undefined && daysLeft <= CALIBRATION_WARNING_DAYS
                   ? 'warning'
                   : 'success',
             }),
@@ -927,27 +910,24 @@ function quoteRowFrom(value: unknown): QuoteRow | undefined {
  */
 export function shopCompare(machine: unknown): QuoteRow[] {
   const rows: QuoteRow[] = [];
-  const seen = new Set<string>();
   const push = (row: QuoteRow | undefined): void => {
-    if (row === undefined) return;
-    const key = `${row.vendor ?? ''}|${row.totalCents}|${row.days ?? ''}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    rows.push(row);
+    if (row !== undefined) rows.push(row);
   };
   for (const source of quoteSources(machine)) push(quoteRowFrom(source));
   if (rows.length === 0) push(quoteRowFrom(machine));
-  return rows
-    .sort(
-      (left, right) =>
-        left.totalCents - right.totalCents ||
-        compareNumber(
-          left.days ?? Number.POSITIVE_INFINITY,
-          right.days ?? Number.POSITIVE_INFINITY,
-        ) ||
-        (left.vendor ?? '').localeCompare(right.vendor ?? ''),
-    )
-    .slice(0, MAX_SHOP_QUOTES);
+  const unique: QuoteRow[] = uniqueBy(
+    rows,
+    (row) => `${row.vendor ?? ''}|${row.totalCents}|${row.days ?? ''}`,
+  );
+  return take(
+    sortBy(
+      unique,
+      (row) => row.totalCents,
+      (row) => row.days ?? Number.POSITIVE_INFINITY,
+      (row) => row.vendor ?? '',
+    ),
+    MAX_SHOP_QUOTES,
+  );
 }
 
 /**
@@ -1223,19 +1203,23 @@ export function powerCheck(machine: unknown, implement?: unknown): PowerCheck {
 
 export function headerLoss(machine: unknown): MachineSettingRow[] {
   const record = asRecord(machine);
-  const rows: MachineSettingRow[] = [];
-  const seen = new Set<string>();
+  const rows: { readonly key: string; readonly row: MachineSettingRow }[] = [];
   const push = (key: string, value: DossierValue): void => {
-    if (seen.has(key)) return;
     if (HEADER_WIDTH_KEY.test(key)) {
-      seen.add(key);
-      rows.push({ label: 'Header width', value: formatWidth(key, value) });
+      rows.push({
+        key,
+        row: { label: 'Header width', value: formatWidth(key, value) },
+      });
     } else if (LOSS_PCT_KEY.test(key)) {
-      seen.add(key);
-      rows.push({ label: 'Header loss', value: formatLoss(value) });
+      rows.push({
+        key,
+        row: { label: 'Header loss', value: formatLoss(value) },
+      });
     } else if (SETTINGS_KEY.test(key)) {
-      seen.add(key);
-      rows.push({ label: labelFor(key), value: formatSetting(key, value) });
+      rows.push({
+        key,
+        row: { label: labelFor(key), value: formatSetting(key, value) },
+      });
     }
   };
   for (const [key, value] of Object.entries(factsOf(machine))) push(key, value);
@@ -1248,7 +1232,7 @@ export function headerLoss(machine: unknown): MachineSettingRow[] {
       }
     }
   }
-  return rows;
+  return uniqueBy(rows, (entry) => entry.key).map((entry) => entry.row);
 }
 
 export function fieldConditions(

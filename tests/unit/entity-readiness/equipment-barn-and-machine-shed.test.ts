@@ -29,6 +29,7 @@ import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fa
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-barn-and-machine-shed]]
 const catalog = await loadCatalogBundle();
 
 function base(): FarmState {

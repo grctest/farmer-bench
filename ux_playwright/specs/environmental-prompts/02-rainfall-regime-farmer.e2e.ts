@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { advanceDay, openOffice, openTray } from '../../support/flows.ts';
+import {
+  advanceDay,
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { plainLanguage, unitsOnNumbers } from '../../support/probes.ts';
 
@@ -22,6 +29,10 @@ import { plainLanguage, unitsOnNumbers } from '../../support/probes.ts';
  * spell timeline or month-by-month anchor comparison, no 7-day field rain
  * block, the plan queue is not joined to weather-paused orders, and the recap
  * reduces the regime to four rows.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/rainfall-regime-farmer):
+ * stages 1 ready, 1 ready with caveats, 3 partial, 1 biased, 1 inconclusive;
+ * findings 3 high, 4 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/02-rainfall-regime-farmer.md');
 
@@ -46,9 +57,12 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText('7-day outlook');
     test.fail(
       true,
-      'gap: there is no Rain book - the run chip lives inside Run details, season rain is only on the Field desk, and the anchor gap is never shown beside the regional normal with an estimate label',
+      'gap: there is no Rain book - the run chip lives inside Run details, season rain is only on the Field desk, and the anchor gap is never shown beside the regional normal with an estimate label; the gap itself is biased low because the generator mean is 805 mm against the 959 mm Ames anchor (H-1)',
     );
     await expect(page.getByRole('region', { name: 'Rain book' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Rain book' }).getByText(/regional normal \d+ mm/i),
+    ).toBeVisible();
   });
 
   test('Every forecast row shows uncertainty, or an explicit unavailable state when the engine publishes none.', async ({
@@ -61,9 +75,25 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText(
       'days without a band have uncertainty not published',
     );
+    // Engine truth: every WeatherDayView publishes its basis, and bands exist
+    // only on the days the engine forecast covers (protocol WeatherDayView).
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = (await turnContext(page.request, sessionId)) as unknown as {
+        weather?: { days?: readonly { basis?: string; band?: unknown }[] };
+      };
+      const rows = context.weather?.days ?? [];
+      expect(rows.length, 'the weather view should publish forecast rows').toBeGreaterThan(0);
+      expect(
+        rows.filter((row) => row.basis === undefined),
+        'every forecast row carries its basis (settled, engine-band or seeded-outlook)',
+      ).toEqual([]);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: only three forecast days carry an engine band, and a band-less day shows the bare abbreviation "band n/p" instead of an explicit unavailable chip on that row',
+      'gap: only three forecast days carry an engine band, and a band-less day shows the bare abbreviation "band n/p" instead of an explicit unavailable chip on that row; the forecast tool rows also omit isWetDay, pWetTomorrow and the wet/dry streak the truth already carries (H-2)',
     );
     const today = strip.getByText('Today', { exact: true }).locator('..');
     await expect(today).toContainText('uncertainty not published');
@@ -79,7 +109,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the strip prints one day of work-window verdicts with a cause word, but no pause/resume history tied to a wet or dry run and no reason per run',
+      'gap: the strip prints one day of work-window verdicts with a cause word, but no pause/resume history tied to a wet or dry run and no reason per run; work windows gate on smoke, lightning and trafficability only, never on the rain forecast',
     );
     await expect(strip).toContainText(/paused by wet run|reopened by dry run/i);
   });
@@ -98,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(recap.getByText('Gap to regional normal')).toBeVisible();
     test.fail(
       true,
-      'gap: the recap has four weather rows only - no wet/dry day counts and no plain outcome line that reconciles the season against the realized rain',
+      'gap: the recap has four weather rows only - no wet/dry day counts and no plain outcome line that reconciles the season against the realized rain; season rain is Math.max across fields while the gap is gaps[0] (two fields can be described), and the scored environmental lens has no rainfall-regime term (M-3)',
     );
     await expect(recap.getByText(/wet days?|dry days?/i).first()).toBeVisible();
     await expect(
@@ -116,7 +146,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the strip explains missing bands in a footnote, but there is no per-value "not published" state for regime or confidence - the Rain book that would carry them does not exist',
+      'gap: the strip explains missing bands in a footnote, but there is no per-value "not published" state for regime or confidence - the Rain book that would carry them does not exist; get_weather_forecast drops the wet/dry band and streak even though forecastWeather has isWetDay and pWetTomorrow (H-2)',
     );
     await expect(
       strip.getByText(/regime not published|confidence not published/i),
@@ -157,7 +187,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/regional normal/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the anchor gap reads "behind the regional normal" without the words "compared with regional normal", and the regional normal value itself is never printed',
+      'gap: the anchor gap reads "behind the regional normal" without the words "compared with regional normal", and the regional normal value itself is never printed; the gap is also biased because MONTHLY_NORMALS total 805 mm against the 959 mm Ames anchor (H-1)',
     );
     await expect(
       office.getByText(/compared with regional normal/i).first(),
@@ -175,7 +205,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the plan queue lists chores, calls and rounds only - a staged order never shows the window it claimed, the rain outlook it used, or a waiting state kept after the receipt',
+      'gap: the plan queue lists chores, calls and rounds only - a staged order never shows the window it claimed, the rain outlook it used, or a waiting state kept after the receipt; work windows do not gate on the rain forecast at all, so no staged order can claim a dry window',
     );
     await expect(page.getByText(/waiting on dry window/i)).toBeVisible();
   });
@@ -189,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: the journal records turn receipts, not wet-run pauses or dry-run resumes with the run reason',
+      'gap: the journal records turn receipts, not wet-run pauses or dry-run resumes with the run reason; work orders carry pausedReason on the Work Orders desk but the plan entries the player staged are not joined to it',
     );
     await expect(
       turns.getByText(/paused: wet run|resumed: dry run/i),
@@ -209,7 +239,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: a band-less day shows the bare abbreviation "band n/p" instead of an unavailable chip, and the mm figure on the same row carries no uncertainty state',
+      'gap: a band-less day shows the bare abbreviation "band n/p" instead of an unavailable chip, and the mm figure on the same row carries no uncertainty state; DayCell renders the band for minimum temperature only even when a precipitation band exists',
     );
     const today = strip.getByText('Today', { exact: true }).locator('..');
     await expect(today).toContainText('uncertainty not published');

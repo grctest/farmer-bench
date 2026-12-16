@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -24,8 +29,29 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * alternatives are raw strings, and there is no chore queue, day-ahead
  * preview, snooze, neglect consequence preview or herd-care chip on the Farm
  * Desk.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/readiness-blind-spot-farmer):
+ * PASS WITH FINDINGS - readiness is real and live for herd, crew and owner
+ * rows, but the reason codes are not the care-task ids the tool accepts, the
+ * herd/crew alternative fields are dead, and only one aggregate due day is
+ * exposed; findings 3 medium, 4 low (R-01..R-07).
  */
 const prompt = loadPrompt('extra-prompts/observability/03-readiness-blind-spot-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-readiness-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** The Animals desk with the Herd board. */
 async function herdBoard(page: Page): Promise<Locator> {
@@ -61,10 +87,25 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Welfare \w+|Care due:|Neglected/).first(),
     ).toBeVisible();
+    // Results layer (stage 3): readiness really reaches the observation with
+    // due reasons, a due day and the husbandry hint.
+    await engineSession(page, async (sessionId) => {
+      const observed = await submitTurn(page.request, sessionId, [
+        { name: 'get_observation' },
+      ]);
+      expect(observed.ok, 'the observation answers').toBe(true);
+      const text = JSON.stringify(observed);
+      expect(text, 'readiness is observed').toContain('"readiness"');
+      expect(text, 'herd care rows are observed').toContain('"herdCare"');
+      expect(text, 'the care rows name a due day').toContain('"dueDay"');
+      expect(text, 'the care rows name an enabling tool').toContain(
+        'husbandry_task',
+      );
+    });
     // ...but with no days-remaining and a raw tool name.
     test.fail(
       true,
-      'gap: the due chip reads "Care due: <reasons> · day N" and the enabling tool is a raw mono tool name; there is no days-remaining count and no player-facing tool label',
+      'gap: the due chip reads "Care due: <reasons> · day N" and the enabling tool is a raw mono tool name; there is no days-remaining count and no player-facing tool label; R-01 (medium) - the published reason codes (pen_cleaning_due, feed_reserve_empty...) are not the care-task ids husbandry_task accepts (pen_cleaning, feed, water)',
     );
     await expect(office.getByText(/· in \d+ days?/)).toBeVisible();
   });
@@ -75,7 +116,7 @@ test.describe(prompt.title, () => {
     await herdBoard(page);
     test.fail(
       true,
-      'gap: alternatives appear only as a comma-joined string on an existing care row; there is no alternative picker, no trade-off, and no explicit "none exists" state',
+      'gap: alternatives appear only as a comma-joined string on an existing care row; there is no alternative picker, no trade-off, and no explicit "none exists" state; R-02 (medium) - the herd and crew alternatives fields are declared but never populated',
     );
     await expect(
       page.getByRole('button', { name: /alternative/i }),
@@ -108,7 +149,7 @@ test.describe(prompt.title, () => {
     // ...but no readiness row flips from due to done with a receipt.
     test.fail(
       true,
-      'gap: the herd page history lists linked records, but no readiness row updates from due to done and the action receipt never shows readiness before -> after',
+      'gap: the herd page history lists linked records, but no readiness row updates from due to done and the action receipt never shows readiness before -> after; R-07 (medium) - a duplicate chore in one phase charges cash and wages twice and records nothing',
     );
     await expect(office.getByText(/readiness .*done/i)).toBeVisible();
   });
@@ -143,7 +184,7 @@ test.describe(prompt.title, () => {
     await herdPage(page);
     test.fail(
       true,
-      'gap: no snooze control exists in the catalog or the animal drawer, and the care card shows a bare due day without a days-remaining number or unit',
+      'gap: no snooze control exists in the catalog or the animal drawer, and the care card shows a bare due day without a days-remaining number or unit; R-03 (low) - only one aggregate due day is exposed, with no per-reason detail',
     );
     await expect(page.getByLabel(/snooze/i)).toBeVisible();
   });

@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#sell-direct-settled-lot]]
 const LOT_QUANTITY = 100;
 const LOT_VALUE_CENTS = 300_000;
 

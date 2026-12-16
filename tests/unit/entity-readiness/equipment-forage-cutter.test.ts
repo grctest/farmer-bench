@@ -26,6 +26,7 @@ import type { MachineState } from '../../../src/farmbench/engine/state/land-stat
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-forage-cutter]]
 const catalog = await loadCatalogBundle();
 const SEED = 'forage-cutter-fixes';
 const catalogView = { machines: catalog.equipment.machines };

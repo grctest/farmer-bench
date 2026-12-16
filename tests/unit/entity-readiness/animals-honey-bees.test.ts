@@ -27,6 +27,7 @@ import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/re
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-honey-bees]]
 const catalog = await loadCatalogBundle();
 
 function dataOf(result: { data: unknown }): Record<string, unknown> {

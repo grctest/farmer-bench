@@ -19,6 +19,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * zone scope is typed as free text on the guided forms, the board has no cut
  * counts, grades, lot ids or flower unit, no field rollup reconciliation, no
  * parity view and no zone map.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional; zoned cuts mint -cutN lots with a cutNumber and one history row
+ * per cut, but FL-01 leaves flower economics at estimate/low provenance, FL-05
+ * (Low) makes grading the throughput bottleneck, and FL-06 (Low) lets a
+ * non-flower line accept a bunch lot.
  */
 const prompt = loadPrompt('scenario-prompts/96-flower-zone-specialist-farmer.md');
 
@@ -37,7 +43,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Zone board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: zone creation is a Manual specialist tool - no guided setup with the 1-6 count bounds, the 0.01 ac tolerance or a running remaining-acres readout exists',
+      'gap: zone creation is a Manual specialist tool - no guided setup with the 1-6 count bounds, the 0.01 ac tolerance or a running remaining-acres readout exists; Results stage 5 shows zoned cuts already append one history row per cut',
     );
     await expect(office.getByText(/remaining acres/i).first()).toBeVisible();
     await expect(office.getByRole('spinbutton', { name: /zones/i })).toBeVisible();
@@ -52,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Zone board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine mints L-<field>-<zone>-<crop>-Y<year>-cutN on a zone harvest, but there is no per-zone cut board and the zone table shows no cut count, lot id or grade',
+      'gap: the engine mints L-<field>-<zone>-<crop>-Y<year>-cutN on a zone harvest, but there is no per-zone cut board and the zone table shows no cut count, lot id or grade; Results stage 5 verifies the -cutN lot id and cutNumber are minted on the zoned path',
     );
     await expect(office.getByText(/cut number/i).first()).toBeVisible();
     await expect(office.getByText(/Cut \d+ of \d+/i).first()).toBeVisible();
@@ -67,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lot passport does carry Zone and Cut rows when a lot exists, but a fresh farm has no lot to open, so the criterion cannot be observed from the Guided Farm',
+      'gap: the lot passport does carry Zone and Cut rows when a lot exists, but a fresh farm has no lot to open, so the criterion cannot be observed from the Guided Farm; Results stage 5 confirms zoneId and cutNumber are on the wire',
     );
     await expect(office.getByText('Lot passport').first()).toBeVisible();
     await expect(office.getByText('Zone', { exact: true }).first()).toBeVisible();
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine refuses a flower lot at a bushel-only outlet, but no flower lot exists in the Guided Farm to attempt it and the refusal is never shown before the form',
+      'gap: the engine refuses a flower lot at a bushel-only outlet, but no flower lot exists in the Guided Farm to attempt it and the refusal is never shown before the form; Results stage 7 verifies the florist channel accepts only flower bunches and ignores caller prices',
     );
     await expect(office.getByText(/bushel fallback/i).first()).toBeVisible();
   });
@@ -113,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Zone board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine allows repeat cuts per zone, but no parity column compares the second cut with the first or attaches a zone-specific cause',
+      'gap: the engine allows repeat cuts per zone, but no parity column compares the second cut with the first or attaches a zone-specific cause; Results stage 5 verifies repeat zone cuts keep minting -cutN lots and history rows',
     );
     await expect(office.getByText(/parity/i).first()).toBeVisible();
   });
@@ -201,7 +207,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Zone board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no zone flower lot exists, so it cannot be offered to the grain gate, and no duplicate lot id can be attempted',
+      'gap: no zone flower lot exists, so it cannot be offered to the grain gate, and no duplicate lot id can be attempted; Results stage 7 shows flower bunches settle only through the crop-scoped florist channel, never a grain outlet',
     );
     await expect(office.getByText(/duplicate lot id/i).first()).toBeVisible();
   });

@@ -20,6 +20,7 @@ import {
   taskReviewScore,
 } from '../../../src/farmbench/engine/worker-performance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-27]]
 const catalog = await loadCatalogBundle();
 
 function opening(): FarmState {

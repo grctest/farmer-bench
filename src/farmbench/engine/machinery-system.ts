@@ -252,7 +252,6 @@ function workingHeaderMachineId(
   return match?.machineId;
 }
 
-// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Creates the system that applies machine wear and breakdowns to active work. */
 export function createMachinerySystem(
   options: MachinerySystemOptions = {},
@@ -2789,7 +2788,6 @@ export interface MachineryConditionRepairProjection {
   readonly machines: readonly MachineryConditionRow[];
 }
 
-// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 export function machineryConditionRepairProjection(
   state: FarmState,
 ): MachineryConditionRepairProjection {

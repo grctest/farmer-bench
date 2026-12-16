@@ -29,6 +29,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { evaluatePracticeEvidence } from '../../../src/farmbench/engine/verification.ts';
 
+// @lat: [[unit-engine#Engine unit tests#w9-environmental-externalities]]
 const catalog = await loadCatalogBundle();
 const SEED = 'w9-externalities';
 

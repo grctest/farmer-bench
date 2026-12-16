@@ -3,7 +3,6 @@
  * protected-crop release cannot bypass the crop/pest gate or skip an input lot.
  * Owner: tools/registry; Sync: `beneficialId`, `lotId` and the incompatibility
  * code must stay registered in `tool-codes.ts`. */
-// @lat: [[crops#Greenhouse climate and IPM]]
 import {
   type BeneficialId,
   beneficialReleasedToday,
@@ -36,6 +35,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Single entry point for the opt-in greenhouse domain. */
 export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
   {

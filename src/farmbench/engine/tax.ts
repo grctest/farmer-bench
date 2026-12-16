@@ -182,6 +182,7 @@ export interface TaxElectionValidation {
   readonly unsupportedDeductionsCents: number;
 }
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /**
  * Validates caller-supplied filing figures against recorded purchase basis and
  * the calibrated Section 179 cap. Phantom expensing is never accepted: the
@@ -259,6 +260,7 @@ export interface TaxElectionApplyResult {
   readonly violations: readonly string[];
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 export function applyTaxElection(
   state: FarmState,
   clock: SimClock,

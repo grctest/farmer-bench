@@ -12,6 +12,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-livestock-price-authority]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-livestock-price-authority';
 

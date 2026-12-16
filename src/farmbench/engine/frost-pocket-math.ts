@@ -1,3 +1,4 @@
+// @lat: [[scoring#Scoring and benchmark#Evidence and counterfactual lanes]]
 /**
  * Pure counterfactual-design math for the frost-pocket and head-rot probes.
  * PROVISIONAL scaffolding: every magnitude is a caller-supplied estimate, not
@@ -36,7 +37,6 @@ function assertNonNegative(value: number, label: string): void {
  * Payable frost-escape delta in integer cents (early minus late) for one
  * fixed-seed frost event. Returns 0 when the early stand keeps no advantage.
  */
-// @lat: [[scoring#Evidence and counterfactual lanes]]
 export function frostPocketPayableDeltaCents(
   input: FrostPocketDeltaInput,
 ): number {

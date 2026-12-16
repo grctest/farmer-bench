@@ -22,6 +22,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * rent basis, but there is no pasture map, no acre/AUM mode switch on the
  * lease form, no graze preview beyond the generic dry run, and per-field intake
  * is explicitly not published.
+ *
+ * Results (prompt_results/agent-readiness-v6/pasture-grazing-lease-farmer):
+ * partially functional; findings 0 high, 4 medium, 2 low - intake is
+ * demand-limited while density aggregates all acres (PG-1), a bound-field lease
+ * assigns the whole field (PG-4), vacated rest is credited 7 days per move
+ * (PG-5), there is no paddock removal path (PG-6), lease_pasture drops caller
+ * values without an echo (PG-2) and the water heater is a permanent one-time
+ * purchase (PG-7); the prior 65th-paddock crash no longer reproduces.
  */
 const prompt = loadPrompt('scenario-prompts/81-pasture-grazing-lease-farmer.md');
 
@@ -44,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no basis tab pair and no rent schedule preview before confirm - the lease form exposes per-acre and per-AUM inputs together and the engine silently honours AUM when both are filled; the one-basis rule is only explanatory text after signing',
+      'gap: PG-2/PG-4 (Low/Medium) - there is no basis tab pair and no rent schedule preview before confirm: the form exposes per-acre and per-AUM inputs together (the engine refuses both with VALIDATION_ERROR and converts at 1 AUM = 1 acre), a bound-field lease assigns and prices the whole field even when fewer acres were asked, and superseded caller values are silently discarded',
     );
     await expect(office.getByRole('region', { name: 'Lease sheet' })).toBeVisible();
     await expect(office.getByText(/exactly one basis per agreement/i)).toBeVisible();
@@ -60,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Pasture card names no path from a leased field to a grazable paddock - its empty state tells the player to "Establish one from a pasture field", assuming a paddock-creation tool the prompt says not to assume',
+      'gap: the paddock-creation tool does exist publicly (establish_paddock, max 64) and assign_pasture validates the field, but the Pasture card names no path from a leased field to a grazable paddock - its empty state just says "Establish one from a pasture field"',
     );
     await expect(office.getByText(/grazable|assign.*pasture/i).first()).toBeVisible();
   });
@@ -73,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no paddock exists at the start, so rest days and residual are never shown before a graze, and no regrowth penalty is explained after',
+      'gap: PG-5 (Medium) - check_rotation publishes restDays, canRotate, water and fence, but residual is only returned after a graze, no paddock exists at the start, and no regrowth penalty is explained after; rest is credited 7 days per rotation move plus 1 per Night, so the 21-day gate is met in about 3 days',
     );
     await expect(office.getByText(/rest days/i).first()).toBeVisible();
   });
@@ -86,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no paddock tile with a rest counter, and no rotation action exists to rest a vacated paddock',
+      'gap: PG-5 (Medium) - there is no paddock tile with a rest counter; rotate_pasture does rest the vacated paddock but credits 7 days at once (plus 1 per Night) instead of one day per calendar day',
     );
     await expect(office.getByText(/rest \d+ of \d+/i).first()).toBeVisible();
   });
@@ -99,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no herd is grazing at the start, so there is no density reading against the sustainable band; the overstock penalty sentence renders only for a grazing row',
+      'gap: PG-1 (Medium) - no herd is grazing at the start, so there is no density reading against the sustainable band; animal units convert by species (beef/dairy 1.0, sheep 0.2, layer 0.005) and the penalty (up to 2 condition points, 0.05 mortality) is applied in the tick but density is not published, and the penalty sentence renders only for a grazing row',
     );
     await expect(office.getByText(/overstock/i).first()).toBeVisible();
   });
@@ -112,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no grazed-intake or sufficiency readout - the Reserves card explicitly says grazed intake and days of cover are not published',
+      'gap: stage 6 confirms grazed intake credits the reserve without double counting, but there is no grazed-intake or sufficiency readout - the Reserves card explicitly says grazed intake and days of cover are not published',
     );
     await expect(office.getByText(/sufficiency/i).first()).toBeVisible();
   });
@@ -125,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: per-field intake is explicitly not published - density counts every assigned acre while intake is debited field by field, and the card cannot draw the discrepancy',
+      'gap: PG-1 (Medium) - per-field intake is explicitly not published; intake is demand-limited and debited field by field in order while density divides by every grazeable acre, so adding acres lowers the density reading without the herd eating from them, and the card cannot draw the discrepancy',
     );
     await expect(office.getByText(/intake per field|actual intake/i).first()).toBeVisible();
   });
@@ -140,7 +148,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: pasture rows exist in the recap but there is no split between technical support and economic viability',
+      'gap: stage 7 leaves economic viability not established (no 365-day run), and pasture rows exist in the recap but there is no split between technical support and economic viability',
     );
     await expect(office.getByRole('region', { name: /season summary/i })).toBeVisible();
   });
@@ -153,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: paddock rows print raw paddock ids in mono and there is no named paddock picker; field ids are raw mono text',
+      'gap: paddock rows print raw paddock ids in mono and there is no named paddock picker; field ids are raw mono text, so ids are the only labels',
     );
     await expect(office.getByText(/Paddock \d+ -/i).first()).toBeVisible();
   });
@@ -166,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no basis tab pair - acres, AUM, rate and herd size have no bounds, units or defaults, and the inactive basis is never disabled with a reason',
+      'gap: PG-4 (Medium) - there is no basis tab pair: acres, AUM, rate and herd size have no units or defaults in the form, the inactive basis is never disabled with a reason, and a bound-field lease assigns the whole field rather than the requested acres',
     );
     await expect(
       office.getByRole('spinbutton', { name: /acres|AUM/i }),
@@ -181,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no graze or lease confirm step - only a generic dry run - so current state is never shown beside the choice and no deal is restated',
+      'gap: there is no graze or lease confirm step - only a generic dry run - so current state (rest, residual, density, rent paid) is never shown beside the choice and no deal (cost, grazing days, rest needed, density after) is restated',
     );
     await expect(office.getByText(/density after/i).first()).toBeVisible();
   });
@@ -194,7 +202,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no graze or rotate receipt exists, so neither "Do another" nor "No cash moves" is ever stated',
+      'gap: no graze or rotate receipt exists, so neither "Do another" nor "No cash moves" is ever stated; a rotation posts no cash while a lease rent posts to rent/cash',
     );
     await expect(office.getByText(/No cash moves/).first()).toBeVisible();
   });
@@ -207,7 +215,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no paddock row exists at the start; the residual is worded "not published" when absent, but a 0 cm reading and a missing reading still look alike in the summary row',
+      'gap: no paddock row exists at the start; the residual is worded "not published" when absent, but a 0 cm reading and a missing reading still look alike in the summary row - "not measured" is never written',
     );
     await expect(office.getByText(/not measured/i).first()).toBeVisible();
   });
@@ -236,7 +244,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no paddock can be grazed at the start, so an unrested graze is neither blocked nor overridden and no receipt can carry the regrowth penalty',
+      'gap: checkRotation does gate a 21-day rest, but PG-5 credits 7 days per move, so no paddock can be grazed at the start and an unrested graze is neither blocked nor overridden with a receipt carrying the regrowth penalty',
     );
     await expect(office.getByText(/regrowth penalty/i).first()).toBeVisible();
   });

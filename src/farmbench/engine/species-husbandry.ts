@@ -5,6 +5,7 @@
  * records. Each chore is paid, species-gated and changes real herd state
  * (health, litter condition or egg product units).
  */
+import { match } from 'ts-pattern';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
 import { herdIsNeglected, penCleaningDueDays, recordCareTask } from './care.ts';
@@ -13,7 +14,6 @@ import { consumeHerdIncidentTick } from './grazing.ts';
 import { herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
-import { postGuardianDogLiability } from './wellbeing-system.ts';
 import {
   BROODINESS_MAX_SUPPRESSION,
   broodinessSuppressionFor,
@@ -29,6 +29,7 @@ import type {
   HerdState,
   NoticeState,
 } from './state/types.ts';
+import { postGuardianDogLiability } from './wellbeing-system.ts';
 
 declare module './state/herd-state.ts' {
   interface HerdPredationState {
@@ -58,6 +59,7 @@ const BROODER_HEALTH_PENALTY = 1;
 const GUARDIAN_WALK_FRESH_DAYS = 30;
 /** Health floor for any deterrence; full efficacy is reached at +30 points. */
 export const GUARDIAN_MIN_HEALTH_PCT = 40;
+// @lat: [[livestock-systems#Livestock systems#Species-specific husbandry#Egg grading, cold chain and guardian-dog readiness]]
 /** Egg storage stays safe at or below this holding temperature (C). */
 export const EGG_SAFE_STORAGE_TEMP_C = 7;
 /** Warm-stored egg age (days) that steps the settled grade down one notch. */
@@ -87,10 +89,7 @@ function eggStoredGradeRank(grade: unknown): number | null {
  * Purpose: chore and collect lots carry the same settled basis so the sale
  * path can price `min(flock, lot)` without re-deriving from a gone flock.
  */
-function eggChoreGrade(
-  herd: HerdState,
-  state: FarmState,
-): string {
+function eggChoreGrade(herd: HerdState, state: FarmState): string {
   const laying = (herd.poultryCycle?.batches ?? []).filter(
     (batch) => batch.phase === 'laying' && batch.birdCount > 0,
   );
@@ -172,7 +171,7 @@ function lastChoreOrdinal(
   return undefined;
 }
 
-// @lat: [[livestock-systems#Species-specific husbandry]]
+// @lat: [[finance-night#Night finance internals#Night and work-order wiring]]
 /** Published species chores with costs, intervals and health effects. */
 export const SPECIES_CHORES = {
   check_brooder: {
@@ -271,6 +270,7 @@ function detailKindFor(speciesId: string): SpeciesDetailState['kind'] | null {
   return null;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Species-specific husbandry]]
 /** Performs one species-specific, paid husbandry chore. */
 export function performSpeciesChore(
   state: FarmState,
@@ -326,196 +326,211 @@ export function performSpeciesChore(
   // `collect` seam draws from, so accrued units cannot be minted twice.
   let unitsAfter = herd.productUnits ?? 0;
   let byProductAfter = herd.productUnitsByProductId;
-  if (choreId === 'check_brooder') {
-    const brooderTempC = Math.max(
-      20,
-      33 - Math.min(10, herd.daysSinceBirth ?? 0),
-    );
-    patch.brooderTempC = brooderTempC;
-    tickPatch = { brooderTempC };
-    patch.lastBrooderCheckYearIndex = clock.yearIndex;
-    patch.lastBrooderCheckDay = clock.day;
-  } else if (choreId === 'manage_litter') {
-    patch.litterConditionPct = Math.min(
-      100,
-      (detail.litterConditionPct ?? 60) + 20,
-    );
-    patch.lastLitterYearIndex = clock.yearIndex;
-    patch.lastLitterDay = clock.day;
-    careState = recordCareTask(careState, herdId, 'bedding', clock);
-  } else if (choreId === 'collect_eggs') {
-    if (
-      detail.lastEggCollectYearIndex === clock.yearIndex &&
-      detail.lastEggCollectDay === clock.day
-    ) {
-      return { ok: false, code: 'PRECONDITION_FAILED' };
-    }
-    const laying = layerProductionFactor(herd, clock);
-    if (herd.speciesId !== 'layer' || laying.layingHead <= 0) {
-      return {
-        ok: false,
-        code: 'PRECONDITION_FAILED',
-        data: { reason: 'no active laying batch' },
-      };
-    }
-    const eligibility = checkLivestockSaleAllowed(
-      herd.id,
-      herd.treatments ?? [],
-      clock.ticks,
-    );
-    if (!eligibility.allowed) {
-      return {
-        ok: false,
-        code: 'WITHDRAWAL_BLOCKED',
-        data: {
-          withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
-        },
-      };
-    }
-    const available = Math.max(0, Math.floor(herd.productUnits ?? 0));
-    const explicitBucket = herd.productUnitsByProductId?.['eggs'];
-    const bucketBefore =
-      explicitBucket === undefined
-        ? available
-        : Math.max(0, Math.floor(explicitBucket));
-    // A single-product layer pool adopts the shared total; an explicit bucket
-    // caps the draw at the smaller of the bucket and the total.
-    const stockUnits = collectableFloorEggUnits(
-      herd,
-      explicitBucket === undefined
-        ? available
-        : Math.min(bucketBefore, available),
-    );
-    const dozens = Math.min(
-      Math.floor(stockUnits / EGG_UNITS_PER_DOZEN),
-      Math.floor((laying.layingHead * 0.08 * 100) / 100),
-    );
-    if (dozens <= 0) {
-      return {
-        ok: false,
-        code: 'INSUFFICIENT_PRODUCTION',
-        data: { reason: 'no accrued egg units to collect' },
-      };
-    }
-    const settledGrade = eggChoreGrade(herd, state);
-    floorContaminationPct = floorEggPct(herd.floorEggContaminationPct ?? 0);
-    tickPatch = { ...CLEARED_FLOOR_EGG_STATE };
-    const drawUnits = dozens * EGG_UNITS_PER_DOZEN;
-    unitsAfter = Math.max(0, available - drawUnits);
-    byProductAfter =
-      herd.productUnitsByProductId === undefined
-        ? undefined
-        : {
-            ...herd.productUnitsByProductId,
-            eggs: Math.max(0, bucketBefore - drawUnits),
-          };
-    patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
-    patch.lastEggCollectYearIndex = clock.yearIndex;
-    patch.lastEggCollectDay = clock.day;
-    eggLotId = `EGG-CHORE-${herdId}-${clock.yearIndex}-${clock.day}`;
-    if (!state.inventory.some((lot) => lot.id === eggLotId)) {
-      inventory = [
-        ...state.inventory,
-        {
-          id: eggLotId,
-          productId: 'eggs',
-          quantity: drawUnits,
-          unit: 'egg',
-          valueCents: dozens * EGG_CENTS_PER_DOZEN,
-          grade: settledGrade,
-          ...(floorContaminationPct > 0
-            ? {
-                grade: 'contaminated',
-                quarantined: true,
-                hazardAssay: 'contaminated' as const,
-              }
-            : {}),
-          origin: {
-            herdId,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
+  const earlyResult = match<SpeciesChoreId, SpeciesChoreResult | undefined>(
+    choreId,
+  )
+    .with('check_brooder', () => {
+      const brooderTempC = Math.max(
+        20,
+        33 - Math.min(10, herd.daysSinceBirth ?? 0),
+      );
+      patch.brooderTempC = brooderTempC;
+      tickPatch = { brooderTempC };
+      patch.lastBrooderCheckYearIndex = clock.yearIndex;
+      patch.lastBrooderCheckDay = clock.day;
+    })
+    .with('manage_litter', () => {
+      patch.litterConditionPct = Math.min(
+        100,
+        (detail.litterConditionPct ?? 60) + 20,
+      );
+      patch.lastLitterYearIndex = clock.yearIndex;
+      patch.lastLitterDay = clock.day;
+      careState = recordCareTask(careState, herdId, 'bedding', clock);
+    })
+    .with('collect_eggs', (): SpeciesChoreResult | undefined => {
+      if (
+        detail.lastEggCollectYearIndex === clock.yearIndex &&
+        detail.lastEggCollectDay === clock.day
+      ) {
+        return { ok: false, code: 'PRECONDITION_FAILED' };
+      }
+      const laying = layerProductionFactor(herd, clock);
+      if (herd.speciesId !== 'layer' || laying.layingHead <= 0) {
+        return {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          data: { reason: 'no active laying batch' },
+        };
+      }
+      const eligibility = checkLivestockSaleAllowed(
+        herd.id,
+        herd.treatments ?? [],
+        clock.ticks,
+      );
+      if (!eligibility.allowed) {
+        return {
+          ok: false,
+          code: 'WITHDRAWAL_BLOCKED',
+          data: {
+            withdrawalTicksRemaining: eligibility.withdrawalTicksRemaining,
           },
-          storageQuality: {
-            storedYearIndex: clock.yearIndex,
-            storedDay: clock.day,
+        };
+      }
+      const available = Math.max(0, Math.floor(herd.productUnits ?? 0));
+      const explicitBucket = herd.productUnitsByProductId?.['eggs'];
+      const bucketBefore =
+        explicitBucket === undefined
+          ? available
+          : Math.max(0, Math.floor(explicitBucket));
+      // A single-product layer pool adopts the shared total; an explicit bucket
+      // caps the draw at the smaller of the bucket and the total.
+      const stockUnits = collectableFloorEggUnits(
+        herd,
+        explicitBucket === undefined
+          ? available
+          : Math.min(bucketBefore, available),
+      );
+      const dozens = Math.min(
+        Math.floor(stockUnits / EGG_UNITS_PER_DOZEN),
+        Math.floor((laying.layingHead * 0.08 * 100) / 100),
+      );
+      if (dozens <= 0) {
+        return {
+          ok: false,
+          code: 'INSUFFICIENT_PRODUCTION',
+          data: { reason: 'no accrued egg units to collect' },
+        };
+      }
+      const settledGrade = eggChoreGrade(herd, state);
+      floorContaminationPct = floorEggPct(herd.floorEggContaminationPct ?? 0);
+      tickPatch = { ...CLEARED_FLOOR_EGG_STATE };
+      const drawUnits = dozens * EGG_UNITS_PER_DOZEN;
+      unitsAfter = Math.max(0, available - drawUnits);
+      byProductAfter =
+        herd.productUnitsByProductId === undefined
+          ? undefined
+          : {
+              ...herd.productUnitsByProductId,
+              eggs: Math.max(0, bucketBefore - drawUnits),
+            };
+      patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
+      patch.lastEggCollectYearIndex = clock.yearIndex;
+      patch.lastEggCollectDay = clock.day;
+      eggLotId = `EGG-CHORE-${herdId}-${clock.yearIndex}-${clock.day}`;
+      if (!state.inventory.some((lot) => lot.id === eggLotId)) {
+        inventory = [
+          ...state.inventory,
+          {
+            id: eggLotId,
+            productId: 'eggs',
+            quantity: drawUnits,
+            unit: 'egg',
+            valueCents: dozens * EGG_CENTS_PER_DOZEN,
+            grade: settledGrade,
+            ...(floorContaminationPct > 0
+              ? {
+                  grade: 'contaminated',
+                  quarantined: true,
+                  hazardAssay: 'contaminated' as const,
+                }
+              : {}),
+            origin: {
+              herdId,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+            },
+            storageQuality: {
+              storedYearIndex: clock.yearIndex,
+              storedDay: clock.day,
+            },
           },
+        ];
+      }
+      return undefined;
+    })
+    .with('hoof_check', () => {
+      patch.lastHoofCheckYearIndex = clock.yearIndex;
+      patch.lastHoofCheckDay = clock.day;
+      careState = recordCareTask(state, herdId, 'foot_trim', clock);
+    })
+    .with('parasite_check', () => {
+      patch.lastParasiteCheckYearIndex = clock.yearIndex;
+      patch.lastParasiteCheckDay = clock.day;
+      careState = recordCareTask(state, herdId, 'deworm', clock);
+    })
+    .with('walk_guardian_dogs', (): SpeciesChoreResult | undefined => {
+      // A dead guard cannot be walked; stamping an empty herd would create the
+      // invalid state the predation invariant rejects.
+      if (herd.head <= 0) {
+        return {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          data: { reason: 'no live guard to walk' },
+        };
+      }
+      patch.lastGuardianWalkYearIndex = clock.yearIndex;
+      patch.lastGuardianWalkDay = clock.day;
+      if (herd.predation !== undefined) {
+        careState = {
+          ...careState,
+          livestock: careState.livestock.map((candidate) =>
+            candidate.id === herdId && candidate.predation !== undefined
+              ? {
+                  ...candidate,
+                  predation: {
+                    ...candidate.predation,
+                    guardianWalkYearIndex: clock.yearIndex,
+                    guardianWalkDay: clock.day,
+                  },
+                }
+              : candidate,
+          ),
+        };
+      }
+      return undefined;
+    })
+    .with('repair_yard', (): SpeciesChoreResult | undefined => {
+      // Paid yard recovery: only a housed/secure structure can be re-sited, and
+      // the single writer below rewrites the whole siting record at once. Water
+      // is preserved when already true, otherwise derived from a live reserve so
+      // the chore cannot mint water.
+      if (herd.housing !== 'confined' && herd.housingId === undefined) {
+        return {
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          data: {
+            reason:
+              'yard repair needs confined housing or an assigned structure',
+          },
+        };
+      }
+      tickPatch = {
+        yardSiting: {
+          secured: true,
+          sheltered: true,
+          water: herd.yardSiting?.water ?? (herd.waterReserveL ?? 0) > 0,
         },
-      ];
-    }
-  } else if (choreId === 'hoof_check') {
-    patch.lastHoofCheckYearIndex = clock.yearIndex;
-    patch.lastHoofCheckDay = clock.day;
-    careState = recordCareTask(state, herdId, 'foot_trim', clock);
-  } else if (choreId === 'parasite_check') {
-    patch.lastParasiteCheckYearIndex = clock.yearIndex;
-    patch.lastParasiteCheckDay = clock.day;
-    careState = recordCareTask(state, herdId, 'deworm', clock);
-  } else if (choreId === 'walk_guardian_dogs') {
-    // A dead guard cannot be walked; stamping an empty herd would create the
-    // invalid state the predation invariant rejects.
-    if (herd.head <= 0) {
-      return {
-        ok: false,
-        code: 'PRECONDITION_FAILED',
-        data: { reason: 'no live guard to walk' },
       };
-    }
-    patch.lastGuardianWalkYearIndex = clock.yearIndex;
-    patch.lastGuardianWalkDay = clock.day;
-    if (herd.predation !== undefined) {
-      careState = {
-        ...careState,
-        livestock: careState.livestock.map((candidate) =>
-          candidate.id === herdId && candidate.predation !== undefined
-            ? {
-                ...candidate,
-                predation: {
-                  ...candidate.predation,
-                  guardianWalkYearIndex: clock.yearIndex,
-                  guardianWalkDay: clock.day,
-                },
-              }
-            : candidate,
-        ),
-      };
-    }
-  } else if (choreId === 'repair_yard') {
-    // Paid yard recovery: only a housed/secure structure can be re-sited, and
-    // the single writer below rewrites the whole siting record at once. Water
-    // is preserved when already true, otherwise derived from a live reserve so
-    // the chore cannot mint water.
-    if (herd.housing !== 'confined' && herd.housingId === undefined) {
-      return {
-        ok: false,
-        code: 'PRECONDITION_FAILED',
-        data: {
-          reason: 'yard repair needs confined housing or an assigned structure',
+      return undefined;
+    })
+    .with('water_yard', () => {
+      // Paid yard watering: tops the reserve, refreshes the water-care stamp and
+      // rewrites the siting water flag through the same single writer. The
+      // live-reserve derivation in `guardianWalkReduction` reads this back.
+      tickPatch = {
+        waterReserveL: (herd.waterReserveL ?? 0) + GUARDIAN_YARD_WATER_L,
+        yardSiting: {
+          secured: herd.yardSiting?.secured ?? herd.housing === 'confined',
+          sheltered: herd.yardSiting?.sheltered ?? herd.housingId !== undefined,
+          water: true,
         },
       };
-    }
-    tickPatch = {
-      yardSiting: {
-        secured: true,
-        sheltered: true,
-        water:
-          herd.yardSiting?.water ?? (herd.waterReserveL ?? 0) > 0,
-      },
-    };
-  } else if (choreId === 'water_yard') {
-    // Paid yard watering: tops the reserve, refreshes the water-care stamp and
-    // rewrites the siting water flag through the same single writer. The
-    // live-reserve derivation in `guardianWalkReduction` reads this back.
-    tickPatch = {
-      waterReserveL: (herd.waterReserveL ?? 0) + GUARDIAN_YARD_WATER_L,
-      yardSiting: {
-        secured: herd.yardSiting?.secured ?? herd.housing === 'confined',
-        sheltered:
-          herd.yardSiting?.sheltered ?? herd.housingId !== undefined,
-        water: true,
-      },
-    };
-    careState = recordCareTask(careState, herdId, 'water', clock);
-  }
+      careState = recordCareTask(careState, herdId, 'water', clock);
+    })
+    .with('mortality_pickup', () => undefined)
+    .exhaustive();
+  if (earlyResult !== undefined) return earlyResult;
   const careHerd = careState.livestock[index] ?? herd;
   const livestock = [...careState.livestock];
   livestock[index] = {
@@ -573,7 +588,7 @@ export function performSpeciesChore(
             eggLotId,
             ...(floorContaminationPct > 0
               ? { floorEggContaminationPct: floorContaminationPct }
-               : {}),
+              : {}),
           }),
     },
   };
@@ -1186,8 +1201,7 @@ export function applyHerdIncidentTick(
       history,
     };
   }
-  const residualSeverity =
-    Math.round(Math.max(0, severity * 0.75) * 100) / 100;
+  const residualSeverity = Math.round(Math.max(0, severity * 0.75) * 100) / 100;
   const nextHistory = [...history, residualSeverity].slice(
     -HERD_INCIDENT_HISTORY_CAP,
   );
@@ -1237,6 +1251,7 @@ interface HerdIncidentTrigger {
   readonly severityPoints: number;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health#Aggregate tick exposure and material-vector episodes]]
 /**
  * Night writer: a live catalog fire event or an operator-opened barn-fire /
  * chemical-spill incident seeds a bounded persisted incident on exposed
@@ -1266,10 +1281,7 @@ export function seedHerdIncidentsFromEvents(
   }
   const openedOrdinal = clock.yearIndex * 365 + clock.day;
   for (const incident of state.extendedSystems?.incidents ?? []) {
-    if (
-      incident.kind !== 'barn_fire' &&
-      incident.kind !== 'chemical_spill'
-    ) {
+    if (incident.kind !== 'barn_fire' && incident.kind !== 'chemical_spill') {
       continue;
     }
     if (incident.status === 'contained') continue;
@@ -1286,21 +1298,14 @@ export function seedHerdIncidentsFromEvents(
   let next = state;
   for (const trigger of triggers) {
     for (const herd of state.livestock) {
-      if (
-        !HERD_INCIDENT_SPECIES.has(herd.speciesId) ||
-        (herd.head ?? 0) <= 0
-      ) {
+      if (!HERD_INCIDENT_SPECIES.has(herd.speciesId) || (herd.head ?? 0) <= 0) {
         continue;
       }
       const noticeId = `${HERD_INCIDENT_SOURCE_NOTICE}${trigger.sourceId}-${herd.id}`;
       if (next.notices.some((notice) => notice.id === noticeId)) continue;
       if (
-        seededIncidentDraw01(
-          seed,
-          herd.id,
-          clock.yearIndex,
-          clock.day,
-        ) >= HERD_INCIDENT_DRAW_LIMIT
+        seededIncidentDraw01(seed, herd.id, clock.yearIndex, clock.day) >=
+        HERD_INCIDENT_DRAW_LIMIT
       ) {
         continue;
       }
@@ -1320,7 +1325,10 @@ export function seedHerdIncidentsFromEvents(
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
-            code: trigger.kind === 'fire' ? 'HERD_FIRE_INCIDENT' : 'HERD_SPILL_INCIDENT',
+            code:
+              trigger.kind === 'fire'
+                ? 'HERD_FIRE_INCIDENT'
+                : 'HERD_SPILL_INCIDENT',
             message: `${herd.id}: ${trigger.kind} incident persisted; clean with manage_livestock action=clean_incident`,
             enablingTool: 'manage_livestock action=clean_incident',
           },
@@ -1362,9 +1370,8 @@ export function advanceHerdIncidentsNight(
       1,
       Math.min(
         5,
-        Math.round(
-          ((herd.conditionScore ?? 3) - tick.conditionDebit) * 100,
-        ) / 100,
+        Math.round(((herd.conditionScore ?? 3) - tick.conditionDebit) * 100) /
+          100,
       ),
     );
     const feedReserveKg = Math.max(
@@ -1431,10 +1438,7 @@ export function advanceHerdIncidentsNight(
  * handled, read from the persisted walk stamp the paid chore writes.
  * Owner: species husbandry. Sync: window matches GUARDIAN_WALK_FRESH_DAYS.
  */
-function guardianHandledFresh(
-  herd: HerdState,
-  clock: SimClock,
-): boolean {
+function guardianHandledFresh(herd: HerdState, clock: SimClock): boolean {
   if ((herd.head ?? 0) <= 0) return false;
   const year = herd.speciesDetail?.lastGuardianWalkYearIndex;
   const day = herd.speciesDetail?.lastGuardianWalkDay;
@@ -1447,6 +1451,7 @@ function guardianHandledFresh(
 /** Provisional fish spill-containment charge (integer cents, POND_TREAT basis). */
 export const FISH_SPILL_CONTAINMENT_COST_CENTS = 1_200;
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /**
  * Fish spill-containment quote for one pond: paid aeration-style visit that
  * holds disease pressure without minting lots or inventory. Cost follows the

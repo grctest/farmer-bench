@@ -23,6 +23,12 @@ import {
  * number with no inspection recency, the Honey and Contracts tabs the prompt
  * asks for do not exist, extraction and harvest are indistinguishable in the
  * UI, and no apiary term is in the glossary.
+ *
+ * Results (prompt_results/agent-readiness-v6/honey-farmer): partially
+ * functional; findings 0 critical, 2 high, 0 medium, 3 low - the apiary loop is
+ * real, but HNY-01 has no apiary enterprise margin view, HNY-06 lets storage
+ * revalue honey lots from caller inputs and HNY-08/09 leave two handlers
+ * unreachable; HNY-02/03/04/05 are resolved in current source.
  */
 const prompt = loadPrompt('scenario-prompts/06-honey-farmer.md');
 
@@ -56,7 +62,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: extraction planning and the Evening harvest are one undifferentiated button list - no surface says "this creates no lot", and there is no Honey tab to show the reduced colony honey beside the missing lot',
+      'gap: extraction planning and the Evening harvest are one undifferentiated button list - no surface says "this creates no lot", and there is no Honey tab to show the reduced colony honey beside the missing lot; the engine now distinguishes them (HNY-02 resolved: extraction returns mintsLot false and harvest is Evening-only)',
     );
     await expect(office.getByText(/no lot created/i)).toBeVisible();
     await expect(office.getByText(/harvest in the evening/i)).toBeVisible();
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Honey (kg)', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Sell tab and no buyer-capacity or lot-hold surface - oversupply, carryover and standing are scattered hive facts at best',
+      'gap: there is no Sell tab and no buyer-capacity or lot-hold surface - oversupply, carryover and standing are scattered hive facts at best; grade and buyer standing do route now (HNY-03 resolved)',
     );
     await expect(office.getByText(/oversupply/i)).toBeVisible();
     await expect(office.getByText(/carryover/i)).toBeVisible();
@@ -125,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Honey (kg)', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest is the same filtered action list as extraction - no preview checks honey-house storage capacity before minting a lot',
+      'gap: the harvest is the same filtered action list as extraction - no preview checks honey-house storage capacity before minting a lot; HNY-06 lets manage_bees storage revalue a honey lot from caller inputs',
     );
     await expect(office.getByText(/storage capacity|capacity left/i)).toBeVisible();
   });
@@ -165,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: the treat, harvest and contract dialogs are the generic action dialog and receipt - no deal lines (withdrawal, lot or fee, cash after) are previewed',
+      'gap: the treat, harvest and contract dialogs are the generic action dialog and receipt - no deal lines (withdrawal, lot or fee, cash after) are previewed; HNY-08 rejects the labourRateCentsPerHour the handler reads',
     );
     await expect(office.getByText(/cash after/i)).toBeVisible();
   });

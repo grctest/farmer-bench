@@ -27,6 +27,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * spray dialog shows none of the three warnings, the dose is not bounded by
  * the product label, no mode is chosen as a control, and the lock banner and
  * advisory projection are absent.
+ *
+ * Results (prompt_results/entity-readiness/weeds/weed-resistance): overall
+ * partially functional; findings 0 critical, 0 high, 1 medium, 2 low -
+ * projectResistanceTrajectory has no caller (WR-01), the persisted stamp is
+ * unvalidated (WR-02) and efficacy caps at 0.5 while the gate blocks at 0.9
+ * (WR-03).
  */
 const prompt = loadPrompt('plan-prompt/weed-03-weed-resistance.md');
 
@@ -130,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText('(L/ac)')).toBeVisible();
     test.fail(
       true,
-      'gap: the rate input has min 0 and no label maximum or default, and the tank-mix ids are a plain optional input - neither warning chip nor its fix is shown',
+      'gap: the rate input has min 0 and no label maximum or default, and the tank-mix ids are a plain optional input - neither warning chip nor its fix is shown; results: a same-mode streak of 2+ adds 0.1 x (streak - 1), under-dosing adds 0.15 and a tank-mix conflict 0.05, all clamped 0..1 (stage-2)',
     );
     await expect(action.getByText(/Under-dose/i)).toBeVisible();
     await expect(action.getByText(/Tank-mix conflict/i)).toBeVisible();
@@ -144,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resistance history')).toBeVisible();
     test.fail(
       true,
-      'gap: the resistance limit is only an engine refusal (RESISTANCE_LIMIT at 0.9) - no lock banner and no alternative mode or mechanical tool is offered beside a locked mode',
+      'gap: the resistance limit is only an engine refusal (RESISTANCE_LIMIT at 0.9) - no lock banner and no alternative mode or mechanical tool is offered beside a locked mode; results: efficacy saturates at resistance 0.5 while the hard block is 0.9, so the 0.5..0.9 band changes nothing (WR-03)',
     );
     await expect(office.getByText(/This mode is at its resistance limit/i)).toBeVisible();
     await expect(
@@ -157,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resistance history')).toBeVisible();
     test.fail(
       true,
-      'gap: the persisted factor is shown as one current number per field - nothing marks a season boundary, draws a trend or shows the factor carried into the next season',
+      'gap: the persisted factor is shown as one current number per field - nothing marks a season boundary, draws a trend or shows the factor carried into the next season; results: the factor is rebuilt from prior-year and current-year orders with the streak reset at the year boundary, and the mechanical stamp persists unvalidated (WR-02)',
     );
     await expect(office.getByText(/carried into next season/i)).toBeVisible();
   });
@@ -167,7 +173,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resistance history')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no projection panel at all, so nothing is labelled advisory (projectResistanceTrajectory is never projected)',
+      'gap: there is no projection panel at all, so nothing is labelled advisory; results: projectResistanceTrajectory exists but has no caller in src/ (WR-01) - the settled factor is rebuilt from work orders by fieldMoaResistance, which never imports the projection',
     );
     await expect(office.getByText('Advisory projection')).toBeVisible();
   });

@@ -1,8 +1,9 @@
+import { isDefined, isString } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { titleCase } from '@/lib/format';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Crop plan]]
+// @lat: [[web-client#Web client#Game logic#Crop plan]]
 export type CropTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface StressChip {
@@ -212,7 +213,13 @@ export function fieldRisk(field: unknown): RiskChip[] {
         ? undefined
         : Math.round((pestPressure / actionThreshold) * 100) / 100;
     const state =
-      ratio === undefined ? 'threshold not reported' : ratio >= 1 ? 'above threshold' : ratio >= 0.8 ? 'near threshold' : 'below threshold';
+      ratio === undefined
+        ? 'threshold not reported'
+        : ratio >= 1
+          ? 'above threshold'
+          : ratio >= 0.8
+            ? 'near threshold'
+            : 'below threshold';
     const profileName = textIn(pest, ['profileName', 'profileId']);
     const kind = textIn(pest, ['kind']);
     const provisional = pest['provisional'] === true;
@@ -221,21 +228,33 @@ export function fieldRisk(field: unknown): RiskChip[] {
       id: 'pest-pressure',
       label: 'Pest pressure',
       value: `${Math.round(pestPressure * 100) / 100}${actionThreshold === undefined ? '' : ` / ${actionThreshold}`} · ${state}`,
-      tone: ratio === undefined ? 'info' : ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warning' : 'success',
+      tone:
+        ratio === undefined
+          ? 'info'
+          : ratio >= 1
+            ? 'danger'
+            : ratio >= 0.8
+              ? 'warning'
+              : 'success',
       ...(ratio === undefined ? {} : { ratio }),
       authority: 'advisory',
-      ...(profileName === undefined && kind === undefined && degreeDayShare === undefined && !provisional
+      ...(profileName === undefined &&
+      kind === undefined &&
+      degreeDayShare === undefined &&
+      !provisional
         ? {}
         : {
             detail: [
               profileName,
               kind,
-              provisional ? 'provisional - loss band is estimate/low' : undefined,
+              provisional
+                ? 'provisional - loss band is estimate/low'
+                : undefined,
               degreeDayShare === undefined
                 ? undefined
                 : `${Math.round(degreeDayShare * 100)}% of degree days`,
             ]
-              .filter((part): part is string => part !== undefined)
+              .filter(isDefined)
               .join(' · '),
           }),
     });
@@ -259,7 +278,7 @@ export function fieldRisk(field: unknown): RiskChip[] {
         product,
         day === undefined ? undefined : `day ${day}`,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     });
   }
@@ -276,13 +295,19 @@ export function fieldRisk(field: unknown): RiskChip[] {
         pollinationFactor === undefined
           ? 'bee hazard at bloom'
           : `${percent(pollinationFactor)} set${hiveRisk ? ' · bee hazard' : ''}`,
-      tone: hiveRisk ? 'danger' : (shortfallPct ?? 0) >= 10 ? 'warning' : 'info',
+      tone: hiveRisk
+        ? 'danger'
+        : (shortfallPct ?? 0) >= 10
+          ? 'warning'
+          : 'info',
       authority: 'settled',
       detail: [
-        shortfallPct === undefined ? undefined : `${round(shortfallPct)}% shortfall`,
+        shortfallPct === undefined
+          ? undefined
+          : `${round(shortfallPct)}% shortfall`,
         hiveRisk ? 'do not spray beside foraging hives at bloom' : undefined,
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
     });
   }
@@ -297,7 +322,7 @@ export function fieldRisk(field: unknown): RiskChip[] {
         weedStage === undefined ? undefined : titleCase(weedStage),
         weedPressure === undefined ? undefined : percent(weedPressure),
       ]
-        .filter((part): part is string => part !== undefined)
+        .filter(isDefined)
         .join(' · '),
       tone:
         weedStage === 'large'
@@ -334,9 +359,7 @@ export function fieldRisk(field: unknown): RiskChip[] {
       tone: stale ? 'warning' : 'info',
       authority: 'scout',
       detail:
-        ageDays === undefined
-          ? undefined
-          : `scouted ${ageDays} day(s) ago`,
+        ageDays === undefined ? undefined : `scouted ${ageDays} day(s) ago`,
     });
   }
 
@@ -482,7 +505,8 @@ function guideFor(
   for (const crop of crops) {
     const record = asRecord(crop);
     const id = textIn(record, ['cropId', 'crop_id', 'id']);
-    if (id !== undefined && normalizeCrop(id) === wanted) return cropGuide(crop);
+    if (id !== undefined && normalizeCrop(id) === wanted)
+      return cropGuide(crop);
     const guide = cropGuide(crop);
     if (normalizeCrop(guide.name) === wanted) return guide;
   }
@@ -514,7 +538,8 @@ export function rotationHint(
 
   const current = currentCrop(record);
   const normalized = normalizeCrop(previous);
-  const sameCrop = current !== undefined && normalizeCrop(current) === normalized;
+  const sameCrop =
+    current !== undefined && normalizeCrop(current) === normalized;
   const currentGuide = guideFor(crops, current);
   const isOilseed = currentGuide?.category === 'oilseed';
   const currentName = currentGuide?.name ?? 'this crop';
@@ -562,9 +587,7 @@ export function cropGuide(crop: unknown): CropGuide {
     'stand_life_years',
   ]);
   const rawFlags = record['flags'];
-  const flags = Array.isArray(rawFlags)
-    ? rawFlags.filter((flag): flag is string => typeof flag === 'string')
-    : undefined;
+  const flags = Array.isArray(rawFlags) ? rawFlags.filter(isString) : undefined;
   const pollinationEffect = textIn(record, [
     'pollinationEffect',
     'pollination_effect',
@@ -735,9 +758,7 @@ export function cropHandlingProfile(
     ...(dryingGatePct === undefined ? {} : { dryingGatePct }),
     ...(drydownPctPerDay === undefined ? {} : { drydownPctPerDay }),
     ...(testWeightLbPerBu === undefined ? {} : { testWeightLbPerBu }),
-    ...(shortTermHoldingHours === undefined
-      ? {}
-      : { shortTermHoldingHours }),
+    ...(shortTermHoldingHours === undefined ? {} : { shortTermHoldingHours }),
   };
 }
 
@@ -1023,9 +1044,8 @@ export function fieldHistoryRow(
   for (const raw of fieldHistory ?? []) {
     const record = asRecord(raw);
     if (record['fieldId'] !== fieldId) continue;
-    const seasonRows = (Array.isArray(record['seasons'])
-      ? record['seasons']
-      : []
+    const seasonRows = (
+      Array.isArray(record['seasons']) ? record['seasons'] : []
     ).flatMap((season): FieldSeasonRow[] => {
       if (typeof season === 'string') return [{ cropId: season }];
       const entry = asRecord(season);
@@ -1068,7 +1088,7 @@ export function fieldHistoryRow(
             reasons: (Array.isArray(rawRotation['reasons'])
               ? rawRotation['reasons']
               : []
-            ).filter((reason): reason is string => typeof reason === 'string'),
+            ).filter(isString),
             ...(typeof rawRotation['advice'] === 'string'
               ? { advice: rawRotation['advice'] }
               : {}),

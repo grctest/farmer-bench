@@ -1,7 +1,7 @@
 import type { WeatherDayView, WeatherView } from '@/api/types.ts';
 import { asRecord } from '@/game/format.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#Weather strip]]
+// @lat: [[web-client#Web client#Components#Weather strip]]
 const MUTED = 'text-muted-foreground';
 const EST_TITLE =
   'Seeded forecast from the run stream - an estimate, not a settled reading.';
@@ -14,7 +14,10 @@ function num(record: Record<string, unknown>, key: string): number | undefined {
     : undefined;
 }
 
-function text(record: Record<string, unknown>, key: string): string | undefined {
+function text(
+  record: Record<string, unknown>,
+  key: string,
+): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
@@ -32,7 +35,9 @@ function windowLabel(window: Record<string, unknown>): string | undefined {
   if (status === undefined) return undefined;
   const code = text(window, 'code');
   if (status === 'open') return 'open';
-  return code === undefined ? status : (WINDOW_CAUSE[code] ?? `${status} - ${code}`);
+  return code === undefined
+    ? status
+    : (WINDOW_CAUSE[code] ?? `${status} - ${code}`);
 }
 
 function DayCell({ day }: { day: WeatherDayView }) {
@@ -45,9 +50,7 @@ function DayCell({ day }: { day: WeatherDayView }) {
       <div className="tabular-nums">
         {Math.round(day.tMaxC)}°/{Math.round(day.tMinC)}°
       </div>
-      <div className={`tabular-nums ${MUTED}`}>
-        {day.precipMm.toFixed(1)}mm
-      </div>
+      <div className={`tabular-nums ${MUTED}`}>{day.precipMm.toFixed(1)}mm</div>
       <div className={`tabular-nums ${MUTED}`} title="Engine 80% band">
         {band?.tMinC === undefined
           ? 'band n/p'
@@ -71,7 +74,11 @@ function DayCell({ day }: { day: WeatherDayView }) {
  * Owner: this file. Sync: every number shown comes from the weather
  * projection; nothing is re-derived from a threshold here.
  */
-export function WeatherStrip({ weather }: { weather: WeatherView | undefined }) {
+export function WeatherStrip({
+  weather,
+}: {
+  weather: WeatherView | undefined;
+}) {
   if (weather === undefined) return null;
   const today = asRecord(weather.today);
   const run = asRecord(today['forecastBand']);
@@ -115,7 +122,9 @@ export function WeatherStrip({ weather }: { weather: WeatherView | undefined }) 
         )}
         {heatDome['armed'] === undefined ? null : (
           <span className={CHIP}>
-            {heatDome['armed'] === true ? 'heat dome armed' : 'heat dome not armed'}
+            {heatDome['armed'] === true
+              ? 'heat dome armed'
+              : 'heat dome not armed'}
             {num(heatDome, 'hotDayStreak') === undefined
               ? ''
               : ` · hot streak ${num(heatDome, 'hotDayStreak')}/${
@@ -129,7 +138,8 @@ export function WeatherStrip({ weather }: { weather: WeatherView | undefined }) 
         {num(spike, 'probabilityPct') === undefined ? null : (
           <span className={CHIP}>
             heat spike {num(spike, 'probabilityPct')}% · +
-            {num(spike, 'minUpliftC') ?? '?'}-{num(spike, 'maxUpliftC') ?? '?'}°C
+            {num(spike, 'minUpliftC') ?? '?'}-{num(spike, 'maxUpliftC') ?? '?'}
+            °C
             {Array.isArray(spike['activeMonths'])
               ? ` · months ${(spike['activeMonths'] as readonly unknown[]).join(',')}`
               : ''}

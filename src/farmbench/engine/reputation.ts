@@ -11,6 +11,7 @@ import type {
 } from './state/types.ts';
 
 // @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
 /** Well-known counterparty keys used by the shipped tool surface. */
 export const COUNTERPARTY = {
   elevator: 'elevator',
@@ -109,6 +110,7 @@ export function reputationTermsMultiplier(score: number): number {
   return Math.round((0.9 + clampScore(score) / 500) * 1000) / 1000;
 }
 
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
 /**
  * Service-fee multiplier a purchased service earns from standing: better standing
  * lowers what the farm pays (the sale side raises what it receives). Neutral 50

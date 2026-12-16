@@ -7,6 +7,7 @@ import {
   standardParityProjection,
 } from '../../../src/farmbench/validity/performance.ts';
 
+// @lat: [[unit-validity#Validity unit tests#ruleset-parity]]
 describe('ruleset parity', () => {
   test('projection removes realism-owned data and leaves the source untouched', async () => {
     const run = await createRun({ seed: 'ruleset-parity-projection' });

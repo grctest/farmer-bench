@@ -15,6 +15,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * rumours with words and dots, but there is no coffee card, no ask receipt, no
  * compare tray across sources and no journal verdict, so the "free advice is
  * not free" lesson rests on one line in a source table.
+ *
+ * Results (prompt_results/entity-readiness/contractors/neighbour-coffee):
+ * partially functional; findings 2 high, 5 medium, 2 low - the owner-hour
+ * counter never resets so the 16 h/day guard becomes a lifetime cap (NC-04),
+ * realized directional correctness is 100% rather than the published 55%
+ * (NC-07), weather topics skip the 1-day lag (NC-05) and a full pending queue
+ * silently evicts a charged request (NC-06).
  */
 const prompt = loadPrompt('plan-prompt/contractors-25-neighbour-coffee.md');
 
@@ -36,7 +43,7 @@ test.describe(prompt.title, () => {
     await expect(row).toContainText('1 d');
     test.fail(
       true,
-      'gap: owner-hours are not in the row or on any card - 0.25 owner-hours is only charged server-side, so the morning is spent invisibly',
+      'gap: owner-hours are not in the row or on any card - 0.25 owner-hours is only charged server-side, so the morning is spent invisibly. NC-04: the infoNetwork owner-hour seam never resets, so after 64 reads the 16 h/day guard returns NO_OPERATOR permanently',
     );
     await expect(office.getByText('0.25 owner-hours')).toBeVisible();
   });
@@ -54,7 +61,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the reliability word lives on the town board, not on the delivered advice read, which uses a different high/medium/low confidence vocabulary',
+      'gap: the reliability word lives on the town board, not on the delivered advice read, which uses a different high/medium/low confidence vocabulary. NC-07: the published 0.55 accuracy is not the realized hit rate - the read envelope [0.837, 1.323] never changes sign',
     );
     await expect(office.getByText(/informal advice/i)).toBeVisible();
   });
@@ -115,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: the duplicate is deduped server-side, but no card shows the existing pending read or says no second charge was made',
+      'gap: the duplicate is deduped server-side as DUPLICATE_ADVICE_REQUEST, but no card shows the existing pending read or says no second charge was made. NC-06: at 24 pending requests the oldest is silently evicted after its owner hours were charged, which can also allow a same-day re-purchase',
     );
     await expect(office.getByText(/Already asked|existing note/i)).toBeVisible();
   });
@@ -149,7 +156,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: get_advice exposes topic, a free-text source id and signalRef only - the cost line is never shown before the ask',
+      'gap: get_advice exposes topic, a free-text source id and signalRef only - the cost line is never shown before the ask. The published row is 0c, lag 1 day, 0.25 owner-hours with no seller conflict',
     );
     await expect(
       office.getByRole('button', {
@@ -189,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: asking ends in the generic settlement receipt; it carries no question, owner-hours spent, answer day or where the note will appear',
+      'gap: asking ends in the generic settlement receipt; it carries no question, owner-hours spent, answer day or where the note will appear. NC-05: a weather-topic read from this source charges the hours but never receives the 1-day lag or a decision-usable signal',
     );
     await expect(office.getByText(/answer arrives|answer tomorrow/i)).toBeVisible();
   });

@@ -4,7 +4,14 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice, openTray, runAction } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  runAction,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds, unitsOnNumbers } from '../../support/probes.ts';
 
@@ -18,6 +25,11 @@ import { noEngineIds, unitsOnNumbers } from '../../support/probes.ts';
  * Analysis (Partially supported): a feedlot pen gets a Batch tab with weight
  * and market readiness plus a sale gate, but the phase arc, FCR, finish curve,
  * grade forecast and the graded settlement ticket are all missing.
+ *
+ * Results (prompt_results/entity-readiness/animals/feedlot-cattle): partially
+ * functional; 8 active findings - 3 high, 4 medium, 1 low - the beef_feedlot
+ * alias is rejected (FF-F01), the age-based phase bands penalize the finisher
+ * (FF-F02) and the two carcass outlets settle different weights (FF-F03).
  */
 const prompt = loadPrompt('plan-prompt/animals-04-feedlot-cattle.md');
 
@@ -42,11 +54,26 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the Batch tab is the only pen-specific surface and it admits it has no grade forecast, finish curve, phase, days on feed, ADG or FCR - though the engine owns the 380 -> 650 kg, 180-day, 1.5 kg/day, FCR 6 curve',
+      'gap: the Batch tab is the only pen-specific surface and it admits it has no grade forecast, finish curve, phase, days on feed, ADG or FCR - though the engine owns the 380 -> 650 kg, 180-day, 1.5 kg/day, FCR 6 curve; FF-F02 (High): a 180-day finish from purchase age 180 ends at age 360, always in grower (<= 365), so declaring finisher costs the 0.8 gap factor for the whole finish',
     );
     await expect(office.getByRole('region', { name: 'Phase strip' })).toBeVisible(
       { timeout: 2_000 },
     );
+    const { sessionId } = await createSession(page.request, { seed: '14' });
+    try {
+      const over = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 61 } },
+      ]);
+      expect(over.ok, 'the pen cap is 60 head').toBe(false);
+      expect(over.code).toBe('HOUSING_CAP_EXCEEDED');
+      // FF-F01: the advertised alias should resolve to the same pen.
+      const alias = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'beef_feedlot', head: 6 } },
+      ]);
+      expect(alias.ok, 'the advertised beef_feedlot alias resolves').toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Placement and sale have a preview and confirmation; the sale shows grade, weight and price.', async ({
@@ -66,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(action).toBeHidden();
     test.fail(
       true,
-      'gap: only the shared action dialog is proven; no placement or graded pen sale dialog exists',
+      'gap: only the shared action dialog is proven; no placement or graded pen sale dialog exists; FF-F03 (High): the two carcass outlets disagree on the weight basis (62% dressing at markets versus full live weight at the farm outlet)',
     );
     await expect(
       page.getByRole('dialog', { name: /Sell pen/ }),
@@ -93,7 +120,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no pen settlement exists on the opening flock, so no carcass settlement can be inspected',
+      'gap: no pen settlement exists on the opening flock, so no carcass settlement can be inspected; FF-F03 (High): one steer has two prices, so the settlement is not one settled truth',
     );
     await expect(
       office.getByRole('region', { name: 'Pen settlement' }),
@@ -114,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: ration.phase is parsed but no pen component renders it, so a starter-grower-finisher gap cannot be seen or penalized in the UI',
+      'gap: ration.phase is parsed but no pen component renders it, so a starter-grower-finisher gap cannot be seen or penalized in the UI; FF-F02 (High): the Night authority does apply 0.8/0.6, but the expected phase is age-based, so the documented sequence is unreachable in the canonical 180-day finish',
     );
     await expect(
       office.getByRole('region', { name: 'Phase strip' }),
@@ -136,7 +163,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pen facility is create-only and its display name embeds the raw id - there is no assign/move verb and no CFO compliance character on the housing choice',
+      'gap: the pen facility is create-only and its display name embeds the raw id - there is no assign/move verb and no CFO compliance character on the housing choice; FF-F06 (Medium): the guide publishes no facility capacities (600-head confinement barn, 1,000-head open lot), CFO class, THI or pen condition before cash is committed',
     );
     await expect(
       office.getByRole('region', { name: 'Pen facility' }),
@@ -157,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: no grass-only cap warning exists in the pen UI - the grade cap is never stated while the mix is built, and the ration components are free "More arguments" fields rather than required slots with stock on hand',
+      'gap: no grass-only cap warning exists in the pen UI - the grade cap is never stated while the mix is built, and the ration components are free "More arguments" fields rather than required slots with stock on hand; FF-F05 (Medium): the grade reads only the current bin, so 170 hay-only days plus one grain feeding grades as grain-finished',
     );
     await expect(office.getByText(/grade cap/i)).toBeVisible({
       timeout: 2_000,
@@ -180,7 +207,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no heat or water warning card with an enabling action is shown for the pen',
+      'gap: no heat or water warning card with an enabling action is shown for the pen; stage-02/04: pen condition is a live gain authority (clean 1, wet 0.95, muddy 0.85, frozen 0.75) and heat starts at 32 C with mortality at 35 C',
     );
     await expect(
       office.getByRole('region', { name: 'Heat and water watch' }),
@@ -207,7 +234,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Treatment withdrawal')).toBeVisible();
     test.fail(
       true,
-      'gap: the blocked pen hides its slaughter actions, and no Sell button carries the days remaining on its face',
+      'gap: the blocked pen hides its slaughter actions, and no Sell button carries the days remaining on its face; stage-05: the unified gate refuses medicated animals at both carcass outlets, and clinical sickness is a hard refusal',
     );
     await expect(
       office.getByRole('button', { name: /^Sell .*day\(s\) remaining/ }),
@@ -225,7 +252,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: multiple herds render as cards but there is no comparison of two pens, and no second finishing cycle is offered',
+      'gap: multiple herds render as cards but there is no comparison of two pens, and no second finishing cycle is offered; FF-F02 (High): the phase trap repeats every finishing period, so a second cycle inherits the same wrong expected phase',
     );
     await expect(
       office.getByRole('region', { name: 'Pen comparison' }),
@@ -244,7 +271,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the Manure desk is farm-wide; no holding row ties this pen's manure to an apply or sell action",
+      "gap: the Manure desk is farm-wide; no holding row ties this pen's manure to an apply or sell action; FF-F07 (Medium): the catalog prices manure at 2c/kg but no herd-to-lot sale outlet exists - only land application and paid removal",
     );
     await expect(office.getByRole('region', { name: 'Pen manure' })).toBeVisible(
       { timeout: 2_000 },
@@ -263,7 +290,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no pen form exists with bounded head/kg/price/day fields, and no projection is labelled an estimate until settlement',
+      'gap: no pen form exists with bounded head/kg/price/day fields, and no projection is labelled an estimate until settlement; stage-01: the buy path enforces a 60-head cap at 120,000c/head and persists a 380 kg / 180-day placement; FF-F04 (Medium): weightAtAgeKg(feedlot, 180) returns 650 kg, 270 kg above the 380 kg actually placed',
     );
     await unitsOnNumbers(page);
     await expect(
@@ -286,7 +313,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the review step shows no cash before -> after line and no pen-capacity, grade-cap or withdrawal consequence',
+      'gap: the review step shows no cash before -> after line and no pen-capacity, grade-cap or withdrawal consequence; FF-F03/FF-F05: the grade band cannot be honest while the outlet weight basis differs and the ration history is not persisted',
     );
     await expect(action.getByText(/cash before\s*(->|→)\s*after/i)).toBeVisible({
       timeout: 2_000,
@@ -299,7 +326,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: the settlement is whatever OutcomeBanner prints from result details - no carcass ticket with grade, weight, price per lb or a grade explanation',
+      'gap: the settlement is whatever OutcomeBanner prints from result details - no carcass ticket with grade, weight, price per lb or a grade explanation; FF-F03 (High): at 650 kg the outlets settle 186,577c (markets) versus 300,930c (farm) before grade',
     );
     const receipt = await runAction(page);
     expect(receipt.length, 'the receipt should say something').toBeGreaterThan(
@@ -323,7 +350,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the pen page prints the raw herd id and tool names, and facility/buyer choices are action buttons rather than labelled pickers',
+      'gap: the pen page prints the raw herd id and tool names, and facility/buyer choices are action buttons rather than labelled pickers; FF-F06 (Medium): the facility display name embeds the raw id and the guide has no capacity or CFO character to show',
     );
     await noEngineIds(page);
     await expect(
@@ -345,7 +372,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: no grade forecast or phase-gap penalty exists, so this test cannot yet fail when either disappears',
+      'gap: no grade forecast or phase-gap penalty exists in the UI, so this test cannot yet fail when either disappears; FF-F05 (Medium): the grass-only cap is live but launderable by one grain feeding, and FF-F02 makes the phase-gap penalty punish the correct finisher declaration',
     );
     await expect(office.getByText(/grade forecast/i)).toBeVisible({
       timeout: 2_000,

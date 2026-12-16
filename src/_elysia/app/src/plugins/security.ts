@@ -1,15 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { jwt } from '@elysia/jwt';
 import { Elysia } from 'elysia';
+import {
+  clearedOperatorCookie,
+  OPERATOR_COOKIE,
+  parseCookieHeader,
+} from '../auth/cookies.ts';
+import type { OperatorSessionStore } from '../auth/operator-sessions.ts';
 import { forbidden, unauthorized } from '../errors.ts';
 import type { AuthContext, HttpSet, RequestContext } from '../http.ts';
 
-// @lat: [[operator-dashboard#Server composition#Security and static serving]]
+// @lat: [[operator-dashboard#Operator dashboard#Server composition#Security and static serving]]
 export interface SecurityOptions {
   readonly host: string;
   readonly port: number;
   readonly tokenSecret?: string;
   readonly dev: boolean;
+  readonly sessions?: OperatorSessionStore;
+  readonly secureCookies?: boolean;
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -132,25 +140,48 @@ export function securityPlugin(options: SecurityOptions) {
         validateOrigin(request, options);
       }
     })
-    .onBeforeHandle(async ({ request, operatorJwt }: AuthContext) => {
-      if (options.tokenSecret === undefined) return;
-      const url = new URL(request.url);
-      if (isAuthorizedPath(url)) return;
-      const header = request.headers.get('authorization') ?? '';
-      const [scheme, token] = header.split(' ');
-      if (scheme !== 'Bearer' || token === undefined || token.length === 0) {
-        throw unauthorized();
-      }
-      try {
-        const payload = await operatorJwt.verify(token);
-        if (payload === false) {
-          throw unauthorized('Bearer token is invalid or expired');
+    .onBeforeHandle(
+      { as: 'global' },
+      async ({ request, operatorJwt, set }: AuthContext) => {
+        if (options.tokenSecret === undefined) return;
+        const url = new URL(request.url);
+        if (isAuthorizedPath(url)) return;
+        const header = request.headers.get('authorization') ?? '';
+        if (header.length > 0) {
+          const [scheme, token] = header.split(' ');
+          if (
+            scheme !== 'Bearer' ||
+            token === undefined ||
+            token.length === 0
+          ) {
+            throw unauthorized();
+          }
+          try {
+            const payload = await operatorJwt.verify(token);
+            if (payload === false) {
+              throw unauthorized('Bearer token is invalid or expired');
+            }
+          } catch {
+            throw unauthorized('Bearer token is invalid or expired');
+          }
+          return;
         }
-      } catch {
-        throw unauthorized('Bearer token is invalid or expired');
-      }
-    })
-    .onAfterHandle(({ set }: { set: HttpSet }) => {
+        const sessionId = parseCookieHeader(request.headers.get('cookie'))[
+          OPERATOR_COOKIE
+        ];
+        if (
+          sessionId !== undefined &&
+          options.sessions?.touch(sessionId) !== undefined
+        ) {
+          return;
+        }
+        set.headers['set-cookie'] = clearedOperatorCookie(
+          options.secureCookies === true,
+        );
+        throw unauthorized('Operator session is invalid or expired');
+      },
+    )
+    .onAfterHandle({ as: 'global' }, ({ set }: { set: HttpSet }) => {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
         set.headers[name] = value;
       }

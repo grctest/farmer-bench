@@ -106,6 +106,7 @@ declare module './state/record-state.ts' {
   }
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Default condition restored by a completed loader construct work order. */
 export const CONSTRUCT_CONDITION_GAIN_PCT = 10;
 
@@ -156,7 +157,7 @@ export const SHED_SQ_FT_PER_IMPLEMENT = 200;
  */
 export const SANDBAGGING_COST_CENTS = 25_000;
 
-// @lat: [[land-water#Farm utilities]]
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
 /** Asset kinds tracked by the infrastructure inventory. */
 export const INFRASTRUCTURE_ASSET_KINDS = [
   'ditch',
@@ -177,6 +178,7 @@ export const INFRASTRUCTURE_ASSET_KINDS = [
 export type InfrastructureAssetKind =
   (typeof INFRASTRUCTURE_ASSET_KINDS)[number];
 
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 /** One durable field-access or water-control asset. */
 export interface InfrastructureAssetState {
   readonly id: string;
@@ -243,6 +245,7 @@ export const MAX_DRAINAGE_RUNOFF_STAMPS = 60;
 /** Provisional persisted water depth per failed-drainage stamp (estimate/low). */
 export const DRAINAGE_RUNOFF_STAMP_WATER_MM = 10;
 
+// @lat: [[crops#Crops and soil#Crop quality and rotation memory]]
 /**
  * Off-farm propagation scope for flood/escape spread: farm-owned state only, stopping
  * at the farm boundary. A future off-farm carrier must replace this constant.
@@ -271,6 +274,7 @@ export function offFarmSpreadPolicy(): {
 /** Provisional persisted soil loss per failed-drainage stamp (estimate/low). */
 export const DRAINAGE_RUNOFF_STAMP_SOIL_KG_HA = 150;
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /** Maximum tracked infrastructure assets per farm. */
 export const MAX_INFRASTRUCTURE_ASSETS = 100;
 
@@ -338,6 +342,7 @@ export interface StructureBuildSpec {
   };
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#build_structure build path]]
 /** Closed catalog of buildable fixed structures. */
 export const STRUCTURE_BUILD_SPECS: Readonly<
   Record<string, StructureBuildSpec>
@@ -374,12 +379,14 @@ export const FLOWER_COOLER_BUILD_SPEC = {
   holdingRhPct: 92.5,
 } as const;
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 export const COOLER_FULL_CODE = 'COOLER_FULL';
 export const COOLING_REQUIRED_CODE = 'COOLING_REQUIRED';
 
 export const FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY = 900;
 export const FLOWER_COOLER_BASE_HANDLING_CENTS_PER_DAY = 200;
 
+// @lat: [[precision-agronomy#Precision agronomy#Reachability and shared authorities]]
 export function flowerCoolerStructures(
   state: FarmState,
 ): readonly StructureState[] {
@@ -1291,6 +1298,7 @@ function failedAssetStamp(
   };
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
 /**
  * Applies a calibrated weather/event severity to the structures exposed by an
  * event. Condition and resale value both fall, so damage is consequential in
@@ -2103,6 +2111,7 @@ export interface StorageEntrySafety {
   readonly standbyObserver: boolean;
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 /**
  * Bin/silo entry authorization binding `binEntryAllowed` to storage state: both the
  * confined-space gate and a serviceable dust load must pass, or entry is refused.

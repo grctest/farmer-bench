@@ -7,7 +7,7 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { worstGrade } from './grade-discounts.ts';
 import type { FarmState, HarvestSummaryRecord } from './state/types.ts';
 
-// @lat: [[crops#Yield and harvest#Harvest summaries]]
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /** Harvest summaries retained per farm: the most recent four crop years. */
 export const HARVEST_SUMMARY_RETENTION_YEARS = 4;
 

@@ -1,7 +1,7 @@
 /** Cached provider model catalogs for the AI cockpit model picker. */
 import type { ProviderModelsView } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Provider configuration#Model catalog]]
+// @lat: [[operator-dashboard#Operator dashboard#Provider configuration#Model catalog]]
 export interface ProviderModelCatalogOptions {
   /** Performs the actual provider discovery for one provider id. */
   readonly load: (provider: string) => Promise<ProviderModelsView>;

@@ -35,7 +35,6 @@ export interface SpeciesLifecycleBaseline {
   readonly manureKgPerHeadPerDay: number;
 }
 
-// @lat: [[livestock-systems#Nutrition and growth]]
 export const SPECIES_LIFECYCLE_BASELINES: Readonly<
   Record<CalibratedSpeciesId, SpeciesLifecycleBaseline>
 > = {
@@ -154,6 +153,7 @@ export function feedForGainKg(
   return gainKg * SPECIES_LIFECYCLE_BASELINES[species].feedConversionRatio;
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /** Expected survivors after a number of days at the calibrated mortality. */
 export function survivorsAfterDays(
   species: CalibratedSpeciesId,
@@ -166,7 +166,6 @@ export function survivorsAfterDays(
   return Math.max(0, head * (1 - rate) ** days);
 }
 
-// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 export function cohortSurvivorProjection(
   species: CalibratedSpeciesId,
   head: number,
@@ -201,6 +200,7 @@ export function manureForDays(
 
 // --- Dairy -----------------------------------------------------------------
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 /** Calibrated dairy lactation and component pricing rules (Plan 29 §E). */
 export const CALIBRATED_DAIRY = {
   lactationDays: 305,
@@ -334,6 +334,7 @@ export function calibratedPeakYieldKg(): number {
 
 // --- Apiary ----------------------------------------------------------------
 
+// @lat: [[livestock#Livestock and apiary#Apiary]]
 /** Calibrated bloom calendar (Plan 29 §E), month/day bounds. */
 export const APIARY_BLOOM_CALENDAR = [
   {
@@ -396,6 +397,7 @@ export function surplusHoneyRevenueCentsPerHive(
   );
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Expected surviving hives after a winter at the band-midpoint loss. */
 export function apiaryWinterSurvivors(hives: number): number {
   assertNonNegative(hives, 'hives');
@@ -522,6 +524,7 @@ export function milkDiscardHours(): number {
 
 // --- Machinery, labor, bins, transport -------------------------------------
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Calibrated machinery, labor, bin and transport values (Plan 29 §E). */
 export const CALIBRATED_MACHINERY = {
   isuCustomRates: true,

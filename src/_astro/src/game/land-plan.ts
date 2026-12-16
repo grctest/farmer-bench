@@ -1,7 +1,8 @@
+import { unique } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Land plan]]
+// @lat: [[web-client#Web client#Game logic#Land plan]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
@@ -136,7 +137,7 @@ function obligationsOf(fields: Facts): string[] {
       obligations.push(key);
     }
   }
-  return [...new Set(obligations)];
+  return unique(obligations);
 }
 
 /** Parcel records with acres, tenure, per-acre rent, owner and expiry when reported. */

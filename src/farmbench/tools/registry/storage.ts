@@ -142,6 +142,7 @@ export function storageCapacityWorkOrderBlock(
   };
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 /**
  * The intake-block rule the engine actually enforces, projected as data: bale
  * intake and grain bins are capacity-gated, mowing and raking are not. Capacities
@@ -245,6 +246,7 @@ export function storageIntakeRuleReadout(state: FarmState): {
   };
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 export function potatoStorageHoldingWindow(
   lot: Pick<InventoryLotState, 'id' | 'productId' | 'storageQuality'>,
 ):
@@ -2324,6 +2326,7 @@ function estimateStorage(
 }
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Shared storage tool entries constant used across storage calculations. */
 export const storageToolEntries: readonly OrderedToolDefinition[] = [
   {

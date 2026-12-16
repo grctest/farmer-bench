@@ -1,5 +1,4 @@
 /** Agent tool for mustered herd-work days and the vaccine cold chain. */
-// @lat: [[livestock-systems#Herd-work days]]
 
 import type { HerdWorkKind } from '../../engine/herd-work.ts';
 import {
@@ -22,6 +21,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Herd-work days]]
 function derivedFec(
   state: FarmState,
   sessionId: string,

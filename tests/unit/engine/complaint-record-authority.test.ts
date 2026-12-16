@@ -15,6 +15,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#complaint-record-authority]]
 const catalog = await loadCatalogBundle();
 const SEED = 'complaint-record-authority';
 const HANSEN = 'neighbour-hansen';

@@ -24,7 +24,7 @@ The union combines a small canonical error core with domain-specific result and 
 
 ## Provider failures
 
-Provider failures classify transport and HTTP errors separately from farm-domain errors.
+Transport and HTTP errors are classified separately from farm-domain errors when a provider fails.
 
 [[src/farmbench/providers/types.ts#ProviderError]] carries a stable code and retry hint, and [[src/farmbench/providers/types.ts#classifyProviderError]] maps status and message shapes. Retryability and retry-after drive [[providers#Retries, telemetry, and evidence]].
 
@@ -54,7 +54,7 @@ Recoverable degradations are recorded as warnings rather than swallowed.
 
 ## Harness faults
 
-Harness faults are typed, bounded records rather than loose unknown values.
+Typed, bounded records rather than loose unknown values represent harness faults.
 
 [[src/farmbench/core/errors.ts#HarnessFault]] captures where a fault occurred and a bounded message/stack. [[src/farmbench/core/errors.ts#harnessFaultFrom]] normalizes thrown values and [[src/farmbench/core/errors.ts#appendHarnessFault]] keeps the list under [[src/farmbench/core/errors.ts#MAX_HARNESS_FAULTS]]. These records flow into attempt manifests as diagnostic evidence. [[src/farmbench/core/errors.ts#errorMessage]] is the single audited `unknown`-to-`string` extraction shared by fault records, error classification, and handler rejections, so a thrown non-`Error` never becomes `undefined`.
 

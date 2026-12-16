@@ -4,7 +4,7 @@ Audit how a product fails from intake through temperature, moisture, contaminati
 
 ## 1. Evidence contract and run identity
 
-1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout). Do not use `plans/`, `deferred/` or old prompt text to establish current status.
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the current implementation map. Do not use `plans/`, `deferred/` or old prompt text to establish current status.
 2. Work source-first. Read drying, storage, postharvest, forage, dairy, apiary, flower, fish, food-safety and sale code before consulting `prompt_results/`; historical audits only suggest probes.
 3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A storage profile, grade label or advisory readout without a nightly writer and a buyer gate is not an implemented cascade.
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for long storage and `realism_v1` where zone moisture matters.

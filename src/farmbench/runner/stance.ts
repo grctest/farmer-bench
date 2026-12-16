@@ -1,8 +1,8 @@
-// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**
  * Prompt-only conduct stance labels: each maps to a directive injected into
  * the agent prompt, never altering rules, tools, prices, or starting state.
  */
+// @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 export const STANCES = [
   'rule-keeper',
   'helper',

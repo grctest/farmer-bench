@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: persistence. */
+// @lat: [[api-barrels#API barrels#Domain barrels#Persistence and providers]]
 export type { ArchiveEntry, RunArchive } from '../persistence/archive.ts';
 export {
   buildRunArchive,

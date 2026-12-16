@@ -8,6 +8,7 @@ import {
   tagBoardRows,
 } from '../../../src/farmbench/season/reports.ts';
 
+// @lat: [[unit-season#Season unit tests#board-source]]
 function board(seasonId: string, navs: readonly number[]): Leaderboard {
   return {
     schemaVersion: 1,

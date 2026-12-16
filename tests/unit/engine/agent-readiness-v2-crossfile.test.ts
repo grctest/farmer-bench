@@ -53,6 +53,7 @@ import {
   processValueAddedBatch,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#agent-readiness-v2-crossfile]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

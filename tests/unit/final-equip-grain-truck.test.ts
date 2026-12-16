@@ -16,6 +16,7 @@ import type {
   ToolInvocationResult,
 } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#final-equip-grain-truck]]
 const catalog = await loadCatalogBundle();
 const context: ToolInvocationContext = { catalog };
 const BUYERS = [

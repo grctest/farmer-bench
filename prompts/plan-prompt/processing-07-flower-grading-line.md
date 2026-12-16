@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow line: the `f
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -14,7 +14,7 @@ Focus especially on:
 - `lat.md/state-seams.md`, `lat.md/state-model.md` — processing-line state, batch state, finished-good lots and shelf life.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — work orders, line/cooling capacity and crew binding.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/scoring.md` — florist outlets, caller-proof pricing, NAV and value-added sale.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/navigation.md` — exposed tools, schemas, availability predicates and enabling-tool discovery.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/lat.md` — exposed tools, schemas, availability predicates and enabling-tool discovery.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, processing batches and the public tool surface are supposed to work, and what a complete operating life for this flower grading line is supposed to be able to do — including whether a bunch-grading, cooling, packing and optional bouquet line with caller-proof pricing has a complete loop at all.
 

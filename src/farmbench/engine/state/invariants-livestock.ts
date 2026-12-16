@@ -206,6 +206,7 @@ const PREDATOR_CONTROL_IDS = [
   'trap',
 ] as const;
 
+// @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
 /** Validates bounded predation, disposal and hygiene records. */
 export function assertPredationState(state: FarmState): void {
   for (const herd of state.livestock) {
@@ -275,6 +276,7 @@ export function assertPredationState(state: FarmState): void {
   }
 }
 
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 /** Validates a bounded poultry lifecycle seam on each herd that carries one. */
 export function assertPoultryState(state: FarmState): void {
   for (const herd of state.livestock) {
@@ -549,6 +551,7 @@ function assertApiaryDepth(apiary: FarmState['apiary'][number]): void {
   }
 }
 
+// @lat: [[livestock#Livestock and apiary#Apiary]]
 /** Validates pollination contract references and settlement state. */
 export function assertApiaryContracts(state: FarmState): void {
   const contracts = state.apiaryContracts ?? [];

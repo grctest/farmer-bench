@@ -25,6 +25,7 @@ import { maintenanceDue } from '../../src/farmbench/engine/shop.ts';
 import type { SupplyShockRecordState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w3-fuel]]
 const catalog = await loadCatalogBundle();
 const diesel = catalog.products.products.find((item) => item.id === 'diesel');
 if (diesel === undefined) throw new Error('diesel is not cataloged');

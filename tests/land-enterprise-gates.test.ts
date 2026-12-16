@@ -29,6 +29,7 @@ import {
   invokeTool,
 } from '../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-root#Top-level tests#land-enterprise-gates]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

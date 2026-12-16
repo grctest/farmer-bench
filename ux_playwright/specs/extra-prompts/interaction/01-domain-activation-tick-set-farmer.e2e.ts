@@ -1,5 +1,6 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
 import {
+  advanceSession,
   createSession,
   openAction,
   openOffice,
@@ -23,6 +24,13 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * per-enterprise coverage table, but the Guided Farm has no Enterprises strip
  * or enterprise card, no "shape of the day stays the same" promise, no
  * activation receipt, and no plan re-baseline.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/domain-activation-tick-set-farmer):
+ * PASS on the core invariance with findings; the tick set is options-derived
+ * and asserted on the live tick, but the observation's systems field is
+ * domain-derived (F1) and assertDomainCapabilities is a tautology (F2);
+ * findings 2 high (F1, F2), 2 medium (F3 apiary discoverability, F4 only
+ * livestock gates tools), 2 low (F5 dead alias, F6 capability vocabulary).
  */
 const prompt = loadPrompt('extra-prompts/interaction/01-domain-activation-tick-set-farmer.md');
 
@@ -36,6 +44,24 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stages 1-2): the opening active set is derived from state
+    // presence - farm, livestock, machinery, storage - and apiary stays out
+    // until a colony exists (active-domains.ts:11-35).
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const domains = (
+        context as unknown as { domains?: readonly string[] }
+      ).domains;
+      expect(domains, 'the active domain set is published').toEqual(
+        expect.arrayContaining(['farm', 'livestock', 'machinery', 'storage']),
+      );
+      expect(domains, 'no apiary domain without a colony').not.toContain(
+        'apiary',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await page.getByText('Run details', { exact: true }).click();
     const phaseStrip = page.locator('[aria-label="Day phases"]');
     await expect(phaseStrip).toBeVisible();
@@ -78,6 +104,8 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Coverage comes from the engine, never from the act of activating an enterprise/),
     ).toBeVisible();
+    // Results (stage 3, F2): assertDomainCapabilities cannot throw because
+    // `present` is the same predicate that produced `enabled`.
     test.fail(
       true,
       'gap: a domain with missing supporting state is labelled "missing" in the coverage table, not "Needs attention", and no enabling action is offered',
@@ -117,6 +145,15 @@ test.describe(prompt.title, () => {
       expect(seasonB, 'two seasons share the same length and opening phase').toEqual(
         seasonA,
       );
+      // Results (stage 5): the system set is a pure function of options, so
+      // two enterprise mixes walk one identical phase structure.
+      await advanceSession(page.request, first.sessionId, 'phase');
+      await advanceSession(page.request, second.sessionId, 'phase');
+      const nextA = await shape(first.sessionId);
+      const nextB = await shape(second.sessionId);
+      expect(nextB.phase, 'both seasons walk the same phase order').toBe(
+        nextA.phase,
+      );
     } finally {
       await stopSession(page.request, first.sessionId);
       await stopSession(page.request, second.sessionId);
@@ -135,6 +172,9 @@ test.describe(prompt.title, () => {
     // The coverage table already spells each state as a word.
     await expect(office.getByRole('columnheader', { name: 'State' })).toBeVisible();
     await expect(office.getByText(/present|missing|not active/).first()).toBeVisible();
+    // Results (stage 2, F6): activeDomains publishes farm and bees but the
+    // capability map has no row for either, and lists a non-domain
+    // extendedSystems row.
     test.fail(
       true,
       'gap: there are no enterprise chips and no locked hint; the coverage table uses an active yes/no plus a state word instead',

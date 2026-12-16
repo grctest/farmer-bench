@@ -26,6 +26,7 @@ import {
 import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-planter-16row]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 

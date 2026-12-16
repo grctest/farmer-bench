@@ -13,6 +13,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { assertHistoryAndGradedLots } from '../src/farmbench/engine/state/invariants-extra.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-root#Top-level tests#field-history]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

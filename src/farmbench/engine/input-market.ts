@@ -63,6 +63,7 @@ export const MACRO_COUPLING_BETAS: Readonly<
   feed: { commodity: 0.45, energy: 0.05 },
 };
 
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
 /** Agent-facing decomposition of the macro terms applied to an input quote. */
 export function macroCouplingReadout(priceIndexId: string | null): {
   readonly betaCommodity: number | null;
@@ -170,6 +171,7 @@ export function supplierOrderFill(input: {
   return { fillable, code: 'OK' };
 }
 
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Determines whether the requested farm input is available for purchase. */
 export function inputAvailability(
   stock: number,
@@ -318,6 +320,7 @@ export function seedOrderDepositCents(
   return Math.max(1, Math.round(orderCostCents * SEED_ORDER_DEPOSIT_PCT));
 }
 
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 /**
  * Refuge check for trait seed orders: the planted refuge share must meet
  * the stewardship rule. Order-side only — it checks and reports; the
@@ -1020,6 +1023,7 @@ export function placeInputOrder(
   };
 }
 
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Scheduled input ETA]]
 /** Returns the morning tick at which a scheduled input delivery arrives. */
 export function inputDeliveryEtaTick(
   dueYearIndex: number,
@@ -1149,6 +1153,7 @@ declare module './state/types.ts' {
   }
 }
 
+// @lat: [[marketing-channels#Marketing channels#Input market read extras#In-transit exposure and refuge terms]]
 /** Published refuge share and enabling tool for refuge-requiring programmes. Sync: specialty-contracts.REFUGE_REQUIRED_PCT; literal avoids an initialization cycle. */
 export const REQUIRED_REFUGE_PCT = 0.2;
 export const REFUGE_ENABLING_TOOL = 'order_input' as const;
@@ -1561,6 +1566,7 @@ export interface InputMarketObservation {
   readonly seedShortageAlerts: readonly InputSeedShortageAlert[];
 }
 
+// @lat: [[marketing-channels#Marketing channels#Input market read extras]]
 /**
  * Builds the input-market slice for Observation: prepaid in-transit cash and
  * one enabling alert per active plant order short of real seed inventory.

@@ -17,6 +17,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * 10-13 °C holding band with outlets, but there is no crew picker on the
  * harvest, no dedicated holding panel with a shelf-life clock, and the contract
  * that gates the crop is never explained before planting.
+ *
+ * Results (prompt_results/entity-readiness/crops/pumpkin): partially
+ * functional; findings 1 high, 7 medium, 5 low - the zoned growth path bypasses
+ * every daily quality channel (PUM-01), zoned harvest omits the pollination
+ * value factor (PUM-02), pumpkin has no water-stress Ky entry (PUM-03) and
+ * hives cannot be rented without an apiary (PUM-04).
  */
 const prompt = loadPrompt('plan-prompt/crops-09-pumpkin.md');
 
@@ -45,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Outlets:/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hand-harvest badge and no contract-gate card - the strict sale refusal only arrives at sale, after a whole season of work',
+      'gap: there is no hand-harvest badge and no contract-gate card - the strict sale refusal only arrives at sale, after a whole season of work. Hand harvest is 3 crew / 8 h per acre / $120 per acre, and PUM-07 makes the readout worse: contractSettlement says spot_fallback while the strict sale path refuses an unsigned pumpkin lot',
     );
     await expect(office.getByText(/signed buyer|contract gate/i).first()).toBeVisible();
   });
@@ -59,7 +65,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Pollination/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the strong effect is a badge plus a factor chip, with no hive cost, no expected pounds and no fruit-set estimate through flowering',
+      'gap: the strong effect is a badge plus a factor chip, with no hive cost, no expected pounds and no fruit-set estimate through flowering. Pumpkin needs 1 hive/ac at sensitivity 1 - the strongest band - but PUM-01 means a zoned stand never even sees the pollination deficit in growth and PUM-02 drops it at zoned harvest',
     );
     await expect(office.getByText(/fruit set/i).first()).toBeVisible();
   });
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest action exposes only machine and operator; the hand-harvest crew, hours and cost are only returned after submission, and no expected pounds are previewed',
+      'gap: the harvest action exposes only machine and operator; the hand-harvest crew, hours and cost are only returned after submission, and no expected pounds are previewed. The engine queues with HAND_HARVEST_CREW_REQUIRED and books 12,000c/ac of labour when the crew window is covered',
     );
     await expect(office.getByText(/expected pounds/i)).toBeVisible();
   });
@@ -90,7 +96,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: holding is a passive list - there is no shelf-life bar, no projected grade loss and no "deliver now" recommendation, so the loss is never explained',
+      'gap: holding is a passive list - there is no shelf-life bar, no projected grade loss and no "deliver now" recommendation, so the loss is never explained. The engine already holds 7-14 days at 10-13 C, writes grade chilled below 10 C (PUMPKIN_CHILLING_INJURY_MAX_C) and rots the lot at >= 20% holding loss',
     );
     await expect(office.getByText(/grade loss|chilling injury/i).first()).toBeVisible();
   });
@@ -105,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: bruise and frost reasons are buried in a generic outcome line; the lot card shows a grade but not why it fell',
+      'gap: bruise and frost reasons are buried in a generic outcome line; the lot card shows a grade but not why it fell. The grade discounts already exist (C 0.28, B 0.10, immature 0.20, chilled 0.25, sample 0.15) and rough hand-picking stamps an 18% bruise floor',
     );
     await expect(office.getByText(/bruis/i).first()).toBeVisible();
   });
@@ -119,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Outlets:/)).toBeVisible();
     test.fail(
       true,
-      'gap: the contract-or-direct story is not explained and a rejection has no fallback path beside it',
+      'gap: the contract-or-direct story is not explained and a rejection has no fallback path beside it (the sale path strictly refuses an unsigned pumpkin lot with noContractRefusal while the harvest value still applies the 0.8 contract factor)',
     );
     await expect(office.getByText(/fallback/i).first()).toBeVisible();
   });

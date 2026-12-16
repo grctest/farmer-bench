@@ -18,6 +18,7 @@ import {
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 /**
  * Stateless standing authority for a buyer id: the named elevator-staff contact and
  * `COUNTERPARTY.elevator` are one buyer, so negotiation reads and elevator sales
@@ -148,7 +149,6 @@ function standingValueAcrossAliases<T>(
   return undefined;
 }
 
-// @lat: [[scoring#Settlement trust boundaries]]
 /** Resolves one buyer's standing from reputation, delivery history and blacklist. */
 export function getBuyerStanding(
   state: FarmState,

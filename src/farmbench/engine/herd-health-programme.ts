@@ -19,7 +19,7 @@ import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
 import { vaccineEfficacy } from './vaccine-efficacy.ts';
 
-// @lat: [[livestock-systems#Preventive herd health]]
+// @lat: [[livestock-systems#Livestock systems#Preventive herd health]]
 /** Published preventive-health tasks with provisional costs and intervals. */
 export const HEALTH_TASKS = {
   vaccinate: {

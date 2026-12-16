@@ -334,6 +334,7 @@ export function recordFinishedDryingBatch(
   return { queue: finished, batch };
 }
 
+// @lat: [[persistence#Persistence#Canonical state and persistence]]
 /**
  * Validates the persisted drying queue.
  * Purpose: a corrupt save must fail before it can settle a batch twice or
@@ -374,6 +375,7 @@ export const PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500;
  */
 export const MAX_DRYER_BUSHELS_PER_CALL =
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR * 10;
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /**
  * Single calibrated dryer fuel rate in gallons per bushel per moisture point.
  * Purpose: one authority for every metered drying path; the literal band lives
@@ -399,7 +401,7 @@ export function dryingCostCents(
   return cost;
 }
 
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Hauling, drying, and harvest intake]]
 /** Returns the maximum moisture level that can be stored safely. */
 export function safeStorageMoisture(
   moisturePct: number,
@@ -1315,6 +1317,7 @@ function mycotoxinCoefficientForProfile(
   return MYCOTOXIN_RISK_COEFFICIENT * moistureFactor * testWeightFactor;
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /**
  * Returns a bounded 0-100 mold/mycotoxin risk index for warm wet storage.
  * With no catalog context the original 14% / flat-coefficient curve is used;
@@ -1525,6 +1528,7 @@ export function coStoredContagionUplift(
   );
 }
 
+// @lat: [[crop-operations#Crop operations#Quality grading]]
 /**
  * Risk index of a lot coupled to its co-stored mates, bounded 0..100.
  * Purpose: the single readout that applies the contagion rule; isolation
@@ -1851,6 +1855,7 @@ export function preSaleStorageRiskView(
   );
 }
 
+// @lat: [[environmental-systems#Environmental systems#Worker safety]]
 /** Bin-entry guard: oxygen, crusting and standby support are all required. */
 export function binEntryAllowed(
   oxygenPct: number,

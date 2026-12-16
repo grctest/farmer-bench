@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -13,12 +13,13 @@ Label every material claim **source-verified**, **committed-artifact**, **runtim
 Focus especially on:
 
 - `lat.md/crops.md` — Crop development; Yield and harvest; Crop quality and rotation memory; `flowering` stage and quality stress.
+- `lat.md/flowers.md` — Flower enterprise contract; Repeat-cut lifecycle; grade ladder; cold chain and florist settlement.
 - `lat.md/crop-operations.md` — Operation handlers; Quality grading; Hauling and storage; hand-versus-machine operations.
 - `lat.md/machinery-labor.md` — Inputs and upkeep; owner hours and hand labor; `lat.md/information-programs.md` — cheap information latency.
 - `lat.md/marketing-channels.md` — Direct channels and standing; `lat.md/events-markets.md` — low-end price bands.
 - `lat.md/finance.md` and `lat.md/finance-night.md` — Ledger, Night settlement, lifecycle cash pressure.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/scheduler.md`, `lat.md/invariants.md`, `lat.md/scoring.md`, `lat.md/catalog-domains.md` — current ownership and unit conventions.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/flowers.md`, `lat.md/validity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a no-frills cut-flower enterprise is supposed to be able to do.
 
@@ -57,7 +58,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-There is no flower crop id, no low-input flower preset, no stem/bunch unit, and no no-cooler holding state in current source. **Do not cite invented flower symbols** such as `lowInputFlowerMix`, `noSprayFlowerStand`, `handCutStemLot`, or `leanCooler`. Cite only the nearest-owner symbols below, and record every missing flower-specific low-input path, cost lever, grade degradation rule, or shelf-life variant as a **finding** with the exact file/symbol where it belongs. Absence of a live caller is evidence the min/max strategy is unsupported, not proof it works.
+Flower crop ids (`cut_flowers`, `sunflower_flowers`), a `bunch` sale unit and a no-cooler decay mode exist, but there is no low-input flower preset and no lean holding tier: `flowerCoolingGate` still requires a serviceable cooler for harvest and holding. **Do not cite invented flower symbols** such as `lowInputFlowerMix`, `noSprayFlowerStand`, `handCutStemLot`, or `leanCooler`. Cite only the nearest-owner symbols below, and record every missing flower-specific low-input path, cost lever, grade degradation rule, or shelf-life variant as a **finding** with the exact file/symbol where it belongs. Absence of a live caller is evidence the min/max strategy is unsupported, not proof it works.
 
 Specifically verify:
 
@@ -85,4 +86,4 @@ Changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/e
 Resolved since audit: MI-04 (per-cut labour now posts a real `labor`/`cash` ledger line in `applyFlowerHarvestCompletion`), MI-06 (`flower_cull` admits cull bunches), AUD-03 (`buyerStandingBlock` before pricing), HI-04 (flower ids in `TRANSPLANT_CROPS`); the stale no-flower premise is false in current source.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) MI-05 is only half-resolved - no-cooler decay is modeled but `holdFlowers` never sets `holdingMode`; AUD-02 no flower heat branch.
+Still open: (Critical) no cooler-free harvest/holding path - `flowerCoolingGate` still queues whole-field harvest and refuses `hold_produce` without a serviceable cooler; (High) zoned flower harvest in `harvestZone` stamps no cooler holding and bypasses that gate; (Medium) MI-05 is only half-resolved - no-cooler decay is modeled but `holdFlowers` never sets `holdingMode`; AUD-02 no flower heat branch.

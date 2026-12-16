@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -17,7 +17,7 @@ Focus especially on:
 - `lat.md/nutrient-herd-detail.md` — Cohort and animal limits.
 - `lat.md/compliance-trade.md` — Food safety; Chain audit and verification.
 - `lat.md/finance.md` — Ledger; Night settlement.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night disease passes, and the public tool surface are supposed to work, and what a contained herd is supposed to be able to do.
 
@@ -79,5 +79,6 @@ Write results to `prompt_results/agent-readiness-v6/biosecurity-disease-farmer/`
 
 New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
 Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-Resolved since audit: BF-01 - `livestockSaleGate` is called before mutation at every livestock sale outlet with `evasionFinePosted` echoed; BF-03 - `appendHerdMovement` retains `purchaseOnFile.certificateId` after ring eviction and `issueMovementCertificate` persists `evasionMarker`.
-Still open (Medium): BF-02 - `postEvasionFine` runs only inside `livestockSaleGate`, so evasion with no later sale shows no deterministic fine.
+Resolved since audit: BF-01 - `livestockSaleGate` is called before mutation at every livestock sale outlet with `evasionFinePosted` echoed; BF-03 - `appendHerdMovement` retains `purchaseOnFile.certificateId` after ring eviction and `issueMovementCertificate` persists `evasionMarker`; BF-02 - `postEvasionFine` is also called by the movement-permit handler, once-keyed by movement id, so evasion is fined at evasion time.
+Still open (Medium): standstill trace-back radius is skipped for a non-poultry herd when premises distance cannot be resolved (only avian flocks fail closed).
+Matching audit re-read: `prompt_results/agent-readiness-v6/biosecurity-disease-farmer/findings-and-fixes.md`.

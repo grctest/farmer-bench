@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openAction, openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import {
   axeClean,
@@ -28,6 +34,10 @@ import {
  * block are never shown in Guided Farm: the lot displays only the
  * already-haircut book value, and the sale previews neither the haircut nor
  * the unhaircut number.
+ *
+ * Results (prompt_results/consequences/crops/22-strawberry-planting): gates
+ * 8/10 pass (4 and 10 partial); findings 3 medium (ST-01..03), 3 low
+ * (ST-04..06).
  */
 const prompt = loadPrompt('consequences/crops/22-strawberry-planting.md');
 
@@ -74,10 +84,11 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Training system')).toBeVisible();
     test.fail(
       true,
-      'gap: no Guided Farm surface reads the provisional disclosure - the only "provisional" badges in the dashboard are pest-pressure ones',
+      'gap: no Guided Farm surface reads the provisional disclosure - the only "provisional" badges in the dashboard are pest-pressure ones; ST-05 notes the haircut is a flat 50% register tolerance, not a calibrated band',
     );
     await expect(action.getByText(/provisional/i)).toBeVisible();
     await expect(action.getByText(/haircut/i)).toBeVisible();
+    await expect(action.getByText(/50%/).first()).toBeVisible();
   });
 
   test('The unhaircut value is never presented as payable at any outlet.', async ({
@@ -87,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(action).toBeVisible();
     test.fail(
       true,
-      'gap: the unhaircut value is never shown at all, so neither its not-payable marking nor the refusal for demanding it has a UI counterpart',
+      'gap: the unhaircut value is never shown at all, so neither its not-payable marking nor the refusal for demanding it has a UI counterpart - gate 8 confirms the sale pays lot.valueCents and only reports provisionalUnhaircutValueCents',
     );
     await expect(action.getByText(/not payable/i)).toBeVisible();
   });
@@ -104,11 +115,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine tags the first-year lot provisional but the lot view drops the tags - it shows id, product, quantity, value and grade only, with the value already post-haircut and unlabelled',
+      'gap: the engine tags the first-year lot provisional (provisional, provisionalConstantId, provisionalHaircutPct, provisionalUnhaircutValueCents) but the lot view drops the tags - it shows id, product, quantity, value and grade only, with the value already post-haircut and unlabelled',
     );
     await expect(
       office.getByText(/provisional/i).first(),
     ).toBeVisible();
+    await expect(office.getByText(/bears this year/i).first()).toBeVisible();
   });
 
   test('Prune and thin windows, including the wrap, are reachable and shown.', async ({
@@ -128,11 +140,27 @@ test.describe(prompt.title, () => {
     const ribbon = office.getByRole('img', { name: /prune/i }).first();
     await expect(ribbon).toHaveAttribute('tabindex', '0');
     await expect(office.getByText(/day 340.*day 60/i)).toBeVisible();
+    await expect(office.getByText(/day 90.*day 150/i).first()).toBeVisible();
   });
 
   test('A refused or liened lot cannot be sold, and disposal posts once.', async ({
     page,
   }) => {
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      // Gate 8: a `sample` grade is refused everywhere and only paid
+      // disposal (2,500¢ flat) clears it; a liened lot is refused too.
+      const result = await submitTurn(request, sessionId, [
+        { name: 'sell_perennial_fruit', args: { lotId: 'FRUIT-ux-none-0' } },
+      ]);
+      expect(
+        result.ok,
+        'a fruit sale with no saleable lot is refused, never paid',
+      ).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     const office = await perennials(page);
     await expect(
       office.getByRole('heading', { name: 'Fruit lots' }),
@@ -159,7 +187,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the vintage table is not the four yield slots, no provisional tag is carried onto a lot, and no structure value is shown across the year boundary',
+      'gap: the vintage table is not the four yield slots, no provisional tag is carried onto a lot, and no structure value is shown across the year boundary - gate 5 confirms the provisional constant id persists on lots',
     );
     await expect(office.getByText(/provisional/i).first()).toBeVisible();
     await expect(office.getByText(/structure/i).first()).toBeVisible();
@@ -188,6 +216,7 @@ test.describe(prompt.title, () => {
     );
     await expect(action.getByText(/haircut/i)).toBeVisible();
     await expect(action.getByText(/you receive/i)).toBeVisible();
+    await expect(action.getByText(/estimate before haircut/i)).toBeVisible();
   });
 
   test('Load, chill hours, pounds and dollars carry units; a missing haircut quote is stated, not shown as zero or full.', async ({
@@ -197,6 +226,13 @@ test.describe(prompt.title, () => {
     await unitsOnNumbers(page);
     await expect(
       office.getByText(/Day \d+ · \w+ · \$[\d,]+ cash/),
+    ).toBeVisible();
+    test.fail(
+      true,
+      'gap: no surface states a missing haircut quote in words - the haircut is never shown at all, so the player cannot tell "not yet quoted" from 0% or the full amount',
+    );
+    await expect(
+      office.getByText(/haircut not yet quoted|haircut not published/i),
     ).toBeVisible();
   });
 

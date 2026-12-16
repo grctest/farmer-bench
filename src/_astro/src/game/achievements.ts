@@ -1,4 +1,6 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Achievements]]
+import type { JsonValue } from 'type-fest';
+
+// @lat: [[web-client#Web client#Game logic#Achievements]]
 export interface Achievement {
   readonly id: string;
   readonly label: string;
@@ -19,7 +21,7 @@ export function toolsFromJournal(
   const tools = new Set<string>();
   for (const entry of journal) {
     if (entry.calls === undefined) continue;
-    let parsed: unknown;
+    let parsed: JsonValue;
     try {
       parsed = JSON.parse(entry.calls);
     } catch {

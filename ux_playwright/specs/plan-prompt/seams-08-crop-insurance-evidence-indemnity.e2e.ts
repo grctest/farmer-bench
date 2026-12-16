@@ -17,6 +17,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the action catalog), and there is no loss banner with a 72-hour countdown, no
  * document checklist or readiness state, no denial reason card, no
  * prevented-planting dedupe warning and no appeal panel.
+ *
+ * Results (prompt_results/entity-readiness/seams/crop-insurance-evidence-indemnity):
+ * partially ready (Partially functional); findings 1 high, 1 medium, 2 low -
+ * F1 prevented planting and crop loss share no claim identity (small PP shares
+ * pay twice, a PP share above 5% trips the fraud fine), F2 PP settlement skips
+ * coverage-void and policy-status gates.
  */
 const prompt = loadPrompt('plan-prompt/seams-08-crop-insurance-evidence-indemnity.md');
 
@@ -49,7 +55,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard picks a policy and acres, but there is no loss report, no document filing and no readiness checklist - report_crop_loss is not in the action catalog, so "Open claim form" can open the wrong tool',
+      'gap: F3 (Low) and stage-2 - the wizard picks a policy and acres, but there is no loss report, no document filing and no readiness checklist: report_crop_loss is not in the action catalog, so "Open claim form" can open the wrong tool, and cropClaimReadiness still accepts a caller-supplied documents boolean and a caller-attested claimDocumentsComplete flag',
     );
     await expect(office.getByText(/Report loss/i).first()).toBeVisible();
   });
@@ -64,7 +70,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the policy step lists id, label and status only - APH is shown nowhere in the wizard and coverage and premium only appear in the Review preview after a policy is chosen',
+      'gap: stage-1 (Effective: Pass) - the policy step lists id, label and status only: APH is shown nowhere in the wizard and coverage and premium only appear in the Review preview after a policy is chosen, though the engine already derives APH from history or the catalog profile and ignores caller aph/premiumRate (coverage levels are 65/75/80/85)',
     );
     await expect(office.getByText(/APH/).first()).toBeVisible();
   });
@@ -76,7 +82,7 @@ test.describe(prompt.title, () => {
     await openClaim(page);
     test.fail(
       true,
-      'gap: neither the 72-hour notice countdown nor the day-365 settlement marker is rendered on the claim wizard or the Money desk - the only deadline warnings are policy fields within 14 days',
+      'gap: stage-2 - neither the 72-hour notice countdown nor the day-365 settlement marker is rendered on the claim wizard or the Money desk: the engine already enforces the 72-hour RMA notice plus a 7-day adjuster hold, and the only deadline warnings are policy fields within 14 days',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/72-hour/i).first()).toBeVisible();
@@ -90,7 +96,7 @@ test.describe(prompt.title, () => {
     const office = await openClaim(page);
     test.fail(
       true,
-      'gap: claimReadiness returns a reason in the engine but no document checklist, denial reason card or enabling action is surfaced',
+      'gap: stage-3 - cropClaimReadiness already returns one of no_claim, late_notice, missing_documents or adjuster_hold, but no document checklist, denial reason card or enabling action is surfaced',
     );
     await expect(office.getByText(/missing document/i).first()).toBeVisible();
   });
@@ -102,7 +108,7 @@ test.describe(prompt.title, () => {
     const office = await openClaim(page);
     test.fail(
       true,
-      'gap: the wizard has no prevented-planting path and no shared per-event key warning, so a double payment cannot be seen or refused - the combined recovery figure is invisible',
+      'gap: F1 (High, Dedupe: Not functional) - the wizard has no prevented-planting path and no shared per-event key warning: PP uses pp_claim:<policy>:<event>:<year> and pp_paid markers while crop loss uses policy.settledYear, neither reads the other, and PP acres stay in the indemnity base, so a PP share at most 5% pays twice and one above 5% trips the 25%-of-premium fraud fine; the combined recovery figure is invisible',
     );
     await expect(
       office.getByText(/prevented planting/i).first(),
@@ -116,7 +122,7 @@ test.describe(prompt.title, () => {
     const office = await openClaim(page);
     test.fail(
       true,
-      'gap: no indemnity can post from the guided wizard, so its single posting, year-boundary carry and NAV line are not observable',
+      'gap: F1 (High) and stage-4 - no indemnity can post from the guided wizard, so its single posting, year-boundary carry and NAV line are not observable; the Night settlement stamps settledYear and posts once, but PP settlement writes no settledYear, so one Night can pay both paths for the same policy-year',
     );
     await expect(office.getByText(/indemnity/i).first()).toBeVisible();
   });
@@ -130,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no appeal panel exists - appealDaysLeft appears only as a field in a selected policy drawer, appeal_insurance_denial is not catalogued, and the possible outcomes are never listed',
+      'gap: stage-1 and stage-3 - no appeal panel exists: appealDaysLeft appears only as a field in a selected policy drawer, appeal_insurance_denial is not catalogued, and the possible outcomes are never listed (the denied settlement itself only stamps settledYear with zero cents and an INSURANCE_CLAIM_BLOCKED notice)',
     );
     await expect(office.getByText(/possible outcomes/i)).toBeVisible();
   });
@@ -144,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cancel or renew control on the policy surface, so neither the lapsed-policy refusal nor the cancel-after-claim refusal is shown',
+      'gap: F2 (Medium) - there is no cancel or renew control on the policy surface, so neither the lapsed-policy refusal nor the cancel-after-claim refusal is shown; worse, the PP settler never re-checks coverage-void or policy status, so a policy voided after filing or cancelled before filing can still be paid by PP (the crop-loss path does check both)',
     );
     await expect(
       office.getByText(/not active on the loss day/i),
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     const office = await openClaim(page);
     test.fail(
       true,
-      'gap: the only estimate label is the Review preview line ("Indemnity ... estimate"), which exists only after a policy is chosen; there is no day-365 receipt and no explicit missing-value state',
+      'gap: stage-4 - the only estimate label is the Review preview line ("Indemnity ... estimate"), which exists only after a policy is chosen; there is no day-365 receipt (APH x coverage x price basis, deductible, net, ledger line, NAV delta) and no explicit missing-value state',
     );
     await expect(office.getByText(/not yet calculated/i)).toBeVisible();
   });
@@ -187,7 +193,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the policy is a list of buttons, no insured-field picker exists, and there is no document-kind picker from the required list',
+      'gap: F4 (Low) and stage-2 - the policy is a list of buttons, no insured-field picker exists, and there is no document-kind picker from the required list (filed acreage report plus a proof_of_loss for the crop)',
     );
     await expect(
       office.getByRole('combobox', { name: /document/i }),
@@ -202,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Policy/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard shows no readiness meter, no 72-hour countdown and no appeal deadline before a step is submitted',
+      'gap: stage-3 and F1 (High) - the wizard shows no readiness meter, no 72-hour countdown and no appeal deadline before a step is submitted; readiness also ignores prevented-planting acres, so a policy already paid by PP is still "ready" for a full-acre indemnity',
     );
     await expect(office.getByText(/ready for consideration/i)).toBeVisible();
   });
@@ -216,7 +222,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no prevented-planting claim and no crop-loss claim can be filed from the UI, so the shared key and the second-payment refusal have no surface',
+      'gap: F1 (High) - no prevented-planting claim and no crop-loss claim can be filed from the UI, so the shared key and the second-payment refusal have no surface: the PP path stamps pp_paid and the crop-loss path stamps settledYear, and neither consults the other',
     );
     await expect(
       office.getByText(/already exists for this event/i).first(),

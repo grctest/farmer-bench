@@ -22,6 +22,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * verdict, but there is no planting wizard with the window strip and soil
  * temperature, no seed-lot contamination flag in the picker, and no priced
  * leave-versus-replant comparison.
+ *
+ * Results (prompt_results/consequences/equipment/02-planters-and-seeding):
+ * overall Partially functional; gates 4 PASS, 5/7/9/10 PARTIAL, 1/2 FAIL for
+ * seed-lot contamination and implement cleaning; findings 2 high (P2-01
+ * contamination has no producer and no outlet, P2-02 clean_implement
+ * unregistered), 4 medium, 1 low.
  */
 const prompt = loadPrompt('consequences/equipment/02-planters-and-seeding.md');
 
@@ -44,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Stand & replant')).toBeVisible();
     test.fail(
       true,
-      'gap: no planting wizard - plant is a generic action dialog with no field summary, seed-lot card, window band or final review; soil temperature and moisture live in a separate field-conditions card, and the expected stand is never shown before confirm',
+      'gap: no planting wizard - plant is a generic action dialog with no field summary, seed-lot card, window band or final review; soil temperature and moisture live in a separate field-conditions card, and the expected stand is never shown before confirm (report; gate 6 observes the window and cold seedbed engine-side, V7 folds the 12% calibration error into the stand)',
     );
     await expect(office.getByText(/soil temperature/i).first()).toBeVisible();
     await expect(office.getByText(/expected stand/i).first()).toBeVisible();
@@ -74,9 +80,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: calibration renders as an ordinal chip with a due date and a consequence sentence; no seed-rate error or fuel number changes with the ordinal, and the plant form never shows the calibration at all',
+      'gap: calibration renders as an ordinal chip with a due date and a consequence sentence; no seed-rate error or fuel number changes with the ordinal, and the plant form never shows the calibration at all (report; V7 proves UNCALIBRATED_SEED_ERROR_PCT = 12% reaches the stand, gate 6 fires PLANTER_UNCALIBRATED, but the UI never quotes it)',
     );
     await expect(calibration.getByText(/seed-rate error/i).first()).toBeVisible();
+    await expect(calibration.getByText(/12%/).first()).toBeVisible();
   });
 
   test('A thin or contaminated stand is traceable from the field card to the crop lot and the buyer.', async ({
@@ -92,9 +99,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed lots & population')).toBeVisible();
     test.fail(
       true,
-      'gap: the stand card stops at emerged versus target and the seed lots are a separate inventory list; no chain links a thin or contaminated stand from the field card through the crop lot to the buyer',
+      'gap: the stand card stops at emerged versus target and the seed lots are a separate inventory list; no chain links a thin or contaminated stand from the field card through the crop lot to the buyer (report; P2-01: no code writes SeedLotState.contamination and seedLotExitGate has no outlet caller)',
     );
     await expect(office.getByText(/traceable/i).first()).toBeVisible();
+    await expect(office.getByText(/contamination/i).first()).toBeVisible();
   });
 
   test('Replant is priced with seed, fuel and expected gain, and the first loss stays on the record.', async ({
@@ -110,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: replant is a bare button that passes only field_id - no seed, fuel or expected gain is priced, and the original stand loss is not kept on the record beside it',
+      'gap: replant is a bare button that passes only field_id - no seed, fuel or expected gain is priced, and the original stand loss is not kept on the record beside it (report; V14 proves replantEconomics is priced engine-side, but the dialog never shows it)',
     );
     await expect(office.getByText(/expected gain/i).first()).toBeVisible();
     await expect(office.getByText(/first loss/i).first()).toBeVisible();
@@ -126,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown shows bucket totals, not seed-consumption, repair or planter-sale lines that can be read as settling once; the journal dedupe line is the only once-only stamp',
+      'gap: the NAV breakdown shows bucket totals, not seed-consumption, repair or planter-sale lines that can be read as settling once; the journal dedupe line is the only once-only stamp (report; gate 9 PASS for the seed and repair postings, but P2-03: cancelling an active plant order loses dispatch-consumed seed with no reversal)',
     );
     for (const line of [/seed/i, /repairs?/i, /sale/i]) {
       await expect(office.getByText(line).first()).toBeVisible();
@@ -145,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/seed lot/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the seed-lot field is a plain input - SeedLotView already carries contamination kind and share, but the option shows no short or contaminated flag before confirm',
+      'gap: the seed-lot field is a plain input - SeedLotView already carries contamination kind and share, but the option shows no short or contaminated flag before confirm (report; V8 keeps seed consumption once at dispatch, P2-01 means no contaminated lot can even exist)',
     );
     await expect(action.getByText(/contaminated lot/i).first()).toBeVisible();
   });
@@ -166,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(depth).toHaveAttribute('max', '12');
     test.fail(
       true,
-      'gap: depth is inches only (no cm/in toggle), allowed to 12 in while the engine refuses above 10, population is a 0.5-1.5 multiplier rather than seeds/ac inside the crop band, and downforce is not an input at all',
+      'gap: depth is inches only (no cm/in toggle), allowed to 12 in while the engine refuses above 10, population is a 0.5-1.5 multiplier rather than seeds/ac inside the crop band, and downforce is not an input at all (report; gate 3 clamps the population factor response to 0.35..1 and the depth factor to 0.35..1)',
     );
     await expect(action.getByText(/seeds\/ac/i).first()).toBeVisible();
     await expect(action.getByRole('button', { name: /cm|in\b/i }).first()).toBeVisible();
@@ -180,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no stand estimate is shown as a labelled range, and no receipt reports the stand estimate or the seed consumed; the shared receipt carries money lines only',
+      'gap: no stand estimate is shown as a labelled range, and no receipt reports the stand estimate or the seed consumed; the shared receipt carries money lines only (report; V6 writes cropStand yield potential at completion and gate 9 settles the seed at dispatch once)',
     );
     await expect(action.getByText(/expected stand/i).first()).toBeVisible();
     await expect(action.getByText(/labelled range/i).first()).toBeVisible();
@@ -215,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Stand & replant')).toBeVisible();
     test.fail(
       true,
-      'gap: the plant receipt is a generic settlement ticket with no stand estimate, so a thin or contaminated stand cannot be traced from it to the field card and crop lot',
+      'gap: the plant receipt is a generic settlement ticket with no stand estimate, so a thin or contaminated stand cannot be traced from it to the field card and crop lot (report; P2-01: contamination is never stamped and the exit gate is never called)',
     );
     await expect(office.getByText(/stand estimate/i).first()).toBeVisible();
   });

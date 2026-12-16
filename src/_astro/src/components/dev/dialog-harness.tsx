@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PreviewResult, TurnResultView } from '@/api/types.ts';
 import { ActionDialog } from '@/components/game/action-dialog';
+import { harnessContext } from '@/dev/dialog-context';
 import { buildGameActions, defaultChoice } from '@/game/action-catalog';
 import { actionHint } from '@/game/hints';
 import type { GameActionView, GameChoice } from '@/game/types';
-import { harnessContext } from '@/dev/dialog-context';
 
-// @lat: [[operator-dashboard#Web client#Components#Dialog Harness]]
+// @lat: [[web-client#Web client#Components#Dialog Harness]]
 type Preset = 'default' | 'filled' | 'invalid';
 
 function presetValues(
@@ -42,8 +42,7 @@ function presetValues(
     } else if (input.kind === 'list') {
       values[input.key] = ['example'];
     } else {
-      values[input.key] =
-        input.defaultValue ?? input.example ?? 'EXAMPLE-1';
+      values[input.key] = input.defaultValue ?? input.example ?? 'EXAMPLE-1';
     }
   }
   return values;

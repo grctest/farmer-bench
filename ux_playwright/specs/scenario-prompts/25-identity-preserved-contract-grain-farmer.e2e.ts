@@ -20,6 +20,15 @@ import {
  * hold) and the sprayer care card is thorough, but a specialty contract can
  * only be settled, never signed, filed or read in the dashboard, and no screen
  * shows the protein band the malting premium depends on.
+ *
+ * Results (prompt_results/agent-readiness-v6/identity-preserved-contract-grain-farmer):
+ * partially functional; findings 0 open - the prior Medium F25-01 is
+ * re-verified resolved because namedDeadlines now scans signed specialty
+ * contracts. Verified: refuge reads the persisted seam and echoes caller
+ * acres, the seed SKU gate runs at planting and activation, sampling derives
+ * and persists identity evidence from state, the IP premium is posted cash
+ * with a failed-lot discount or feed fallback, and lien/withdrawal/delivery
+ * parity holds across outlets.
  */
 const prompt = loadPrompt('scenario-prompts/25-identity-preserved-contract-grain-farmer.md');
 
@@ -51,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records')).toBeVisible();
     test.fail(
       true,
-      'gap: no contract card carries its own delivery dates - specialty deliveries are absent from the shared deadline feed and from every card',
+      'gap: no contract card carries its own delivery dates - results F25-01 (resolved) confirms the shared deadline feed now publishes specialty:delivery:<id> with settle_specialty_contract as the enabling tool, but the contract card still has no delivery date of its own',
     );
     await expect(office.getByText(/delivery date/i).first()).toBeVisible();
   });
@@ -69,7 +78,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no seed-order control checks refuge before ordering, so a short order is never blocked with the exact acres needed - the board only reports a shortfall after the fact',
+      'gap: no seed-order control checks refuge before ordering, so a short order is never blocked with the exact acres needed - the board only reports a shortfall after the fact; results stage 3 verifies refugeOrderGate reads the persisted refuge seam against REQUIRED_REFUGE_PCT (20%), echoes caller refugeAcres/refugeTotalAcres as ignored, and returns REFUGE_REQUIRED or REFUGE_SHORTFALL naming order_input as the enabling tool',
     );
     await expect(office.getByText(/refuge acres/i)).toBeVisible();
   });
@@ -83,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production')).toBeVisible();
     test.fail(
       true,
-      'gap: seedLotId is an optional plant field and no contract selector ties planting to a programme - the UI never shows the seed lot identity being consumed instead of a typed attestation',
+      'gap: seedLotId is an optional plant field and no contract selector ties planting to a programme - the UI never shows the seed lot identity being consumed instead of a typed attestation; results stage 3/4 verify planting resolves the programme from contractId (programmeIdForContract), checks seedSkuGateMet, re-checks it at activation, and requireSeedInventoryForPlantOrder resolves the seed lot from state',
     );
     await expect(office.getByText(/seed lot identity/i)).toBeVisible();
   });
@@ -112,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production')).toBeVisible();
     test.fail(
       true,
-      'gap: the seed-board gates are framed around seed programmes - a malting contract\'s isolation, off-type and malting rows have no shared gate table with an evidence source, so a typed pass cannot be refused',
+      'gap: the seed-board gates are framed around seed programmes - a malting contract\'s isolation, off-type and malting rows have no shared gate table with an evidence source, so a typed pass cannot be refused; results stage 5 verifies sample_lot derives and persists the identity record from state (never caller booleans) and settlement echoes passedSpec, ipPremiumCentsPerBu, cleanoutHours, offTypePct, isolationDistanceM, grade and variety as ignored, reading cleanout hours, OFF_TYPE_TOLERANCE_PCT, refuge and stewardship audit from persisted evidence',
     );
     await expect(office.getByText(/gate evidence|from record/i)).toBeVisible();
   });
@@ -235,8 +244,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records')).toBeVisible();
     test.fail(
       true,
-      'gap: no identity gate exists, so a pass from a typed attestation versus a recorded value cannot be distinguished or named',
+      'gap: no identity gate exists, so a pass from a typed attestation versus a recorded value cannot be distinguished or named; the engine side is verified - sample_lot derives the identity record from state, persists it on lot and field, and returns gates/failures, and settlement ignores every caller identity label',
     );
     await expect(office.getByText(/typed attestation/i)).toBeVisible();
+    await expect(office.getByText(/from record/i).first()).toBeVisible();
   });
 });

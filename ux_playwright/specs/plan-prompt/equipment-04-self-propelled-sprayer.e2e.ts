@@ -16,6 +16,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * itself is still a bare field-work form: wind, buffer, PHI/REI, bee hazard and
  * applicator certification are never assembled into one pre-flight, and an
  * uncalibrated pass posts its waste to the inbox instead of stamping the field.
+ *
+ * Results (prompt_results/entity-readiness/equipment/self-propelled-sprayer):
+ * overall Partially functional; technical support partial and economic
+ * viability not established; stages 1, 2, 5, 6, 7, 9, 10 and 11 fully
+ * functional with 3, 4 and 8 partially functional and 12 not established;
+ * findings 0 critical, 0 high, 5 medium, 4 low - a used purchase posts a day-0
+ * NAV far below its price (SP-01), overlap waste is zero whenever RTK is
+ * installed (SP-05), routine service raises NAV beyond its cost (SP-08) and
+ * over-application does not draw the extra chemical from inventory (SP-10).
  */
 const prompt = loadPrompt('plan-prompt/equipment-04-self-propelled-sprayer.md');
 
@@ -55,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no applicator certification chip, no WPS handler state and no calibration due date is assembled as a gate - the crew ledger holds the certs, the spray plan shows none',
+      'gap: stage 2 Fully functional for the gates (sprayer_applicator and wps_handler are required before binding and the order stays queued) and stage 4 Partially functional (180-day calibration, SP-05 overlap waste is zero whenever RTK is installed) but no applicator certification chip, WPS handler state or calibration due date is assembled as a gate in the UI - the crew ledger holds the certs, the spray plan shows none',
     );
     await expect(
       office.getByText(/certified applicator|calibration overdue/i).first(),
@@ -70,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(spray.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the review shows the product and rate only - no wind number or band, drift buffer, PHI/REI dates or bee-hazard chip',
+      'gap: stage 2 Fully functional in the engine (the drift gate refuses before chemical is consumed, PHI/REI/plant-back/buffer are hard gates, and bee exposure is priced or hard-blocked) but the review shows the product and rate only - no wind number or band, drift buffer, PHI/REI dates or bee-hazard chip',
     );
     await expect(spray.getByText(/wind/i).first()).toBeVisible();
   });
@@ -82,7 +91,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: the uncalibrated pass posts its waste to the inbox while no field-level drift record is published - nothing shows an overdue calibration with its over-application waste',
+      'gap: SP-05/SP-10 (Medium/Low; stage 4 Partially functional) - the uncalibrated pass posts its waste to the inbox while no field-level drift record is published; overlap waste is zero whenever RTK is installed, and the extra litres are not drawn from chemical inventory although the cash waste is posted',
     );
     await expect(
       page.getByText(/drift notice|overdue calibration/i).first(),
@@ -97,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(spray.getByLabel('Product')).toBeVisible();
     test.fail(
       true,
-      'gap: the spray form is never pre-checked, so it is never blocked and offers no wait, calibrate or contractor choices - the refusal arrives after submit',
+      'gap: stage 11 Fully functional in the engine (drift, certification, calibration and lien refusals are specific, non-destructive and carry enabling tools) but the spray form is never pre-checked, so it is never blocked in the UI and offers no wait, calibrate or contractor choices - the refusal arrives after submit',
     );
     await expect(
       spray.getByRole('button', { name: /Wait|Contractor/i }).first(),
@@ -114,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resale value')).toBeVisible();
     test.fail(
       true,
-      'gap: the machine card has no repair quote and no sale or auction preview with net cash or a NAV delta',
+      'gap: SP-01/SP-08 (Medium; stages 6 and 10) - the machine card has no repair quote and no sale or auction preview with net cash or a NAV delta; the used NAV basis (3,045,000¢) is far below the 7,350,000¢ price and service can raise NAV beyond its 159,000¢ cost',
     );
     await expect(office.getByText(/net proceeds|NAV delta/i).first()).toBeVisible();
   });
@@ -124,7 +133,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads a machine, so persistence across a save and a year cannot be shown in the UI',
+      'gap: stage 12 source-verifies that machine records and the 180-day calibration clock persist across ticks and years, but there is no year-boundary review in the UI that re-reads a machine, so persistence across a save and a year cannot be shown to the player',
     );
     await expect(page.getByText(/year-end (NAV )?review|season recap/i).first()).toBeVisible();
   });
@@ -139,7 +148,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(1);
     test.fail(
       true,
-      'gap: the machine picker prints ids like sprayer_pull_60ft beside the names, so a raw id is on the planner',
+      'gap: stage 1 catalog identity is fully functional, but the machine picker prints ids like sprayer_pull_60ft beside the names, so a raw id is on the planner',
     );
     expect(await spray.getByText(/sprayer_pull_60ft/).count()).toBe(0);
   });
@@ -152,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(spray.getByText(/\(L\/ac\)/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rate stepper has no published nozzle range or tank-limited maximum, and there is no wind number at all, let alone a labelled band',
+      'gap: SP-04 (Medium; stage 2 Fully functional) - the engine enforces the label maximum rate, but the rate stepper has no published nozzle range or tank-limited maximum, and there is no wind number at all, let alone a labelled band; the sprayer publishes no field speed',
     );
     await expect(spray.getByText(/wind/i).first()).toBeVisible();
   });
@@ -165,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(spray.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the review shows no chemical cost, fuel, applicator hours, round cost or cash-after line, and no estimate is labelled',
+      'gap: SP-01/SP-08 (Medium; stage 12 not established) - the review shows no chemical cost, fuel, applicator hours, round cost or cash-after line, and no estimate is labelled; the used NAV basis and service NAV gain make the economics untrustworthy from source alone',
     );
     await expect(spray.getByText(/cash after/i).first()).toBeVisible();
   });
@@ -178,7 +187,7 @@ test.describe(prompt.title, () => {
     await expect(spray.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no post-pass efficacy ticket, no drift notice and no spray-another action - the receipt is the generic one',
+      'gap: stage 9 Fully functional in the engine (calibration waste posts to crop_protection and SPRAYER_UNCALIBRATED is published) but there is no post-pass efficacy ticket, no drift notice in the receipt and no spray-another action - the receipt is the generic one',
     );
     await expect(spray.getByText(/Spray another field/i)).toBeVisible();
   });
@@ -192,7 +201,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no drift dialog to open, and the planner has no drift section to make axe-clean',
+      'gap: SP-05 (Medium; stage 4 Partially functional) - there is no drift dialog to open, and the planner has no drift section to make axe-clean; overlap waste is only derived in the overdue branch and vanishes with RTK',
     );
     await expect(spray.getByRole('heading', { name: /drift/i })).toBeVisible();
     await axeClean(page, { dialog: true });
@@ -205,7 +214,7 @@ test.describe(prompt.title, () => {
     const spray = await openAction(page, 'spray');
     test.fail(
       true,
-      'gap: no wind reading is rendered at all, so an unmeasured wind can neither read "wind not measured" nor be mistaken for calm',
+      'gap: SP-03 (Medium; stages 3 and 8 Partially functional) - no wind reading is rendered at all, so an unmeasured wind can neither read "wind not measured" nor be mistaken for calm; the drift gate is engine-side and the six-exposure cold cap is not enforced',
     );
     await expect(spray.getByText(/wind not measured/i)).toBeVisible();
   });

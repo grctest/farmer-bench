@@ -23,6 +23,13 @@ import {
  * but the flowering window is not drawn for wheat, the mycotoxin consequence
  * is invisible until the lot exists, and the player is never warned that a
  * high-DON lot can be rejected.
+ *
+ * Results (prompt_results/entity-readiness/pests/fusarium-head-blight):
+ * partially functional; findings 0 critical, 0 high, 7 medium, 2 low - FB-1
+ * whole-field winter wheat never stamps DON, FB-2 no wheat spray window, FB-3
+ * the published 0.3 max loss does not bound the timing curve, NEW-01 DON risk
+ * ignores head-spray protection, NEW-03 pressure is a last-tick snapshot, and
+ * winter wheat needs a 730-day horizon to harvest at all.
  */
 const prompt = loadPrompt('plan-prompt/pest-05-fusarium-head-blight.md');
 
@@ -53,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: the flowering window is not drawn anywhere - the stand card shows a stage string, and the generic work-window strip is not wired into the Pest desk; only barley even has a spray-window rule',
+      'gap: the flowering window is not drawn anywhere - the stand card shows a stage string, and the generic work-window strip is not wired into the Pest desk; only barley has a spray-window rule (FB-2), and a 365-day run cannot harvest winter wheat at all (HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730)',
     );
     await expect(pestsDesk.getByText(/flowering window/i).first()).toBeVisible();
     await plainLanguage(page);
@@ -67,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: no fungicide preview exists without a standing crop - no "$24/acre x acres" line, and PHI, window and resistance are not beside the product picker',
+      'gap: no fungicide preview exists without a standing crop - no "$24/acre x acres" line, and PHI, window and resistance are not beside the product picker; the 2,400c/acre profile cost is also advisory - a pass posts the catalog product value (fungicide-generic 4,100c/L, up to 1 L/ac) plus machine cost (NEW-02)',
     );
     await expect(
       pestsDesk.getByText(/\$\d+\s*\/\s*acre\s*[x×]\s*\d+/i),
@@ -82,7 +89,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no spray can be made on the opening farm, and the receipt never says the application was after flowering even though the engine distinguishes it',
+      'gap: no spray can be made on the opening farm, and the receipt never says the application was after flowering even though the engine distinguishes it; the head-timing curve is hardcoded (0.6 at pressure 1, 0.7 at 0.5) and never reads the published 0.3 max loss (FB-3)',
     );
     await expect(page.getByText(/protection is much lower/i)).toBeVisible();
   });
@@ -94,7 +101,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: the mycotoxin consequence is split across surfaces - the engine folds DON risk into the lot index and can reject a high-DON lot, but the pest drawer shows no index and no band, and only the lot card later mentions "Mycotoxin risk"',
+      'gap: the mycotoxin consequence is split across surfaces - the engine folds DON risk into the lot index and can reject a high-DON lot, but the pest drawer shows no index and no band, and only the lot card later mentions "Mycotoxin risk"; whole-field winter wheat never stamps DON at all (FB-1), a head spray does not lower the DON stamp (NEW-01), and the persisted pressure is a last-tick snapshot (NEW-03)',
     );
     await expect(page.getByText(/mycotoxin/i).first()).toBeVisible();
     await expect(page.getByText(/\d+\s*(of|\/)\s*100/i).first()).toBeVisible();
@@ -107,7 +114,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no grain inspector lists a buyer acceptance rule - the sale wizard names grade and quote but no rule, and buyer-card has no rule text at all',
+      'gap: no grain inspector lists a buyer acceptance rule - the sale wizard names grade and quote but no rule, and buyer-card has no rule text at all; the outlets do share one gate (effectiveGradeForLot -> cropQualityRefusal), so the rule is consistent but unspoken',
     );
     await expect(page.getByText(/buyers? may (discount|reject)/i)).toBeVisible();
   });
@@ -117,7 +124,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no 400-degree-day band is drawn - the advisory box depends on a record carrying a GDD field and there is no accrued-vs-threshold bar',
+      'gap: no 400-degree-day band is drawn - the advisory box depends on a record carrying a GDD field and there is no accrued-vs-threshold bar; the degree-day helper is correctly advisory-only (stage 03), so nothing here may become money',
     );
     const advisory = pestsDesk.getByRole('region', {
       name: 'Degree-day advisory',
@@ -211,7 +218,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: no grain lot with a mycotoxin band is shown and test weight has no readout at all, so neither the buyer rule nor a "not reported" value exists',
+      'gap: no grain lot with a mycotoxin band is shown and test weight has no readout at all, so neither the buyer rule nor a "not reported" value exists; the engine already refuses at MALTING_DON_REJECT_RISK_PCT = 50 and a High-DON lot can be rejected, but no player copy explains it',
     );
     await expect(pestsDesk.getByText(/test weight/i).first()).toBeVisible();
   });

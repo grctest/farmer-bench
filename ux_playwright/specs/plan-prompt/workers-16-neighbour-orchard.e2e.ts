@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * orchard card with a text sensitivity badge, no map or buffer ring, no
  * wind-toward-orchard warning in the spray planner, no notification verb and no
  * complaint repair card.
+ *
+ * Results (prompt_results/entity-readiness/workers/neighbour-farmer):
+ * partially functional; findings 0 high, 2 medium, 4 low; NF-01 adds no
+ * neighbour-notification gate before a spray, NF-02 makes equipment
+ * lend/borrow bookkeeping only, and NF-06 leaves the 30 m water setback
+ * advisory.
  */
 const prompt = loadPrompt('plan-prompt/workers-16-neighbour-orchard.md');
 
@@ -46,6 +58,28 @@ test.describe(prompt.title, () => {
     // Selecting the record publishes its fields, including the sensitivity.
     await expect(office.getByText('Sensitive Crop').first()).toBeVisible();
     await expect(office.getByText(/Distance Km|Bearing/).first()).toBeVisible();
+    // The catalog facts are the identity the card must carry.
+    await expect(office.getByText(/45/).first()).toBeVisible();
+    await expect(office.getByText(/pumpkin/i).first()).toBeVisible();
+    await expect(office.getByText(/east/i).first()).toBeVisible();
+    // Engine authority (stage 1, fully functional): the neighbour resolves
+    // uniquely with its documented facts, separate from the npc competitor.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_community', args: {} },
+      ]);
+      expect(turn.ok).toBe(true);
+      const community = JSON.stringify(turn.results[0]?.details ?? {});
+      expect(community).toContain('Orchard Ridge');
+      expect(community, 'the sensitive-crop flag is published').toMatch(
+        /"sensitiveCrop":true/,
+      );
+      expect(community, 'distance is 1.2 km').toMatch(/"distanceKm":1\.2/);
+      expect(community, 'bearing is east').toMatch(/"bearing":"east"/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('A spray near the orchard shows the buffer and wind check before commitment.', async ({
@@ -57,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the spray dialog has no neighbour buffer or wind-direction check - the drift readout is an anonymous aggregate in the field desk and get_drift_risk is never called by the dialog',
+      'gap: the spray dialog has no neighbour buffer or wind-direction check - the drift readout is an anonymous aggregate in the field desk and get_drift_risk is never called by the dialog; NF-01 has no neighbour-notification gate and NF-06 leaves the 30 m water setback a readout only',
     );
     await expect(action.getByText(/wind/i).first()).toBeVisible();
     await expect(action.getByText(/buffer/i).first()).toBeVisible();
@@ -73,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Notify verb and no complaint action for the orchard, so standing never moves with a visible reason beside its name',
+      'gap: there is no Notify verb and no complaint action for the orchard, so standing never moves with a visible reason beside its name; NF-01 finds no persisted sprayNotice record or notify_neighbour step in the spray path',
     );
     await expect(
       office.getByRole('button', { name: /^notify/i }).first(),
@@ -156,7 +190,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the spray preview carries no neighbour strip with distance, bearing, buffer, notification or standing effect',
+      'gap: the spray preview carries no neighbour strip with distance, bearing, buffer, notification or standing effect; NF-01 records notification only through a complaint, since no sprayNotice exists',
     );
     await expect(action.getByText(/bearing/i).first()).toBeVisible();
     await expect(
@@ -175,7 +209,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the spray receipt is generic - it names the action and money lines, not the neighbour, buffer result or standing effect, and there is no per-neighbour history entry',
+      'gap: the spray receipt is generic - it names the action and money lines, not the neighbour, buffer result or standing effect, and there is no per-neighbour history entry (NF-01: the notice is not persisted)',
     );
     await expect(
       office.getByRole('region', { name: /standing history/i }),
@@ -191,7 +225,7 @@ test.describe(prompt.title, () => {
     await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no buffer-short block in the spray planner to exercise or name',
+      'gap: there is no buffer-short block in the spray planner to exercise or name; the spray gate never consumes the 30 m water setback (NF-06)',
     );
     await expect(action.getByText(/buffer short by/i).first()).toBeVisible();
   });

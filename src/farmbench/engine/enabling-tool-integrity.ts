@@ -1,3 +1,4 @@
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Observation parity and insurance calendar]]
 export interface ToolReference {
   readonly tool: string;
   readonly action?: string;
@@ -142,7 +143,6 @@ export function validateRegisteredToolReferenceStrict(
   );
 }
 
-// @lat: [[tools#Tool contracts and perception]]
 /**
  * Validates a published tool reference against the live registry. Until the
  * registry is installed (bare state builders and unit fixtures) references

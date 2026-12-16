@@ -30,6 +30,7 @@ import type {
   HerdVaccinationRecord,
 } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#w2-health]]
 const catalog = await loadCatalogBundle();
 const HERD = 'H-001';
 const DAY = 30;

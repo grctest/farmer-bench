@@ -12,6 +12,7 @@ import { assertStateInvariants } from '../../src/farmbench/engine/state/invarian
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractmarket-fixes-settlement-ticket]]
 const catalog = await loadCatalogBundle();
 const context = { catalog, seed: 'contractmarket-settlement' };
 

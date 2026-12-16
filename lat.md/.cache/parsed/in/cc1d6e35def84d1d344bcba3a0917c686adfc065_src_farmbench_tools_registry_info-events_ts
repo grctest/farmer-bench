@@ -1,2 +1,2 @@
-v6:55f47875f104d3b0fa2067313cbd5eff4331b832
-{"path":"src/farmbench/tools/registry/info-events.ts","symbols":[{"name":"infoEventsToolEntries","kind":"const","startLine":23,"endLine":119,"signature":"const infoEventsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.115659000002779,"hashMs":0.031360000000859145,"cacheReadMs":1.0314690000013798,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.672219000000041}}
+v6:6543c0ec9bd98244c22c0c77a79ccb0681998549
+{"path":"src/farmbench/tools/registry/info-events.ts","symbols":[{"name":"infoEventsToolEntries","kind":"const","startLine":23,"endLine":119,"signature":"const infoEventsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.6326139999946463,"hashMs":0.03672099999675993,"cacheReadMs":2.6741929999989225,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6911749999999302}}

@@ -7,7 +7,7 @@ import {
 } from '../../engine/negotiation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
-// @lat: [[tool-domains#Negotiation session redaction#Public negotiation sessions]]
+// @lat: [[tool-domains#Tool domains#Negotiation session redaction#Public negotiation sessions]]
 /** Redacts hidden reservation prices before any session reaches the agent. */
 export function publicNegotiationSessions(
   state: FarmState,

@@ -14,6 +14,7 @@ import { COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS } from '../../src/farmbench
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#workerfixes-community]]
 const catalog = await loadCatalogBundle();
 const FOOD_BANK = 'neighbour-foodbank';
 

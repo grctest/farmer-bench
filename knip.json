@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "tags": ["-lintignore"],
+  "rules": {
+    "exports": "off",
+    "types": "off"
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["src/farmbench/index.ts", "scripts/**/*.ts"],
+      "project": ["src/farmbench/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+    },
+    "src/_astro": {
+      "entry": ["playwright.dialogs.config.ts", "scripts/**/*.ts"],
+      "project": [
+        "src/**/*.{ts,tsx,astro}",
+        "tests/**/*.{ts,tsx}",
+        "e2e/**/*.ts",
+        "e2e-dialogs/**/*.ts"
+      ]
+    },
+    "src/_elysia/app": {
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
+    },
+    "ux_playwright": {
+      "entry": ["scripts/**/*.ts"],
+      "project": ["specs/**/*.ts", "support/**/*.ts", "scripts/**/*.ts"]
+    }
+  }
+}

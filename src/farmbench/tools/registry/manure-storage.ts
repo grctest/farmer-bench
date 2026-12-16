@@ -1,5 +1,4 @@
 /** Agent tool for manure storage volume, hauling and composting. */
-// @lat: [[environmental-systems#Manure storage and valorization]]
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
   applyFinishedCompost,
@@ -28,6 +27,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 const MANURE_OWNER_HOURS = {
   pile: COMPOST_TURN_LABOUR_HOURS,
   turn: COMPOST_TURN_LABOUR_HOURS,
@@ -73,7 +73,6 @@ function manureRequiredClause(
   };
 }
 
-// @lat: [[environmental-systems#Manure storage and valorization]]
 function manureOwnerHourGate(
   state: FarmState,
   action: keyof typeof MANURE_OWNER_HOURS,

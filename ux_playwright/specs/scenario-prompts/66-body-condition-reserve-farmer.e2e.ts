@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -24,6 +29,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * overstock penalty, but there is no condition trend or history, no
  * shortage-tier ladder, no freeze chip with usable litres, no forage-budget
  * control and no watched-versus-neglected season comparison.
+ *
+ * Results (prompt_results/agent-readiness-v6/body-condition-reserve-farmer):
+ * partially functional; findings 1 medium, 2 low - standard herd status never
+ * exposes the worst hunger/thirst tier or affected heads (BC-02), the reserves
+ * read trusts a caller `heatedWater` label (L-66-1), and health is
+ * double-counted into condition for species without a growth ratio (L-66-2).
  */
 // biome-ignore format: the checker requires the prompt path as one literal
 const prompt = loadPrompt('scenario-prompts/66-body-condition-reserve-farmer.md');
@@ -65,6 +76,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('progressbar', { name: /^Condition · / }).first(),
     ).toBeVisible();
+    // Engine authority (stage 2): tracking can be started and stopped, and the
+    // bounded history is appended only at Night (14 entries, least-squares
+    // trend with a +/-0.05 steady band).
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const started = await submitTurn(page.request, sessionId, [
+        { name: 'track_condition', args: { herd_id: 'H-001', mode: 'start' } },
+      ]);
+      expect(started.ok, `tracking should start: ${started.code}`).toBe(true);
+      const stopped = await submitTurn(page.request, sessionId, [
+        { name: 'track_condition', args: { herd_id: 'H-001', mode: 'stop' } },
+      ]);
+      expect(stopped.ok, `tracking should stop: ${stopped.code}`).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // ...but there is no score history, no trend and no "not tracked" state.
     // The report: "the 'condition' gauge is really a health/welfare band;
     // body-condition score is a footnote and has no scale, trend or history."
@@ -90,7 +117,7 @@ test.describe(prompt.title, () => {
     // The report: "Frozen-water share is parsed and then dropped."
     test.fail(
       true,
-      'gap: the reserve meters show cover days and kg/L on hand only - no reserve quality grade, no frozen-water share or usable litres, and no top-up sheet to confirm',
+      'gap: the reserve meters show cover days and kg/L on hand only - no reserve quality grade, no frozen-water share or usable litres, and no top-up sheet to confirm; L-66-1 (Low): the reserves read passes the caller heatedWater label into reserveQualityReport, so frozen water can be made to look usable by assertion',
     );
     await expect(office.getByText(/frozen/i).first()).toBeVisible();
     await expect(office.getByText(/quality/i).first()).toBeVisible();
@@ -108,7 +135,7 @@ test.describe(prompt.title, () => {
     // engine but nothing reaches the desk."
     test.fail(
       true,
-      'gap: there is no shortage-tier readout on the herd page - no tier change names affected heads or production loss, and no unavailable reason is stated',
+      'gap: there is no shortage-tier readout on the herd page - no tier change names affected heads or production loss, and no unavailable reason is stated; BC-02 (Medium): herdDetailNutritionStatus/nutritionShareAlerts compute worstHunger, worstThirst and affected heads but have no production caller - only the Night hunger notice counts heads',
     );
     await expect(office.getByText(/shortage tier/i).first()).toBeVisible();
   });
@@ -125,7 +152,7 @@ test.describe(prompt.title, () => {
     // neither change the next Night nor leave a journal line.
     test.fail(
       true,
-      'gap: the herd card has no top-up action, so a top-up before a freeze can neither change the next Night nor leave a journal line',
+      'gap: the herd card has no top-up action, so a top-up before a freeze can neither change the next Night nor leave a journal line; stage 5: sufficiency is min(1, (pasture + reserve intake)/need) and topping reserves zeroes the starvation terms - feed adds 0.02 and water 0.035 mortality per unit shortfall',
     );
     await expect(office.getByRole('button', { name: /top up/i })).toBeVisible();
   });
@@ -198,7 +225,7 @@ test.describe(prompt.title, () => {
     // single herd-value line."
     test.fail(
       true,
-      'gap: the Animals desk has no season summary separating technical support from economic viability',
+      'gap: the Animals desk has no season summary separating technical support from economic viability; stage 7: cull value applies 0.6 + ((condition-1)/4)*0.4, so condition really does move the quote (BC-03 is not reproduced), but profitability across watched/neglected/frozen/under-fed herds is unmeasured',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),

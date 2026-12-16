@@ -1195,7 +1195,7 @@ const assessHiveSitingTool: Entry = {
   },
 };
 
-// @lat: [[tools#Tool contracts and perception]]
+// @lat: [[events-markets#Markets and risks#Contracts and futures]]
 export const quotesToolEntries: readonly OrderedToolDefinition[] = [
   getSpotQuote,
   getFuturesCurve,

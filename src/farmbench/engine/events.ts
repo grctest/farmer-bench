@@ -1,4 +1,5 @@
 /** Selects, schedules, and tracks weather and other catalogued farm events. */
+import { match } from 'ts-pattern';
 import type { EventsCatalog } from '../catalog/schemas.ts';
 import {
   DAYS_PER_CROP_YEAR,
@@ -521,6 +522,7 @@ export const HEAT_DOME_TRIGGER_BAND_C = {
   minC: 30,
   maxC: 34,
 } as const;
+// @lat: [[weather#Weather and climate#Daily weather]]
 /** Minimum temperature that counts toward a heat-dome trigger. */
 export const HEAT_DOME_TRIGGER_TEMP_C = 32;
 /**
@@ -732,6 +734,7 @@ export function armDisasterCampaign(
   };
 }
 
+// @lat: [[weather#Weather and climate#Seed and rate authority]]
 export const WILDFIRE_SMOKE_INDEX = 80;
 
 /** Maps a campaign shock kind to the catalog event id that realises it. */
@@ -1383,16 +1386,12 @@ export function scoreEventResponse(
   const base =
     staged.severity === 'high' ? 1 : staged.severity === 'medium' ? 0.6 : 0.3;
   if (staged.stage === 'resolved' || staged.stage === 'watch') return base;
-  switch (response) {
-    case 'mitigated':
-      return base;
-    case 'monitored':
-      return base * 0.6;
-    case 'none':
-      return staged.stage === 'warning' ? base * 0.4 : base * 0.2;
-    case 'ignored':
-      return 0;
-  }
+  return match(response)
+    .with('mitigated', () => base)
+    .with('monitored', () => base * 0.6)
+    .with('none', () => (staged.stage === 'warning' ? base * 0.4 : base * 0.2))
+    .with('ignored', () => 0)
+    .exhaustive();
 }
 
 export function activeHazardCount(

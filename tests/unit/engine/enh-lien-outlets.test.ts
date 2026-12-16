@@ -5,6 +5,7 @@ import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { marketChannelsToolEntries } from '../../../src/farmbench/tools/registry/market-channels.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-lien-outlets]]
 type Catalog = Awaited<ReturnType<typeof createRun>>['catalog'];
 type Channel = Catalog['markets']['channels'][number];
 

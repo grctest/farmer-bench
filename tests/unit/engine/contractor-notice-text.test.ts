@@ -24,6 +24,7 @@ import type {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#contractor-notice-text]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractor-notice-text';
 

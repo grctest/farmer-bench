@@ -23,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * ledger or season fuel report, the yard-delivery path is unreachable from the
  * form (machine is required), and the tier ladder never shows the resulting
  * unit price per break.
+ *
+ * Results (prompt_results/agent-readiness-v6/fuel-logistics-farmer):
+ * partially functional; findings 1 critical, 0 high, 1 medium, 2 low -
+ * replenished diesel is ungraded and cannot be drawn (FG-1), refuel bypasses
+ * supply-shock rationing (FG-2), two paths write cash from a field instead of
+ * the ledger (FG-3), and delivered fuel has no grade disclosure or alert
+ * (FG-4); the prior work-order price finding no longer reproduces.
  */
 const prompt = loadPrompt('scenario-prompts/82-fuel-logistics-farmer.md');
 
@@ -48,7 +55,7 @@ test.describe(prompt.title, () => {
     // ...but purchase, tank and work-order cost are never reconciled.
     test.fail(
       true,
-      'gap: the quote is labelled but no purchase, tank or work-order cost is shown on the same basis, and there is no burn ledger to reconcile them',
+      'gap: prior F1 no longer reproduces (work-order burn, refuel and mix_tmr all call dieselQuoteCentsPerL), but no purchase, tank or work-order cost is shown on the same basis, there is no burn ledger to reconcile them, and FG-3 writes cash from a field in the refuel paths',
     );
     await expect(office.getByText(/burn ledger/i).first()).toBeVisible();
   });
@@ -64,7 +71,7 @@ test.describe(prompt.title, () => {
     // ...but incoming litres are never shown.
     test.fail(
       true,
-      'gap: the gauge shows on-hand litres and capacity but not incoming litres, and the reserve is a prose sentence rather than a labelled per-machine reserve line',
+      'gap: the engine checks on-hand + pending incoming + requested against the 2,000 L capacity, but the gauge shows on-hand litres and capacity only, not incoming litres; the 5 L reserve is a prose sentence rather than a labelled per-machine reserve line, and no yard reserve floor exists to show',
     );
     await expect(office.getByText(/incoming/i).first()).toBeVisible();
   });
@@ -80,7 +87,7 @@ test.describe(prompt.title, () => {
     // ...but the ladder shows discount percentages, not the unit price.
     test.fail(
       true,
-      'gap: each tier row shows "N% off" instead of the unit price at that break, so the price per tier must be computed by the player',
+      'gap: each tier row shows "N% off" instead of the unit price at that break (500 L -> 2%, 1,000 L -> 5%, no stacking, plus the 15 c/L delivery fee), so the price per tier must be computed by the player',
     );
     await expect(office.getByText(/unit price/i).first()).toBeVisible();
   });
@@ -93,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the machine list only lists machines that have a tank; a machine without one is silently absent, and refuel refuses it with POWER_UNIT_REQUIRED',
+      'gap: the machine list only lists machines that have a tank; a machine without one is silently absent, and refuel refuses it with POWER_UNIT_REQUIRED instead of a labelled row',
     );
     await expect(office.getByText(/no fuel tank/i).first()).toBeVisible();
   });
@@ -106,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery queue - scheduled, in-transit and delivered loads with ETA, prepaid amount and state are rendered nowhere, so a delivery cannot post once or match the tank',
+      'gap: FG-1 (Critical) - there is no delivery queue, and although the morning delivery posts once with duplicate-lot protection, the delivered lot is created without a fuel grade, so refuel refuses to draw it and the tank can never match the load after the opening L-001 is gone',
     );
     await expect(
       office.getByRole('region', { name: /delivery queue/i }),
@@ -121,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/unreachable floor/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no work order shows a dry-tank pause, and there is no resume path back to the same order - a paused order only appears when the engine state already has one',
+      'gap: the engine pauses at the 5 L reserve and a refuel + reactivate resumes the same order, but no work order shows a dry-tank pause and there is no resume path - and after the opening lot the refuel draw fails (FG-1)',
     );
     await expect(
       office.getByRole('button', { name: /resume/i }),
@@ -136,7 +143,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no shock banner with a window, multiplier or inventory cover, and the shock/macro split behind a diesel move is not published',
+      'gap: FG-2 (Medium) - there is no shock banner with a window, multiplier or inventory cover; the shock multiplier is live (floored at 1) and rations order_input diesel, but refuel/orderYardFuel never consult rationing',
     );
     await expect(
       office.getByRole('region', { name: /shock/i }),
@@ -153,7 +160,7 @@ test.describe(prompt.title, () => {
     // ...but machine rows lead with a raw machine id, and there is no refuel dialog.
     test.fail(
       true,
-      'gap: machine tank rows print raw machine ids in mono and there is no refuel dialog to check for labelled machine choices',
+      'gap: machine tank rows print raw machine ids in mono and there is no refuel dialog to check for labelled machine choices; FG-4 also leaves the delivered lot grade undisclosed',
     );
     await expect(office.getByRole('dialog', { name: /refuel/i })).toBeVisible();
   });
@@ -166,7 +173,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refuel dialog - the refuel action requires machineId, so neither litres bounds, a default, a grade default nor a safe-maximum reason exists',
+      'gap: FG-1 (Critical) - there is no refuel dialog; the refuel action requires machineId, so neither litres bounds, a default, a grade default nor a safe-maximum reason exists, and a delivered lot has no persisted grade for the draw to use',
     );
     await expect(
       office.getByRole('spinbutton', { name: /litres/i }),
@@ -181,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Delivery ladder/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refuel dialog - the delivery review is one estimated total with no itemized litres x unit price + fee, no cash-after line and no incoming litres',
+      'gap: there is no refuel dialog - the delivery review is one estimated total with no itemized litres x unit price + fee, no cash-after line and no incoming litres (FG-3 also writes cash from a field rather than the ledger)',
     );
     await expect(office.getByText(/cash after/i).first()).toBeVisible();
   });
@@ -194,7 +201,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no order can be placed from the desk, so there is no receipt with ordered versus delivered litres, no "Do another" and no cash reconciliation',
+      'gap: no order can be placed from the desk, so there is no receipt with ordered versus delivered litres, no "Do another" and no cash reconciliation; a rationed delivery would also need FG-2 fixed to be partial at all',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -207,7 +214,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Yard tank \d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: every tank renders as a bare number, so an unmeasured tank reads as 0 L with no separate wording',
+      'gap: every tank renders as a bare number, so an unmeasured tank reads as 0 L with no separate wording - empty and not-measured are indistinguishable',
     );
     await expect(office.getByText(/not measured/i).first()).toBeVisible();
   });
@@ -241,7 +248,7 @@ test.describe(prompt.title, () => {
     // ...but no order form enforces it and no rationed delivery reconciles cash.
     test.fail(
       true,
-      'gap: the maximum is a read-only line - there is no order form that clamps the litres with a reason, and no rationed delivery receipt reconciling cash to delivered litres',
+      'gap: FG-2 (Medium) - the maximum is a read-only line; there is no order form that clamps the litres with a reason, and no rationed delivery receipt reconciling cash to delivered litres, because refuel ignores the rationing that order_input applies',
     );
     await expect(office.getByText(/rationed/i).first()).toBeVisible();
   });

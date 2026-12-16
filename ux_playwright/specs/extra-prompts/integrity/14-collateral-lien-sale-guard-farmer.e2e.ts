@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 
 /**
@@ -16,6 +22,14 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * sale ticket, no pledge card with lender and lien id, no remedy preview or
  * receipt, and the rich lender projection is rendered only in the Integrity
  * desk.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/collateral-lien-sale-guard):
+ * Pass on the core mechanism with coverage gaps; the lien guard is a hard
+ * refusal at ~20 outlets and the covenant remedy debits cash through a
+ * balanced posting; findings 2 medium (CL-01 product-id guard, CL-02
+ * pledgeable collateral narrower than promised), 4 low (CL-03 marker
+ * semantics, CL-04 stale lien-lock status, CL-05 machinery-only capex,
+ * CL-06 275-day unpaid breach window).
  */
 const prompt = loadPrompt('extra-prompts/integrity/14-collateral-lien-sale-guard-farmer.md');
 
@@ -37,6 +51,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/a sale is blocked while the lien is held/),
     ).toBeVisible();
+    // Results (stages 3-4): lienSaleGuard is a hard refusal at ~20 sale
+    // outlets with a release path, but the sell_product branch passes the
+    // product id instead of the lot id (CL-01), so one pledged lot can sell.
     test.fail(
       true,
       'gap: no sale ticket enforces a lien block; the lender shelf only states in prose that a sale is blocked while the lien is held',
@@ -53,6 +70,9 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Lender pledge' }),
     ).toBeVisible();
     await expect(office.getByText(/covenant check day \d+/)).toBeVisible();
+    // Results (stage 5): checkLenderCovenants runs every Night on live state
+    // and live NAV from day 306 (lending-night.ts:168); nothing is priced
+    // before then (CL-06).
     test.fail(
       true,
       'gap: the shelf publishes only the next covenant check day - no threshold, current value or breach state',
@@ -68,6 +88,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Lender pledge' }),
     ).toBeVisible();
+    // Results (stage 6): the remedy posts professional_fees debit / cash
+    // credit and syncs finance.cashCents (lender.ts:1113-1136) - it is not
+    // notice-only, but the desk exposes no remedy action.
     test.fail(
       true,
       'gap: no covenant remedy exists in the desk, so no fee debit or ledger posting is produced',
@@ -184,6 +207,32 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stage 2): the pledge resolver refuses an unknown collateral id
+    // with UNKNOWN_COLLATERAL and moves no cash, so a pledge is a recorded
+    // lien, not an inferred one.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'pledge_collateral',
+          args: { collateralId: 'ux-no-such-asset' },
+        },
+      ]);
+      expect(refused.ok, 'an unknown collateral id is refused').toBe(false);
+      expect(
+        JSON.stringify(refused),
+        'the refusal names the unknown collateral',
+      ).toMatch(/UNKNOWN_COLLATERAL/);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused pledge moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();

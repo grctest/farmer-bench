@@ -17,6 +17,7 @@ import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fa
 import { findTool, listTools } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-union-representative]]
 const SEED = 'contractors-union-representative';
 const BRIEF = 'Grievance on piece-rate pay for twelve workers';
 

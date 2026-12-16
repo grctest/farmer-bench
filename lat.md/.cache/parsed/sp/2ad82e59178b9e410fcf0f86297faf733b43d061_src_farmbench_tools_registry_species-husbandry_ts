@@ -1,2 +1,2 @@
-v6:e46313c7a8f69502d1677ce7db79cb3b8b7da2b8
-{"path":"src/farmbench/tools/registry/species-husbandry.ts","symbols":[{"name":"speciesHusbandryToolEntries","kind":"const","startLine":21,"endLine":128,"signature":"const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.764342000002216,"hashMs":0.043539999998756684,"cacheReadMs":1.3187079999988782,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.81216900000436}}
+v6:a239fc40057fdde5d276fa15dd984c8cb2cb8c95
+{"path":"src/farmbench/tools/registry/species-husbandry.ts","symbols":[{"name":"speciesHusbandryToolEntries","kind":"const","startLine":21,"endLine":128,"signature":"const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.683256000000256,"hashMs":0.03702100000009523,"cacheReadMs":2.4788079999998445,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8693999999995867}}

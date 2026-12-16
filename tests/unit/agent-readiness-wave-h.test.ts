@@ -20,6 +20,7 @@ import {
 } from '../../src/farmbench/runner/lifecycle-drivers.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-wave-h]]
 const catalog = await loadCatalogBundle();
 
 describe('IE-2 night automation survives carry-over', () => {

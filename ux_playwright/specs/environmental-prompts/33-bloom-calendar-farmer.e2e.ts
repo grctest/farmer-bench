@@ -18,6 +18,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * or nectar-per-day, there is no year band with a today marker, no placement
  * bonus preview or map, no mow dialog that states the blackout and affected
  * hives before confirm, and no season recap of windows used or missed.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/bloom-calendar-farmer):
+ * verdict PARTIAL; findings 1 high, 4 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/33-bloom-calendar-farmer.md');
 
@@ -51,7 +54,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Hive placement')).toBeVisible();
     test.fail(
       true,
-      'gap: the calendar is a stack of anonymous `Bloom window N` bars with no source name, no year band and no today marker; with no hive placed there is no window at all',
+      'gap: the calendar is a stack of anonymous `Bloom window N` bars with no source name, no year band and no today marker; F33-01 (High) converts the windows on flat Jan-based 30-day months against the March-start run calendar, so every published window is about 59 days late',
     );
     await expect(apiary.getByText(/today \d+/).first()).toBeVisible();
   });
@@ -66,7 +69,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hive placement form and no bloom bonus preview; the Siting tab only lists a placed hive with its hazard factors',
+      'gap: there is no hive placement form and no bloom bonus preview; the Siting tab only lists a placed hive with its hazard factors, F33-04 ignores the bloom bonus for unseamed colonies, and F33-05 omits cut_flowers, sunflower_flowers and soybean from BLOOM_CROPS',
     );
     await expect(apiary.getByText(/bloom bonus/i)).toBeVisible();
   });
@@ -79,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Field nectar')).toBeVisible();
     test.fail(
       true,
-      'gap: no mowing confirm dialog exists; the Bloom tab can only show a cut blackout after it is already applied, with no affected-hive list before confirm',
+      'gap: no mowing confirm dialog exists; the Bloom tab can only show a cut blackout after it is already applied, with no affected-hive list before confirm, and F33-03 stamps the blackout only from forage/pasture cuts - mowing a blooming cash crop never applies it',
     );
     await expect(apiary.getByText(/affected hives/i)).toBeVisible();
   });
@@ -92,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Honey: \d+ kg/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Apiary desk shows one honey total with no daily flow line tied to a bloom window, and the harvest action shows no bloom-driven honey estimate',
+      'gap: the Apiary desk shows one honey total with no daily flow line tied to a bloom window, and the harvest action shows no bloom-driven honey estimate; F33-01 mis-dates the calendar, F33-04 ignores unseamed hives and F33-07 latches floral purity on the first tick',
     );
     await expect(apiary.getByText(/nectar per day/i)).toBeVisible();
   });
@@ -103,9 +106,15 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const apiary = await openApiary(page, 'Bloom');
     await expect(apiary.getByText('Bloom calendar')).toBeVisible();
+    // The one estimate sentence that does exist, before the per-edge gap.
+    await expect(
+      apiary.getByText(
+        'Windows are the engine bloom calendar; edges are estimates, not measured dates.',
+      ),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: window edges themselves are not labelled - one muted sentence says the edges are estimates, and each DateWindow is named only `Bloom window N window`',
+      'gap: window edges themselves are not labelled - one muted sentence says the edges are estimates, and each DateWindow is named only `Bloom window N window`; F33-01 also makes the estimate days about 59 days late',
     );
     await expect(
       apiary.getByRole('progressbar', { name: /estimate/i }),
@@ -132,7 +141,7 @@ test.describe(prompt.title, () => {
     await openApiary(page);
     test.fail(
       true,
-      'gap: no mowing dialog exists, so it cannot show the bloom stage, default to Cancel or repeat a blackout receipt',
+      'gap: no mowing dialog exists, so it cannot show the bloom stage, default to Cancel or repeat a blackout receipt; F33-03 also means a mow of a blooming crop would stamp no blackout at all',
     );
     const mow = page.getByRole('dialog', { name: /mow/i });
     await expect(mow).toBeVisible();

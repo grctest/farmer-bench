@@ -30,6 +30,7 @@ export interface PlantingSlope {
   readonly minSoilTempC: number;
 }
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Planting windows and deadlines]]
 /**
  * Per-crop planting slopes (fraction of yield lost per day away from the
  * optimum) with minimum soil-temperature gates. Slopes are provisional
@@ -166,6 +167,7 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
 };
 
 // @lat: [[engine-support#Engine support utilities#Timing and task assignment]]
+// @lat: [[events-markets#Markets and risks#Market report rhythm#Planting windows and weather damage]]
 /** Yield factor for a planting day relative to the per-crop optimum.
  * `plantingDay` is a Jan-based day-of-year matching {@link PLANTING_SLOPES};
  * callers holding March-based run days must convert with
@@ -223,6 +225,7 @@ export function soilTemperatureGate(
   return soilTempC >= slope.minSoilTempC;
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /**
  * Deprecated stand-survival view of crusting after a hard rain before emergence.
  * Purpose: keeps published callers and @lat links on one crusting curve.
@@ -572,6 +575,7 @@ export function replantTriggered(
   );
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /**
  * Stage-specific flowering heat rules per crop (central Iowa, ±1 pp/day).
  * Two bands: `thresholdC`/`minimumHotDays` grade loss, while
@@ -732,6 +736,7 @@ export function standingShatterPct(daysStanding: number): number {
   );
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Observation and advisory views]]
 /** Lodging loss factor shared with the harvest path.
  *
  * ADVISORY legacy calculator: no production settlement caller. The live
@@ -1061,7 +1066,6 @@ export const CONTRACT_DISCOUNTED_CROPS: ReadonlySet<string> = new Set([
 /** Backward-compatible name; prefer `CONTRACT_DISCOUNTED_CROPS` in new code. */
 export const CONTRACT_GATED_CROPS = CONTRACT_DISCOUNTED_CROPS;
 
-// @lat: [[events-markets#Markets and risks]]
 export const CONTRACT_SALE_STRICT_CROPS: ReadonlySet<string> = new Set([
   'potato',
   'pumpkin',

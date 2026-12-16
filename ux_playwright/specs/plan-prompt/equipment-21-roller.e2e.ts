@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,13 @@ import {
  * a single-use establishment leg, but the dashboard shows none of it: no crust
  * card, no window indicator and no before/after emergence forecast, so the
  * player rolls blind.
+ *
+ * Results (prompt_results/entity-readiness/equipment/roller): partially
+ * functional; the roll loop is source-verified end to end (a post-sowing
+ * in-window pass raises yield potential 2.5%, a wet pass caps the surface) and
+ * economics are not established; findings 2 medium (COLD-EXPOSURE-CAP,
+ * USED-BASIS) and 2 low (COLD-WEAR-VALUE, ROLLER-R-02 crustingStandFactor is a
+ * deprecated alias); ROLLER-R-01 and ROLL-NO-CALIBRATION are resolved.
  */
 const prompt = loadPrompt('plan-prompt/equipment-21-roller.md');
 
@@ -109,6 +122,42 @@ test.describe(prompt.title, () => {
     await expect(
       action.getByRole('spinbutton', { name: /speed/i }),
     ).toHaveCount(0);
+    // Engine authority (stage 5): the roller has no calibration kind, so a
+    // calibration request is refused with a reason and posts no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'roller' } },
+      ]);
+      expect(
+        bought.ok,
+        `the roller should be orderable: ${bought.code}`,
+      ).toBe(true);
+      expect(bought.results[0]?.details?.['purchasePriceCents']).toBe(700_000);
+      const machineId = String(bought.results[0]?.details?.['machineId']);
+      const cashBeforeCalibration =
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+        0;
+      const calibrated = await submitTurn(request, sessionId, [
+        { name: 'calibrate_equipment', args: { machineId, kind: 'planter' } },
+      ]);
+      expect(
+        calibrated.ok,
+        'a roller has no calibration routine',
+      ).toBe(false);
+      expect(calibrated.code).toBe('CALIBRATION_NOT_APPLICABLE');
+      expect(calibrated.results[0]?.details?.['reason']).toBe(
+        'this implement has no calibration routine',
+      );
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'the refused calibration posts no cash',
+      ).toBe(cashBeforeCalibration);
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('Fuel, hours, condition and cash change exactly once per pass.', async ({

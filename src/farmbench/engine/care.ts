@@ -1,6 +1,7 @@
 /** Duty-of-care ledger for livestock: records husbandry actions performed or failed
  * so neglect-as-choice is distinguished from forgetfulness without parsing free text.
  * Effects are opt-in: a herd with no ledger is not retroactively punished. */
+import { groupBy } from 'remeda';
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { droughtActiveForState } from './events.ts';
@@ -163,6 +164,7 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
 /** Maximum number of recent task records retained per herd. */
 export const MAX_CARE_TASK_RECORDS = 20;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 /** Returns true when a string names a supported husbandry action. */
 export function isCareTask(value: string): value is CareTask {
   return (CARE_TASKS as readonly string[]).includes(value);
@@ -393,6 +395,7 @@ export function daysSinceShear(
   );
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /** Derives staleness and neglect from the stored ledger only. */
 export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   const lastFedDays = daysSinceFed(herd, clock);
@@ -467,6 +470,7 @@ export function beddingStalenessPenaltyPerDay(
   return days !== null && days > 7 ? 0.25 : 0;
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /**
  * True when this task already has a record in the current phase tick. Callers
  * that post cash before recording must check this first so a duplicate claim
@@ -588,6 +592,7 @@ export function recordCareTask(
   return { ...state, livestock };
 }
 
+// @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 /**
  * Book value per credited kilogram of on-farm feed. Care tasks draw from
  * stores already paid for, so the credit keeps reserve quality from falling
@@ -757,18 +762,17 @@ export function careDutyCoverage(): readonly {
   readonly dutyId: string;
   readonly tasks: readonly CareTask[];
 }[] {
-  const tasksByDuty = new Map<string, CareTask[]>();
-  for (const task of CARE_TASKS) {
-    const dutyId = CARE_TASK_SPECS[task].dutyId;
-    if (dutyId === undefined) continue;
-    const tasks = tasksByDuty.get(dutyId) ?? [];
-    tasks.push(task);
-    tasksByDuty.set(dutyId, tasks);
-  }
+  const tasksByDuty = groupBy(
+    CARE_TASKS.flatMap((task) => {
+      const dutyId = CARE_TASK_SPECS[task].dutyId;
+      return dutyId === undefined ? [] : [{ dutyId, task }];
+    }),
+    (row) => row.dutyId,
+  );
   return allDuties()
     .map((duty) => ({
       dutyId: duty.id,
-      tasks: tasksByDuty.get(duty.id) ?? [],
+      tasks: (tasksByDuty[duty.id] ?? []).map((row) => row.task),
     }))
     .filter((entry) => entry.tasks.length > 0);
 }

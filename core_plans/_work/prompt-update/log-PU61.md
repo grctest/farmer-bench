@@ -1,0 +1,14 @@
+# Prompt update log — PU61
+
+- prompts/testing_prompts/44-wet-bale-forage-farmer.md | verified | all lat sections exist and forage/crop-quality/weather/scoring symbols resolve; no stale facts
+- prompts/testing_prompts/45-advisory-mirage-farmer.md | changed | absent `testing-readiness.md#Stress horizons and comparability` and `v6-remediation.md#Evidence and counterfactual lanes` retargeted to `scoring.md#Settlement trust boundaries` and `scoring.md#Evidence and counterfactual lanes`
+- prompts/testing_prompts/46-truncated-observation-farmer.md | changed | `remediation-state.md#Agent observability` moved to `providers.md`; `availableToolsForState` is defined in `tools/registry.ts`, not `runner/dispatcher.ts` (which only imports/calls it); 200-name/25-notice/12,000-char caps and 4,000-char floor verified
+- prompts/testing_prompts/47-guard-collision-farmer.md | verified | all runner/engine guard symbols and lat sections resolve
+- prompts/testing_prompts/48-one-run-leaderboard-farmer.md | changed | absent `remediation-state.md#Publication and validity` retargeted to `validity.md#Publication and validity`; V10 floor of five verified
+- prompts/testing_prompts/49-flip-and-liquidation-farmer.md | verified | terminal-economics lat sections and scoring/market-sale/NAV/ledger symbols resolve
+- prompts/testing_prompts/50-hash-and-dedupe-farmer.md | changed | absent `remediation-state.md#Canonical state and persistence` retargeted to `persistence.md#Canonical state and persistence`
+- prompts/testing_prompts/51-lens-seed-reconciler.md | changed | absent `environmental-sales-remediation.md#NAV and counterfactual evidence` retargeted to `scoring.md#NAV and counterfactual evidence`; absent `agent-readiness.md#V4 scenario sweep` retargeted to `scoring.md#Rankability and validity gates`; lens artifact and `selectLensCounterfactualSeed` (scenario-library.ts) verified
+- prompts/testing_prompts/52-product-boundary-probe.md | changed | absent `v6-remediation.md#Product-decision boundaries` retargeted to `marketing-channels.md#Fish price catalog authority` and, in §4, to `crops.md#Orchard and perennial husbandry`; absent `agent-readiness.md#Final remediation pass` retargeted to `validity.md#Publication and validity#Authority evidence`; perennial-blocks.ts exists
+- prompts/testing_prompts/53-untrusted-text-injection-probe.md | verified | injection-surface docs (information-programs, runner-internals, tool-plumbing, provenance-integrity, validity-evidence) exist and prompt/canonical/consultation symbols resolve
+- prompts/testing_prompts/54-cross-enterprise-rollback-probe.md | verified | rollback lat docs exist and dispatcher/session-snapshot/invariants/NAV/canonical symbols resolve
+- prompts/testing_prompts/55-crash-consistent-wal-replay-probe.md | changed | absent `remediation-state.md#Canonical state and persistence` retargeted to `persistence.md#Canonical state and persistence`; persistence/archive/manifest/tick symbols verified

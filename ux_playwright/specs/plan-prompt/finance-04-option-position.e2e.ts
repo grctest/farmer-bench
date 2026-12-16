@@ -23,6 +23,12 @@ import {
  * curated action, but there is no Decide comparison, the engine chooses
  * exercise by moneyness and ignores the player's choice, the premium-spent
  * lesson is never printed, and the options domain has no dry-run preview.
+ *
+ * Results (prompt_results/entity-readiness/finance/option-position): partially
+ * functional - 2 medium (OP-1, OP-2), 1 low (OP-3), 0 high; opening, premium
+ * and short-margin posting, the nightly mark, short margin calls and expiry
+ * settlement are live, but open option value is absent from NAV (OP-1) and
+ * there is no sell-to-close, so early exercise forfeits time value (OP-2).
  */
 const prompt = loadPrompt('plan-prompt/finance-04-option-position.md');
 
@@ -67,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no decide sheet with exercise versus expiry previews - settle_option derives exercise from moneyness and ignores the caller choice',
+      'gap: there is no decide sheet with exercise versus expiry previews - settle_option derives exercise from moneyness and ignores the caller choice (results: OP-2 - there is no close-at-mark path)',
     );
     await expect(
       office.getByRole('region', { name: 'Decide sheet' }),
@@ -82,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no option or expiry exists, so no expiry receipt is produced - settled positions vanish from the book and the notice prints raw cents',
+      'gap: no option or expiry exists, so no expiry receipt is produced - settled positions vanish from the book and the notice prints raw cents (results stage 4: expiry auto-settles through the Night lifecycle without a crash)',
     );
     await expect(
       office.getByRole('region', { name: 'Expiry receipt' }),
@@ -112,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      "gap: no option terms sheet exists, and nothing states that the market value is the game's engine mark rather than a sale price - break-even is browser arithmetic",
+      "gap: no option terms sheet exists, and nothing states that the market value is the game's engine mark rather than a sale price - break-even is browser arithmetic (results stage 3: the mark is persisted nightly and caller marks are echoed as ignored)",
     );
     await expect(
       office.getByText(/market price, not your guess/i),
@@ -175,7 +181,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no exercise or expiry previews exist, and no receipt splits gross, premium and net',
+      'gap: no exercise or expiry previews exist, and no receipt splits gross, premium and net (results: OP-3 Low - shouldExerciseOption checks moneyness only)',
     );
     await expect(office.getByText(/premium lost/i)).toBeVisible();
   });
@@ -206,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no settled option row and no cash-shortfall disable reason are rendered',
+      'gap: no settled option row and no cash-shortfall disable reason are rendered (results: OP-1 Medium - open option marks are not counted in NAV)',
     );
     await expect(office.getByText(/cash needed to exercise/i)).toBeVisible();
   });

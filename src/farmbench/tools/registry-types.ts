@@ -1,4 +1,5 @@
 /** Defines tool contracts and shared argument parsing and phase-availability helpers. */
+import type { UnknownRecord } from 'type-fest';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { ToolInputError } from '../core/errors.ts';
 import { ORG_OWNER_ID } from '../engine/delegation.ts';
@@ -162,9 +163,9 @@ export function isToolAvailableInPhase(
 }
 
 /** Coerces object-like tool arguments to a record, defaulting other values to empty. */
-export function asRecord(args: unknown): Record<string, unknown> {
+export function asRecord(args: unknown): UnknownRecord {
   return args !== null && typeof args === 'object'
-    ? (args as Record<string, unknown>)
+    ? (args as UnknownRecord)
     : {};
 }
 

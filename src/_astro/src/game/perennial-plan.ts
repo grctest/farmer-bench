@@ -1,9 +1,10 @@
+import { sort, sortBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import { asRecord } from './format';
 import { workWindowState } from './work-window';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Perennial plan]]
+// @lat: [[web-client#Web client#Game logic#Perennial plan]]
 export type PerennialTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface PerennialLine {
@@ -423,7 +424,7 @@ export function vintageTimeline(
         : { priceCents: true }),
     });
   }
-  return rows.sort((left, right) => left.year - right.year);
+  return sortBy(rows, (row) => row.year);
 }
 
 /** Harvest and fruit lots with the fields the record actually reports. */
@@ -505,7 +506,8 @@ export function windowAlerts(
       });
     }
   }
-  return alerts.sort(
+  return sort(
+    alerts,
     (left, right) =>
       left.daysLeft - right.daysLeft || left.label.localeCompare(right.label),
   );

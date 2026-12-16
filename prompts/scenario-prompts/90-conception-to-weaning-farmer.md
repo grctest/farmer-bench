@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycle and structure wear.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Single-authority valuation adjustments, Invariant hub, Livestock and community.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Schema fallbacks, Argument normalization, Livestock tools, Livestock action tables, Livestock sales and processing.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — Current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night reproduction passes, and the public tool surface are supposed to work, and what a high calf-crop herd is supposed to be able to do.
 
@@ -48,7 +48,7 @@ For each stage record the public tool/action and exact schema, registration and 
 3. **Gestation** — follow `advanceHerdGestation` through the Night livestock tick, loss risks, due-date observations, and rebreeding state. Verify that caller `gestationDays`, the scheduled `parturition` item, and the species `BREEDING_WINDOWS` authority agree; identify which clock actually triggers birth.
 4. **Calving** — trace sire/dam dystocia risk, `manage_livestock action=assist_birth` methods `jack|vet|section`, the final-week assist window, fees, calf loss, dam health, birth records, and recovery. Verify unassisted calving uses the same persisted risk inputs and that alerts arrive before the assist window closes.
 5. **Neonatal** — use `give_colostrum` or `manage_livestock action=colostrum`/`give_colostrum`/`feed_colostrum`, plus minerals, shelter, and lambing-preparation actions. Trace the two-day window, reserve/head integrity, missed calves, copper withdrawal, cold/wet exposure, and Night neonatal mortality into herd state and alerts.
-6. **Weaning and sale gates** — do not assume a public `wean` action exists. Verify newborn ageing and `growth_curve`/weight reach a saleable state, then exercise `manage_livestock action=sell`, `sell_product`, and `send_to_processing`. Prove all outlets enforce identical standstill, quarantine, withdrawal, movement-certificate, deadstock, head-count, and price-authority gates before cash posts.
+6. **Weaning and sale gates** — `manage_livestock action=wean`/`wean_calves` records eligible young head from persisted age/weight truth. Verify newborn ageing and `growth_curve`/weight reach a saleable state, then exercise `manage_livestock action=sell`, `sell_product`, and `send_to_processing`. Prove all outlets enforce identical standstill, quarantine, withdrawal, movement-certificate, deadstock, head-count, and price-authority gates before cash posts.
 7. **Profit** — compare managed versus neglected reproduction under the same fixed seed through service/assist/neonatal costs, surviving head, growth, sale receipts, herd NAV, and forced-liquidation value. Verify a second reproductive cycle where the horizon permits, cohort/individual consistency, year-boundary births, invariants, and terminal settlement without assuming profitability.
 
 ## 4. Verify reality against intent in the codebase
@@ -80,7 +80,7 @@ Write results to `prompt_results/agent-readiness-v6/conception-to-weaning-farmer
 
 New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
 Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`.
-Resolved since audit: C-02 partially closed - `calvingDue.dueDay` is now published with `forecastOnly`; C-04 partially closed - scratch files reduced from five to three.
+Resolved since audit: C-02 resolved - `calvingDue.dueDay`/`dueYearIndex` are now published with `forecastOnly`; C-04 partially closed - scratch files reduced from five to three.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
 Still open: (High) C-01 - `mortalityCheck` is a compatibility stub with no caller; live neonatal mortality runs through `dailyMortality`/`colostrumMortalityInputs`.

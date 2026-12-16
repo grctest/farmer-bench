@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#automation-rules]]
 describe('Night automation rules', () => {
   test('set_automation stores a bounded rule and cancel removes it', async () => {
     const run = await createRun({ seed: 'automation-rule' });

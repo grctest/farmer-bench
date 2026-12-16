@@ -16,6 +16,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * estimate, but there is no driver or truck step, no gate checklist, and the
  * CDL, frost-axle and GVW gates are only enforced when the work order
  * activates, never previewed on the run.
+ *
+ * Results (prompt_results/entity-readiness/workers/logistics-driver): overall
+ * partially functional; findings 0 critical, 0 high, 4 medium, 5 low - every
+ * haul weight gate weighs bushels at 56 lb/bu (LOG-01) and the CDL requirement
+ * is unreachable (LOG-02).
  */
 const prompt = loadPrompt('plan-prompt/workers-06-logistics-driver.md');
 
@@ -52,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Destinations')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no haul run planner and no explanation of the CDL exemption radius before a run is planned; the only hint is `CDL-exempt within N mi` on a worker card',
+      'gap: there is no haul run planner and no explanation of the CDL exemption radius before a run is planned; the only hint is `CDL-exempt within N mi` on a worker card; results: the exemption is 150 mi while the longest haul is 42 km (26 mi), so the CDL gate can never fire (LOG-02)',
     );
     await expect(office.getByText(/exemption radius/i)).toBeVisible();
   });
@@ -63,7 +68,7 @@ test.describe(prompt.title, () => {
     const office = await openStorage(page);
     test.fail(
       true,
-      'gap: no gate checklist exists - CDL, frost axle, GVW and payload refusals arrive at activation, after the player has committed',
+      'gap: no gate checklist exists - CDL, frost axle, GVW and payload refusals arrive at activation, after the player has committed; results: the gates are real codes (PAYLOAD_EXCEEDED, GVW_BREACH, AXLE_FROST_LIMIT) but every weight is weighed at 56 lb/bu, wrong for soybean and wheat at 60 (LOG-01), and the GVW check omits truck tare (LOG-05)',
     );
     await expect(office.getByText(/blocked gate/i)).toBeVisible();
   });
@@ -76,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Queue \d+ days/)).toBeVisible();
     test.fail(
       true,
-      'gap: the queue is a single number with no range or as-of timestamp, and fuel reserve never appears in the haul wizard (it lives on the Equipment desk)',
+      'gap: the queue is a single number with no range or as-of timestamp, and fuel reserve never appears in the haul wizard (it lives on the Equipment desk); results: queue wait consumes no driver hours and its idle fee is not posted on the haul path (LOG-03), while the 5 L reserve really does stall the order instead of going negative',
     );
     await expect(office.getByText(/queue wait/i)).toBeVisible();
     await expect(office.getByText(/fuel reserve/i)).toBeVisible();
@@ -88,7 +93,7 @@ test.describe(prompt.title, () => {
     const office = await openStorage(page);
     test.fail(
       true,
-      'gap: no haul can be attempted from the Storage desk and no freight line is shown, so neither the load nor the revenue can be observed on a rejection',
+      'gap: no haul can be attempted from the Storage desk and no freight line is shown, so neither the load nor the revenue can be observed on a rejection; results: activation re-checks every gate and freight posts only after it succeeds, so a rejected haul really is non-destructive (stage-5)',
     );
     await expect(office.getByText(/freight revenue/i)).toBeVisible();
   });

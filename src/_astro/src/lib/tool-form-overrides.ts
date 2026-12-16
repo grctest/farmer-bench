@@ -1,6 +1,7 @@
+import type { UnknownRecord } from 'type-fest';
 import type { ToolView, TurnContext } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Tool schema, form and harness helpers]]
 export interface HumanFormOverride {
   readonly hidden?: (
     value: Record<string, unknown>,
@@ -19,9 +20,9 @@ export interface HumanFormOverride {
   ) => readonly string[];
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

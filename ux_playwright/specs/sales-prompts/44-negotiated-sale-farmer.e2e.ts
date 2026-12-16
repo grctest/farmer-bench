@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -17,6 +22,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * buyer-interest card or guided open flow, no accept- or hold-firm verb, no
  * deal summary with delivery day and payment terms, and the settlement is a
  * generic tool receipt without a market reference.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/44-negotiated-sale-farmer):
+ * partial; findings 1 high, 5 medium, 4 low - the hidden reservation can be
+ * probed across free same-day reopens (H1), the counter schedule drifts from
+ * the acceptance threshold (M1), an accepted deal can be unsettleable (M2) and
+ * the agreed price is the farmer's ask, not a cleared quote (M3).
  */
 const prompt = loadPrompt('sales-prompts/44-negotiated-sale-farmer.md');
 
@@ -60,6 +71,40 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/No open negotiations. Start one from a buyer or supplier card/),
     ).toBeVisible();
+    // Engine authority (stages 1-2): a caller reserve and fair price are
+    // ignored, and the public session exposes a band but never the reservation.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const opened = await submitTurn(page.request, sessionId, [
+        {
+          name: 'open_negotiation',
+          args: {
+            counterpartyKind: 'buyer',
+            subjectKind: 'output',
+            subjectId: 'corn',
+            reserve: 1,
+            fairPriceCents: 1,
+          },
+        },
+      ]);
+      expect(opened.ok, `the negotiation opens: ${opened.code}`).toBe(true);
+      expect(
+        opened.results[0]?.ignoredArgs,
+        'caller reserve and fair price are ignored',
+      ).toEqual(['fairPriceCents', 'reserve']);
+      expect(opened.results[0]?.details?.['fairPriceCents']).toEqual(
+        expect.any(Number),
+      );
+      expect(opened.results[0]?.details?.['standingSource']).toBe(
+        'buyer_standing',
+      );
+      expect(
+        JSON.stringify(opened),
+        'the reservation price is redacted from every session view',
+      ).not.toContain('reservationPriceCents');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: with no session there is no accepted band and no counter to read - the hidden-reservation note and BandBar render only inside an open session, three layers deep in the Market desk',

@@ -1,6 +1,8 @@
+import { take, uniqueBy } from 'remeda';
+import type { JsonValue } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Office links]]
+// @lat: [[web-client#Web client#Game logic#Office links]]
 export interface MentionSource {
   readonly source: string;
   readonly text: string;
@@ -57,7 +59,7 @@ export function linkedRecordsFromCalls(
   limit = 6,
 ): LinkedRecord[] {
   if (calls === undefined) return [];
-  let parsed: unknown;
+  let parsed: JsonValue;
   try {
     parsed = JSON.parse(calls);
   } catch {
@@ -67,15 +69,12 @@ export function linkedRecordsFromCalls(
   for (const record of records) {
     if (!kindById.has(record.id)) kindById.set(record.id, record.kind);
   }
-  const out: LinkedRecord[] = [];
-  const seen = new Set<string>();
+  const found: LinkedRecord[] = [];
   const visit = (value: unknown): void => {
-    if (out.length >= limit) return;
     if (typeof value === 'string') {
       const kind = kindById.get(value);
-      if (kind === undefined || seen.has(value)) return;
-      seen.add(value);
-      out.push({ kind, id: value });
+      if (kind === undefined) return;
+      found.push({ kind, id: value });
       return;
     }
     if (Array.isArray(value)) {
@@ -87,7 +86,10 @@ export function linkedRecordsFromCalls(
     }
   };
   visit(parsed);
-  return out;
+  return take(
+    uniqueBy(found, (record) => record.id),
+    limit,
+  );
 }
 
 /** Record ids mentioned in free text (inbox text, raw payloads, details). */

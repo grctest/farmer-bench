@@ -1,11 +1,12 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Farm shop dialog]]
+// @lat: [[web-client#Web client#Components#Farm shop dialog]]
 type ShopTab =
   | 'seeds'
   | 'inputs'
@@ -171,19 +172,16 @@ export function ShopDialog({
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="font-medium">{species.name}</p>
-                      {species.purchasePriceCentsPerHead === undefined ? null : (
+                      {species.purchasePriceCentsPerHead ===
+                      undefined ? null : (
                         <span className="tabular-nums">
                           {money(species.purchasePriceCentsPerHead)}/head
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {[
-                        species.housing,
-                        species.cycle,
-                        species.units,
-                      ]
-                        .filter((part): part is string => part !== undefined)
+                      {[species.housing, species.cycle, species.units]
+                        .filter(isDefined)
                         .join(' · ')}
                     </p>
                     {species.products.length === 0 ? null : (
@@ -280,9 +278,7 @@ export function ShopDialog({
                           </span>
                         </button>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                          <span>
-                            new {money(machine.purchasePriceCents)}
-                          </span>
+                          <span>new {money(machine.purchasePriceCents)}</span>
                           {machine.usedPriceCents === undefined ? null : (
                             <span>used {money(machine.usedPriceCents)}</span>
                           )}
@@ -330,20 +326,32 @@ export function ShopDialog({
                           <th scope="col" className="py-0.5 font-medium">
                             Option
                           </th>
-                          <th scope="col" className="py-0.5 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-0.5 text-right font-medium"
+                          >
                             Price
                           </th>
-                          <th scope="col" className="py-0.5 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-0.5 text-right font-medium"
+                          >
                             Delivery
                           </th>
-                          <th scope="col" className="py-0.5 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-0.5 text-right font-medium"
+                          >
                             Cash after
                           </th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr className="border-b border-border/50">
-                          <th scope="row" className="py-0.5 text-left font-normal">
+                          <th
+                            scope="row"
+                            className="py-0.5 text-left font-normal"
+                          >
                             Buy new
                           </th>
                           <td className="py-0.5 text-right">
@@ -360,7 +368,10 @@ export function ShopDialog({
                         </tr>
                         {compared.usedPriceCents === undefined ? null : (
                           <tr className="border-b border-border/50">
-                            <th scope="row" className="py-0.5 text-left font-normal">
+                            <th
+                              scope="row"
+                              className="py-0.5 text-left font-normal"
+                            >
                               Buy used
                             </th>
                             <td className="py-0.5 text-right">
@@ -374,7 +385,10 @@ export function ShopDialog({
                         )}
                         {compared.leaseCentsPerMonth === undefined ? null : (
                           <tr>
-                            <th scope="row" className="py-0.5 text-left font-normal">
+                            <th
+                              scope="row"
+                              className="py-0.5 text-left font-normal"
+                            >
                               Lease
                             </th>
                             <td className="py-0.5 text-right">
@@ -437,8 +451,7 @@ export function ShopDialog({
               if (valueAdded === undefined) {
                 return (
                   <p className="text-sm text-muted-foreground">
-                    Processing line profiles are awaiting the server
-                    projection.
+                    Processing line profiles are awaiting the server projection.
                   </p>
                 );
               }
@@ -446,8 +459,8 @@ export function ShopDialog({
                 <>
                   <p className="text-xs text-muted-foreground">
                     {valueAdded.lineCount} of {valueAdded.maxLines} processing
-                    lines built. Built lines appear in Holdings -&gt;
-                    Processing lines and in the Processing desk.
+                    lines built. Built lines appear in Holdings -&gt; Processing
+                    lines and in the Processing desk.
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {valueAdded.lineCatalog.map((line) => {

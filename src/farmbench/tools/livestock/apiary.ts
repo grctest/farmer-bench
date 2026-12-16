@@ -37,7 +37,7 @@ function invokeApiaryTool(
   return manageBees(state, args, context);
 }
 
-// @lat: [[tool-catalog#Tool catalog#Field and animals]]
+// @lat: [[tool-catalog#Tool catalog#Field and animals#Herds and apiary]]
 /** Shared apiary tool entries constant used across apiary calculations. */
 export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
   {

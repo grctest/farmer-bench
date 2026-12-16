@@ -31,6 +31,7 @@ import type {
   InventoryLotState,
 } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-26b]]
 const catalog = await loadCatalogBundle();
 
 /** Starting farm whose elevator counterparty has been driven into the band. */

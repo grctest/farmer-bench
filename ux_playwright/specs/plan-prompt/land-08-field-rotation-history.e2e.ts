@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +24,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * a four-season strip, the planting dialog itself never shows the effect, there
  * is no nitrogen removal or fixation reconciliation, no per-zone history, no
  * gap or repair language, and no two-cycle comparator.
+ *
+ * Results (prompt_results/entity-readiness/land/field-rotation-history):
+ * partially ready; stages 1-12 audited, 10 functional, 1 partially functional
+ * (6) and 1 not verifiable (12); findings 1 medium, 3 low - the consecutive
+ * penalty is applied twice (refined 0.94 x zoned 0.96 for a second corn
+ * season, FH-01), planting-quality helpers are test-only (FH-03) and the
+ * strict refusal branch is unreachable (FH-04).
  */
 const prompt = loadPrompt('plan-prompt/land-08-field-rotation-history.md');
 
@@ -48,6 +61,28 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Rotation timeline' }),
     ).toBeVisible();
+    // Engine authority (stages 1-2): the field record keeps at most four
+    // seasons, year-keyed and deduped.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: {} },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      const details = (status.results[0]?.details ?? {}) as Record<string, unknown>;
+      const fields = (details['fields'] ?? []) as readonly Record<string, unknown>[];
+      const history = JSON.stringify(fields[0]?.['fieldHistory'] ?? null);
+      expect(history, 'the history is published').not.toBe('null');
+      const years = [...history.matchAll(/"yearIndex":\s*(\d+)/g)].map(
+        (match) => Number(match[1]),
+      );
+      expect(
+        years.length,
+        'the memory is bounded to the last four seasons',
+      ).toBeLessThanOrEqual(4);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       "gap: the history is a sentence, not a memory - seasons.join(' → ') (crop-desk.tsx:1883) loses the year labels and yields the projection already carries (FieldHistoryView.seasons[].yearIndex, yieldPerAcre)",
@@ -64,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the penalty is absent where the seed is booked - only the wizard preview shows the rotation line (season-plan.ts:161-186); the plant_field dialog never composes it',
+      'gap: the penalty is absent where the seed is booked - only the wizard preview shows the rotation line (season-plan.ts:161-186); the plant_field dialog never composes it, and FH-01 means the realized consecutive penalty is the product of two authorities (0.94 x 0.96), not the published 0.96',
     );
     await expect(plant.getByText(/corn after corn|rotation reset/i)).toBeVisible({
       timeout: 2_000,
@@ -104,7 +139,7 @@ test.describe(prompt.title, () => {
     await cropDesk(page);
     test.fail(
       true,
-      'gap: there is no two-cycle comparator that runs the same rotation twice and aligns the cycles by year',
+      'gap: there is no two-cycle comparator that runs the same rotation twice and aligns the cycles by year, and FH-01 makes the second cycle pay a doubled consecutive penalty (0.94 x 0.96 ≈ 0.902) rather than the documented factor',
     );
     await expect(page.getByText(/second cycle|two-cycle/i)).toBeVisible({
       timeout: 2_000,
@@ -115,6 +150,21 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await cropDesk(page);
+    // Engine authority (stage 7): zone histories are mirrored at harvest and
+    // reach the field status projection.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: { include_zones: true } },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      expect(
+        JSON.stringify(status.results[0]?.details),
+        'zone histories are persisted beside the field memory',
+      ).toMatch(/zoneHistories|zoneHistory/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: FieldHistoryView is per field (protocol.ts:3043-3057) and the zone board shows current stage and GDD only - zone divergence is invisible',

@@ -22,6 +22,7 @@ import { acreageReportKey } from '../../../src/farmbench/engine/programs.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-insurance-policy-authority]]
 function invokeInsurance(state: FarmState, name: string, args: unknown) {
   const entry = insuranceToolEntries.find(
     (candidate) => candidate.tool.name === name,

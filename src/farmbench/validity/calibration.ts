@@ -239,6 +239,7 @@ export const B2_CALIBRATION_DOMAINS: readonly CalibrationDomain[] = [
 /** D2 finance calibration domains added after the markets/land wiring landed. */
 export const D2_CALIBRATION_DOMAINS: readonly CalibrationDomain[] = ['finance'];
 
+// @lat: [[engine-support#Engine support utilities#Rules and calibration]]
 /** A published or packet-derived numeric band for one source-bound value. */
 export interface CalibrationBand {
   /** Stable band identifier used by evidence files and reports. */
@@ -298,6 +299,7 @@ export interface CalibrationAcceptanceSummary {
 export type CalibrationBlockerKind =
   'missing-observation' | 'unreviewed-deviation';
 
+// @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
 /** Machine-readable acceptance blocker with its accountable owner. */
 export interface CalibrationBlocker {
   readonly bandId: string;
@@ -389,6 +391,7 @@ export interface CalibrationAcceptanceGate {
   readonly blockerReconciliation?: CalibrationBlockerReconciliation;
 }
 
+// @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
 /** Acceptance bands for every calibration domain named by the release plan. */
 export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
   {

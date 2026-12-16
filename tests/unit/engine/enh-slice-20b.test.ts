@@ -20,6 +20,7 @@ import type {
   ScheduledItemState,
 } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-20b]]
 const catalog = await loadCatalogBundle();
 
 function opening(): FarmState {

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +30,12 @@ import {
  * still a bare work-order form: wind, buffer, PHI/REI clocks, bee hazard and
  * applicator certification are never assembled into one pre-flight, and the
  * drift verdict only arrives as a refusal after submit.
+ *
+ * Results (prompt_results/entity-readiness/equipment/pull-type-sprayer-60ft):
+ * partially functional; technical support is source-verified end to end with
+ * gaps in stages 4, 5, 6, 8 and 10, and economics are not established; findings
+ * 4 medium (WATER-BUFFER-MISSING, NEW-CAL-DEBT, COLD-EXPOSURE-CAP, USED-BASIS)
+ * and 3 low (COLD-WEAR-VALUE, DRAIN-ID, RTK-OVERLAP).
  */
 const prompt = loadPrompt('plan-prompt/equipment-16-pull-type-sprayer-60ft.md');
 
@@ -126,7 +138,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the calibration consequence is a sentence on the Equipment board - the spray preview shows no over-application or overlap waste and no priced chemical increase',
+      'gap: the calibration consequence is a sentence on the Equipment board - the spray preview shows no over-application or overlap waste and no priced chemical increase; the 180-day clock applies UNCALIBRATED_SPRAY_OVERAPPLY_PCT (15%) and LAPSED_OVERLAP_WASTE_PCT (7.5% without RTK), and NEW-CAL-DEBT leaves the starting-fleet sprayer overdue from day 0',
     );
     await expect(
       office.getByRole('region', { name: 'Calibration due banner' }),
@@ -152,7 +164,7 @@ test.describe(prompt.title, () => {
     await sprayerDesk(page);
     test.fail(
       true,
-      'gap: no spray receipt shows chemical, water, hours and cash settling exactly once',
+      'gap: no spray receipt shows chemical, water, hours and cash settling exactly once, and WATER-BUFFER-MISSING means the carrier water is a label input with no tank capacity, water debit or refill step',
     );
     await expect(
       page.getByRole('region', { name: 'Settled spray receipt' }),
@@ -163,10 +175,33 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    test.fail(
-      true,
-      'gap: a failed batch is not rolled back for the player - no receipt carries the rolledBack flag, so unchanged field and inventory cannot be shown',
-    );
+    // Engine authority (stage 11): a rejected booking creates no work order,
+    // no residue and no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const rejected = await submitTurn(request, sessionId, [
+        {
+          name: 'spray_field',
+          args: {
+            fieldId: 'F-999',
+            product_id: 'not_a_real_product',
+            rate_l_ac: 10,
+          },
+        },
+      ]);
+      expect(rejected.ok, 'a spray on an unknown field is refused').toBe(false);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused spray posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
+    // And a batch with one bad call rolls back the good one.
     await batchRollsBack(page);
   });
 

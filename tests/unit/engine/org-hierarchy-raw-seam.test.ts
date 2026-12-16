@@ -10,6 +10,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#org-hierarchy-raw-seam]]
 async function hire(
   session: ToolSession,
   role: 'foreman' | 'field',

@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,6 +28,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * rows and an ordered sale gate, but the ration builder, pen-condition and
  * ammonia card, respiratory spread panel, processor queue, slot picker and
  * disposal economics have no dashboard surface.
+ *
+ * Results (prompt_results/consequences/animals/02-feedlot-cattle): overall
+ * Partially functional; gates 5/10 strict pass (8 and 9 pass with caveats;
+ * 4, 6 and 10 partially functional); findings 3 medium, 4 low - pen decay
+ * only runs for herds registered in the predation seam (M-01), disposal
+ * compounding is unconditional (M-02) and multi-carcass compounding uses the
+ * newest death's lateness (M-03).
  */
 const prompt = loadPrompt('consequences/animals/02-feedlot-cattle.md');
 
@@ -73,7 +86,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pen card has no intake or disease-severity trend - condition is one current gauge (MetricGauge draws one value and one bar), so the slope before the cliff is unteachable',
+      'gap: Gate 6 (Partially functional) - the pen card has no intake or disease-severity trend (condition is one current gauge, MetricGauge draws one value and one bar) and L-03 leaves per-head hunger tiers unpublished, so the slope before the cliff is unteachable',
     );
     await expect(
       office.getByRole('region', { name: /intake.*trend|condition trend/i }),
@@ -115,7 +128,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: spread is invisible - contact factors live only in the engine and the Health tab shows flat alert text naming no pen-mates, bunk or water point',
+      'gap: Gate 4 (Partially functional) and L-02 - spread is invisible: contact factors live only in the engine, the shared-water factor is never passed (withinHerdContactFactor accepts it but the call site omits it), and the Health tab shows flat alert text naming no pen-mates, bunk or water point',
     );
     await expect(
       office.getByRole('region', { name: /spread/i }),
@@ -152,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no processor queue or slot picker in the dashboard - capacity and the slot ledger stay engine-side and the delivery form is a bare pickup-day number',
+      'gap: Gate 8 (Pass with two low-severity gaps) keeps the slot ledger engine-side - there is no processor queue or slot picker in the dashboard, capacity stays in livestock-processing.ts and the delivery form is a bare pickup-day number',
     );
     await expect(
       office.getByRole('region', { name: /processor/i }),
@@ -168,7 +181,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the pen has no disposal card, carcass count or compounding charge; the disposal clock and its preview appear only as a raw engine slice in the Market desk',
+      'gap: Gate 9 (Pass with one open settlement defect) - the pen has no disposal card, carcass count or compounding charge; M-02 compounds unconditionally and M-03 prices every death at the newest death\'s lateness; the clock and its preview appear only as a raw engine slice in the Market desk',
     );
     await expect(
       office.getByRole('region', { name: 'Disposal card' }),
@@ -254,6 +267,35 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await herdPage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority (verification #1-#2): the purchase succeeds within the
+    // 60-head feedlot cap and a purchase past it is refused without cash moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 6 } },
+      ]);
+      expect(
+        bought.ok,
+        `the 6-head feedlot purchase should succeed: ${bought.code}`,
+      ).toBe(true);
+      const after = await sessionDetail(page.request, sessionId);
+      const cashAfter = after.context?.finance?.cashCents ?? 0;
+      expect(cashAfter, 'the purchase pays for herd and starter feed').toBeLessThan(cashBefore);
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 61 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 60-head cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+      const afterRefusal = await sessionDetail(page.request, sessionId);
+      expect(
+        afterRefusal.context?.finance?.cashCents ?? 0,
+        'a refused purchase moves no cash',
+      ).toBe(cashAfter);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

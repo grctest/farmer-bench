@@ -12,6 +12,7 @@ import type { ForwardMarketingContract } from '../../src/farmbench/engine/market
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#sales-tails-contracts]]
 const catalog = await loadCatalogBundle();
 
 function contractState(moisturePct: number) {

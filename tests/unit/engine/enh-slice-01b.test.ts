@@ -17,6 +17,7 @@ import type {
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-01b]]
 const catalog = await loadCatalogBundle();
 
 function startState(): FarmState {

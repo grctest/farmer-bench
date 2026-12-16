@@ -7,6 +7,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { finishedGoodPriceCentsPerKg } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { marketChannelsToolEntries } from '../../../src/farmbench/tools/registry/market-channels.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-bouquet-grade]]
 const sellDirectTool = marketChannelsToolEntries.find(
   (entry) => entry.tool.name === 'sell_direct',
 )?.tool;

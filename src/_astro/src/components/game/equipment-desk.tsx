@@ -50,7 +50,7 @@ import { MachineCareWizard } from './machine-care-wizard';
 import { PowerPanel } from './power-panel';
 import { SprayerHygieneCard } from './sprayer-hygiene-card';
 
-// @lat: [[operator-dashboard#Web client#Components#Equipment desk]]
+// @lat: [[web-client#Web client#Components#Equipment desk]]
 const EQUIPMENT_KIND =
   /machine|implement|attachment|structure|bin|dryer|auction|trailer|equipment/i;
 const EQUIPMENT_TOOL =
@@ -368,9 +368,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
   ).length;
   const automations = automationChoices(context.records);
   const infrastructureRecord = asRecord(context.desks?.infrastructure);
-  const infrastructureMachines = Array.isArray(
-    infrastructureRecord['machines'],
-  )
+  const infrastructureMachines = Array.isArray(infrastructureRecord['machines'])
     ? infrastructureRecord['machines'].map(asRecord)
     : [];
   const winterDieselMachineIds = new Set(
@@ -422,14 +420,10 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
       ? undefined
       : automationPlan(selectedAutomation);
   const fuel = context.desks?.equipment?.fuel;
-  const refuelAction = actions.find(
-    (action) => action.toolName === 'refuel',
-  );
+  const refuelAction = actions.find((action) => action.toolName === 'refuel');
   const forageWindrows = context.desks?.equipment?.forageWindrows ?? [];
-  const forageEarlyCutPremium =
-    context.desks?.equipment?.forageEarlyCutPremium;
-  const forageRainPriceFactor =
-    context.desks?.equipment?.forageRainPriceFactor;
+  const forageEarlyCutPremium = context.desks?.equipment?.forageEarlyCutPremium;
+  const forageRainPriceFactor = context.desks?.equipment?.forageRainPriceFactor;
   const forageCutWindow = context.desks?.equipment?.forageCutWindow;
   const mowForageAction = actions.find((action) => action.id === 'mow-forage');
   const rakeForageAction = actions.find(
@@ -1372,8 +1366,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                           {machineFields['powerHp']} hp
                         </Badge>
                       ) : null}
-                      {typeof machineFields['requiredPowerHp'] ===
-                      'number' ? (
+                      {typeof machineFields['requiredPowerHp'] === 'number' ? (
                         <Badge variant="secondary">
                           needs {machineFields['requiredPowerHp']} hp
                         </Badge>
@@ -1742,9 +1735,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                           </div>
                           <p
                             className={`mt-0.5 text-[10px] ${
-                              row.overdue === true
-                                ? 'text-destructive'
-                                : MUTED
+                              row.overdue === true ? 'text-destructive' : MUTED
                             }`}
                           >
                             {row.consequence ??
@@ -2113,16 +2104,11 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                   <div className="grid gap-1.5 sm:grid-cols-3">
                     {slots.map((slot) => {
                       const attachment = attachmentRecords.find((record) =>
-                        slot.pattern.test(
-                          `${record.label ?? ''} ${record.id}`,
-                        ),
+                        slot.pattern.test(`${record.label ?? ''} ${record.id}`),
                       );
                       const mounted =
-                        attachment !== undefined &&
-                        mountedId === attachment.id;
-                      const attachmentFields = asRecord(
-                        attachment?.fields,
-                      );
+                        attachment !== undefined && mountedId === attachment.id;
+                      const attachmentFields = asRecord(attachment?.fields);
                       return (
                         <div
                           key={slot.label}
@@ -2140,8 +2126,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                           </div>
                           {attachment === undefined ? (
                             <p className={MUTED}>
-                              No {slot.label.toLowerCase()} asset in the
-                              fleet.
+                              No {slot.label.toLowerCase()} asset in the fleet.
                             </p>
                           ) : (
                             <>
@@ -2153,10 +2138,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                               'number' ? (
                                 <p className="tabular-nums">
                                   Condition{' '}
-                                  {Math.round(
-                                    attachmentFields['condition'],
-                                  )}
-                                  %
+                                  {Math.round(attachmentFields['condition'])}%
                                 </p>
                               ) : null}
                               {mounted ||
@@ -2174,8 +2156,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                                   onClick={() =>
                                     onOpenAction(configureAction.id, {
                                       [configureMachineKey]: loader.id,
-                                      [configureAttachmentKey]:
-                                        attachment.id,
+                                      [configureAttachmentKey]: attachment.id,
                                     })
                                   }
                                 >
@@ -2300,7 +2281,8 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                 ? (() => {
                     const bind = actions.find(
                       (action) =>
-                        action.toolName === 'set_automation' && action.available,
+                        action.toolName === 'set_automation' &&
+                        action.available,
                     );
                     return bind === undefined ? (
                       <p className={`text-[11px] ${MUTED}`}>
@@ -2362,8 +2344,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                   );
                   const sell = actions.find(
                     (action) =>
-                      action.toolName === 'sell_automation' &&
-                      action.available,
+                      action.toolName === 'sell_automation' && action.available,
                   );
                   return (
                     <article
@@ -2489,10 +2470,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                       action.toolName === 'set_automation' && action.available,
                   );
                   return (
-                    <li
-                      key={entry.kind}
-                      className="rounded border p-2 text-xs"
-                    >
+                    <li key={entry.kind} className="rounded border p-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono">{entry.kind}</span>
                         {entry.rules.length === 0 ? (
@@ -2503,8 +2481,8 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                               entry.enabledCount > 0 ? 'secondary' : 'outline'
                             }
                           >
-                            {entry.enabledCount} enabled /{' '}
-                            {entry.rules.length} bound
+                            {entry.enabledCount} enabled / {entry.rules.length}{' '}
+                            bound
                           </Badge>
                         )}
                         {entry.rules.length > 0 ||
@@ -2625,10 +2603,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                             action.available,
                         );
                   return (
-                    <li
-                      key={entry.id}
-                      className="rounded border p-2 text-xs"
-                    >
+                    <li key={entry.id} className="rounded border p-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline">day {entry.day}</Badge>
                         <Badge

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-// @lat: [[operator-dashboard#Protocol and errors#Request parsing and ids]]
+// @lat: [[operator-dashboard#Operator dashboard#Protocol and errors#Request parsing and ids]]
 const requestIds = new WeakMap<Request, string>();
 
 export function newRequestId(): string {

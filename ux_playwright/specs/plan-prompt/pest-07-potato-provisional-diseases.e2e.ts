@@ -21,6 +21,11 @@ import {
  * provisional profiles and the spray path is honestly refused, but the player
  * never gets a dedicated entry for each disease, a labelled reference-cost
  * card, a $0 potato receipt, a feedback capture, or an AI no-settlement trace.
+ *
+ * Results (prompt_results/entity-readiness/crops/potato): partially functional;
+ * POT-06 confirms PVY and blackleg are advisory profiles (provisional: true)
+ * with no persisted pressure channel to grade and no spray-window rule, while
+ * late blight keeps the only potato window; overall 1 high, 5 medium, 4 low.
  */
 const prompt = loadPrompt('plan-prompt/pest-07-potato-provisional-diseases.md');
 
@@ -51,7 +56,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: the Pest desk has no per-disease entry card - PVY and blackleg appear only as small chips inside the field profile list, so they cannot be opened side by side as two distinct profiles',
+      'gap: the Pest desk has no per-disease entry card - PVY and blackleg appear only as small chips inside the field profile list, so they cannot be opened side by side as two distinct profiles; POT-06 confirms the two profiles exist separately but stay advisory with no grade channel',
     );
     await expect(pestsDesk.getByText(/potato virus Y/i)).toBeVisible();
     await expect(pestsDesk.getByText(/blackleg/i)).toBeVisible();
@@ -94,7 +99,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no provisional disease is tracked as an entry, so no "no settlement applied" statement or zero-charge line exists to show that nothing was applied',
+      'gap: no provisional disease is tracked as an entry, so no "no settlement applied" statement or zero-charge line exists to show that nothing was applied; the engine genuinely has no settlement path for either profile (POT-06), so the honest line is available but unrendered',
     );
     await expect(pestsDesk.getByText(/no settlement applied/i)).toBeVisible();
   });
@@ -176,7 +181,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no potato spray can be run and the generic receipt reports only what the engine settled, so no receipt names late blight as active and shows $0 for PVY and blackleg',
+      'gap: no potato spray can be run and the generic receipt reports only what the engine settled, so no receipt names late blight as active and shows $0 for PVY and blackleg; POT-06 means the $0 is true - neither provisional profile can settle a charge',
     );
     await expect(pestsDesk.getByText(/\$0 .*PVY|PVY.*\$0/i)).toBeVisible();
   });
@@ -188,7 +193,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no provisional entry states a loss at all, so "not yet simulated" is never used in place of a zero, and there is no text ribbon',
+      'gap: no provisional entry states a loss at all, so "not yet simulated" is never used in place of a zero, and there is no text ribbon; POT-06 records that grade effects for PVY and blackleg are explicitly not claimed in source',
     );
     await expect(pestsDesk.getByText(/not yet simulated/i)).toBeVisible();
     await expect(pestsDesk.getByText(/^Provisional$/).first()).toBeVisible();

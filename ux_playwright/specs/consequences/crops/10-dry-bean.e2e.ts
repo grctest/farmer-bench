@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * but the shatter deadline, the 35 °C drying-air ceiling, the heat-damage
  * receipt and the Sclerotinia predecessor never reach a screen, and the sale
  * gate has no splits, foreign-material or DON row.
+ *
+ * Results (prompt_results/consequences/crops/10-dry-bean): overall Not
+ * functional for the storage/drying half, partially functional overall; gate 9
+ * functional for the paths that exist, every other gate partial; findings
+ * 1 critical, 2 high, 2 medium, 1 low - pound dry-bean lots cannot enter bins,
+ * dryers or hauls (DB1), pod shatter ignores acres and is absent from zoned
+ * settlement (DB2) and the unharvested carryover marker is unreachable (DB3).
  */
 const prompt = loadPrompt('consequences/crops/10-dry-bean.md');
 
@@ -44,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: the shatter deadline is absent - the harvest window is an unread catalog field and the generic work-window primitive is only rendered by the Perennial desk',
+      'gap: DB2 - the shatter deadline is absent: the harvest window is an unread catalog field, the generic work-window primitive is only rendered by the Perennial desk, and the shatter curve ignores acres and is absent from zoned settlement',
     );
     await expect(office.getByText(/shatter/i).first()).toBeVisible();
     await expect(office.getByText(/deadline/i).first()).toBeVisible();
@@ -59,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Not ready')).toBeVisible();
     test.fail(
       true,
-      'gap: the gate is repeated by harvestReadiness only when a moisture reading exists; on the field page it is not shown with the cost of waiting or a harvest-now action',
+      'gap: DB1 - the gate is repeated by harvestReadiness only when a moisture reading exists; on the field page it is not shown with the cost of waiting or a harvest-now action, and a pound dry-bean lot cannot enter a bin, dryer or haul',
     );
     await expect(office.getByText(/22%/)).toBeVisible();
   });
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: the 35 °C ceiling and the stamped heat-damage share exist on the lot but are dropped before the player sees them; no dryer panel or receipt itemises heat damage',
+      'gap: DB1 - the 35 °C ceiling and the stamped heat-damage share exist on the lot but are dropped before the player sees them; no dryer panel or receipt itemises heat damage, and pound dry-bean lots are refused by the dryer',
     );
     await expect(office.getByText(/35 °C/).first()).toBeVisible();
     await expect(office.getByText(/heat damage/i).first()).toBeVisible();
@@ -86,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: the rotation hint names only a generic previous crop - the sunflower host chain and its pressure band are never shown before harvest',
+      'gap: Gate 4 (Partially functional) propagates Sclerotinia between sunflower and dry bean through the shared host group, but the rotation hint names only a generic previous crop - the sunflower host chain and its pressure band are never shown before harvest',
     );
     await expect(office.getByText(/Sclerotinia/).first()).toBeVisible();
     await expect(office.getByText(/sunflower/i).first()).toBeVisible();
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: splits and foreign material are settlement inputs with no player-facing row, and the mycotoxin index renders only above zero, so an untested DON is indistinguishable from a clean one',
+      'gap: DB5 and Gate 8 (Partially functional) - splits and foreign material are settlement inputs with no player-facing row, the mycotoxin index renders only above zero so an untested DON is indistinguishable from a clean one, and a signed specialty contract does not count at harvest',
     );
     await expect(office.getByText(/splits/i).first()).toBeVisible();
     await expect(office.getByText(/foreign material/i).first()).toBeVisible();
@@ -115,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dryer control on the desk; the curated dry-grain action exposes only target moisture, and the engine ignores dryingTempC.',
+      'gap: DB1 - there is no dryer control on the desk; the curated dry-grain action exposes only target moisture, the engine ignores dryingTempC, and a pound dry-bean lot cannot enter the dryer at all.',
     );
     const dial = office.getByRole('spinbutton', { name: /dryer.*temperature/i });
     await expect(dial).toBeVisible();
@@ -131,7 +138,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: no dryer temperature input exists, so neither a local blocking message nor a silent clamp can be observed.',
+      'gap: DB1 - no dryer temperature input exists, so neither a local blocking message nor a silent clamp can be observed.',
     );
     await expect(office.getByText(/above 35 °C/i)).toBeVisible();
   });
@@ -157,7 +164,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: no drying receipt exists on the desk, and the action receipt shows only cents fields - final moisture, shrink and heat damage never appear together.',
+      'gap: DB1 - no drying receipt exists on the desk, and the action receipt shows only cents fields - final moisture, shrink and heat damage never appear together.',
     );
     await expect(office.getByText(/final moisture/i)).toBeVisible();
     await expect(office.getByText(/shrink/i).first()).toBeVisible();
@@ -173,7 +180,7 @@ test.describe(prompt.title, () => {
     await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no dryer panel or dryer dialog to open on the Crops desk.',
+      'gap: DB1 - there is no dryer panel or dryer dialog to open on the Crops desk.',
     );
     await expect(page.getByRole('region', { name: /dryer/i })).toBeVisible();
   });

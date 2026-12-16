@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +28,15 @@ import {
  * explicitly not projected into the turn context, there is no haul-day header
  * or missed-window tray, and no season view compares realized prices with the
  * alternatives that were on the board.
+ *
+ * Results (prompt_results/agent-readiness-v6/elevator-matrix-farmer):
+ * partially ready; the elevator loop is largely live - get_elevator_matrix is
+ * registered read-only in every phase, and ranking, booking, hauling,
+ * settlement, misses and reputation have real handlers - findings 1 medium,
+ * 3 low: capacity truth is split across three readouts (E30-R1), haul_load can
+ * consume another buyer's booking (E30-R2), farmBookedUnits drifts (E30-R2b),
+ * the preview ticket omits settlement stages (E30-R3) and the miss-penalty
+ * fund is cleared in the same Night pass (E30-R4); economics not established.
  */
 const prompt = loadPrompt('scenario-prompts/30-elevator-matrix-farmer.md');
 
@@ -41,6 +55,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Buyers & elevator' }),
     ).toBeVisible();
+    // Engine authority (stage 1): get_elevator_matrix is registered once,
+    // read-only, available in every phase, and takes a lot or a crop/quantity.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const matrixTool = context.tools?.find(
+        (tool) => tool.name === 'get_elevator_matrix',
+      );
+      expect(matrixTool, 'the matrix tool is advertised').toBeDefined();
+      expect(matrixTool?.readOnly, 'the matrix only reads').toBe(true);
+      expect(matrixTool?.phase, 'the matrix works in every phase').toBe('*');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const net = office.getByRole('heading', { name: 'Net by buyer · estimate' });
     if (await net.isVisible().catch(() => false)) {
       await expect(
@@ -128,6 +156,50 @@ test.describe(prompt.title, () => {
     await expect(preview.getByText(/queue .*range|range .*queue/i)).toBeVisible();
   });
 
+  test('A booking shows freight, queue estimate and capacity before confirm, and cannot double-book the same lot. - capacity truth', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Market');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    // Both readouts are public today: the buyer board and the standing slice.
+    await expect(
+      office.getByRole('heading', { name: 'Buyers & elevator' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      "gap: E30-R1 (Medium) - the matrix and the ranking filter compute remaining capacity as capacity - farm scheduled (logistics.ts:155-170,488-500), ignoring NPC bookedUnits, while schedule_delivery rejects when farm + NPC + requested exceeds capacity (:1353-1385) and get_market_standing reports capacity - bookedUnits - farmBookedUnits (observe-views.ts:1520-1540): a destination shown with room can be unbookable and the three numbers disagree",
+    );
+    await expect(
+      office.getByText(/remaining capacity.*(other|elevator) bookings/i).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByText(/capacity left/i).first(),
+    ).toBeVisible();
+  });
+
+  test('A booking shows freight, queue estimate and capacity before confirm, and cannot double-book the same lot. - booking ledger', async ({
+    page,
+  }) => {
+    await startFarm(page);
+    await openOffice(page, 'Settlement');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(
+      office.getByRole('region', { name: 'Settlement destinations' }),
+    ).toBeVisible();
+    test.fail(
+      true,
+      "gap: E30-R2 and E30-R2b (Low) - haul_load consumes the first same-day delivery item with enough bushels without matching the lot's crop or the intended buyer (logistics.ts:1057-1090), and hauling or a missed window removes state.scheduled without decrementing the mirrored farmBookedUnits (:1142-1168; market-system.ts:1117-1119), so the slot readout drifts from the booking authority",
+    );
+    await office.getByRole('button', { name: 'Guided haul & settle' }).click();
+    await expect(office.getByText('Haul & settle').first()).toBeVisible();
+    // The ideal: the haul names the booking it consumes, and the capacity
+    // readout returns to its pre-booking value afterwards.
+    await expect(
+      office.getByText(/consumes the booking for/i).first(),
+    ).toBeVisible();
+  });
+
   test('The scale ticket itemizes every discount, dockage and premium with its source, and reconciles to paid bushels and cash.', async ({
     page,
   }) => {
@@ -148,6 +220,12 @@ test.describe(prompt.title, () => {
     await expect(ticket.getByText(/paid bushels/i)).toBeVisible();
     await expect(ticket.getByText(/premium/i).first()).toBeVisible();
     await expect(ticket.getByText(/dockage/i).first()).toBeVisible();
+    // E30-R3 (Low): the preview ticket omits stages the real settlement
+    // applies, so it can overstate the net.
+    await expect(ticket.getByText(/shrink/i).first()).toBeVisible();
+    await expect(
+      ticket.getByText(/not available yet|not checked/i).first(),
+    ).toBeVisible();
   });
 
   test('Remaining lot bushels are visible after a partial settlement.', async ({
@@ -178,7 +256,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no missed-window tray - nothing persists a missed delivery, its penalty or its standing change, so the failure is a toast at best and there is no rebook action',
+      'gap: there is no missed-window tray - the engine posts the cash penalty and the standing drop and emits a DELIVERY_WINDOW_MISSED notice with an enabling tool, but no player surface persists the missed delivery, its penalty or a rebook action',
     );
     const tray = office.getByRole('region', { name: 'Missed window' });
     await expect(tray).toBeVisible();
@@ -186,6 +264,9 @@ test.describe(prompt.title, () => {
     await expect(
       tray.getByRole('button', { name: /rebook/i }),
     ).toBeVisible();
+    // E30-R4 (Low): the miss-bushel fund is added and cleared in the same
+    // Night pass, so the per-bushel settlement penalty is effectively dead.
+    await expect(tray.getByText(/per-bushel penalty/i)).toBeVisible();
   });
 
   test('Rejection codes (`SLOT_FULL`, `NOT_AT_ELEVATOR`, `DELIVERY_REQUIRED`) appear as plain-language refusals with the next action.', async ({
@@ -207,6 +288,14 @@ test.describe(prompt.title, () => {
     await expect(refusals).toBeVisible();
     await expect(
       refusals.getByText(/next step|next action/i).first(),
+    ).toBeVisible();
+    // Engine authority (stage 6): all five codes are non-destructive and
+    // actionable - NOT_AT_ELEVATOR -> haul_load, SLOT_REQUIRED ->
+    // schedule_delivery, SLOT_FULL -> nextAvailableDay, DELIVERY_REQUIRED ->
+    // scheduleHaul, DELIVERY_DEFERRED -> retry when receiving clears.
+    await expect(refusals.getByText(/haul the lot/i).first()).toBeVisible();
+    await expect(
+      refusals.getByText(/next available day/i).first(),
     ).toBeVisible();
   });
 
@@ -248,6 +337,10 @@ test.describe(prompt.title, () => {
     await unitsOnNumbers(page);
     await expect(office.getByText(/¢\/bu|\$\/bu/).first()).toBeVisible();
     await expect(office.getByLabel(/delivery day/i)).toBeVisible();
+    // Engine authority (stage 3): schedule_delivery bounds the day to 1-365
+    // and requires positive bushels; the UI should state both bounds.
+    await expect(office.getByText(/between 1 and 365/i).first()).toBeVisible();
+    await expect(office.getByText(/bushels.*remaining/i).first()).toBeVisible();
   });
 
   test('The booking card shows freight, queue range and capacity, and settlement ends on an in-dialog receipt with a repeat action.', async ({

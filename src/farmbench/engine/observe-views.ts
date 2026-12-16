@@ -71,8 +71,8 @@ import {
   pausedAutomationAssetsForState,
 } from './automation-assets.ts';
 import {
-  AUTOMATION_POWER_KW,
   AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_POWER_KW,
 } from './automation-profiles.ts';
 import {
   activePollinationContractColonyIds,
@@ -124,12 +124,12 @@ import {
   contractorAdjustedRemainingPct,
   contractorAllocationFactor,
   contractorAvailableCrewDays,
-  contractorServiceEnablingTool,
-  PEAK_WEEK,
   contractorQuotedRateCents,
+  contractorServiceEnablingTool,
   contractorWeekQuote,
   nextWeekWithCapacity,
   nextWeekWithCapacityFor,
+  PEAK_WEEK,
 } from './contractor-capacity.ts';
 import {
   daysBeforeMaturityForStand,
@@ -161,6 +161,7 @@ import {
   ORG_OWNER_ID,
   orgChart,
 } from './delegation.ts';
+import { disasterRecoveryView } from './disaster-recovery-view.ts';
 import {
   DIGESTER_ANNUAL_REVENUE_CENTS,
   digesterNavDeltaCents,
@@ -170,7 +171,6 @@ import {
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
-import { disasterRecoveryView } from './disaster-recovery-view.ts';
 import {
   canonicalGradeDiscountRate,
   DEFAULT_BUSHEL_WEIGHT_LB,
@@ -244,8 +244,8 @@ import { herdWorkAlerts } from './herd-work.ts';
 import {
   auPerHeadForSpecies,
   type GrazingReserveView,
-  grazingReserveView,
   grazeablePastureAcres,
+  grazingReserveView,
   overstockingConditionPenalty,
   overstockingMortalityUplift,
   stockingDensityAuHa,
@@ -280,7 +280,6 @@ import {
   withdrawalDaysRemaining,
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
-import { milkHoldStatus } from './livestock-reportable.ts';
 import {
   BEDDING_DRY_DAYS,
   FLY_WINDOW_DAYS,
@@ -288,6 +287,7 @@ import {
   penConditionBand,
 } from './livestock-husbandry.ts';
 import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
+import { milkHoldStatus } from './livestock-reportable.ts';
 import { farmWelfare } from './livestock-welfare.ts';
 import {
   auctionHammerWithReserve,
@@ -313,7 +313,6 @@ import {
   marketPriceProvenance,
   spotQuoteForLot,
 } from './markets.ts';
-import { finishedGoodPriceCentsPerKg } from './value-added-processing.ts';
 import type {
   AlertObservation,
   ApiaryObservation,
@@ -339,6 +338,7 @@ import type {
 } from './observe.ts';
 import {
   alertPriority,
+  beneficialExpiryAlerts,
   byId,
   daysUntilYearDay,
   enterpriseAlerts,
@@ -351,7 +351,6 @@ import {
   noticeEnablingTool,
   obligationDeadline,
   perennialPaybackAlerts,
-  beneficialExpiryAlerts,
   pestForecastAlerts,
   postharvestAlerts,
   previousDayResult,
@@ -457,7 +456,11 @@ import {
 } from './species-husbandry.ts';
 import { sprayerHygieneAlerts } from './sprayer-hygiene.ts';
 import type { TaskKind } from './state/foundation-seams.ts';
-import { AUTOMATION_RULE_KINDS, type FarmState, type HerdState } from './state/types.ts';
+import {
+  AUTOMATION_RULE_KINDS,
+  type FarmState,
+  type HerdState,
+} from './state/types.ts';
 import {
   FARM_CDL_EXEMPT_MILES,
   noShowProbFor,
@@ -472,6 +475,7 @@ import {
   transplantEstablishmentPreview,
   transplantNightForecast,
 } from './transplants.ts';
+import { finishedGoodPriceCentsPerKg } from './value-added-processing.ts';
 import {
   deadStockConditionSeverity,
   deadStockDeadlineHours,
@@ -1229,6 +1233,7 @@ export function grassFedCertificationView(
   };
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 export function buildSalesObservationSlices(
   state: FarmState,
   applyBudget = true,
@@ -2388,6 +2393,7 @@ function projectWeatherView(
   };
 }
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /** Maximum rows in one asset watch projection (P-05-1). */
 export const MAX_ASSET_WATCH_ROWS = 48;
 
@@ -2490,23 +2496,20 @@ interface AssetWatchDraft {
 }
 
 /** Status tool for a healthy row of each watch kind. */
+const STATUS_TOOL_BY_WATCH_KIND: Record<AssetWatchKind, string> = {
+  machine: 'get_machinery_status',
+  structure: 'get_structure_status',
+  pump: 'get_water_status',
+  gate: 'get_security_status',
+  power: 'get_power_status',
+  lane: 'get_infrastructure_status',
+  entrance: 'get_infrastructure_status',
+  ditch: 'get_infrastructure_status',
+};
+
+/** Status tool for a healthy row of each watch kind. */
 function okToolForWatchKind(kind: AssetWatchKind): string {
-  switch (kind) {
-    case 'machine':
-      return 'get_machinery_status';
-    case 'structure':
-      return 'get_structure_status';
-    case 'pump':
-      return 'get_water_status';
-    case 'gate':
-      return 'get_security_status';
-    case 'power':
-      return 'get_power_status';
-    case 'lane':
-    case 'entrance':
-    case 'ditch':
-      return 'get_infrastructure_status';
-  }
+  return STATUS_TOOL_BY_WATCH_KIND[kind];
 }
 
 /** Affects implied by one persisted pause reason (empty when unrecognised). */
@@ -2732,8 +2735,7 @@ export function projectAutomationView(state: FarmState) {
         ruleBound: bound.has(asset.assetId),
         linkedId: source?.linkedId ?? null,
         hoursSavedPerDay: profile?.hoursSavedPerDay ?? 0,
-        hoursStillRequiredPerDay:
-          profile?.labourHoursStillRequiredPerDay ?? 0,
+        hoursStillRequiredPerDay: profile?.labourHoursStillRequiredPerDay ?? 0,
         enablingTool: asset.enablingTool,
         lastRun:
           execution === undefined
@@ -2762,7 +2764,6 @@ export function projectAutomationView(state: FarmState) {
   };
 }
 
-// @lat: [[providers#Cross-cutting provider and observation]]
 function projectInfrastructureView(
   state: FarmState,
   seed: ObservationOptions['seed'],
@@ -2943,6 +2944,7 @@ function projectInfrastructureView(
   };
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Observation and advisory views]]
 /** Cap on the settlement-derived limiters in one field explain block. */
 export const MAX_EXPLAIN_YIELD_LIMITERS = 8;
 
@@ -3914,6 +3916,7 @@ function projectFieldBlocks(
 /** Days (rounded up) covered by a tick countdown; one day is four phases. */
 export { withdrawalDaysRemaining };
 
+// @lat: [[tools#Agent tools#Observations]]
 /**
  * Active treatment withdrawal clocks for one herd, longest first, with the causing
  * treatment. It never decides whether a sale is allowed; the sale gate does.
@@ -3953,6 +3956,7 @@ export function herdWithdrawalClocks(
     );
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /**
  * Names the treatment behind a withdrawal refusal. The countdown is passed in
  * from the sale gate/observation, never recomputed here.
@@ -4873,7 +4877,7 @@ export function buildObservationContext(
     ) as Record<string, number>,
   };
 }
-// @lat: [[providers#Cross-cutting provider and observation]]
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 /** Builds the alert, deadline and remaining observation sections. */
 export function buildObservationTail(
   state: FarmState,

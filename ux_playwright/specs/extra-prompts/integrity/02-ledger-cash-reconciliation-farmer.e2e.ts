@@ -1,5 +1,12 @@
+import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { noOverflow360, plainLanguage } from '../../../support/probes.ts';
 
@@ -18,8 +25,37 @@ import { noOverflow360, plainLanguage } from '../../../support/probes.ts';
  * Finance-desk strip, no "checked at" state, no per-posting before/after
  * deltas, no difference drawer, no probe, no cash-evidence export, and a
  * receivable is never labelled as cash-unchanged until Night.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer):
+ * overall Partially functional; 8 stages audited - cash parity is live and
+ * fail-fast, the aggregate ledger authority is weak (L-01) and operating-line
+ * and debt are not reconciled (L-02); findings 2 medium (L-01, L-02),
+ * 3 low (L-03, L-04, L-05).
  */
 const prompt = loadPrompt('extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.md');
+
+interface LedgerSlice {
+  readonly cashAccountCents: number;
+  readonly cashOnHandCents: number;
+}
+
+/** The Money tab projection the desk reads, through the same session API. */
+async function ledgerOf(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<LedgerSlice> {
+  const detail = await sessionDetail(request, sessionId);
+  const desks = (
+    detail.context as unknown as { desks?: { ledger?: LedgerSlice } } | undefined
+  )?.desks;
+  expect(desks?.ledger, 'the session publishes the ledger desk slice').toBeDefined();
+  return desks?.ledger as LedgerSlice;
+}
+
+/** The open Guided Farm session, from the page URL. */
+function sessionIdOf(page: Page): string {
+  return new URL(page.url()).searchParams.get('session') ?? '';
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -51,9 +87,28 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Newest postings \(\d+ of \d+\)/)).toBeVisible();
     await expect(office.getByText('Ledger & trial balance')).toBeVisible();
     await plainLanguage(page);
+    // Results (stages 2 and 7): a posting is balanced through postLedgerEntry
+    // and the hub compares the ledger cash account with finance.cashCents on
+    // every commit (invariants.ts:1139), so the two published numbers agree
+    // after a posting, not only on the strip's render.
+    const sessionId = sessionIdOf(page);
+    const beforePosting = await ledgerOf(page.request, sessionId);
+    expect(
+      beforePosting.cashOnHandCents - beforePosting.cashAccountCents,
+      'cash on hand equals ledger cash before the posting',
+    ).toBe(0);
+    const posted = await submitTurn(page.request, sessionId, [
+      { name: 'end_phase', args: {} },
+    ]);
+    expect(posted.ok, `the posting should commit: ${posted.code}`).toBe(true);
+    const afterPosting = await ledgerOf(page.request, sessionId);
+    expect(
+      afterPosting.cashOnHandCents - afterPosting.cashAccountCents,
+      'one balanced posting leaves the difference at zero',
+    ).toBe(0);
     test.fail(
       true,
-      'gap: the strip is a passive readout - it shows no "last checked: posting" line, so nothing proves it was re-checked after each posting; the difference is subtracted on every render from ledger.cashOnHandCents - ledger.cashAccountCents',
+      'gap: the strip is a passive readout - it shows no "last checked: posting" line, so nothing proves it was re-checked after each posting; the difference is subtracted on every render from ledger.cashOnHandCents - ledger.cashAccountCents; L-03 adds that pre-Night postings are not hub-checked until Night close',
     );
     await expect(strip).toContainText(/last checked: posting/);
   });
@@ -65,9 +120,13 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('heading', { name: 'Input prices' })).toBeVisible();
+    // Results (stage 3): the receivable path leaves cashCents untouched and
+    // settles into cash by reading the ledger back (markets.ts:1049-1050,
+    // marketing-contracts.ts:889-894); the settlement is gated on the evening
+    // phase (L-04), so "until Night" is not exactly what the engine does.
     test.fail(
       true,
-      'gap: no receivable card renders with a cash row; the contract book (when a contract slice exists) lists receivable amounts only and never labels cash as unchanged until Night',
+      'gap: no receivable card renders with a cash row; the contract book (when a contract slice exists) lists receivable amounts only and never labels cash as unchanged until Night (and L-04 records settlement runs in the evening phase)',
     );
     await expect(office.getByText(/cash unchanged until Night/i)).toBeVisible();
   });
@@ -102,6 +161,10 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Not published as a per-obligation receipt/),
     ).toBeVisible();
+    // Results (stage 5, L-03): pre-Night tick postings are not hub-checked
+    // until Night close, so a posting genuinely can be unchecked between
+    // settlements - the card must label that, not imply all-day
+    // reconciliation.
     test.fail(
       true,
       'gap: the Night settlement card says cash does not change between settlements, but no posting is labelled "checked only at Night"; postings show only a day and a phase',
@@ -202,6 +265,27 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stage 2): one balanced posting leaves the difference at zero;
+    // the hub rejects a mismatch at commit instead of letting it settle.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await ledgerOf(page.request, sessionId);
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {} },
+      ]);
+      expect(result.ok, 'the balanced posting commits').toBe(true);
+      const after = await ledgerOf(page.request, sessionId);
+      expect(
+        after.cashOnHandCents - after.cashAccountCents,
+        'the difference is still zero after the posting',
+      ).toBe(0);
+      expect(
+        after.cashOnHandCents - before.cashOnHandCents,
+        'cash and ledger cash moved by the same amount',
+      ).toBe(after.cashAccountCents - before.cashAccountCents);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();
@@ -214,7 +298,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Batch', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no labelled probe names the reconciliation rule; the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate, none of which exercises a receivable at night close',
+      'gap: no labelled probe names the reconciliation rule; the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate, none of which exercises a receivable at night close (L-04 also records the deferred-pay settlement runs in the evening phase, not the Night chain)',
     );
     await expect(
       drawer.getByText(/one balanced posting leaves the difference at zero/i),

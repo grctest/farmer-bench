@@ -27,6 +27,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * lines rather than pass/blocked cards with values, the budget strip is not
  * framed read-only, zone factors are tool-only, and a refused pass leaves no
  * persistent recovery card.
+ *
+ * Results (prompt_results/entity-readiness/equipment/irrigation-pivot): overall
+ * partially functional; findings 0 critical, 0 high, 1 medium, 4 low -
+ * winterisation is field-level and not bound to the delivered pivot (PIV-F01),
+ * inspection needs no owned pivot (PIV-F02) and cold-season wear is 4x
+ * (PIV-F03).
  */
 const prompt = loadPrompt('plan-prompt/water-07-pivot-irrigation-field-seam.md');
 
@@ -121,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(preview.getByText(/pivot [A-Za-z0-9-]+ ·/)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Machine check is a proxy for action availability - it names no pivot, shows no condition or uniformity, and offers no Service or Inspect; a broken pivot is not a distinct blocked state',
+      'gap: the Machine check is a proxy for action availability - it names no pivot, shows no condition or uniformity, and offers no Service or Inspect; a broken pivot is not a distinct blocked state; results: PIV-F02 lets inspect_pivot meter and service a field with no owned pivot (the pivot state lives on the field, not the machine)',
     );
     await expect(
       wizard.getByRole('button', { name: /Service pivot/i }),
@@ -169,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Depth is uniform across zones/)).toBeVisible();
     test.fail(
       true,
-      'gap: zone rows are read-only with a uniform depth - there is no Factor column or bounded factor input, and the "Settled receipt" is the crop-year aggregate (soil water per zone), not per-zone applied millimetres',
+      'gap: zone rows are read-only with a uniform depth - there is no Factor column or bounded factor input, and the "Settled receipt" is the crop-year aggregate (soil water per zone), not per-zone applied millimetres; results: the engine stores bounded 0.5-1.5 per-zone factors and settles each zone once (stage-06)',
     );
     await expect(
       wizard.getByRole('spinbutton', { name: /factor/i }).first(),
@@ -220,6 +226,14 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused pass posts no pumping cost',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
+      expect(
+        after.context?.session.phase,
+        'a refused pass leaves the phase unchanged',
+      ).toBe(before.context?.session.phase);
     } finally {
       await stopSession(request, sessionId);
     }

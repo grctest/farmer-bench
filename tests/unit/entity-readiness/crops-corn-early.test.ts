@@ -37,6 +37,7 @@ import { predictedHarvestMoistureFor } from '../../../src/farmbench/tools/regist
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { outsideCatalogWindowWarning } from '../../../src/farmbench/tools/work-order-planning.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#crops-corn-early]]
 type Catalog = Awaited<ReturnType<typeof loadCatalogBundle>>;
 let catalog: Catalog | undefined;
 beforeAll(async () => {

@@ -27,6 +27,7 @@ import { valueAddedLineForStructure } from '../../engine/value-added-processing.
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#Structure tool entries]]
 /** Price-like caller arguments a structure sale never honours. */
 const IGNORED_STRUCTURE_PRICE_ARGS: readonly string[] = [
   'priceCents',
@@ -185,7 +186,7 @@ function structureSaleGrossCents(
   return structureResaleValueAtCondition(structure);
 }
 
-// @lat: [[tool-plumbing#Structure sale and build tools#Structure tool entries]]
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#build_structure build path]]
 /** Shared structure sale tool entries constant used across structure calculations. */
 export const structuresToolEntries: readonly OrderedToolDefinition[] = [
   {

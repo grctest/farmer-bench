@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -18,6 +24,14 @@ import { noOverflow360, plainLanguage } from '../../support/probes.ts';
  * three-year wait and the lightest biennial swing in the game are unexplained,
  * the chill requirement is not published, and the vintage timeline is a
  * five-row record dump rather than a years-as-columns story.
+ *
+ * Results (prompt_results/entity-readiness/perennial/vineyard-grape):
+ * partially functional; seed 42, realism_v1, 365 days, runtime not re-probed;
+ * 5 stages fully functional and 7 partial; findings 1 high, 5 medium, 11 low -
+ * four block tools omit `field_id` from their provider schemas (H-01),
+ * care-window alerts report false lateness (M-01), `nextTool` can name an
+ * out-of-window action (M-02) and thinning at the target is a paid no-op
+ * (M-03).
  */
 const prompt = loadPrompt('plan-prompt/perennial-02-vineyard-grape.md');
 
@@ -91,6 +105,25 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await perennialDesk(page);
     await expect(office.getByRole('heading', { name: 'Block hub' })).toBeVisible();
+    // Engine authority (stage 5): the profiles publish the one-year run
+    // horizon, so the grape block cannot bear within it.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const profiles = await submitTurn(page.request, sessionId, [
+        { name: 'get_perennial_profiles', args: {} },
+      ]);
+      expect(
+        profiles.ok,
+        `get_perennial_profiles answers: ${profiles.code}`,
+      ).toBe(true);
+      const published = JSON.stringify(profiles);
+      expect(published, 'the run horizon is published').toMatch(/horizonYears/);
+      expect(published, 'the bearing horizon flag is published').toMatch(
+        /bearsWithinHorizon/,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the horizon is hardcoded - Harvest says year 4 for a year-3 crop (perennial-desk.tsx:633-639 vs perennial-blocks.ts:138) and bearsWithinHorizon is never read; no visible sentence says a grape sale is impossible in one run',
@@ -108,6 +141,17 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('No prune, thin or harvest windows ahead.'),
     ).toBeVisible();
+    // Engine authority (stage 4): the prune and thin tools exist and are the
+    // ones the windows guard.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the prune tool exists').toContain('prune_perennial_block');
+      expect(names, 'the thin tool exists').toContain('thin_perennial_fruit');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: Prune and Thin show no window dates and no once-per-year status - the tool result expectedWindow/windowOpen/nextOpenDay is dropped into "A precondition blocked this action" (language.ts:41-42)',
@@ -121,6 +165,24 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     const action = await establishDialog(page);
+    // Engine authority (stage 1): the profiles publish the training factors
+    // the option set should show beside each choice.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const profiles = await submitTurn(page.request, sessionId, [
+        { name: 'get_perennial_profiles', args: {} },
+      ]);
+      expect(
+        profiles.ok,
+        `get_perennial_profiles answers: ${profiles.code}`,
+      ).toBe(true);
+      const published = JSON.stringify(profiles);
+      expect(published, 'training systems are published').toMatch(/training/i);
+      expect(published, 'their yield factor is published').toMatch(/yieldFactor/);
+      expect(published, 'their cost factor is published').toMatch(/costFactor/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: trainingSystem is a free-text input - the 1.08x/1.15x/0.96x yield and cost factors (perennial-blocks.ts:243-253) are published only by get_perennial_profiles, so no option set shows them at the choice',
@@ -137,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Window alerts' })).toBeVisible();
     test.fail(
       true,
-      'gap: window alerts are read-only badges with no enabling action, and no block history panel survives seasons - the vintage table only appears when year records exist',
+      'gap: window alerts are read-only badges with no enabling action, and no block history panel survives seasons - the vintage table only appears when year records exist; M-01 reports false lateness and M-02 lets the card name an out-of-window action',
     );
     await expect(office.getByText(/block history/i)).toBeVisible({
       timeout: 2_000,
@@ -149,7 +211,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Quick actions' })).toBeVisible();
     test.fail(
       true,
-      'gap: Remove has no salvage preview or NAV-removal receipt; NAV appears only as a record field, and structure resale lives in generic slices (observe-views.ts:1864-1874)',
+      'gap: Remove has no salvage preview or NAV-removal receipt; NAV appears only as a record field, and structure resale lives in generic slices (observe-views.ts:1864-1874); M-05 shows the structures bucket carries the full basis while removal credits worn resale',
     );
     await expect(office.getByText(/salvage/i).first()).toBeVisible({
       timeout: 2_000,
@@ -163,7 +225,7 @@ test.describe(prompt.title, () => {
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: the establish form asks for cropId and trainingSystem with no labelled option set, and the block board prints raw record ids in mono (perennial-desk.tsx:288-294)',
+      'gap: the establish form asks for cropId and trainingSystem with no labelled option set, and the block board prints raw record ids in mono (perennial-desk.tsx:288-294); H-01 means prune, harvest, record and remove omit field_id from their provider schemas',
     );
     await expect(
       page.getByRole('combobox', { name: /training/i }),
@@ -176,7 +238,7 @@ test.describe(prompt.title, () => {
     const action = await establishDialog(page);
     test.fail(
       true,
-      'gap: the establish form takes free-text values with no acre bounds, no crop-load control and no per-training cost and yield lines',
+      'gap: the establish form takes free-text values with no acre bounds, no crop-load control and no per-training cost and yield lines; L-04 confirms chillHours is stored in every profile but has no reader',
     );
     await expect(action.getByText(/cost factor|yield factor/i).first()).toBeVisible({
       timeout: 2_000,

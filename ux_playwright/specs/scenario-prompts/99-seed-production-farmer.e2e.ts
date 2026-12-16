@@ -17,6 +17,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * entry points, but there is no purity card with a breach consequence, no
  * seed-ticket line items, no SKU-gate preview at planting, and the $500
  * relicense has no preview while its receipt path may be unreachable.
+ *
+ * Results (prompt_results/agent-readiness-v6/seed-production-farmer): not
+ * functional for the persona; F99-01 (Critical) finds no way to produce,
+ * condition or sell a certified seed SKU, F99-02 shows the stewardship fine is
+ * not idempotent per lot and F99-03 shows the SKU gate fails open without a
+ * programme id.
  */
 const prompt = loadPrompt('scenario-prompts/99-seed-production-farmer.md');
 
@@ -38,7 +44,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no seed lot exists yet, so no row can show SKU approval and purity beside its value even though the card row reads the projection when a lot exists',
+      'gap: no seed lot exists yet, so no row can show SKU approval and purity beside its value even though the card row reads the projection when a lot exists; Results F99-01 (Critical) shows harvest never converts a grain lot into a seed lot, so the persona\'s product cannot exist',
     );
     await expect(
       office.getByRole('heading', { name: /Seed lot board/i }),
@@ -54,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: gates are inline text spans, not a purity card with paired required/actual margins, and the breach consequence is Not published by the server',
+      'gap: gates are inline text spans, not a purity card with paired required/actual margins, and the breach consequence is Not published by the server; Results stage 2 verifies the 50 m isolation, refuge share and off-type tolerance are real and a breach is priced at settlement, while F99-03 lets the SKU half fail open',
     );
     await expect(office.getByText(/breach consequence/i).first()).toBeVisible();
   });
@@ -68,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the in-row saved-seed block names the fine and the receipt requirement but shows no refused planting and offers no certified-seed alternative or engine quote.',
+      'gap: the in-row saved-seed block names the fine and the receipt requirement but shows no refused planting and offers no certified-seed alternative or engine quote; Results F99-02 (High) shows a retried blocked plant can post the 50,000-cent fine again, and F99-04 (Medium) shows the receipt is an untyped application string',
     );
     await expect(office.getByText(/relicense/i).first()).toBeVisible();
     await expect(office.getByText(/engine quote/i).first()).toBeVisible();
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the relicense button opens the generic form prefilled with the lot - there is no price field, so a typed value is never echoed as ignored.',
+      'gap: the relicense button opens the generic form prefilled with the lot - there is no price field, so a typed value is never echoed as ignored; Results stage 4 confirms relicense_seed reads only the seed lot id, so no caller price is read at all',
     );
     await expect(office.getByText(/ignored/i).first()).toBeVisible();
   });
@@ -97,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the ticket is a stub with an estimate badge, programme, window, quantity and premium - the specialty path label appears only in a receipt subtitle, never on the lot or ticket, and base price, fees and net are unpublished.',
+      'gap: the ticket is a stub with an estimate badge, programme, window, quantity and premium - the specialty path label appears only in a receipt subtitle, never on the lot or ticket, and base price, fees and net are unpublished; Results F99-01 finds no registered tool sells seed, so a seed SKU has no settlement branch',
     );
     await expect(office.getByText(/specialty path/i).first()).toBeVisible();
   });
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: seedLotId is an optional "More options" field, the SKU gate runs inside plant_field after commit, and no pre-plant check or inline relicense action exists.',
+      'gap: seedLotId is an optional "More options" field, the SKU gate runs inside plant_field after commit, and no pre-plant check or inline relicense action exists; Results F99-03 (High) shows seedSkuGateMet returns true when programmeId is undefined, so an unlinked plant bypasses the gate',
     );
     await expect(office.getByText(/SKU gate/i).first()).toBeVisible();
   });
@@ -141,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no relicense drawer and no price field - the $500 posting cannot be previewed because the inputs domain is not dry-runnable, and the seed_receipt marker has no writer in this tree.',
+      'gap: there is no relicense drawer and no price field - the $500 posting cannot be previewed because the inputs domain is not dry-runnable, and the seed_receipt marker has no writer in this tree; Results F99-04 shows the receipt precondition is only an untyped application string',
     );
     await expect(office.getByText(/engine (quote|sets the price)/i).first()).toBeVisible();
   });
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Seed production').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no seed lot or seed ticket exists on a fresh farm, so the specialty-path settlement cannot be exercised against the grain default.',
+      'gap: no seed lot or seed ticket exists on a fresh farm, so the specialty-path settlement cannot be exercised against the grain default; Results F99-01 shows harvest writes ordinary grain lots with only a germination field and identityPreservedSettlementCents prices bushel commodity lots',
     );
     await expect(
       office.getByText(/never as a commercial grain lot/i).first(),

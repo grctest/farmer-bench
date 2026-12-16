@@ -1,6 +1,7 @@
 /** Encodes supported values as canonical JSON and hashes them for stable run identity. */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import type { UnknownRecord } from 'type-fest';
 
 const TYPE_TAG = '$farmbenchType';
 const UTF8 = new TextEncoder();
@@ -173,7 +174,7 @@ function encode(
         throw new TypeError('Canonical JSON does not allow symbol keys');
       }
 
-      const record = value as Record<string, unknown>;
+      const record = value as UnknownRecord;
       if (Object.hasOwn(record, TYPE_TAG)) {
         throw new TypeError(
           `Canonical JSON objects cannot use the reserved key "${TYPE_TAG}"`,

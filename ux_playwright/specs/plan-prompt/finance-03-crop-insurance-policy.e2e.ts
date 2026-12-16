@@ -24,6 +24,13 @@ import {
  * premium and exclusions, the deadline rail shows only the premium, the
  * indemnity formula is never shown, and the "Guided claim" wizard cannot
  * actually reach report_crop_loss.
+ *
+ * Results (prompt_results/entity-readiness/finance/crop-insurance-policy):
+ * partially functional - 1 medium (CI-1), 1 low (CI-2), 0 high; enrollment,
+ * APH-based premium, Night premium billing, the day 74/196/227/344 deadlines,
+ * coverage-voiding filings and year-end settlement are live, but the indemnity
+ * yield denominator can double-count acres (CI-1) and the indemnity price is a
+ * static catalog value (CI-2).
  */
 const prompt = loadPrompt('plan-prompt/finance-03-crop-insurance-policy.md');
 
@@ -67,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No policy records reported.')).toBeVisible();
     test.fail(
       true,
-      'gap: no policy exists on a fresh farm, only the premium is an obligation, and no deadline rail shows the three live dates with actions',
+      'gap: no policy exists on a fresh farm, only the premium is an obligation, and no deadline rail shows the three live dates with actions (results: the live RMA deadlines are sales closing 74, acreage report 196 and premium due 227, Dec-10 cutoff 344)',
     );
     await expect(
       office.getByRole('region', { name: 'Deadline rail' }),
@@ -112,7 +119,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement calculation (expected production × price × coverage − actual) is rendered - the drawer shows one estimate line',
+      'gap: no settlement calculation (expected production × price × coverage − actual) is rendered - the drawer shows one estimate line (results: CI-1 Medium - the yield denominator sums harvest-log acres and standing acres, so a field can be counted twice)',
     );
     await expect(office.getByText(/indemnity calculation/i)).toBeVisible();
   });
@@ -140,7 +147,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no premium billing or indemnity receipt exists to post once - the premium is a term with no Pay verb or paid state',
+      'gap: no premium billing or indemnity receipt exists to post once - the premium is a term with no Pay verb or paid state (results stage 4: billing and settlement are once-stamped in the Night pass)',
     );
     await expect(
       office.getByRole('region', { name: 'Premium receipt' }),
@@ -182,7 +189,7 @@ test.describe(prompt.title, () => {
     await money(page);
     test.fail(
       true,
-      'gap: no acreage field or read-only premium is displayed to bound or label',
+      'gap: no acreage field or read-only premium is displayed to bound or label (results: coverage is restricted to 65/75/80/85 and caller aph/price/rate/subsidy are echoed as ignored)',
     );
     await unitsOnNumbers(page);
     await expect(
@@ -216,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Insurance claim')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard cannot settle a claim (it cannot even reach report_crop_loss), and no receipt labels the indemnity estimate → settled',
+      'gap: the wizard cannot settle a claim (it cannot even reach report_crop_loss), and no receipt labels the indemnity estimate → settled (results: CI-2 Low - the indemnity price never reads the run market)',
     );
     await expect(office.getByText(/estimate → settled/)).toBeVisible();
   });
@@ -249,7 +256,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: neither the prevented-planting path nor a lapsed-deadline recovery is surfaced',
+      'gap: neither the prevented-planting path nor a lapsed-deadline recovery is surfaced (results stage 2: a missed sales-closing deadline returns DEADLINE_PASSED and writes nothing)',
     );
     await expect(office.getByText(/coverage lapsed/i)).toBeVisible();
   });

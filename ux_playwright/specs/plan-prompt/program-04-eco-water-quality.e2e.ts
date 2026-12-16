@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * blocks stacking, but the dashboard has no water-quality card, no soil-test
  * freshness chip, no nitrate evidence panel and no receipt that converts
  * pounds of nitrogen into dollars.
+ *
+ * Results (prompt_results/entity-readiness/programs/eco-water-quality):
+ * partially functional; findings 0 critical, 1 high, 5 medium, 4 low - EW-01
+ * the same acre-year can be paid twice through two records, EW-02 the in-season
+ * tool shrinks the 3-year term and permanence to 1 year, EW-03 verification has
+ * no status gate, EW-04 uncertainty is caller-declared, EW-05 no tool enumerates
+ * programs; the catalog pays 900c per lb-N-reduced with a 250c/acre fee.
  */
 const prompt = loadPrompt('plan-prompt/program-04-eco-water-quality.md');
 
@@ -43,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no water-quality card exists - nothing renders lb-N-reduced, the per-acre-year rate, the term or the fee; the only path is the generic program list',
+      'gap: no water-quality card exists - nothing renders lb-N-reduced, the per-acre-year rate, the term or the fee; the only path is the generic program list; EW-05 confirms get_ecosystem_markets does not enumerate programs or their terms, so the id eco-water-quality must be known from outside the tool surface',
     );
     await expect(office.getByText(/lb-N-reduced/i).first()).toBeVisible();
     await plainLanguage(page);
@@ -56,7 +63,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no soil-test panel or freshness chip exists on the field desk - sample date, result day and expiry are engine-side only and appear as a rejection code',
+      'gap: no soil-test panel or freshness chip exists on the field desk - sample date, result day and expiry are engine-side only and appear as a rejection code; the engine already decides freshness from ecosystemEvidenceForField and rejects with missing_soil_test',
     );
     await expect(office.getByText(/fresh(ness)?/i).first()).toBeVisible();
     await expect(office.getByText(/sampled? .*day \d+/i).first()).toBeVisible();
@@ -69,7 +76,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no credit line or receipt exists - the unit and rate are never shown, and the engine conversion to cash is only a raw cents key on a generic receipt',
+      'gap: no credit line or receipt exists - the unit and rate are never shown, and the engine conversion to cash is only a raw cents key on a generic receipt; the catalog rate is 900c per lb-N-reduced and 40 acres yields 12 x 40 = 480 lb-N = 432,000c against a 10,000c fee',
     );
     await expect(office.getByText(/published rate/i).first()).toBeVisible();
     await expect(office.getByText(/lb-N-reduced.*\$/i).first()).toBeVisible();
@@ -82,7 +89,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no enrollment wizard shows the term choice or the clawback - the three-year term is never visible and exit consequences have no component',
+      'gap: no enrollment wizard shows the term choice or the clawback - the three-year term is never visible and exit consequences have no component; EW-02 shows the in-season tool persists a 1-year term and permanence, so a player using it never sees the 3-year commitment',
     );
     await expect(office.getByText(/clawback/i).first()).toBeVisible();
     await expect(office.getByText(/three-year|3-year/i).first()).toBeVisible();
@@ -95,7 +102,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: a conflict is only a shared-field warning or a code - no stacking panel shows the other contract and explains the block',
+      'gap: a conflict is only a shared-field warning or a code - no stacking panel shows the other contract and explains the block; EW-06 notes the prompt\'s programStackingAllowed is not the ecosystem gate, and the catalog-term tool does not call ecosystemStackingConflict at all',
     );
     await expect(office.getByText(/stacking/i).first()).toBeVisible();
   });
@@ -107,7 +114,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no payment is posted and no NAV delta is shown for a water-quality credit',
+      'gap: no payment is posted and no NAV delta is shown for a water-quality credit; EW-08 subtracts the already-expensed registry fee from NAV and does not net the pending clawback, and EW-09 leaves the manual settle as a free-text note',
     );
     await expect(office.getByText(/NAV delta/i)).toBeVisible();
   });
@@ -131,7 +138,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no contract exists, so there is no timeline carrying evidence and payments across a year boundary',
+      'gap: no contract exists, so there is no timeline carrying evidence and payments across a year boundary; EW-03 lets a cancelled or expired record verify again, and EW-10 shows the Night auto-settlement cannot fire inside a 365-day horizon',
     );
     await expect(office.getByText(/contract timeline/i).first()).toBeVisible();
   });
@@ -159,7 +166,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the generic application wizard previews only echoed plan lines - no fee total, expected credit with its caveat, stacking result or clawback rule',
+      'gap: the generic application wizard previews only echoed plan lines - no fee total, expected credit with its caveat, stacking result or clawback rule; EW-04 makes measurement uncertainty a caller argument defaulting to zero rather than a property of the soil test',
     );
     await expect(
       office.getByText(/depends on measured soil nitrate/i),

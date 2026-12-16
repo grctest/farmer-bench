@@ -29,6 +29,15 @@ import {
  * real delta observation with id-level changes, but the card expands to
  * nothing, reconciles against nothing, never shows before/after debt or net
  * worth, and the engine's delta mode is not reachable from the dashboard.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/observation-delta-integrity):
+ * PARTIAL - live and structurally sound, but not selectable from the published
+ * schema and not always reconcilable; findings 0 high, 3 medium, 2 low, 1 info
+ * - `observationDelta` is really called for `mode:'delta'` (OD-06), but `mode`
+ * is absent from the published `get_observation` schema (OD-01), the notice
+ * count delta cannot reconcile with the capped `changes.notices` (OD-02) and
+ * the delta is computed after fidelity projection so view noise appears as
+ * changes (OD-03); NAV availability is ambiguous (OD-04).
  */
 const prompt = loadPrompt('extra-prompts/observability/11-observation-delta-integrity-farmer.md');
 
@@ -70,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/showing \d+ of \d+, sorted by id/)).toBeVisible();
     test.fail(
       true,
-      'gap: the change card tracks cash, alerts and deadlines only - notices and work orders are not part of FarmDelta - and it never lists the ids behind a count',
+      'gap: the change card tracks cash, alerts and deadlines only - notices and work orders are not part of FarmDelta - and it never lists the ids behind a count (results OD-02: noticeCountDelta comes from the full list while changes.notices compares the capped 100-item slice)',
     );
     expect(
       await card.locator('li').count(),
@@ -92,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(card).toBeVisible();
     test.fail(
       true,
-      'gap: FarmDelta carries only cashCents - debt and net worth are never part of the change card, so the finance delta cannot equal the before/after finance fields',
+      'gap: FarmDelta carries only cashCents - debt and net worth are never part of the change card, so the finance delta cannot equal the before/after finance fields (results OD-04: an absent NAV key is indistinguishable from an unchanged NAV, and a cash delta is not cross-checked against postings)',
     );
     await expect(card).toContainText(/Debt/);
     await expect(card).toContainText(/net worth/i);
@@ -108,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(card).toBeVisible();
     test.fail(
       true,
-      'gap: an absent count is coerced to 0 by snapshotFromContext (farm-desk counts default to []), so there is no unknown state and no "unknown - not zero" copy',
+      'gap: an absent count is coerced to 0 by snapshotFromContext (farm-desk counts default to []), so there is no unknown state and no "unknown - not zero" copy (results OD-04: NAV availability is ambiguous, so "unavailable" reads as "unchanged")',
     );
     await expect(card).toContainText(/unknown/i);
   });
@@ -138,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(card).toBeVisible();
     test.fail(
       true,
-      'gap: the card is a one-line count summary with no expand affordance and no reconcile view against the full observation',
+      'gap: the card is a one-line count summary with no expand affordance and no reconcile view against the full observation (results OD-01: the engine delta mode is not even expressible in the published get_observation schema)',
     );
     await expect(
       card.getByRole('button', { name: /expand|open/i }).first(),
@@ -170,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(changeCard(page)).toBeVisible();
     test.fail(
       true,
-      'gap: the day recap opens as a modal but the previous "Since last turn" diff card is left stacked behind it instead of being replaced by the full morning view',
+      'gap: the day recap opens as a modal but the previous "Since last turn" diff card is left stacked behind it instead of being replaced by the full morning view (results OD-03: the delta baseline is the fidelity-projected view, so noisy jitter and per-tick missing draws can appear as changes)',
     );
     await expect(changeCard(page)).toBeHidden();
   });
@@ -185,7 +194,7 @@ test.describe(prompt.title, () => {
     await expect(card).toBeVisible();
     test.fail(
       true,
-      'gap: the card has no rows and no ids - it is a single sentence joining the count lines - so there is nothing to expand with Enter',
+      'gap: the card has no rows and no ids - it is a single sentence joining the count lines - so there is nothing to expand with Enter (results OD-05: record equality is JSON.stringify, so key order can fabricate a changed record)',
     );
     await expect(
       card

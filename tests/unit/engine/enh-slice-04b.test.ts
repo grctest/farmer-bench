@@ -24,6 +24,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-04b]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-04b';
 const FACILITY = 'MF-R2';

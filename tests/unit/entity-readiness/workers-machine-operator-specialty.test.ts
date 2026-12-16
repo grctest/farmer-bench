@@ -27,6 +27,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-machine-operator-specialty]]
 const catalog = await loadCatalogBundle();
 const context = { catalog, seed: 'workers-machine-operator-specialty' };
 

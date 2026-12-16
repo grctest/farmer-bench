@@ -30,6 +30,7 @@ import type {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-row-hoe]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 const TRACTOR = 'utility_tractor_75';

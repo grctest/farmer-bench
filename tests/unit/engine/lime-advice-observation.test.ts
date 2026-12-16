@@ -11,6 +11,7 @@ import {
 import { limeRecommendationTonsPerAcre } from '../../../src/farmbench/engine/soil-variable-rate.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#lime-advice-observation]]
 const catalog = await loadCatalogBundle();
 
 function withFirstFieldPh(state: FarmState, ph: number): FarmState {

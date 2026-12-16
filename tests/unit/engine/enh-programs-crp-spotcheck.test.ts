@@ -14,6 +14,7 @@ import { financeToolEntries } from '../../../src/farmbench/tools/registry/financ
 import { observeToolEntries } from '../../../src/farmbench/tools/registry/observe.ts';
 import type { OrderedToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-programs-crp-spotcheck]]
 const SEED = 'enh-programs-crp-spotcheck';
 
 /** Finds one ordered tool entry by name. */

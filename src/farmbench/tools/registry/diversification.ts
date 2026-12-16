@@ -94,7 +94,6 @@ function powerExportLienBlock(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /** One metered-export settlement handler shared by the canonical name and its alias. */
 function settlePowerExportTool(
   state: Parameters<typeof powerExportQuoteCents>[0],
@@ -143,7 +142,8 @@ function settlePowerExportTool(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Community, events, and diversification]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Diversified enterprise tool entries. */
 export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
   {

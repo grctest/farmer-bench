@@ -26,6 +26,7 @@ import {
   providerVisibleTools,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#v6-observation-schema]]
 const catalog = await loadCatalogBundle();
 
 describe('v6 NAV breakdown completeness', () => {

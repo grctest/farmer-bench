@@ -25,6 +25,9 @@ import {
  * carrier and reader, and compute which hops a break would stop, but there is
  * no chain map, no terminal outcome node, no paid break, and a hop is drawn
  * from any id-valued field rather than a proven carrier-read link.
+ *
+ * Results (prompt_results/consequences/cross-system/03-chain-reaction-and-cross-entity-propagation):
+ * gates 9/10 pass (4 partial on F1); findings 1 medium (F1), 2 low (F2, F3).
  */
 const prompt = loadPrompt('consequences/cross-system/03-chain-reaction-and-cross-entity-propagation.md');
 
@@ -52,6 +55,7 @@ test.describe(prompt.title, () => {
     );
     await expect(office.getByText(/carrier/i)).toBeVisible();
     await expect(office.getByText(/reader/i)).toBeVisible();
+    await expect(office.getByText(/day not published|first day/i).first()).toBeVisible();
   });
 
   test('Coincident failures are never drawn as one chain.', async ({ page }) => {
@@ -141,6 +145,7 @@ test.describe(prompt.title, () => {
       'gap: no break confirm is reachable from the chain view - there is no paid break, no residual warning, no once-only stamp and no receipt',
     );
     await expect(office.getByText(/hops it leaves|leaves running/i)).toBeVisible();
+    await expect(office.getByText(/once-only|receipt/i).first()).toBeVisible();
   });
 
   test('A disabled break states its reason in text; a test names that broken hops are not re-broken and coincident failures stay separate.', async ({

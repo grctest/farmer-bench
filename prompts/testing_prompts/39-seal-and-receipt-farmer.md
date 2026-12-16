@@ -8,7 +8,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 
 - `lat.md/provenance-integrity.md#Manifest and result sealing` — what a seal covers and how it is recomputed.
 - `lat.md/provenance-integrity.md#Canonical hashing` — hash chains from state to result.
-- `lat.md/persistence.md#Archives and bundles` — archive verification and bundle hygiene.
+- `lat.md/persistence.md#Manifests and archives` — archive verification and bundle hygiene.
 - `lat.md/marketing-channels.md#Elevator and freight` — settlement ticket identity.
 - `lat.md/livestock-systems.md#Movement, processing, and reportables` — herd movement caps and receipts.
 

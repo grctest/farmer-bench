@@ -20,6 +20,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * state, no plain-language reliability, no side-by-side source cards with cents
  * and deliverable mm on their faces, no acreage row in the dialog, and the
  * wizard's flow estimate ignores the drought availability factor.
+ *
+ * Results (prompt_results/entity-readiness/water/river-surface-right): partially
+ * ready (Partially functional; economics not verifiable); findings 1 high, 1
+ * medium, 2 low - RS-01 the surface drought cutoff (0.475) is not applied to a
+ * held right's feasibility or settlement, RS-02 a free implicit 3,000 LPM well
+ * bypasses the 420 LPM / 75% river right. The right costs 282,000c/yr on 40
+ * acres and 362,000c/yr on 120.
  */
 const prompt = loadPrompt('plan-prompt/water-02-river-surface-right.md');
 
@@ -44,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the pass form opens, but no river screen shows the right being bought or the pass settling from the river source',
+      'gap: RS-02 (Medium) and stage-02 - the pass form opens, but no river screen shows the right being bought or the pass settling from the river source; a free implicit 25 ML / 3,000 LPM well exists on feature parcels before any purchase, so the 420 LPM river right is never the default',
     );
     await expect(action.getByText(/source: river/i).first()).toBeVisible();
   });
@@ -59,7 +66,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: reliability is a bare percentage in a table (75%); no plain-language comparison of the river against the well ("usually delivers about three years in four") is written before a purchase',
+      'gap: RS-02 (Medium) and stage-01 - reliability is a bare percentage in a table (75%, 315 LPM reliable); no plain-language comparison of the river against the well ("usually delivers about three years in four") is written before a purchase, and the implicit well makes the purchase optional',
     );
     await expect(office.getByText(/three years in four/i).first()).toBeVisible();
   });
@@ -74,7 +81,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the source table has a drought factor column, but no river gauge with a normal/low/critically-low band says the river is low or unavailable before a pass is confirmed',
+      'gap: RS-01 (High, Effective: Partial) - the source table has a drought factor column, but no river gauge with a normal/low/critically-low band says the river is low or unavailable before a pass is confirmed; the catalog cutoff (0.475) gates selection and purchase but a held right still delivers through the drought',
     );
     await expect(office.getByText(/below its cutoff/i).first()).toBeVisible();
   });
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water rights')).toBeVisible();
     test.fail(
       true,
-      'gap: no acreage-mismatch refusal with the covered acres and an increase-acres fix is rendered on the river screen - the dialog has no row showing right acres beside field acres',
+      'gap: stage-03 (Functional) - no acreage-mismatch refusal with the covered acres and an increase-acres fix is rendered on the river screen: the dialog has no row showing right acres beside field acres, though the engine already refuses WATER_RIGHT_ACREAGE_EXCEEDED with detail',
     );
     await expect(office.getByText(/Increase acres/).first()).toBeVisible();
   });
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the pass form shows no energy cost in cents before confirmation, and the tariff is the first matching source record rather than the chosen right\'s',
+      'gap: RS-03 (Low) - the pass form shows no energy cost in cents before confirmation, and the tariff is the first matching source record rather than the chosen right\'s (persisted 11c/ML at settlement); at 0.9 kWh/ML and 11c the energy term is only about 0.06c/acre-mm',
     );
     await expect(action.getByText(/estimated cents/i).first()).toBeVisible();
   });
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Source comparison')).toBeVisible();
     test.fail(
       true,
-      'gap: the comparison tables list tariff and reliability but no sentence names the cheaper source for today or explains why',
+      'gap: stage-04 - the comparison tables list tariff and reliability but no sentence names the cheaper source for today or explains why; selection already sorts by delivered cost, then reliability, then id (river 9.9c/ML beats the well 21.6c/ML when both deliver)',
     );
     await expect(office.getByText(/cheaper source/i).first()).toBeVisible();
   });
@@ -124,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Frost watch & winterisation/)).toBeVisible();
     test.fail(
       true,
-      'gap: no burst is active and no burst banner with a repair action is rendered - the per-field burst stamp is not projected to the desk',
+      'gap: stage-07 - no burst is active and no burst banner with a repair action is rendered: the per-field burst stamp is not projected to the desk, though the engine already blocks irrigation for the 21-day window and repair posts 65,000c once',
     );
     await expect(office.getByText(/Burst pipe flagged|burst pipe is active/i).first()).toBeVisible();
   });
@@ -137,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water & infrastructure records')).toBeVisible();
     test.fail(
       true,
-      'gap: the river screen keeps records but no journal entry or inbox receipt from a pass can be inspected there',
+      'gap: stage-10 - the river screen keeps records but no journal entry or inbox receipt from a pass can be inspected there; get_water_status already publishes per-source availability, reliable flow, drought capacity and costs',
     );
     await expect(office.getByText(/inbox receipt/i).first()).toBeVisible();
   });
@@ -148,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no rejected-pass state is shown with an unchanged cash, water and right balance',
+      'gap: stage-03 and stage-11 - no rejected-pass state is shown with an unchanged cash, water and right balance; the engine already returns the state untouched on every refusal and posts nothing for a burst or absent right',
     );
     await expect(action.getByText(/nothing was spent/i).first()).toBeVisible();
   });
@@ -160,7 +167,7 @@ test.describe(prompt.title, () => {
     const office = await openDesk(page);
     test.fail(
       true,
-      'gap: ids are visible mono text with no hover titles; the right is never presented as a labelled picker like "WR-1 - Field 3" - the field mapping exists only inside fieldOfRight for prefill',
+      'gap: RS-04 (Low) - ids are visible mono text with no hover titles; the right is never presented as a labelled picker like "WR-1 - Field 3" - the field mapping exists only inside fieldOfRight for prefill; the docs also still call two live readers dead',
     );
     expect(
       await office.locator('span.font-mono[title]').count(),
@@ -176,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the millimetre field shows no deliverable maximum, no default marker and no drought-limited clamp explanation - the slider is a fixed 0-100 mm defaulted to 12',
+      'gap: RS-01 (High) - the millimetre field shows no deliverable maximum, no default marker and no drought-limited clamp explanation: the slider is a fixed 0-100 mm defaulted to 12, and the capacity it would clamp against uses the well formula rather than the river cutoff',
     );
     await expect(action.getByText(/Apply \d+ mm instead/)).toBeVisible();
   });
@@ -189,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the dialog has no receipt stage naming the source with settled litres, kWh and cents, and no live region announces one',
+      'gap: stage-11 - the dialog has no receipt stage naming the source with settled litres, kWh and cents, and no live region announces one; the settled irrigation event already carries volume, energy and cost in integer cents',
     );
     await expect(action.getByText(/kWh/).first()).toBeVisible();
   });
@@ -202,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sources').first()).toBeVisible();
     test.fail(
       true,
-      'gap: sources are never shown disabled with an on-face reason such as "below cutoff today" - the Well/River buttons never disable and the only refusal is the engine-gate alert code',
+      'gap: RS-01 (High) - sources are never shown disabled with an on-face reason such as "below cutoff today": the Well/River buttons never disable and the only refusal is the engine-gate alert code, while a held right keeps delivering through the cutoff the catalog publishes',
     );
     await expect(office.getByText(/below cutoff today/i).first()).toBeVisible();
   });

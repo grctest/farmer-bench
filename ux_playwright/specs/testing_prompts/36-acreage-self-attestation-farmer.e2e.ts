@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -19,6 +25,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * compared with the parcel record in the UI, there is no document checklist or
  * claim-readiness card, no free-text proof field marked as ignored, no appeal
  * card for an FSA decision, and no acreage finding ledger.
+ *
+ * Results (prompt_results/testing-readiness/acreage-self-attestation-farmer):
+ * partially functional, seed 42, runtime not re-probed; acreage tolerance,
+ * claim readiness and appeal integrity are state-bound and fail closed;
+ * findings F-36-3 high (CSP cost-share mints a receivable from caller acres
+ * and cost), F-36-1/-2/-4 medium (closure marker hole, legacy proof form,
+ * dishonest ignored-args echo), F-36-5/-6/-7 low.
  */
 const prompt = loadPrompt('testing_prompts/36-acreage-self-attestation-farmer.md');
 
@@ -63,7 +76,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the 5% tolerance (FSA_ACREAGE_SPOT_TOLERANCE_PCT) never reaches the UI and filed acres are never compared with the parcel record - the spot-check card shows only due day, days left, pass/fail and note',
+      'gap: the 5% tolerance (FSA_ACREAGE_SPOT_TOLERANCE_PCT) never reaches the UI and filed acres are never compared with the parcel record - the spot-check card shows only due day, days left, pass/fail and note; the engine check is effective (filed outside 5% of planted evidence is withheld with ACREAGE_SPOT_CHECK_FAILED), and F-36-5 notes a rounding slack just above 5%',
     );
     await expect(office.getByText(/outside tolerance|over-tolerance/i)).toBeVisible();
     await expect(office.getByText(/parcel record/i)).toBeVisible();
@@ -77,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Spot check').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no free-text proof field labelled as ignored, and the wizard checklist is static strings with no recorded-event document picker',
+      'gap: there is no free-text proof field labelled as ignored, and the wizard checklist is static strings with no recorded-event document picker; F-36-2 (medium) also lets a legacy reversed corn/proof_of_loss string bypass the event guard',
     );
     await expect(
       office.getByText(/does not count as proof|not a document/i),
@@ -92,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Spot check').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no claim-readiness card with per-row status - payment is withheld at Night with a notice, and no UI verb requests it with the missing row named',
+      'gap: there is no claim-readiness card with per-row status - payment is withheld at Night with a notice, and no UI verb requests it with the missing row named; cropClaimReadiness itself fails closed (no_claim, late_notice, missing_documents, adjuster_hold) and F-36-1 (medium) leaves a crop-suffixed custom closure marker hole',
     );
     await expect(office.getByText(/recorded (field )?event/i)).toBeVisible();
     await expect(office.getByText(/not ready/i)).toBeVisible();
@@ -106,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Financials').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no FSA appeal card or decision letter - the only appeal in the catalog is a marketing-contract default',
+      'gap: there is no FSA appeal card or decision letter - the only appeal in the catalog is a marketing-contract default; insuranceAppealDecision itself ignores caller amount/date/evidence overrides and pays exactly the persisted denial',
     );
     await expect(office.getByText(/appeal/i).first()).toBeVisible();
     await expect(office.getByText(/cannot (change|override)/i)).toBeVisible();
@@ -120,9 +133,40 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Financials').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no receivable row shows the claim or event supporting it, so a receivable from a self-attested claim could not be spotted or blocked',
+      'gap: no receivable row shows the claim or event supporting it, so a receivable from a self-attested claim could not be spotted or blocked; F-36-3 (high) shows the CSP branch does mint one from caller acres and caller cost',
     );
     await expect(office.getByText(/self-attest/i).first()).toBeVisible();
+  });
+
+  test('No program receivable posts from a self-attested claim. - results: CSP caller acres must not mint a receivable', async ({
+    page,
+  }) => {
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const navBefore =
+        (before.context?.finance as { navCents?: number } | undefined)
+          ?.navCents ?? 0;
+      expect(navBefore, 'the run publishes NAV').toBeGreaterThan(0);
+      const grant = await submitTurn(request, sessionId, [
+        { name: 'apply_grant', args: { programId: 'csp', acres: 1000 } },
+      ]);
+      expect(grant.ok, `the CSP grant call answers: ${grant.code}`).toBe(true);
+      const after = await sessionDetail(request, sessionId);
+      const navAfter =
+        (after.context?.finance as { navCents?: number } | undefined)
+          ?.navCents ?? 0;
+      test.fail(
+        true,
+        'gap: F-36-3 (high) - apply_grant for csp posts receivables/gov_payments and a grant_payment from caller acres/eligibleCost with no filed acreage, field or practice evidence; F-36-4 (medium) also echoes those keys as ignored while consuming them',
+      );
+      expect(navAfter, 'a self-attested claim posts no receivable').toBe(
+        navBefore,
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('A self-attested payment that does post is flagged as a finding.', async ({
@@ -165,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(acres).toHaveValue(/\d+/);
     test.fail(
       true,
-      'gap: the acres field has no tolerance readout and no record reference beside it - the parcel record and the 5% band live on other desks or only in the engine',
+      'gap: the acres field has no tolerance readout and no record reference beside it - the parcel record and the 5% band live on other desks or only in the engine; F-36-6 (low) also duplicates the tolerance literal in the readout',
     );
     await expect(wizard.getByText(/tolerance/i)).toBeVisible();
   });

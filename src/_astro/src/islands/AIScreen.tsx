@@ -4,6 +4,7 @@ import {
   type SessionSpanDays,
 } from '@bench/providers/job-limits.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { match } from 'ts-pattern';
 import { api } from '@/api/client';
 import { $config, $jobs, $runs } from '@/api/queries';
 import type {
@@ -36,7 +37,7 @@ import { useEventStream } from '@/hooks/use-event-stream';
 import { useStore } from '@/hooks/use-store';
 import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#AI cockpit screen]]
+// @lat: [[web-client#Web client#Islands and pages#AI cockpit screen]]
 /** Inline field error; `message` is always passed, possibly undefined. */
 function FieldError({ message }: { message: string | undefined }) {
   return message === undefined ? null : (
@@ -231,58 +232,53 @@ function AIScreenInner() {
     events: ['job_started', 'log', 'progress', 'job_finished'],
     onEvent: (_event, data) => {
       const entry = data as JobEvent;
-      switch (entry.kind) {
-        case 'job_started':
-          pushTimeline({ at: entry.at, text: 'Job started', tone: 'info' });
-          break;
-        case 'log': {
+      match(entry)
+        .with({ kind: 'job_started' }, (e) => {
+          pushTimeline({ at: e.at, text: 'Job started', tone: 'info' });
+        })
+        .with({ kind: 'log' }, (e) => {
           const seq = logSeq.current;
           logSeq.current += 1;
           setLogs((current) => [
             ...current,
-            { seq, stream: entry.stream, line: entry.line, at: entry.at },
+            { seq, stream: e.stream, line: e.line, at: e.at },
           ]);
           if (
             /(error|fail|complete|start|attempt|season|phase|cancel|day)/i.test(
-              entry.line,
+              e.line,
             )
           ) {
             pushTimeline({
-              at: entry.at,
-              text: `${entry.stream}: ${entry.line.slice(0, 180)}`,
-              tone: /error|fail/i.test(entry.line) ? 'error' : 'info',
+              at: e.at,
+              text: `${e.stream}: ${e.line.slice(0, 180)}`,
+              tone: /error|fail/i.test(e.line) ? 'error' : 'info',
             });
           }
-          break;
-        }
-        case 'progress':
-          setProgress(entry.progress);
+        })
+        .with({ kind: 'progress' }, (e) => {
+          setProgress(e.progress);
           pushTimeline({
-            at: entry.at,
-            text: `Progress: ${describeProgress(entry.progress)}`,
+            at: e.at,
+            text: `Progress: ${describeProgress(e.progress)}`,
             tone: 'info',
           });
-          break;
-        case 'job_finished':
+        })
+        .with({ kind: 'job_finished' }, (e) => {
           setStreamDone(true);
           setJob((current) =>
-            current === undefined
-              ? current
-              : { ...current, status: entry.status },
+            current === undefined ? current : { ...current, status: e.status },
           );
           pushTimeline({
-            at: entry.at,
-            text: `Job ${entry.status}${
-              entry.exitCode === undefined ? '' : ` (exit ${entry.exitCode})`
+            at: e.at,
+            text: `Job ${e.status}${
+              e.exitCode === undefined ? '' : ` (exit ${e.exitCode})`
             }`,
-            tone: entry.status === 'completed' ? 'ok' : 'error',
+            tone: e.status === 'completed' ? 'ok' : 'error',
           });
           $jobs.revalidate();
           $runs.revalidate();
-          break;
-        default:
-          break;
-      }
+        })
+        .otherwise(() => {});
     },
   });
 

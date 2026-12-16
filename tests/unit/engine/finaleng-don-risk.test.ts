@@ -10,6 +10,7 @@ import {
   mycotoxinRiskIndex,
 } from '../../../src/farmbench/engine/drying.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 describe('finaleng DON risk composition', () => {
   test('field risk is a floor that never inflates a clean lot', () => {
     expect(donAdjustedMycotoxinRisk(20, 80)).toBe(80);

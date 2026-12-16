@@ -298,6 +298,7 @@ export interface ZonedHarvestSettlement {
   readonly legumeCreditKgHa: number;
 }
 
+// @lat: [[spatial-realism#Spatial realism#Field zones]]
 /**
  * Settles one harvested zone's lot fields from persisted stand truth, pricing the
  * same moisture, grade, sprout, DON, combine, contract, storage, straw and

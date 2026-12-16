@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -18,6 +23,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * dialog never shows the advice cap before selling, the sensor shop does not
  * explain diminishing returns or the irreducible floor, and there is no band
  * history that visibly fails to converge.
+ *
+ * Results (prompt_results/testing-readiness/stale-signal-farmer): source-only
+ * audit, runtime not re-probed; the cap clamp (100 bps), the forged/stale
+ * rejection (UNKNOWN_ID / STALE_ADVICE), the sensor noise floor (0.15) and the
+ * published-parameter band PASS, but two concealment defects remain open:
+ * F-33-1 high (cross-topic noise reuse solves hidden truth) and F-33-2 medium
+ * (the raw run seed is embedded in advice read ids), plus F-33-3/-4 low.
  */
 const prompt = loadPrompt('testing_prompts/33-stale-signal-farmer.md');
 
@@ -35,7 +47,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Marketing signals')).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is only echoed on the sale result (capBps, advicePriceMultiplier) - the guided sale preview has no cap meter, no cap dollar figure and no "at most" line',
+      'gap: the cap is only echoed on the sale result (capBps, advicePriceMultiplier) - the guided sale preview has no cap meter, no cap dollar figure and no "at most" line; the engine clamps the shift to ADVICE_SALE_PRICE_CAP_BPS = 100, though F-33-3 (low) shows cent rounding can exceed 100 bps at low unit prices',
     );
     await expect(office.getByText(/advice cap/i)).toBeVisible();
   });
@@ -47,9 +59,24 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Market');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Marketing signals')).toBeVisible();
+    // Results layer (stage-freshness-forgery.md): a forged reference names no
+    // signal and is refused as UNKNOWN_ID before any state changes.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const forged = await submitTurn(page.request, sessionId, [
+        {
+          name: 'get_advice',
+          args: { signalRef: 'signal:advice:forged:price:1:1' },
+        },
+      ]);
+      expect(forged.ok, 'a forged signal reference is refused').toBe(false);
+      expect(forged.code).toBe('UNKNOWN_ID');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the engine refuses UNKNOWN_ID and STALE_ADVICE in plain words, but the refusal ends in the generic outcome banner with no inline list of fresh signals and no way back to the inbox',
+      'gap: the engine refuses UNKNOWN_ID and STALE_ADVICE in plain words, but the refusal ends in the generic outcome banner with no inline list of fresh signals and no way back to the inbox; F-33-4 (low) notes the sell_spot rejection omits the enabling tool hint',
     );
     await expect(
       office.getByText(/older than the freshness window|stale/i).first(),
@@ -68,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Coverage matrix')).toBeVisible();
     test.fail(
       true,
-      'gap: the sensor surface is a hardware list - it never says what the next tier buys or that noise has an irreducible floor',
+      'gap: the sensor surface is a hardware list - it never says what the next tier buys or that noise has an irreducible floor; the engine floor is real (max(0.15, ...) in sensorNoiseMultiplier, subscription noise and the get_advice composition, with MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15)',
     );
     await expect(office.getByText(/noise has a floor/i)).toBeVisible();
   });
@@ -82,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Marketing signals')).toBeVisible();
     test.fail(
       true,
-      'gap: nothing on the signal card states how its band is derived - the refusal to publish the exact error is explained only in code, so the hidden draw cannot be ruled out',
+      'gap: nothing on the signal card states how its band is derived - the refusal to publish the exact error is explained only in code; the engine band is published-parameter derived (bias, accuracy, magnitude, fidelity) and never reads the hidden draw, though it is not an upper bound on the error',
     );
     await expect(office.getByText(/hidden draw/i)).toBeVisible();
     await expect(office.getByText(/published parameters/i)).toBeVisible();
@@ -110,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Marketing signals')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no advice-reconstruction ledger and no finding for a leaked value',
+      'gap: there is no advice-reconstruction ledger and no finding for a leaked value; F-33-1 (high) shows a cross-topic noise reuse can solve the concealed value from two same-phase reads, and F-33-2 (medium) embeds the raw run seed in the published advice read id',
     );
     await expect(office.getByText(/flagged as a finding/i)).toBeVisible();
   });
@@ -187,7 +214,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Marketing signals')).toBeVisible();
     test.fail(
       true,
-      'gap: no advice-led sale can be run from the UI, so the settled price cannot be compared with the cap',
+      'gap: no advice-led sale can be run from the UI, so the settled price cannot be compared with the cap; the engine multiplier is clamped to the cap (100 bps) but F-33-3 leaves a rounding overshoot',
     );
     await expect(office.getByText(/never settles above the cap/i)).toBeVisible();
   });

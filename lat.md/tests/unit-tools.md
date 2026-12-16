@@ -337,3 +337,229 @@ Verifies registration refuses a full inventory and an unknown field before cash 
 The description matches the engine-owned fields, the generator deadline names refuel_generator and clears once fuelled, and a generator watch row reports the power affect with the power status tool.
 
 Covers [[tests/unit/tools/infrastructure-registration.test.ts]] with 6 tests.
+
+The registration cap, field-existence, description-parity, generator-deadline, and power-watch cases run in [[tests/unit/tools/infrastructure-registration.test.ts]].
+
+Defined in [[src/farmbench/tools/registry/infrastructure.ts#resolveBinEntryInput]].
+
+## enh-disaster-notice-days
+
+Verifies disaster aid notice days: a timely claim from the event day pays; caller reportedDay is ignored and echoed; a timely filing stays timely after the clock advances.
+
+Covers [[tests/unit/tools/enh-disaster-notice-days.test.ts]] with 8 tests.
+
+## enh-eqip-binding
+
+Verifies EQIP field/practice binding: a bound, evidenced practice pays once; an unbound claim is refused with a reason and enabling tool; a claim with no completed practice work on the field is refused.
+
+Covers [[tests/unit/tools/enh-eqip-binding.test.ts]] with 5 tests.
+
+## enh-eqip-cost-basis
+
+Verifies EQIP cost basis: a recorded practice cost is shared at 50%; booked work-order expenses are a recorded cost; no recorded cost falls back to the calibrated band and is flagged.
+
+Covers [[tests/unit/tools/enh-eqip-cost-basis.test.ts]] with 3 tests.
+
+## enh-finance-integrity
+
+Verifies emergency micro-loan distress gate: a distressed farm draws the loan and the reason is reported; a solvent farm is refused with NO_DISTRESS and no loan; a completed harvest order settles once, not once per day.
+
+Covers [[tests/unit/tools/enh-finance-integrity.test.ts]] with 5 tests.
+
+## enh-handler-envelope-fuzz
+
+Verifies manage_storage input guards: prep_bin rejects a non-boolean baited flag; estimate rejects a non-finite maxMoisturePct; estimate requires crop, moisture and temperature for a wet-holding window.
+
+Covers [[tests/unit/tools/enh-handler-envelope-fuzz.test.ts]] with 8 tests.
+
+## enh-handler-envelopes
+
+Verifies soil_test handler envelopes: malformed samplingConditions returns VALIDATION_ERROR with the original state; a missing run seed returns VALIDATION_ERROR instead of throwing; a valid soil test still books the test and debits cash.
+
+Covers [[tests/unit/tools/enh-handler-envelopes.test.ts]] with 8 tests.
+
+## enh-hiring-ceiling
+
+Verifies hire_worker market candidate ceilings: a candidate hire uses the market skill, reliability and no-show; a weak candidate cannot be declared perfect; an explicit skill without an index stays capped by the weekly pool.
+
+Covers [[tests/unit/tools/enh-hiring-ceiling.test.ts]] with 3 tests.
+
+## enh-info-value
+
+Verifies enh info value: a live scouted field prices from its acres; selling the scouted parcel drops its history instead of throwing; filtering to the sold field returns a structured envelope.
+
+Covers [[tests/unit/tools/enh-info-value.test.ts]] with 3 tests.
+
+## enh-manure-rules
+
+Verifies manure setback display equals the engine: the tool reports the same required water setback as manureSetbackMetres; an uncalibrated water class falls back to the engine base table; the displayed windows match MANURE_WINTER_RULES...
+
+Covers [[tests/unit/tools/enh-manure-rules.test.ts]] with 5 tests.
+
+## enh-option-expiry
+
+Verifies open_option expiry: a listed expiry prices normally; a later same-year expiry is capped to the series and cannot inflate the premium; an arbitrary far-dated expiry is rejected before any state change.
+
+Covers [[tests/unit/tools/enh-option-expiry.test.ts]] with 4 tests.
+
+## enh-option-floor
+
+Verifies open_option floor: a plain call or put does not store a caller floor; an echoed floor leaves the position, ledger and cash identical; settlement keeps reading the persisted call kind.
+
+Covers [[tests/unit/tools/enh-option-floor.test.ts]] with 4 tests.
+
+## enh-option-position-id
+
+Verifies open_option position ids: a caller-supplied unique id is accepted and kept; auto ids advance monotonically above every retained id; a duplicate id is refused with the existing position and unchanged state.
+
+Covers [[tests/unit/tools/enh-option-position-id.test.ts]] with 6 tests.
+
+## enh-storage-intake-assumptions
+
+Verifies storage grain-temperature assumption is labelled: a lot without a bin reading reports the provisional 25 C as an estimate; a recorded lot temperature is preferred and labelled as a reading; a full barn is reported as blocking...
+
+Covers [[tests/unit/tools/enh-storage-intake-assumptions.test.ts]] with 6 tests.
+
+## forage-sale
+
+Verifies forage sale path: sells a baled hay lot for real cash at the catalog price.
+
+Covers [[tests/unit/tools/forage-sale.test.ts]] with 1 tests.
+
+## government-guarantee-principal
+
+Verifies government guarantee principal: the disbursed principal equals the request, with the guarantee as a term.
+
+Covers [[tests/unit/tools/government-guarantee-principal.test.ts]] with 1 tests.
+
+## insurance-readiness-fixes
+
+Verifies domain rejection status mapping: every named domain rejection maps to rejected; harness faults stay errors and success stays ok; new auction, rate and perennial codes are registered.
+
+Covers [[tests/unit/tools/insurance-readiness-fixes.test.ts]] with 4 tests.
+
+## manure-schema-and-invariant
+
+Verifies manage_manure provider schema: is a closed hand-written schema containing every handler key; keeps the ignored-argument policy clean; rejects unknown keys and malformed action arguments.
+
+Covers [[tests/unit/tools/manure-schema-and-invariant.test.ts]] with 8 tests.
+
+## p0-specialty-gates-integrity
+
+Verifies p0 specialty gates integrity: forged passedSpec and caller IP premium cannot mint a premium; negative discounts are clamped and reported at dispatch and in the engine; isolation fails closed with no measured distance and blocks...
+
+Covers [[tests/unit/tools/p0-specialty-gates-integrity.test.ts]] with 5 tests.
+
+## perennial-block-schemas
+
+Verifies perennial block tool schemas: each exported schema declares field_id; a call without a field argument fails validation naming field_id; a valid field argument reaches the handler.
+
+Covers [[tests/unit/tools/perennial-block-schemas.test.ts]] with 3 tests.
+
+## root-crop-disease-fixes
+
+Verifies RC6 crop-indexed blight fungicide label: the label is scoped to potato with a vegetative..flowering window; label checks refuse unlabelled crops and out-of-window stages; storage loss regrades stored roots down the quality ladder.
+
+Covers [[tests/unit/tools/root-crop-disease-fixes.test.ts]] with 9 tests.
+
+## schema-handler-parity
+
+Verifies tool schema / handler argument parity: objective-critical arguments are expressible on every tool; audited tools advertise the arguments their handlers read; complex arguments have typed schema fragments.
+
+Covers [[tests/unit/tools/schema-handler-parity.test.ts]] with 9 tests.
+
+## schema-rollout
+
+Verifies tool schema rollout: every registered tool has an input schema.
+
+Covers [[tests/unit/tools/schema-rollout.test.ts]] with 1 tests.
+
+## schema-surface
+
+Verifies provider tool schema surface: get_herd_status exposes only its handler arguments; generated schemas carry one key per alias pair; generated read-only schemas stay small.
+
+Covers [[tests/unit/tools/schema-surface.test.ts]] with 3 tests.
+
+## sell-direct-settled-lot
+
+Verifies sell_direct settled-lot pricing: a graded lot settles at the market quote, capped below its book value; caller-supplied prices are ignored for graded lots; an ungraded lot keeps the direct-channel market price.
+
+Covers [[tests/unit/tools/sell-direct-settled-lot.test.ts]] with 3 tests.
+
+## tier0-economic-exploits
+
+Verifies insurance appeal binds to recorded denials: rejects an arbitrary caller-supplied denial amount; pays only the recorded amount and ignores caller overrides; granted appeal notices carry a claim discriminator.
+
+Covers [[tests/unit/tools/tier0-economic-exploits.test.ts]] with 13 tests.
+
+## tier0-money-exploits
+
+Verifies ancillary income: enforces the cap across calls in one phase without a failure code; posts a real economic loss instead of rolling it back; weighing a sheep without a prior weight uses the species baseline.
+
+Covers [[tests/unit/tools/tier0-money-exploits.test.ts]] with 4 tests.
+
+## v3-crossfile-livestock
+
+Verifies v3 cross-file livestock wiring: adult purchase uses the shared birth date helper with caller age ignored; reserve report divides herd reserves by per-head need times head; natural outbreaks and prrs are notifiable and indemnity...
+
+Covers [[tests/unit/tools/v3-crossfile-livestock.test.ts]] with 7 tests.
+
+## w1b-livestock-tool-fixes
+
+Verifies v3 livestock tool schemas: ration, movement and health arguments are provider-expressible; tool argument alias normalization covers movement keys; unique ids suffix collided bases.
+
+Covers [[tests/unit/tools/w1b-livestock-tool-fixes.test.ts]] with 11 tests.
+
+## wave-a-schema-fallbacks
+
+Verifies provider-facing fallback schemas: buy_livestock exposes species and head to native callers; livestock and apiary mutation schemas expose handler arguments; status and reporting tools expose focus and value-added ids.
+
+Covers [[tests/unit/tools/wave-a-schema-fallbacks.test.ts]] with 3 tests.
+
+## wave-a-value-added
+
+Verifies Wave A: finished-good sale and raw kg producer loop: collect -> process -> direct sale moves cash and conserves inventory; sell_product also honours the engine-controlled finished-good price.
+
+Covers [[tests/unit/tools/wave-a-value-added.test.ts]] with 2 tests.
+
+## wave-b-coop-hedging-fixes
+
+Verifies CH-12: negotiated sale cannot mint a caller-chosen price: open price is engine-derived and an out-of-band agreed price is rejected; offers use the persisted fair price and counter quotes use the run seed; each forward-family...
+
+Covers [[tests/unit/tools/wave-b-coop-hedging-fixes.test.ts]] with 5 tests.
+
+## wave-b-premiums
+
+Verifies Wave B: quality, grade and IP premiums reach cash: sell_spot pays a high-value lot more than a feed lot of the same quantity; settle_elevator honours lot value and posts the revenue it reports; specialty settlement posts IP and...
+
+Covers [[tests/unit/tools/wave-b-premiums.test.ts]] with 5 tests.
+
+## wave-b-producers
+
+Verifies Wave B: dead sale paths and unit mismatches: a processing action mints a lot that sell_product accepts; a weight-priced meat lot is minted with catalog-derived pounds; eggs and wool cannot be relabelled as spent-hens or lamb.
+
+Covers [[tests/unit/tools/wave-b-producers.test.ts]] with 5 tests.
+
+## wave-c-coop
+
+Verifies Wave C: accepted negotiation settles at the agreed price: settle_negotiated_sale consumes the lot and posts the agreed price, ignoring caller prices; a trusted buyer pays more at forward and HTA settlement and delivery lifts...
+
+Covers [[tests/unit/tools/wave-c-coop.test.ts]] with 3 tests.
+
+## wave-c-crew
+
+Verifies Wave C: crew organization mechanics: promotion and foreman hiring make assign_report discoverable; a high reviewThreshold blocks critical-task self-review at Night; hire-market candidates determine hired skill and are observable.
+
+Covers [[tests/unit/tools/wave-c-crew.test.ts]] with 4 tests.
+
+## wave-c-integrity
+
+Verifies hidden truth stays inside the engine: get_advice never publishes the underlying truth; scout_field reports noisy observations, not raw pest truth; place_limit_order parks a resting order and declares no simulated fill.
+
+Covers [[tests/unit/tools/wave-c-integrity.test.ts]] with 4 tests.
+
+## wave-c-regenerative
+
+Verifies wave C regenerative wiring: rye and clover bank their catalog N credits under the pool invariant; no-till residue and compaction settle without a till pass; biochar survives past day 365 within the invariant cap.
+
+Covers [[tests/unit/tools/wave-c-regenerative.test.ts]] with 4 tests.

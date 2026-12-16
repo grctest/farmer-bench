@@ -17,7 +17,7 @@ import type { FarmState } from './state/types.ts';
  * consumed by release handlers, suppression math and provisional provenance.
  * Owner: this module. Sync: every id must have a row in the provisional and
  * source registers; changes to efficacy bands are calibration changes. */
-// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
+// @lat: [[precision-agronomy#Precision agronomy#Beneficial insects]]
 export const BENEFICIAL_PROFILES = {
   lady_beetle: {
     id: 'lady_beetle',
@@ -126,7 +126,6 @@ export interface BeneficialReleaseOptions {
  * Cap counting uses active records only, so a retired six-release season never
  * locks the following season. A matching inventory lot, when present, is
  * consumed exactly once; absent lots leave the legacy cash-only path intact. */
-// @lat: [[precision-agronomy#Beneficial insects]]
 export function releaseBeneficials(
   state: FarmState,
   fieldId: string,

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -17,7 +17,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — Inputs and upkeep.
 - `lat.md/weather.md` — Daily weather; Field weather; Work windows.
 - `lat.md/scheduler.md` — Work orders; Capacity; Scheduling loop; Carry-over and resume.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a well-emerged stand is supposed to be able to do.
 
@@ -43,7 +43,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 1. **Orientation** — use `get_field_status` (`*`), `get_soil_status`/`get_soil_report` (`*`), and `get_replant_advice` (`*`) to read texture, water-filled pore space, trafficability, prior stand, seed/lime/compaction state, emerged population, and replant feasibility. Verify that blocked fields name the enabling operation.
 2. **Populations** — read `get_seed_population_guide` (`*`), then use `plant_field` (`*`, mutation blocked during non-interactive Night) with `seed_units`/`seedUnits` and optional `targetPopulationPerAcre`/`targetPopulation`. Verify catalog seed-rate units, population-factor capping, out-of-band warnings, seed inventory availability, and seed-cost math.
-3. **Seedbed and downforce** — use `plant_field` arguments `planterDepthIn`/`planterDepth`, `downForcePsi`/`down_force_psi`/`downForce`, `seedPlateId`, `meterSetting`, `tenderCleanoutVerified`, `implementWeightKg`, and `tyrePressureKpa`. `plantingSeedbedFactor` consumes depth, population, downforce, and saturation; there is no separate public seedbed-preparation tool, and plate/meter mismatches must be traced beyond warnings.
+3. **Seedbed and downforce** — use `plant_field` arguments `planterDepthIn`/`planterDepth`, `downForcePsi`/`down_force_psi`/`downForce`, `seedPlateId`, `meterSetting`, `tenderCleanoutVerified`, and `configure_machine` arguments `implementWeightKg` and `tyrePressureKpa`. `plantingSeedbedFactor` consumes depth, population, downforce, and saturation; there is no separate public seedbed-preparation tool, and plate/meter mismatches must be traced beyond warnings.
 4. **Planting settlement** — pass `machine_id`/`machineId` and `operator`/`operatorId`/`operator_id` to activate, or verify automatic binding/queueing through `maybeActivateCropWorkOrder` and `bindRunnableCropWorkOrder`. Seed is charged only for a bound order; trace `applyCropWorkOrderCompletion` into `createCropStand`, inventory debit, establishment factors, and work-order status.
 5. **Early threats** — trace `createAgronomySystem`, `frostKillFactor`, and `crustingEmergenceLossFraction` into stand loss; use `get_replant_advice` and `get_field_status` before `plant_field replant:true`. Verify failed-stand gating, remaining-GDD feasibility, zone-specific behavior, and `terminate_crop`/replant recovery rather than assuming automatic replanting.
 6. **Stand value** — trace `growingCropValueCents` and `computeNav` against persisted population, seed quality, establishment, and stress. Verify `get_field_status` and NAV disclose thin-stand value and that a queued or proposed order is not valued as a completed stand.
@@ -79,4 +79,5 @@ Write results to `prompt_results/agent-readiness-v6/seedbed-plant-population-far
 New/relevant symbols: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/soil.ts#coverFractionForField`.
 Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
 Resolved since audit: SP-03 - `crustingStandFactor` is explicitly deprecated and work moved to `crustingEmergenceLossFraction`, whose live callers pass actual texture.
-Still open (Medium): SP-01 - no persisted `targetPopulationPerAcre` is surfaced by `get_field_status`; SP-02 mismatched plate/meter or unverified cleanout only produces warnings.
+Still open (Medium): SP-01 re-derives as F-SP-02 - no catalog-default target population, so the thin-stand and replant alerts are dead by default (`get_field_status` does publish `targetPlantsPerAcre` when an order sets it); SP-02/F-SP-03 - mismatched plate/meter or unverified cleanout only produces warnings.
+New (High): F-SP-01 - zoned planting trusts a caller `seedSkuId` at the signed-programme gate and persists it as lot identity.

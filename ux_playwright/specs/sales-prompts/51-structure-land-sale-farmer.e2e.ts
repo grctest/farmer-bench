@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +29,13 @@ import {
  * parcel surface has no sale sheet, the block is only discovered after
  * submitting, the receipt truncates the gain and net, structures have only a
  * generic specialist sale form, and nothing states the NAV effect.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/51-structure-land-sale-farmer):
+ * PASS WITH FINDINGS; findings 0 high, 0 medium, 3 low - the structures slice
+ * names a read-only enabling tool instead of `sell_structure` (FB-51-01),
+ * `sell_structure` measures gain/loss against its own quote (FB-51-02) and a
+ * below-basis land sale leaves unabsorbed basis with no loss posted (FB-51-03);
+ * the prompt's "no structure sale tool" premise is stale, the tool exists.
  */
 const prompt = loadPrompt('sales-prompts/51-structure-land-sale-farmer.md');
 
@@ -142,6 +156,32 @@ test.describe(prompt.title, () => {
     await expect(
       action.getByText(/That did not go through|That is done|growing crop/i),
     ).toBeVisible();
+    // Engine authority (results stages 2-4): both outlets refuse an unknown
+    // asset explicitly and post nothing.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const cashBefore =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const land = await submitTurn(request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'ux-no-such-parcel' } },
+      ]);
+      expect(land.ok, 'an unknown parcel is refused').toBe(false);
+      expect(land.code).toBe('UNKNOWN_PARCEL');
+      const structure = await submitTurn(request, sessionId, [
+        { name: 'sell_structure', args: { structureId: 'ux-no-such-structure' } },
+      ]);
+      expect(structure.ok, 'an unknown structure is refused').toBe(false);
+      expect(structure.code).toBe('UNKNOWN_STRUCTURE');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'a blocked sale moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the block is a one-shot outcome banner, not a persistent card state - nothing on the receipt states the farm is unchanged',

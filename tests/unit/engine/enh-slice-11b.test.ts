@@ -25,6 +25,7 @@ import type { TaskAssignmentState } from '../../../src/farmbench/engine/state/fo
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { planChore } from '../../../src/farmbench/engine/task-assignments.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-11b]]
 const SEED = 'enh-slice-11b';
 const catalog = await loadCatalogBundle();
 

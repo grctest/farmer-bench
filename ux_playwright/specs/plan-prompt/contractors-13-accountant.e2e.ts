@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * deliverable exist, but there is no accountant entry, no engagement tracker,
  * no election comparison, no projection document and no package checklist;
  * the projection is only an invisible key in the applications list.
+ *
+ * Results (prompt_results/entity-readiness/contractors/accountant):
+ * partially functional; findings 4 medium, 4 low - ACT-01 the reply writes the
+ * year's tax-election and filed-return markers itself, pre-empting
+ * set_tax_election/file_tax_return and their validation, ACT-02 the projection
+ * key is yearless so old projections satisfy later lender packages, ACT-03 the
+ * 24-consult cap is lifetime, ACT-04 a seek_second_opinion accountant reply
+ * cannot be resolved.
  */
 const prompt = loadPrompt('plan-prompt/contractors-13-accountant.md');
 
@@ -54,9 +68,52 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: the 20,000c fee posts once, the reply takes five days
+    // and an identical second request is refused without a second charge.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const day = before.context?.session.day ?? 0;
+      const args = {
+        action: 'request',
+        specialistId: 'accountant',
+        topic: 'finance',
+        brief: 'Which election should I apply before the lender review?',
+      };
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'manage_consultation', args },
+      ]);
+      expect(
+        first.ok,
+        `the accountant consult should book: ${first.code}`,
+      ).toBe(true);
+      const details = first.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBe(20000);
+      expect(details?.arrivalDay, 'a five-day reply lag').toBe(day + 5);
+      const afterFirst = await sessionDetail(page.request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst, 'the fee posts exactly once').toBe(
+        20000,
+      );
+      const duplicate = await submitTurn(page.request, sessionId, [
+        { name: 'manage_consultation', args },
+      ]);
+      expect(duplicate.ok, 'a duplicate request is refused').toBe(false);
+      expect(duplicate.code).toBe('DUPLICATE_CONSULT');
+      const afterDuplicate = await sessionDetail(page.request, sessionId);
+      expect(
+        afterDuplicate.context?.finance?.cashCents,
+        'the duplicate does not double-bill',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no engagement fee line or duplicate-request dedupe notice is rendered on the desk - the engine rejects a repeated requestKey (consultation.ts:418-449) but the form hides it under More arguments',
+      'gap: no engagement fee line or duplicate-request dedupe notice is rendered on the desk - the engine rejects a repeated requestKey (consultation.ts:418-449) but the form hides it under More arguments (ACT-03: the cap is lifetime)',
     );
     await expect(office.getByText(/Already requested - reply on Day/)).toBeVisible();
   });
@@ -98,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Balance due', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no §179 / bonus / MACRS election cards are rendered with plain titles and dollar impacts - the Tax sheet shows the year position only, though taxElectionState computes the comparison',
+      'gap: no §179 / bonus / MACRS election cards are rendered with plain titles and dollar impacts - the Tax sheet shows the year position only, though taxElectionState computes the comparison; ACT-01: the accountant reply writes the election marker itself, pre-empting set_tax_election\'s validation',
     );
     await expect(office.getByText('Deduct now (§179)')).toBeVisible();
   });
@@ -110,7 +167,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: no accountant projection document or its data table is rendered',
+      'gap: no accountant projection document or its data table is rendered - ACT-02: the projection key is yearless and never expires, so a year-1 projection satisfies every later lender package',
     );
     await expect(office.getByText(/prepared by accountant/i)).toBeVisible();
   });

@@ -55,6 +55,7 @@ import {
 } from '../../src/farmbench/engine/verification.ts';
 import { replantFieldWorkOrderAlias } from '../../src/farmbench/engine/water-operations.ts';
 
+// @lat: [[unit#Unit test suite#wire-canonical-helpers]]
 const catalog = await loadCatalogBundle();
 
 describe('canonical helper wiring', () => {

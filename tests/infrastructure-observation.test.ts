@@ -14,6 +14,7 @@ import {
 import { weatherForRunDay } from '../src/farmbench/engine/weather.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#infrastructure-observation]]
 const catalog = await loadCatalogBundle();
 const SEED = 'infrastructure-observation';
 const toolContext = { catalog, seed: SEED };

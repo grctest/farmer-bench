@@ -184,7 +184,6 @@ export function fsaElectionDayFor(
   return day !== null && fsaSignupOpen(day) ? FSA_ENROLMENT_DEADLINE_DAY : day;
 }
 
-// @lat: [[information-programs#Information, programs, and insurance#Programs]]
 export const PROGRAM_PREAPPROVAL_PREFIX = 'program_preapproval:';
 export const PROGRAM_PRACTICE_COST_PREFIX = 'program_practice_cost:';
 export const CRP_PAID_PREFIX = 'crp_paid:';
@@ -320,6 +319,7 @@ export interface FsaEligibilityInput {
   readonly conservationCompliant: boolean;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Final program readout]]
 /** Applies the annual FSA election, acreage-report, AGI and conservation gates. */
 export function fsaEligibility(input: FsaEligibilityInput): {
   readonly eligible: boolean;
@@ -425,6 +425,7 @@ export function fsaEligiblePaymentCents(
   return eligibility.eligible ? paymentCents : 0;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /** Values the following-October FSA receivable at its published NAV haircut. */
 export function fsaReceivableValuation(
   paymentCents: number,

@@ -16,6 +16,7 @@ import {
 import { powerAvailabilityBucketEnabled } from './run-config.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /**
  * Rated kW draw by automation asset kind, derived from asset profiles.
  * Purpose: keeps the power seam's published surface while the profile table
@@ -183,6 +184,7 @@ export const POWER_AVAILABILITY_NEUTRAL = 1;
 /** Precision of the derived bucket (three decimals, no new RNG). */
 const POWER_AVAILABILITY_PRECISION = 1000;
 
+// @lat: [[spatial-realism#Spatial realism#Grid truth]]
 /**
  * Derives the NAV availability bucket from real power state: a live grid (or
  * no power seam) is fully available; an outage is the generator's coverage of
@@ -210,6 +212,7 @@ export function derivePowerAvailabilityFactor(state: FarmState): number {
   );
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting#Bucket producers and basis labels]]
 /** Adds the derived bucket only on the opt-in path; other fields are untouched. */
 export function applyPowerAvailabilityBucket(state: FarmState): FarmState {
   if (!powerAvailabilityBucketEnabled(state.runConfig)) return state;
@@ -226,7 +229,6 @@ export function applyPowerAvailabilityBucket(state: FarmState): FarmState {
   };
 }
 
-// @lat: [[land-water#Farm utilities]]
 /** True when power reaches automated equipment at the installed load. */
 export function powerAvailable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
@@ -239,6 +241,7 @@ export function powerAvailable(state: FarmState): boolean {
   );
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Automation and energy entities]]
 /** Marks the grid down for a bounded number of nights. */
 export function reportGridOutage(
   state: FarmState,
@@ -451,6 +454,7 @@ export function stormOutageDays(eventId: string, severity = 1): number | null {
   return Math.min(MAX_OUTAGE_DAYS, Math.max(1, Math.ceil(bounded * 4)));
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /**
  * Storm-driven grid outage entry point for the event system. The event id is
  * persisted as the cause so perception can distinguish a storm outage from the
@@ -468,6 +472,7 @@ export function reportStormGridOutage(
   return reportGridOutage(state, days, eventId);
 }
 
+// @lat: [[scheduler#Work scheduling#Capital automation]]
 /** Adds generator capacity and fuel from an installed automatic-transfer asset. */
 export function installGenerator(
   state: FarmState,

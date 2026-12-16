@@ -21,6 +21,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * published", the field-specific ranking exists only as an engine read tool,
  * and the population control is a raw 0.5-1.5 multiplier with no band, cost or
  * stand readout.
+ *
+ * Results (prompt_results/entity-readiness/inputs/seed-and-varieties):
+ * partially ready; overall Partially functional, economics not evidenced;
+ * findings 0 critical, 0 high, 2 medium (S-1, S-4), 3 low (S-2, S-3, S-5).
  */
 const prompt = loadPrompt('plan-prompt/input-07-seed-and-varieties.md');
 
@@ -45,7 +49,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the variety table is static catalog data with no field context - no suitability rank, no soil or history weighting, and no select-to-compare state',
+      'gap: S-1/S-3 - the variety table is static catalog data with no field context - no suitability rank, no soil or history weighting, and no select-to-compare state; five crops have no variety at all and the canonical ranking can list the same variety id twice',
     );
     await expect(office.getByText(/best for field/i).first()).toBeVisible({
       timeout: 2_000,
@@ -63,7 +67,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: populationFactor is a raw 0.5-1.5 multiplier with a one-line hint - no recommended band, no live seed-cost readout and no expected-stand estimate before planting',
+      'gap: S-4/S-5 - populationFactor is a raw 0.5-1.5 multiplier with a one-line hint - no recommended band, no live seed-cost readout and no expected-stand estimate before planting; the sugar-beet population rests on a hardcoded seeds/lb assumption and no fixed-seed seed/variety response evidences the economics',
     );
     await expect(office.getByText(/recommended band/i).first()).toBeVisible({
       timeout: 2_000,
@@ -79,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Varieties', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the desk states the lot picker is Not published because lots carry no crop/variety binding, and the form\'s lot list is raw `${productId} (${lotId})` labels that cannot grey out a wrong-crop lot with a reason',
+      'gap: S-1 - the desk states the lot picker is Not published because lots carry no crop/variety binding, and the form\'s lot list is raw `${productId} (${lotId})` labels that cannot grey out a wrong-crop lot with a reason; crops without a variety have no choice at all',
     );
     await expect(office.getByText(/wrong crop/i)).toBeVisible({
       timeout: 2_000,
@@ -113,7 +117,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the field performance table shows current figures only and the variety section says variety performance is Not published - no variety report compares a result with the field\'s history',
+      'gap: S-4 - the field performance table shows current figures only and the variety section says variety performance is Not published - no variety report compares a result with the field\'s history, and no committed fixed-seed variety response exists',
     );
     await expect(office.getByText(/variety report/i)).toBeVisible({
       timeout: 2_000,
@@ -163,7 +167,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no population field with a seeds/ac unit or recommended band exists, and no expected stand is labelled an estimate - only a gauge of catalog rate x acres',
+      'gap: S-5 - no population field with a seeds/ac unit or recommended band exists, and no expected stand is labelled an estimate - only a gauge of catalog rate x acres; the sugar-beet figure is a hardcoded seeds/lb assumption',
     );
     await expect(office.getByText(/expected stand/i)).toBeVisible({
       timeout: 2_000,

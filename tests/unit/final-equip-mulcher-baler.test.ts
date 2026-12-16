@@ -18,6 +18,7 @@ import {
   NOT_A_COVER,
 } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#final-equip-mulcher-baler]]
 const catalog = await loadCatalogBundle();
 
 function withStand(cropId: string): FarmState {

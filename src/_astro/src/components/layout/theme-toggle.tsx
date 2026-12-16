@@ -1,7 +1,7 @@
 import { useStore } from '@/hooks/use-store';
 import { themeStore } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Components#Theme Toggle]]
+// @lat: [[web-client#Web client#Components#Theme Toggle]]
 type Theme = 'light' | 'dark' | 'system';
 
 const NEXT: Record<Theme, Theme> = {

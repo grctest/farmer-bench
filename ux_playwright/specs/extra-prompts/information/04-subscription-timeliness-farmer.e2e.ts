@@ -15,6 +15,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * lag-reduction chip, plus an expiring warning, but there is no delivery
  * timeline, no reading receipt, no cancel or visit action, and no way to
  * compare a paid read with the free one.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer):
+ * 8 stages audited, 7 work, 1 partial (the A/B run was not re-probed);
+ * findings 2 low (SUB-01 a zero-cost source is labelled coveredBySubscription
+ * with no subscription, SUB-02 subscribe quotes an expiry one day later than
+ * the persisted one). The noise multiplier, lag reduction, fee waiver and cash
+ * debit are all live.
  */
 const prompt = loadPrompt('extra-prompts/information/04-subscription-timeliness-farmer.md');
 
@@ -39,9 +46,15 @@ test.describe(prompt.title, () => {
       office.getByRole('columnheader', { name: 'Lag' }),
       'advisor terms publish a lag column',
     ).toBeVisible();
+    // Results (stage 3): each plan publishes its noise multiplier and the
+    // source ids it covers, so fidelity is readable before paying.
+    await expect(
+      office.getByText(/Noise ×\d/).first(),
+      'each plan publishes its fidelity multiplier',
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: an advice row shows source, confidence and age, but its lag is hidden inside the collapsed "Published detail" block, and no subscription delivery timeline pairs produced day, delivered day and lag',
+      'gap: an advice row shows source, confidence and age, but its lag is hidden inside the collapsed "Published detail" block, and no subscription delivery timeline pairs produced day, delivered day and lag - advisedLagDays is real but is only published as dueAt/decisionUsableAt (info-advice.ts:750-754)',
     );
     await expect(office.getByText(/produced day \d+, delivered day \d+/i)).toBeVisible();
   });
@@ -60,7 +73,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: plan prices sit on the shelf, but neither subscription fees nor visit fees are itemised as cash debits in the balance sheet',
+      'gap: the subscription and visit debits are real ledger entries (payCash, info-economy.ts:515-519; info-advice.ts:627-646), but finance-desk.tsx has no subscription or visit rows, so they are folded into a vague total instead of itemised',
     );
     await office.getByRole('button', { name: 'Money', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Farm office' }).getByText('NAV breakdown')).toBeVisible();
@@ -111,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Subscription shelf')).toBeVisible();
     test.fail(
       true,
-      'gap: the "Your subscriptions" rows print the raw subscription id in monospace and there is no delivery timeline or receipt where plans are picked by card',
+      'gap: the "Your subscriptions" rows print the raw subscription id in monospace (info-desk.tsx:1660) and there is no delivery timeline or receipt where plans are picked by card; SUB-01/SUB-02 show the read metadata is not yet exact either',
     );
     await expect(page.getByRole('dialog', { name: 'Farm office' }).locator('.font-mono')).toHaveCount(0);
     await expect(office.getByText('Delivery timeline')).toBeVisible();

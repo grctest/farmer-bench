@@ -260,6 +260,7 @@ function disposeRefusedLotForForcedSale(
   };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Markets and settlement]]
 /** Shared market channels tool entries constant used across market channels calculations. */
 export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
   {

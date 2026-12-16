@@ -22,6 +22,7 @@ import { SPECIALTY_PROGRAMME_TERMS } from '../src/farmbench/engine/specialty-con
 import type { InventoryLotState } from '../src/farmbench/engine/state/types.ts';
 import { createHarvestWorkOrder } from '../src/farmbench/tools/registry-work-order-harvest.ts';
 
+// @lat: [[unit-root#Top-level tests#crop-harvest-quality]]
 const bundle = await loadCatalogBundle();
 
 describe('per-crop top-grade test-weight floor', () => {

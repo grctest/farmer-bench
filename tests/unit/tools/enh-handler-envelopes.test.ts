@@ -9,6 +9,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-handler-envelopes]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-handler-envelopes';
 

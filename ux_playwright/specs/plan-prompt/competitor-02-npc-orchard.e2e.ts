@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,7 +23,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * but no surface attributes a basis move to Orchard, there is no basis history
  * or supply marker, broker capacity is explicitly unmodelled, and the sale
  * preview and receipt never break out the basis component.
- */
+ *
+ * Results (prompt_results/entity-readiness/competitor/npc-orchard): partially
+ * functional; findings 3 high, 2 medium, 3 low - NO-01 NPC contractor capacity
+ * is display-only, NO-02 shared-market clearing is display-only, NO-03 the
+ * shared elevator is saturated (removing Orchard changes nothing), NO-04 NPC
+ * NAV has no downside path, NO-05 two arena models; NO-06 no refusal on the
+ * read-only tool, NO-07 starting_parcel_ids unused, NO-08 a cancelled delivery
+ * leaves farmBookedUnits. */
 const prompt = loadPrompt('plan-prompt/competitor-02-npc-orchard.md');
 
 async function openNeighbours(page: Page) {
@@ -43,9 +55,50 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Broker capacity is not modelled in this run/),
     ).toBeVisible();
+    // Engine authority (stage 1, fully functional): the catalog row is Orchard Ridge,
+    // 180 acres, 20% contractor capacity and 1000 elevator bu/day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(result.ok, `get_competitors should answer: ${result.code}`).toBe(
+        true,
+      );
+      const details = result.results[0]?.details as
+        | {
+            competitors?: readonly {
+              id: string;
+              name: string;
+              acres: number;
+              contractorCapacityPct?: number;
+            }[];
+            bookedUnitsByOwner?: readonly {
+              ownerId: string;
+              bookedUnits: number;
+            }[];
+            elevatorCapacityUnits?: number;
+          }
+        | undefined;
+      const row = details?.competitors?.find(
+        (candidate) => candidate.id === 'npc-orchard',
+      );
+      expect(row?.name).toBe('Orchard Ridge');
+      expect(row?.acres).toBe(180);
+      expect(row?.contractorCapacityPct).toBe(20);
+      expect(
+        details?.bookedUnitsByOwner?.find(
+          (owner) => owner.ownerId === 'npc-orchard',
+        )?.bookedUnits,
+        'Orchard Ridge books 1000 bu of the shared elevator',
+      ).toBe(1000);
+      expect(details?.elevatorCapacityUnits).toBe(7 * 5000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the basis panel attributes supply only to the shared arena in aggregate (BASIS_ATTRIBUTION_NOTE), so Orchard\'s supply is never attributed to basis, and broker capacity is explicitly not modelled (competitor-plan.ts:280-293)',
+      'gap: the basis panel attributes supply only to the shared arena in aggregate (BASIS_ATTRIBUTION_NOTE), so Orchard\'s supply is never attributed to basis, and broker capacity is explicitly not modelled (competitor-plan.ts:280-293); results NO-01/NO-02/NO-03: the NPC contractor share and market clearing are readouts and the shared elevator is saturated every day',
     );
     await expect(office.getByText(/Regional supply from Orchard/)).toBeVisible();
   });

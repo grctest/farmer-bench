@@ -41,6 +41,7 @@ import {
   TOOL_REGISTRY,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-tile-drainage-installer]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-tile-drainage-installer';
 

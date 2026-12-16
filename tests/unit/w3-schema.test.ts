@@ -11,6 +11,7 @@ import {
 } from '../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { exportToolSchemas } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w3-schema]]
 const providerSchemas = new Map(
   exportToolSchemas().map((entry) => [entry.name, entry] as const),
 );

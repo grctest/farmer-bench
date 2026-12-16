@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Query parameter routing]]
 export const RUN_TABS = [
   'summary',
   'replay',

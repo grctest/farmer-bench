@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/crop-operations.md`, `lat.md/crops.md` — cut yields, grades, cull rates and the cost stack by cut.
 - `lat.md/machinery-labor.md`, `lat.md/scheduler.md` — per-cut labour, machine hire and work-order costs.
 - `lat.md/state-model.md`, `lat.md/state-seams.md` — asset/structure state that contributes to NAV.
-- `lat.md/finance-night.md`, `lat.md/plan-prompts.md` (absent from this checkout) — Night settlement and how an individual-entity prompt is expected to be used.
+- `lat.md/finance-night.md`, `lat.md/lat.md` — Night settlement and how an individual-entity prompt is expected to be used.
 - `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md` — exposed tools, schemas, fallbacks and work-order variants.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, settlement and the public tool surface are supposed to work, and what a complete net-margin loop for a bunch enterprise is supposed to be able to do — including whether a per-cut, cooler- and packaging-burdened, demand-capped, NAV-bearing flower enterprise has a complete loop at all.

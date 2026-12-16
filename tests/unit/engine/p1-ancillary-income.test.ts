@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-ancillary-income]]
 async function sessionWith(overrides: Record<string, unknown> = {}) {
   const run = await createRun({ seed: 'p1-ancillary' });
   return createSession({

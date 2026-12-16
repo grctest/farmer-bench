@@ -16,7 +16,7 @@ Live-hazard enforcement is opt-in. [[src/farmbench/engine/run-config.ts#liveHaza
 
 ## Forecasts
 
-Forecasts carry intervals and confidence so agents can plan under uncertainty.
+Intervals and confidence accompany each forecast so agents can plan under uncertainty.
 
 [[src/farmbench/engine/weather.ts#ForecastInterval]] and [[src/farmbench/engine/weather.ts#WeatherForecast]] define forecast shape, while [[src/farmbench/engine/weather.ts#forecastWeather]] and [[src/farmbench/engine/weather.ts#forecastWeatherWithConfidence]] generate skill-limited outlooks. A forecast is not a free random draw: `forecastWeather` requires a target day in 1–365, a horizon of 0–7 days and `issuedDay === targetDay - horizonDays`, then reads truth from [[src/farmbench/engine/weather.ts#dailyWeather]] or, when `fieldId` is supplied, from `weatherForField`. It perturbs that truth with normal noise scaled by `forecastErrorScale(horizonDays) = 0.05 + 0.12 * horizonDays` — ±5 °C for temperature, ±20 mm for precipitation and ±30 percentage points for humidity — and floors precipitation, et0, solar and wind at physical minima while clamping humidity to 0–100. `forecastWeatherWithConfidence` wraps the point estimate in p10/p50/p90 bands using [[src/farmbench/engine/weather.ts#CENTRAL_80_Z]] (1.28155, the central 80% normal quantile). `forecastInterval` is careful with signed values: a physical floor can pull both tails up, so p90 is raised to at least p10 rather than publishing an inverted interval. [[src/farmbench/engine/weather.ts#tightenForecastInterval]] narrows a band by a sensor scale factor without clipping a negative temperature p10 to zero, and [[src/farmbench/engine/weather.ts#forecastIntervalCoverage]] scores submitted intervals against realized weather only for target days already past. This is the uncertainty surface an agent sees through the observation tools, grounded in the same seeded truth as [[weather#Daily weather]]. The observation publishes the band rather than a bare point: [[src/farmbench/engine/observe-alerts.ts#publishedForecastBand]] copies every variable of a `WeatherForecast` into p10/p50/p90 with the [[src/farmbench/engine/observe-alerts.ts#FORECAST_UNCERTAINTY_LABEL]] label, and it backs the field `weatherOutlook`, the bounded weather-block `forecastOutlook` and the field spray verdict. The accuracy/bias draw stays inside the interval and is disclosed only through that label, so no UI needs its own forecast.
 
@@ -41,6 +41,23 @@ Tile-drain hazards are resolved here: when a tile is installed, intact and has n
 Weather reaches soil at quarter-day scale: precipitation and `et0` are divided by four (with `et0` raised 1.5x under drought), and [[src/farmbench/engine/soil.ts#updateSoilWithFlux]] is the sole writer of tile drainage to soil water — [[src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater]] supplies the depth and a one-time `DRAINAGE_NIGHT` notice reports it. [[src/farmbench/engine/water-operations.ts#controlledDrainageRetention]] modulates drainage, and P/K runoff is charged only for managed fields via [[src/farmbench/engine/soil.ts#phosphorusPotassiumRunoffKgHa]] and [[src/farmbench/engine/soil.ts#applyNutrientFlux]]. Pond depth uses [[src/farmbench/engine/tile-drainage.ts#pondDepthMmForField]] and [[src/farmbench/engine/soil.ts#infiltrationCapacityMm]]. Tillage residue is settled by [[src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement]] and feeds the cover fraction.
 
 The companion [[src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor]] is the shared pollination timing path: it sanitises non-finite weather inputs to zero, derives forage weather with [[src/farmbench/engine/bees.ts#forageWeatherFactor]] and crop benefit with [[src/farmbench/engine/bees.ts#pollinationFactor]]. Both the flowering-stage tick and harvest completion call it with the same effective hive count and field weather, so a placed hive yields identical realised service at either gate, as covered in [[livestock#Apiary]].
+
+#### Field weather, frost, and pipe hazards
+
+Local weather resolves frost exposure and freezing-water hazards.
+[[src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil]] settles field weather and soil water.
+[[src/farmbench/engine/weather.ts#frostPocketOffsetForProfile]] computes the frost floor.
+[[src/farmbench/engine/water-rights.ts#burstPipeOutcome]] decides a freezing pipe burst.
+
+#### Tile drainage, soil water, and pollination
+
+Tile drainage couples soil water, work orders, and pollination timing.
+[[src/farmbench/engine/tile-drainage.ts#tileDrainageForSoilWater]] supplies drainage depth.
+[[src/farmbench/engine/soil.ts#updateSoilWithFlux]] writes soil water.
+[[src/farmbench/engine/water-operations.ts#controlledDrainageRetention]] modulates retention.
+[[src/farmbench/engine/bees.ts#pollinationFactor]] prices pollination.
+[[src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder]] queues tile repair.
+[[src/farmbench/core/rng.ts#uniform]] rolls the seeded hazard.
 
 ## Climate regimes
 

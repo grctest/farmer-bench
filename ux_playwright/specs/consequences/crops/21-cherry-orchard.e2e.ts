@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openAction, openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import {
   axeClean,
@@ -27,6 +33,9 @@ import {
  * five-year horizon is only stated after establishment (and with wrong copy),
  * and there is no structure panel, yield-slot history, lien chip or in-dialog
  * care receipt.
+ *
+ * Results (prompt_results/consequences/crops/21-cherry-orchard): gates 8/10
+ * pass (4 and 10 partial); findings 3 medium (CH-01..03), 2 low (CH-04..05).
  */
 const prompt = loadPrompt('consequences/crops/21-cherry-orchard.md');
 
@@ -78,7 +87,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the not-bearing reason lives in a title attribute on a disabled button and the copy says "year 4 or later", so neither keyboard nor touch players see the bearing year named',
+      'gap: the not-bearing reason lives in a title attribute on a disabled button and the copy says "year 4 or later", so neither keyboard nor touch players see the bearing year named; the engine refuses with NOT_BEARING',
     );
     await expect(office.getByText(/not bearing/i).first()).toBeVisible();
     await expect(office.getByText(/first crop year 5/i).first()).toBeVisible();
@@ -108,6 +117,21 @@ test.describe(prompt.title, () => {
   test('A refused or liened lot cannot be sold, and disposal posts once.', async ({
     page,
   }) => {
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      // Gate 8: a `sample` grade is refused everywhere and only paid
+      // disposal (2,500¢ flat) clears it; a liened lot is refused too.
+      const result = await submitTurn(request, sessionId, [
+        { name: 'sell_perennial_fruit', args: { lotId: 'FRUIT-ux-none-0' } },
+      ]);
+      expect(
+        result.ok,
+        'a fruit sale with no saleable lot is refused, never paid',
+      ).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     const office = await perennials(page);
     await expect(
       office.getByRole('heading', { name: 'Fruit lots' }),
@@ -123,6 +147,7 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('button', { name: /dispose/i }).first(),
     ).toBeVisible();
+    await expect(office.getByText(/2,500/).first()).toBeVisible();
   });
 
   test('Stamps, yield history and structure value survive the year boundary.', async ({
@@ -137,7 +162,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the vintage table is not the four yield slots and advisory/skipped records are not marked, and no structure value is carried across the year boundary on the desk',
+      'gap: the vintage table is not the four yield slots and advisory/skipped records are not marked, and no structure value is carried across the year boundary on the desk - gate 5 confirms they persist in state',
     );
     await expect(office.getByText(/advisory/i).first()).toBeVisible();
     await expect(office.getByText(/structure/i).first()).toBeVisible();
@@ -164,6 +189,7 @@ test.describe(prompt.title, () => {
     );
     await expect(action.getByText(/first bears in year 5/i)).toBeVisible();
     await expect(action.getByLabel('Acres')).toBeVisible();
+    await expect(action.getByText(/2,000,000/).first()).toBeVisible();
   });
 
   test('Harvest before age 5 is disabled with "juvenile - first crop year 5" in text; a test names that reason.', async ({
@@ -191,12 +217,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: prune/thin days are raw numbers with no window bounds, and the generic wizard receipt shows a code and money lines only - no posted prune/thin stamp',
+      'gap: CH-01 - prune/thin days are raw numbers with no window bounds, an in-window thin at the 68% target cannot raise the factor, and the generic wizard receipt shows a code and money lines only - no posted prune/thin stamp',
     );
     await expect(
       office.getByRole('spinbutton', { name: /prune day/i }),
     ).toBeVisible();
     await expect(office.getByText(/pruned day/i)).toBeVisible();
+    await expect(office.getByText(/day 105.*day 165|days 105.165/i).first()).toBeVisible();
   });
 
   test('At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the establish dialog open.', async ({

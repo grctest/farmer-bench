@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { isDefined } from 'remeda';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Game UI Primitives]]
+// @lat: [[web-client#Web client#Components#Game UI Primitives]]
 type Mode = 'guided' | 'manual' | 'ai';
 
 const MODE_CLASSES: Record<Mode, string> = {
@@ -168,7 +169,7 @@ export function MetricGauge({
   const markers = [
     min === undefined ? undefined : `min ${min}${unit}`,
     target === undefined ? undefined : `target ${target}${unit}`,
-  ].filter((marker): marker is string => marker !== undefined);
+  ].filter(isDefined);
   return (
     <div>
       <div className="flex items-baseline justify-between text-[11px]">

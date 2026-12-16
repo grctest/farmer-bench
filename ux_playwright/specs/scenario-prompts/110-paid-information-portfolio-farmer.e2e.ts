@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,14 @@ import {
  * freshness strip, no decision ledger, no trial-to-decision link and no
  * value-of-information readout, so the player can see the parts but not what
  * any purchase changed.
+ *
+ * Results (prompt_results/agent-readiness-v6/paid-information-portfolio-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 1 low
+ * (INF-01, INF-02); sensors, subscriptions, advice and strip trials are
+ * state-bound, catalog-priced and once-charged, and fidelity really reaches
+ * scouting/advice/trial noise, but the information edge has no engine-settled
+ * marketing payoff (INF-01) and identical strip trials can be started again
+ * (INF-02).
  */
 const prompt = loadPrompt('scenario-prompts/110-paid-information-portfolio-farmer.md');
 
@@ -93,6 +107,47 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await officeOn(page, 'Info');
     await expect(office.getByText('My sensors', { exact: true })).toBeVisible();
+    // Engine authority (stage 1): a second active soil-moisture probe on the
+    // same field is refused DUPLICATE_SENSOR and charges nothing.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const detail = await sessionDetail(page.request, sessionId);
+      const field = (
+        detail.context as unknown as { fields?: readonly { id: string }[] }
+      ).fields?.[0];
+      expect(field, 'the farm has a field to cover').toBeDefined();
+      const first = await submitTurn(page.request, sessionId, [
+        {
+          name: 'buy_sensor',
+          args: { sensorId: 'soil_moisture_probe', field_id: field?.id },
+        },
+      ]);
+      expect(
+        first.ok,
+        `the first soil-moisture probe should install: ${first.code}`,
+      ).toBe(true);
+      const cashAfterFirst =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const duplicate = await submitTurn(page.request, sessionId, [
+        {
+          name: 'buy_sensor',
+          args: { sensorId: 'soil_moisture_probe', field_id: field?.id },
+        },
+      ]);
+      expect(
+        duplicate.ok,
+        'a duplicate active sensor on the same field is refused',
+      ).toBe(false);
+      expect(duplicate.code).toBe('DUPLICATE_SENSOR');
+      expect(
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'the refusal charges nothing',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: a duplicate is only a raw tool code in the generic purchase form - the field card never shows it, and no existing row is highlighted',
@@ -124,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: get_value_of_information exists engine-side but no component reads it, so the desk shows neither a value nor an "unavailable" line',
+      'gap: get_value_of_information exists engine-side but no component reads it, so the desk shows neither a value nor an "unavailable" line (INF-01: fidelity has no engine-settled payoff and the trial recommendation is a dead-end readout)',
     );
     await expect(office.getByText(/value of information/i)).toBeVisible();
     await expect(office.getByText(/unavailable/i).first()).toBeVisible();
@@ -141,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No strip trials running/)).toBeVisible();
     test.fail(
       true,
-      'gap: the trial table shows no once-only guard - there is no "cannot be replayed" statement and no settled conclusion kept per trial',
+      'gap: the trial table shows no once-only guard - there is no "cannot be replayed" statement and no settled conclusion kept per trial; INF-02: run_strip_trial has no duplicate guard, so the same field/crop/variety pair can be bought again as a fresh draw',
     );
     await expect(office.getByText(/cannot be replayed|one conclusion/i)).toBeVisible();
   });

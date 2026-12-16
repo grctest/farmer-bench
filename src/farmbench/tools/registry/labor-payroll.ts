@@ -10,7 +10,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Labor, payroll, and training]]
 /** Shared labor payroll tool entries constant used across labor payroll calculations. */
 export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
   {

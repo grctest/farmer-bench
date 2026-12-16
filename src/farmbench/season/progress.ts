@@ -1,6 +1,7 @@
 /** Append-only season attempt progress for crash recovery and operator audit. */
 import { access, mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { SetOptional } from 'type-fest';
 import { attemptContentHash, seasonManifestPath } from './manifests.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
@@ -35,9 +36,7 @@ export function seasonProgressPath(dataDir: string, seasonId: string): string {
 /** Appends one JSONL progress record with a durable sync. */
 export async function appendSeasonProgress(
   dataDir: string,
-  event: Omit<SeasonProgressEvent, 'schemaVersion' | 'at'> & {
-    readonly at?: string;
-  },
+  event: SetOptional<SeasonProgressEvent, 'schemaVersion' | 'at'>,
 ): Promise<void> {
   const path = seasonProgressPath(dataDir, event.seasonId);
   await mkdir(dirname(path), { recursive: true });

@@ -23,6 +23,16 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * summary with Blocked/Warned/Priced/Not-enforced words, no buffer map with
  * required versus actual distance, and no consequence panel or started-clock
  * view.
+ *
+ * Results (prompt_results/agent-readiness-v6/label-compliant-applicator-farmer):
+ * partially functional; findings 1 high, 3 medium, 4 low - a caller bufferM
+ * replaces the label buffer (LA-1), strict policy is the default while the
+ * published policy says standard (LA-2), per-zone checks use the field stage
+ * (LA-3), the annual-rate cap ignores queued orders (LA-4), the REI supervisor
+ * is not roster-validated (LA-5), the rate unit names drift (LA-6), REI is a
+ * hardcoded 12 h (LA-7) and reiEntryOutcome is unwired (LA-8); the prior
+ * strict-policy finding is resolved and the numeric-override finding only
+ * survives for bufferM.
  */
 const prompt = loadPrompt('scenario-prompts/84-label-compliant-applicator-farmer.md');
 
@@ -48,7 +58,7 @@ test.describe(prompt.title, () => {
     // ...but there is no per-gate summary with a status word.
     test.fail(
       true,
-      'gap: the spray stop is a single line - there is no gate summary with Blocked, Warned, Priced or Not enforced rows, and refusals are only codes explained elsewhere',
+      'gap: LA-2 (Medium) - the spray stop is a single line; there is no gate summary with Blocked, Warned, Priced or Not enforced rows. The engine blocks PHI, REI, plant-back, buffer and unlabelled crop, and under the strict default also stage, pollinator, max rate, annual rate, RUP, wind, drift, rainfast and inversion, while standard mode would only price them',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),
@@ -63,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no buffer requirement or actual distance to a sensitive neighbour is shown together before a booking - the label has a buffer and the pre-flight has a distance, but there is no map',
+      'gap: LA-1 (High) - no buffer requirement or actual distance to a sensitive neighbour is shown together before a booking; the label has a buffer and the pre-flight has a distance, but there is no map, and a caller bufferM (even 0) replaces the label buffer so the BUFFER block never fires',
     );
     await expect(
       office.getByRole('region', { name: /buffer map/i }),
@@ -78,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no re-entry, PHI or plant-back clock is shown as a started clock, and nothing enforces them at booking or harvest - PHI/REI are static label rows',
+      'gap: LA-5/LA-7 (Low/Low) - no re-entry, PHI or plant-back clock is shown as a started clock, and nothing enforces them at booking or harvest; PHI/REI are static label rows, REI is a hardcoded 12 h for every product, and the supervisor override id is not roster-validated',
     );
     await expect(office.getByText(/re-entry/i).first()).toBeVisible();
   });
@@ -91,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no spray form, so a zone pass and a whole-field pass cannot be compared for the same checks - zone work is a hint only',
+      'gap: LA-3/LA-4 (Medium/Medium) - there is no spray form, so a zone pass and a whole-field pass cannot be compared for the same checks; the engine shares the threshold set but judges every zone by the field stage, and the annual-rate cap ignores queued/active orders',
     );
     await expect(office.getByRole('combobox', { name: /zone/i })).toBeVisible();
   });
@@ -104,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no harvest card carries the PHI clock, so a harvest inside the interval is neither refused nor told how long remains',
+      'gap: no harvest card carries the PHI clock; the engine downgrades an inside-PHI harvest to sample grade with a violation, but the player is neither told how long remains nor refused',
     );
     await expect(office.getByText(/pre-harvest interval|PHI/i).first()).toBeVisible();
   });
@@ -117,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the resistance row exists on the Crop desk but no warning names a mode of action or an alternative product',
+      'gap: the resistance row exists on the Crop desk and same-mode passes accrue resistance, but no warning names a mode of action or an alternative product',
     );
     await expect(office.getByText(/mode of action/i).first()).toBeVisible();
   });
@@ -135,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('provisional magnitudes').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Spray desk or gate summary - the label panel calls its magnitudes provisional and says they never block, while the spray tool treats PHI/REI/plant-back/buffer as hard gates, and the strict/standard split is unexplained',
+      'gap: LA-2 (Medium) - there is no Spray desk or gate summary; the label panel calls its magnitudes provisional and says they never block, while the spray tool blocks PHI/REI/plant-back/buffer and, by default, the strict set, and the strict/standard split is unexplained',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),
@@ -150,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no spray form with a label-bounded rate, a zone picker or a boom width that updates the buffer - boom, zone and setup are buried raw arguments',
+      'gap: LA-1/LA-6 (High/Low) - there is no spray form with a label-bounded rate, a zone picker or a boom width that updates the buffer; boom, zone and setup are buried raw arguments, and the label max-rate field is named lb/acre while holding L/acre',
     );
     await expect(
       office.getByRole('spinbutton', { name: /rate/i }),
@@ -165,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no gate summary - SprayLabelCheckView already publishes stage, rate, annual applied, distance, buffer, harvest day, hours since application, plant-back, mode of action and the strict flag, but no view renders it, and only the first field is covered',
+      'gap: there is no gate summary - SprayLabelCheckView already publishes stage, rate, annual applied, distance, buffer, harvest day, hours since application, plant-back, mode of action and the strict flag, but no view renders it, only the first field is covered, and the buffer it shows can be caller-replaced (LA-1)',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),
@@ -180,7 +190,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no booking step, so no receipt with the re-entry clock and PHI date exists, and no refusal keeps the typed values while naming one rule',
+      'gap: there is no booking step, so no receipt with the re-entry clock and PHI date exists, and no refusal keeps the typed values while naming one rule (the engine returns LABEL_VIOLATION with per-zone or whole-field blocks)',
     );
     await expect(office.getByText(/PHI date/i).first()).toBeVisible();
   });
@@ -193,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the buffer distance has no surface at all, so a missing measurement can never be worded "not measured" instead of 0 m',
+      'gap: the buffer distance has no surface at all, so a missing measurement can never be worded "not measured" instead of 0 m; a caller bufferM of 0 is exactly the silent zero the prompt forbids (LA-1)',
     );
     await expect(office.getByText(/not measured/i).first()).toBeVisible();
   });
@@ -223,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no booking can be attempted, so a short buffer cannot block it with required and actual distances, and no receipt can record a warned bloom gate',
+      'gap: LA-1/LA-2 (High/Medium) - no booking can be attempted, so a short buffer cannot block it with required and actual distances (a caller bufferM can disable the block), and no receipt can record a warned bloom gate because the strict default blocks it instead of warning',
     );
     await expect(
       office.getByRole('region', { name: /gate summary/i }),

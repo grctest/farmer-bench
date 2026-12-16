@@ -13,6 +13,7 @@ import {
 import { dailyWeather } from '../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-wl-water]]
 const SEED = 'midfixes-wl-water';
 const catalog = await loadCatalogBundle();
 

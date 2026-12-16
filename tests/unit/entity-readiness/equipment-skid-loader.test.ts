@@ -28,6 +28,7 @@ import type {
 } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-skid-loader]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 const STRUCTURE_ID = 'grain_bin_hopper';

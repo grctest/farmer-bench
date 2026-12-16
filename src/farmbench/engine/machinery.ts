@@ -230,7 +230,6 @@ export interface MachineWearInput {
   readonly ratedLoadT?: number;
 }
 
-// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Shared machine service interval hours constant used across machinery calculations. */
 export const MACHINE_SERVICE_INTERVAL_HOURS = 100;
 
@@ -496,6 +495,7 @@ export function resaleValueAtCondition(
   );
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
 /**
  * Canonical structure gross quote at its current condition. Purpose: the
  * `sell_structure` handler must price from the same full-condition basis as NAV
@@ -529,6 +529,7 @@ export function applyStructureConditionWrite<T extends ValuedAsset>(
   };
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /**
  * Canonical condition-write site: stamp a machine's condition and recompute its
  * resale from the stable full-condition basis in the same write. Every caller
@@ -633,6 +634,7 @@ export const USED_MACHINE_CONDITION = 58;
 /** Service interval for road distance. */
 export const MACHINE_SERVICE_DISTANCE_KM = 500;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Shop, parts and preventive maintenance]]
 /** Fallback lead times (days) when the catalog carries no lead_time_days. */
 export const FALLBACK_LEAD_TIME_DAYS: Readonly<Record<string, number>> = {
   specialist: 28,
@@ -693,6 +695,7 @@ export function machineDelivered(
   return dayOrdinal(yearIndex, day) >= available;
 }
 
+// @lat: [[runner-internals#Runner internals#Scripted recovery]]
 /** Whether a machine is grounded until serviced (condition < 40). */
 export function machineGrounded(machine: MachineState): boolean {
   return machine.condition < GROUNDED_CONDITION;
@@ -1397,6 +1400,7 @@ export interface DieselQuoteInput {
   readonly productId?: string | undefined;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
 /**
  * The single diesel quote for input orders and yard-fuel/refuel paths: catalog base
  * (120c/L fallback), then supply-shock multiplier and the macro coupling `placeInputOrder` applies.
@@ -1465,7 +1469,6 @@ export function lowFuelReserveObservation(
   };
 }
 
-// @lat: [[machinery-labor#Fuel and logistics]]
 /**
  * Draws work-phase burn from above the reserve floor. The tank never falls
  * below FUEL_TANK_RESERVE_L; a burn the usable litres cannot cover stalls the
@@ -1565,6 +1568,7 @@ export function machineFuelBurnL(
 
 export const COLD_START_UPSET_PCT = 0.25;
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Cold-start failure probability: summer fuel in freezing weather may wax. */
 export function coldStartFailureRisk(
   winterDiesel: boolean,
@@ -1632,6 +1636,7 @@ export interface MachineColdExposureComparator {
   readonly settlementInput: false;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /** Builds the side-by-side cold-exposure notice payload for a machine-night. */
 export function machineColdExposureComparator(input: {
   readonly machineId: string;
@@ -1794,8 +1799,10 @@ export function splitGrainLotForUnload(
 /** Fallback transport width (m) for machine moves when the catalog is silent. */
 export const DEFAULT_TRANSPORT_WIDTH_M = 2.5;
 
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools]]
 /** Auction commission rate and flat transport cost. */
 export const AUCTION_COMMISSION_RATE = 0.03;
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#sell_structure sale path]]
 /** Shared auction transport cents constant used across machinery calculations. */
 export const AUCTION_TRANSPORT_CENTS = 15_000;
 
@@ -2078,6 +2085,7 @@ export function withDryerDisposed(state: FarmState): FarmState {
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
+// @lat: [[crop-operations#Crop operations#Value-added processing]]
 /** Net equipment-sale proceeds after the 3% commission and transport maths. */
 export function auctionSettlement(
   grossCents: number,
@@ -2102,6 +2110,7 @@ export function auctionSettlement(
 
 /* ---------------- T8 upkeep defer hookup + odometer (additive) ------- */
 
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
 /**
  * T8: debt-driven neglect odds resolver. Every run consumes the ledger's
  * machinery debt points through `neglectUpliftPct` (plus the same overdue-
@@ -2310,6 +2319,7 @@ export function isMachineSpillKind(value: string): value is MachineSpillKind {
   return (MACHINE_SPILL_KINDS as readonly string[]).includes(value);
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Hygiene seam and records]]
 /**
  * Records a bounded spill release on a machine. Purpose: a leak becomes
  * priced contain/clean work instead of vanishing. Owner: machinery. Sync: one

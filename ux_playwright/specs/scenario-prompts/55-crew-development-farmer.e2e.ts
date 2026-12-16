@@ -25,6 +25,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * scores with sample sizes, no hire market, no spend-authority control, no
  * specialty assignment surface, no standing-duty round card and no season crew
  * page.
+ *
+ * Results (prompt_results/agent-readiness-v6/crew-development-farmer):
+ * partially functional; findings 3 medium, 5 low - a machine specialist binds
+ * harvest work with no named safety certificate (F-CW-01), a manual duty round
+ * has no interval guard and can double-pay (F-CW-02), and hire-to-role charges
+ * the hire then reports specialty failure with no rollback (F-CW-03).
  */
 const prompt = loadPrompt('scenario-prompts/55-crew-development-farmer.md');
 
@@ -51,7 +57,7 @@ test.describe(prompt.title, () => {
     // is the generic manage_workforce form, not a closed picker with floors."
     test.fail(
       true,
-      'gap: no specialty assignment control exists, so a below-floor pick cannot be refused with the gap and a training link',
+      'gap: no specialty assignment control exists, so a below-floor pick cannot be refused with the gap and a training link; F-CW-04 (Low): the SKILL_TOO_LOW rejection names no recovery tool although train_worker is the documented recovery, and the floors are 0.5 (milker, stockperson) / 0.6 (machine_operator, spray_hand, flower_cutter)',
     );
     await expect(office.getByText(/needs \d+, has \d+/i)).toBeVisible();
   });
@@ -70,7 +76,7 @@ test.describe(prompt.title, () => {
     // "No exam result card with the fee spent and the retry date."
     test.fail(
       true,
-      'gap: no exam result card exists - a failed exam never shows the fee spent or the retry date, only a retry day line when a worker record already carries one',
+      'gap: no exam result card exists - a failed exam never shows the fee spent or the retry date, only a retry day line when a worker record already carries one; stage 3: the exam posts its 6,000c fee on every attempt, a failure stamps a 7-day cooldown, and attempts are bounded at 12',
     );
     await expect(office.getByText(/retry day/i)).toBeVisible();
   });
@@ -87,7 +93,7 @@ test.describe(prompt.title, () => {
     // The report: "the limit is a text badge ... no approval path in the UI."
     test.fail(
       true,
-      'gap: no spend-authority control exists - the limit is a read-only text badge, delegation never checks it in the UI, and there is no approval path above it',
+      'gap: no spend-authority control exists - the limit is a read-only text badge, delegation never checks it in the UI, and there is no approval path above it; F-CW-06 (Low): APPROVAL_REQUIRED names no recovery path although the real recovery is manage_workforce action=spend_limit, and the limit is capped at MAX_SPEND_AUTHORITY_CENTS 10,000,000',
     );
     await expect(office.getByRole('slider', { name: /spend/i })).toBeVisible();
   });
@@ -104,7 +110,7 @@ test.describe(prompt.title, () => {
     // report: "no standing-duty round card with last/next."
     test.fail(
       true,
-      'gap: no roster board shows a standing duty with its round, last completion and next due',
+      'gap: no roster board shows a standing duty with its round, last completion and next due; F-CW-02 (Medium): the manual run_round reads neither lastDoneDay nor intervalDays, so repeating it in one day pays the task cost again and appends another completion',
     );
     await expect(
       office.getByRole('region', { name: 'Roster board' }),
@@ -123,7 +129,7 @@ test.describe(prompt.title, () => {
     // score card anywhere; only a per-task workQuality string."
     test.fail(
       true,
-      'gap: no performance card - quality, reliability and review discipline are never shown separately with sample sizes',
+      'gap: no performance card - quality, reliability and review discipline are never shown separately with sample sizes; stage 6: the three scores do exist as separate persisted fields (performanceScore, reliabilityScoreFor, delegationQuality) with an EWMA weight of 0.2, so only the surface is missing',
     );
     await expect(office.getByText(/review discipline/i)).toBeVisible();
   });

@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -20,6 +25,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * there is no gate checklist before submission, no persistent Apply task
  * after a booking, no application receipt listing the gates, and the booking
  * and the spray are not linked in the UI at all.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-spraying):
+ * partially functional; stages 1, 5, 7-10 fully functional, 2-4, 6 and 11
+ * partially functional, economics not established; findings 2 high, 3 medium,
+ * 5 low - SP-01 an immediate product spray bypasses the spray_field hard gates,
+ * SP-02 immediate hires do not persist crew-day drawdown; SP-03 a booked spray
+ * forfeits at the window's start day, SP-04 the next-week hint exceeds
+ * bookable capacity, SP-05 an unaffordable forfeiture avoids the 25% penalty.
  */
 const prompt = loadPrompt('plan-prompt/contractors-02-custom-spraying.md');
 
@@ -73,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Pick the field the crew will work/)).toBeVisible();
     test.fail(
       true,
-      'gap: no persistent "Apply spray" hand-off exists; after the crew window is booked there is no task linking to the spray planner',
+      'gap: no persistent "Apply spray" hand-off exists; after the crew window is booked there is no task linking to the spray planner - SP-03 makes it worse: the booking is due at the window start day and forfeits if the application has not completed, with no deferral inside the written window',
     );
     await expect(wizard.getByText('Apply spray')).toBeVisible();
   });
@@ -85,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor services')).toBeVisible();
     test.fail(
       true,
-      'gap: the contractor desk shows no label, PHI/REI, weather or pollinator gate checklist before a spray is submitted - the facts are scattered across the pest desk, hygiene card and weather strip and never joined for the chosen field and product',
+      'gap: the contractor desk shows no label, PHI/REI, weather or pollinator gate checklist before a spray is submitted - the facts are scattered across the pest desk, hygiene card and weather strip and never joined for the chosen field and product; SP-01: an immediate product hire applies the chemistry without the spray_field hard gates at all',
     );
     await expect(office.getByText(/Leaf wetness/)).toBeVisible();
   });
@@ -111,6 +124,36 @@ test.describe(prompt.title, () => {
       wizard.getByText(/Cancelling a booked window collects the documented 25% penalty/),
     ).toBeVisible();
     await expect(wizard.getByText('Rate / acre', { exact: true })).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 900c/acre spraying base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const spraying = details?.quotes?.find(
+        (quote) => quote.service === 'spraying',
+      );
+      expect(spraying?.weeks[0]?.baseRateCents).toBe(900);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Every block names the exact gate and a next action.', async ({

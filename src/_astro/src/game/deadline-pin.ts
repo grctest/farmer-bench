@@ -1,5 +1,8 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Deadline pin]]
+import { isDefined } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
+
 /** One deadline reduced to what the HUD can pin without guessing. */
+// @lat: [[web-client#Web client#Game logic#Deadline pin]]
 export interface DeadlinePin {
   readonly kind: string;
   readonly daysUntil?: number;
@@ -11,9 +14,9 @@ export interface DeadlinePin {
   readonly late: boolean;
 }
 
-function record(value: unknown): Record<string, unknown> {
+function record(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -22,7 +25,9 @@ function text(value: unknown): string | undefined {
 }
 
 function number(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function pinOf(value: unknown): DeadlinePin | undefined {
@@ -63,9 +68,7 @@ const SEVERITY_RANK: Record<string, number> = {
 export function nearestDeadline(
   deadlines: readonly unknown[],
 ): DeadlinePin | undefined {
-  const pins = deadlines
-    .map(pinOf)
-    .filter((pin): pin is DeadlinePin => pin !== undefined);
+  const pins = deadlines.map(pinOf).filter(isDefined);
   if (pins.length === 0) return undefined;
   return [...pins].sort((left, right) => {
     const leftDays = left.daysUntil ?? Number.MAX_SAFE_INTEGER;
@@ -83,8 +86,6 @@ export function urgentDeadlineCount(deadlines: readonly unknown[]): number {
     .map(pinOf)
     .filter(
       (pin): pin is DeadlinePin =>
-        pin !== undefined &&
-        pin.daysUntil !== undefined &&
-        pin.daysUntil <= 7,
+        pin !== undefined && pin.daysUntil !== undefined && pin.daysUntil <= 7,
     ).length;
 }

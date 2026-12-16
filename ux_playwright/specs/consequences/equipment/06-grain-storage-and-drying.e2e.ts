@@ -22,6 +22,11 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * freshness and an alert list, but drying is a single generic action, the dryer
  * is an asset readout with no batch planner, and aeration, bin entry and
  * inspection exist only as uncurated tool-form options.
+ *
+ * Results (prompt_results/consequences/equipment/06-grain-storage-and-drying):
+ * overall Partially functional; gates 4 PASS, 5/6/7/8/9/10 PARTIAL, 1/2/3 FAIL
+ * for the unreachable dust cleanup and dryer service; findings 1 high (P6-01
+ * dust-sweep cleanup unreachable), 1 medium, 4 low.
  */
 const prompt = loadPrompt('consequences/equipment/06-grain-storage-and-drying.md');
 
@@ -40,7 +45,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: wet-holding hours and heating gates render only once a lot is already flagged; nothing shows the clock from the first wet bushel',
+      'gap: wet-holding hours and heating gates render only once a lot is already flagged; nothing shows the clock from the first wet bushel (report; V4 proves advanceWetHoldingClocks runs every phase and gate 6 publishes WET_HOLDING_LIMIT and SILO_HEATING)',
     );
     await expect(office.getByText(/from the first wet bushel/i).first()).toBeVisible();
   });
@@ -56,7 +61,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the dryer section shows only the asset (throughput, L/bu rate, condition, fuel) and says the batch queue is not persisted; no batch preview shows bushels in -> out, shrink, fee or heat-damage risk',
+      'gap: the dryer section shows only the asset (throughput, L/bu rate, condition, fuel) and says the batch queue is not persisted; no batch preview shows bushels in -> out, shrink, fee or heat-damage risk (report; V13/V14 prove the batch is capacity-limited, once-keyed and clears the wet clock, and P6-05 notes the plan reports litres while settlement uses gallons)',
     );
     await expect(office.getByRole('heading', { name: 'Grain dryer' })).toBeVisible();
     await expect(office.getByText(/bushels in/i).first()).toBeVisible();
@@ -71,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: mixing is explained after the fact by guidance; no transfer preview compares the receiving lot moisture against a spread limit and no spoilage share is written to both lots',
+      'gap: mixing is explained after the fact by guidance; no transfer preview compares the receiving lot moisture against a spread limit and no spoilage share is written to both lots (report; V7 proves binMixingSpreadPct is priced and docked, with BIN_MOISTURE_SPREAD_LIMIT_PCT = 2)',
     );
     await expect(office.getByText(/spread limit/i).first()).toBeVisible();
   });
@@ -89,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: StorageStructureView carries no due day, so no inspection calendar can show grain_bin and silo independently, and no failed-bin spoilage step is itemised - only a status chip',
+      'gap: StorageStructureView carries no due day, so no inspection calendar can show grain_bin and silo independently, and no failed-bin spoilage step is itemised - only a status chip (report; V2 proves the assets are due on day 160/210 and V6 that a failed bin raises spoilage and refuses new stores)',
     );
     await expect(office.getByText(/failed bin/i).first()).toBeVisible();
   });
@@ -103,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no bin-safety or entry card - enter_bin is an uncurated engine action - so a refusal never names crust, oxygen or the authorised procedure',
+      'gap: there is no bin-safety or entry card - enter_bin is an uncurated engine action - so a refusal never names crust, oxygen or the authorised procedure (report; V17 proves performBinEntry enforces entry safety from state, but P6-01 leaves a dust-refused bin with no cleanup action)',
     );
     await expect(office.getByText(/entry not allowed/i).first()).toBeVisible();
   });
@@ -118,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no spoilage, drying-fee, fuel or grain-sale lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no spoilage, drying-fee, fuel or grain-sale lines settle once where the player can read them (report; gate 9 PASS for the live postings with deterministic batch once-keys, PARTIAL for the unreachable cleanup and dryer-service legs)',
     );
     await expect(office.getByText(/spoilage/i).first()).toBeVisible();
   });
@@ -154,7 +159,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no air-temperature or target-moisture input at all - DryerAssetView.airTemperatureC is projected but never rendered - so the 60 °C ceiling and the unpublished-value rule are not applied',
+      'gap: there is no air-temperature or target-moisture input at all - DryerAssetView.airTemperatureC is projected but never rendered - so the 60 °C ceiling and the unpublished-value rule are not applied (report; V18 confirms the ceiling is a guard-only path, P6-06)',
     );
     await expect(office.getByRole('heading', { name: 'Grain dryer' })).toBeVisible();
     await expect(office.getByText(/60 °C/i).first()).toBeVisible();
@@ -171,7 +176,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no batch can be planned, so there is no bushels-in -> out, fuel, fee, round cost or cash-before -> after block and no in-dialog receipt with "Do another"',
+      'gap: no batch can be planned, so there is no bushels-in -> out, fuel, fee, round cost or cash-before -> after block and no in-dialog receipt with "Do another" (report; the fee and fuel legs are once-keyed engine-side, but P6-05 mixes litres in the plan with gallons at settlement)',
     );
     await expect(office.getByRole('heading', { name: 'Grain dryer' })).toBeVisible();
     await expect(office.getByText(/cash before/i).first()).toBeVisible();

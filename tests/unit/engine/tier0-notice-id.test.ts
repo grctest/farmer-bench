@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#tier0-notice-id]]
 describe('unique notice ids', () => {
   test('suffixes repeated bases and leaves unused bases untouched', () => {
     const notices = [{ id: 'NOTICE-0-1' }, { id: 'NOTICE-0-1-2' }];

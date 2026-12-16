@@ -17,6 +17,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#final-workers-advice]]
 const SEED = 'final-workers-advice';
 
 async function base(): Promise<FarmState> {

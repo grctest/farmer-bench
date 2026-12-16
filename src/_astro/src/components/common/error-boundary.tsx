@@ -5,7 +5,7 @@ import {
   type ReactNode,
 } from 'react';
 
-// @lat: [[operator-dashboard#Web client#Components#Error Boundary]]
+// @lat: [[web-client#Web client#Components#Error Boundary]]
 interface BoundaryProps {
   readonly label: string;
   readonly children: ReactNode;

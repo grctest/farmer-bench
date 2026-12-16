@@ -17,6 +17,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * code, but the Shop cannot sell it, no surface reads moisture as a number ±
  * band ± word, and the engine's probe-derived millimetre advice is unreachable
  * from the dashboard.
+ *
+ * Results (prompt_results/entity-readiness/sensor/soil-moisture-probe):
+ * partially ready (Partially functional); findings 0 high, 3 medium, 2 low -
+ * SMP-01 expired probes keep improving advice, SMP-02 drift never reaches the
+ * band and recalibrate_sensor is not registered, SMP-03 quantity up to 10
+ * stacks identical probes. The catalog row is 24,000c, 1.5 h, 60 ac, 1,460
+ * days and 0.62 noise.
  */
 const prompt = loadPrompt('plan-prompt/sensor-01-soil-moisture-probe.md');
 
@@ -57,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Info desk only lists installed devices and the Shop has no Sensors & Information tab - there is no probe shop card with price, accuracy, install hours or lifetime, no install flow and no moisture read',
+      'gap: SMP-04 (Low) and stage-01 - the Info desk only lists installed devices and the Shop has no Sensors & Information tab: there is no probe shop card with its 24,000c price, 0.62 accuracy, 1.5 install hours, 60-acre coverage or 1,460-day lifetime, no install flow and no moisture read; expired sensors also keep consuming the 40-sensor budget forever',
     );
     await expect(office.getByText(/Soil.moisture probe/i).first()).toBeVisible();
   });
@@ -70,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase form names no catalog sensor with its accuracy - the 62% noise multiplier is never explained as an effect on the band, so no error band is shown anywhere',
+      'gap: SMP-02 (Medium) and stage-03 - the purchase form names no catalog sensor with its accuracy: the 0.62 noise multiplier is never explained as an effect on the band, drift (0.02/day at Night, capped at 1) never enters the band because the published value always wins, and no registered recalibrate_sensor tool exists, so no error band is shown anywhere',
     );
     await expect(action.getByText(/error band/i)).toBeVisible();
   });
@@ -83,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the form cannot prevent or explain a duplicate install - the field choice does not list an existing probe first and the refusal only exists as a tool error code',
+      'gap: SMP-03 (Medium) - the form cannot prevent or explain a duplicate install: the field choice does not list an existing probe first, the refusal only exists as a tool error code (DUPLICATE_SENSOR), and one call with quantity up to 10 still stacks identical probes on one field (0.62^10 to the 0.15 floor) while only the irrigation band multiplies them',
     );
     await expect(action.getByText(/already has a .*probe/i)).toBeVisible();
   });
@@ -97,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Irrigation planner')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner publishes no millimetre target (it says the suggested depth is not published) even though schedule_irrigation returns advisedMm, and the saturation refusal is shown only as a code, not a named gate with an enabling action',
+      'gap: stage-04 (Functional) - the planner publishes no millimetre target (it says the suggested depth is not published) even though schedule_irrigation returns advisedMm, and the saturation refusal is shown only as a code, not a named gate with an enabling action; the engine target is fieldCapacity x 0.75 capped at a 50 mm deficit',
     );
     await expect(office.getByText(/mm target/i)).toBeVisible();
   });
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No irrigation logged today.')).toBeVisible();
     test.fail(
       true,
-      'gap: no irrigation run is reconciled here; the settled water, kWh and cents line never appears in the desk or the journal',
+      'gap: SMP-05 (Low) and stage-05 - no irrigation run is reconciled here; the settled water, kWh and cents line never appears in the desk or the journal, and the completion handler sets cash from the previous cash field instead of the posted ledger balance',
     );
     await expect(office.getByText(/Irrigated Field/)).toBeVisible();
   });
@@ -125,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: no probe is ever installed, and the NAV breakdown carries no sensor residual line with a counted-once note - the Info desk sums record fields instead of reading the published residualBySensorId',
+      'gap: SMP-01 (Medium) - no probe is ever installed, and the NAV breakdown carries no sensor residual line with a counted-once note: the Info desk sums record fields instead of reading the published residualBySensorId, and an expired probe keeps improving advice after NAV has dropped the asset',
     );
     await expect(office.getByText(/sensor residual/i)).toBeVisible();
   });
@@ -137,7 +144,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: the desk shows no fallback band or expiry note for a missing probe',
+      'gap: SMP-01 (Medium) - the desk shows no fallback band or expiry note for a missing probe, and the irrigation mirror carries no expiry at all, so an expired probe never falls back',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/default band/i)).toBeVisible();
@@ -151,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the sensor is chosen from raw catalog ids (soil_moisture_probe) and no named device card exists - the catalog name never reaches the surface',
+      'gap: stage-01 - the sensor is chosen from raw catalog ids (soil_moisture_probe) and no named device card exists - the catalog name never reaches the surface, though the engine already assigns readable ids like SEN-<sensorId>-<year>-<day>-<index>',
     );
     await expect(
       action.getByText('Soil-moisture probe', { exact: true }),
@@ -171,7 +178,7 @@ test.describe(prompt.title, () => {
     ).toBe('SELECT');
     test.fail(
       true,
-      'gap: the field picker lists fields only and never shows an existing probe on them, so a duplicate install cannot be seen or prevented',
+      'gap: SMP-03 (Medium) - the field picker lists fields only and never shows an existing probe on them, so a duplicate install cannot be seen or prevented, and the per-call duplicate guard is bypassed by quantity',
     );
     await expect(
       field.locator('option', { hasText: /probe|sensor/i }).first(),
@@ -189,7 +196,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: soil water is shown as a single number or "not published" - no band and no confidence word is ever paired with it, and the field strip drops the value the tile type allows',
+      'gap: stage-03 - soil water is shown as a single number or "not published": no band and no confidence word is ever paired with it, and the field strip drops the value the tile type allows; the band is the published accuracy times each active probe, never the hidden draw',
     );
     await expect(office.getByText(/±\s*\d/).first()).toBeVisible();
   });
@@ -203,7 +210,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Irrigation planner')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner row has no mm target, no gate chips and no water or energy estimate before the Irrigate button',
+      'gap: stage-04 - the planner row has no mm target, no gate chips and no water or energy estimate before the Irrigate button; schedule_irrigation already returns advisedMm, observedMoistureMm and confidencePct and creates a real work order through the feasibility gates',
     );
     await expect(office.getByText(/water and energy estimate/i)).toBeVisible();
   });
@@ -220,7 +227,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no sensor reading with its band is rendered on the desk - readBands exists but is never applied to the field moisture strip - so the band cannot be checked against the published accuracy',
+      'gap: SMP-02 (Medium) - no sensor reading with its band is rendered on the desk: readBands exists but is never applied to the field moisture strip, so the band cannot be checked against the published accuracy, and drift never widens it anyway',
     );
     await expect(office.getByText(/published accuracy/i).first()).toBeVisible();
   });

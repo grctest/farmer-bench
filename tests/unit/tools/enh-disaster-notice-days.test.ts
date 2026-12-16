@@ -12,6 +12,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-disaster-notice-days]]
 const catalog = await loadCatalogBundle();
 const EVENT = 'drought';
 const ACRES = 10;

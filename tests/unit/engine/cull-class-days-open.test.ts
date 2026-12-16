@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import type { HerdState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#cull-class-days-open]]
 function beefCow(overrides: Partial<HerdState> = {}): HerdState {
   return {
     id: 'H-COW',

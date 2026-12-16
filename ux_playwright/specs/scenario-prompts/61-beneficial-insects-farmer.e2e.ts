@@ -24,6 +24,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * no spray-conflict warning, no persistence timeline, no season comparison, no
  * crop fit, and the release dialog stages neither the guild match nor the
  * suppression factor or expiry.
+ *
+ * Results (prompt_results/agent-readiness-v6/beneficial-insects-farmer):
+ * partially functional; findings 2 medium, 6 low - a lot-backed release charges
+ * cash and consumes the lot without writing down its value (BI-01), and
+ * beneficials cover only two pest guilds on eight field crops, so under-cover
+ * release is dead for typical greenhouse crops (BI-02).
  */
 const prompt = loadPrompt('scenario-prompts/61-beneficial-insects-farmer.md');
 
@@ -54,7 +60,7 @@ test.describe(prompt.title, () => {
     // trade-off line are absent."
     test.fail(
       true,
-      'gap: the beneficial catalog has no crop or cover fit and no one-line trade-off - only targets, efficacy, cost and persistence rows',
+      'gap: the beneficial catalog has no crop or cover fit and no one-line trade-off - only targets, efficacy, cost and persistence rows; BI-02 (Medium): every organism targets soybean aphid and/or corn rootworm and PEST_PROFILES names only eight field crops, so any other crop (including greenhouse vegetables) is refused INCOMPATIBLE_BENEFICIAL; BI-04 (Low): MIN_SUPPRESSION 0.4 never binds because the strongest published efficacy is 0.4',
     );
     await expect(office.getByText(/crop fit/i)).toBeVisible();
   });
@@ -72,7 +78,7 @@ test.describe(prompt.title, () => {
     // badges."
     test.fail(
       true,
-      'gap: there is no active-release badge with guild, suppression factor and days remaining, and no visible expiry state - only a duration and expiry number on a ledger row',
+      'gap: there is no active-release badge with guild, suppression factor and days remaining, and no visible expiry state - only a duration and expiry number on a ledger row; BI-03 (Low): the response suppression passes all profile targets as activePestIds while the view reads only targetPestIds[0], so the readout can disagree with settlement; BI-07 (Low): expired release records are pruned only on the next release and otherwise linger unbounded in field state',
     );
     await expect(
       office.getByRole('region', { name: 'Persistence timeline' }),
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     // conflict projection exists."
     test.fail(
       true,
-      'gap: no spray dialog names a release it would end - there is no spray/release conflict warning anywhere',
+      'gap: no spray dialog names a release it would end - there is no spray/release conflict warning anywhere; the engine does drop current-year releases at spray completion, but only for products whose id starts insecticide- (herbicides and fungicides leave beneficials active), and stamps a 12 h REI',
     );
     await expect(
       office.getByText(/would end your active release/i),
@@ -111,7 +117,7 @@ test.describe(prompt.title, () => {
     // deliberately neutral" is not represented.
     test.fail(
       true,
-      'gap: with no release the card shows an empty state only - no neutral suppression factor is ever displayed, so a hidden penalty cannot be told apart from neutrality',
+      'gap: with no release the card shows an empty state only - no neutral suppression factor is ever displayed, so a hidden penalty cannot be told apart from neutrality; the engine is deliberately neutral (stage 5: the no-release factor is exactly 1 and a run without releases is bit-identical), so only the readout is missing',
     );
     await expect(office.getByText(/neutral factor/i)).toBeVisible();
   });
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     // representation."
     test.fail(
       true,
-      'gap: there is no per-guild suppression readout, so non-target guilds are neither shown nor explicitly left unsuppressed',
+      'gap: there is no per-guild suppression readout, so non-target guilds are neither shown nor explicitly left unsuppressed; stage 4 verifies the engine takes the minimum over guilds and never suppresses an unmatched guild, so the neutrality only lacks a display',
     );
     await expect(
       office.getByRole('region', { name: 'Guild suppression' }),

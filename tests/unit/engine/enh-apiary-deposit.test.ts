@@ -9,6 +9,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-apiary-deposit]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-apiary-deposit';
 

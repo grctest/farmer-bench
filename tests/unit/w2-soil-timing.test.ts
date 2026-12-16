@@ -30,6 +30,7 @@ import {
   harvestedYield,
 } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#w2-soil-timing]]
 function cornHistory(years: readonly number[]): readonly FieldHistoryRecord[] {
   return years.map((yearIndex) => ({
     cropId: 'corn',

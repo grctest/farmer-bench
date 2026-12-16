@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,8 @@ import { fieldChoices } from '@/game/entity-choices';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Contractor booking wizard]]
+// @lat: [[web-client#Web client#Components#Contractor booking wizard]]
 const SERVICES = [
   { id: 'combine_harvest', label: 'Combine harvest', key: 'combineHarvest' },
   { id: 'spraying', label: 'Spraying', key: 'spraying' },
@@ -125,9 +125,8 @@ export function ContractorBookingWizard({
               completion.
             </li>
             <li>
-              Quote age: not published - the engine quotes per week and does
-              not stamp an age, so re-open this form if it has been open a
-              while.
+              Quote age: not published - the engine quotes per week and does not
+              stamp an age, so re-open this form if it has been open a while.
             </li>
             <li>
               Cancelling a booked window collects the documented 25% penalty (

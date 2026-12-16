@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -18,6 +23,18 @@ import { noEngineIds } from '../../support/probes.ts';
  * extreme same-mode booking; but there is no weed program card, no mode-streak
  * warning before a spray, no seedbank-consequence preview for a mechanical
  * pass, no tillage policy notes and no season programme comparison.
+ *
+ * Results (prompt_results/agent-readiness-v6/weed-program-farmer):
+ * partially ready; the multi-pass weed loop is implemented in source - the
+ * Night agronomy system advances the seedbank and decays carryover, spray
+ * completion applies efficacy-adjusted seedbank reduction and resistance
+ * accrual, mechanical passes consume attachments and mutate the seedbank with
+ * stage/crop eligibility, tillage policy feeds residue, compaction and fuel,
+ * and the Night charge path prices weed passes with structured order tags -
+ * findings 0 medium, 3 low: two competing identities for a weed-pass charge
+ * (WEED-01), the advisory seedbank projection disagrees with the live
+ * completion math (WEED-02) and prompt-named implementation maps are absent
+ * (WEED-03); economics not verifiable.
  */
 const prompt = loadPrompt('scenario-prompts/41-weed-program-farmer.md');
 
@@ -46,6 +63,9 @@ test.describe(prompt.title, () => {
     const pressure = office.getByRole('region', { name: 'Weed pressure' });
     await expect(pressure).toBeVisible();
     await expect(pressure.getByText(/threshold/i).first()).toBeVisible();
+    // Engine authority (stage 1): the stage band is derived from the persisted
+    // seedbank, not from a caller value.
+    await expect(pressure.getByText(/stage band/i).first()).toBeVisible();
   });
 
   test('The mode-of-action streak and resistance risk are visible before each spray.', async ({
@@ -63,6 +83,12 @@ test.describe(prompt.title, () => {
     const strip = office.getByRole('region', { name: 'Resistance strip' });
     await expect(strip).toBeVisible();
     await expect(strip.getByText(/streak/i).first()).toBeVisible();
+    // Engine authority (stage 3): the gate refuses at 0.9, an under-dose adds
+    // 0.15, each same-mode streak beyond two adds 0.1 and a tank-mix conflict
+    // adds 0.05.
+    await expect(strip.getByText(/0\.9/)).toBeVisible();
+    await expect(strip.getByText(/0\.15/)).toBeVisible();
+    await expect(strip.getByText(/tank-mix/i).first()).toBeVisible();
   });
 
   test('A mechanical pass shows its cost and its seedbank consequence before activation.', async ({
@@ -84,6 +110,12 @@ test.describe(prompt.title, () => {
     await expect(planner.getByText(/cost/i).first()).toBeVisible();
     await expect(planner.getByText(/seedbank/i).first()).toBeVisible();
     await expect(planner.getByText(/may spread seed/i).first()).toBeVisible();
+    // Engine authority (stage 4): a failed pass multiplies by 1.05 + 0.02, a
+    // weeder on medium weeds is 0.55 effective, and a hoe on a non-row crop is
+    // refused.
+    await expect(planner.getByText(/1\.05/).first()).toBeVisible();
+    await expect(planner.getByText(/0\.55/).first()).toBeVisible();
+    await expect(planner.getByText(/non-row crop/i).first()).toBeVisible();
   });
 
   test('Label rows state pass, advisory or block with a reason before any spray.', async ({
@@ -106,6 +138,10 @@ test.describe(prompt.title, () => {
       await expect(rows.getByText(verdict).first()).toBeVisible();
     }
     await expect(rows.getByText(/reason/i).first()).toBeVisible();
+    // Engine authority (stage 6): the drift minimum is 5 mph, and a REI
+    // override is a mode with a logged consequence, not a free boolean.
+    await expect(rows.getByText(/5 mph/).first()).toBeVisible();
+    await expect(rows.getByText(/override.*consequence/i).first()).toBeVisible();
   });
 
   test('The seedbank estimate is labelled as an estimate, with an honest unavailable state when it cannot be projected.', async ({
@@ -123,6 +159,10 @@ test.describe(prompt.title, () => {
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText(/estimated/i).first()).toBeVisible();
     await expect(drawer.getByText(/unavailable this tick/i)).toBeVisible();
+    // WEED-02 (Low): the projection applies one flat -0.18 control per pass
+    // while live completion is multiplicative by efficacy; it must either use
+    // the completion functions or be labelled a fixed-assumption scenario.
+    await expect(drawer.getByText(/fixed assumption|0\.18/i).first()).toBeVisible();
   });
 
   test('No raw tool name, engine id or JSON appears on the weed card or planner; fields, products and implements are named as the player knows them.', async ({
@@ -132,6 +172,19 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Pests');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('heading', { name: 'Weed screen' })).toBeVisible();
+    // Engine authority (stage 1): the field status read is phase-free and
+    // read-only, and it publishes the persisted seedbank, carryover and
+    // resistance the card names.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const field = context.tools?.find((tool) => tool.name === 'get_field_status');
+      expect(field, 'the field status read is advertised').toBeDefined();
+      expect(field?.readOnly, 'the field status only reads').toBe(true);
+      expect(field?.phase, 'the field status works in every phase').toBe('*');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the Pest desk prints raw field and record ids in the open (mono ids in the weed table and pest groups), with no disclosure',
@@ -156,6 +209,9 @@ test.describe(prompt.title, () => {
     await expect(rate).toHaveAttribute('max');
     await expect(office.getByText(/crop stage/i).first()).toBeVisible();
     await expect(office.getByText(/threshold/i).first()).toBeVisible();
+    // The bound is the label range and the unit chip is printed under it.
+    await expect(office.getByText(/label range/i).first()).toBeVisible();
+    await expect(office.getByText(/L\/ac/).first()).toBeVisible();
   });
 
   test('The resistance streak and seedbank trend sit beside every pass choice, and the projection is visibly distinct from the observed history.', async ({
@@ -193,5 +249,9 @@ test.describe(prompt.title, () => {
     await expect(receipt.getByText(/streak/i)).toBeVisible();
     await expect(receipt.getByText(/pressure .*->/i)).toBeVisible();
     await expect(receipt.getByRole('button', { name: /plan another pass/i })).toBeVisible();
+    // WEED-01 (Low): the live dedupe reads the structured orderIds tag while a
+    // second exported memo-marker identity has no caller; one charge must have
+    // one identity.
+    await expect(receipt.getByText(/one charge identity/i)).toBeVisible();
   });
 });

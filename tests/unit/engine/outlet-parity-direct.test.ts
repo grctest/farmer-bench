@@ -16,6 +16,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { finishedGoodPriceCentsPerKg } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#outlet-parity-direct]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 
 beforeAll(async () => {

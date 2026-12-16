@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,14 @@ import {
  * recap, but there is no containment gauge, no response preview, no crew
  * strip, no charged-versus-estimated overdue panel, no report card with a
  * repair list and no drill.
+ *
+ * Results (prompt_results/agent-readiness-v6/incident-command-responder-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 2 medium, 3 low
+ * (F113-01..F113-05); the playbook table, per-action once-keyed charges,
+ * per-deadline unmitigated losses and Night wiring are live, while a response
+ * silently clears an escalated status (F113-01), open_incident needs no hazard
+ * and stamps persistent protection (F113-02), and the response deadline drifts
+ * from the alert and loss clock (F113-04).
  */
 const prompt = loadPrompt('scenario-prompts/113-incident-command-responder-farmer.md');
 
@@ -55,6 +69,65 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await officeOn(page, 'Security');
     await expect(office.getByText(/No open incidents/)).toBeVisible();
+    // Engine authority (stage 2/3): one playbook action is charged once, the
+    // remaining count falls, and a repeat is refused without a second charge.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const opened = await submitTurn(page.request, sessionId, [
+        { name: 'open_incident', args: { kind: 'barn_fire' } },
+      ]);
+      expect(opened.ok, `a barn fire should open: ${opened.code}`).toBe(true);
+      const openedData = opened.results[0]?.details as {
+        incidentId: string;
+        remainingActions: readonly { id: string; costCents: number }[];
+      };
+      const step = openedData.remainingActions[0];
+      expect(step, 'the playbook publishes its steps with costs').toBeDefined();
+      const cashBefore =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const responded = await submitTurn(page.request, sessionId, [
+        {
+          name: 'respond_to_incident',
+          args: { incidentId: openedData.incidentId, action: step?.id },
+        },
+      ]);
+      expect(
+        responded.ok,
+        `the first response should apply: ${responded.code}`,
+      ).toBe(true);
+      const remaining = (
+        responded.results[0]?.details as {
+          remainingActions?: readonly unknown[];
+        }
+      ).remainingActions;
+      expect(
+        remaining?.length,
+        'the remaining count updates after the step',
+      ).toBe(openedData.remainingActions.length - 1);
+      const cashAfterFirst =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashBefore - cashAfterFirst,
+        'the step posts its published cost once',
+      ).toBe(step?.costCents);
+      const again = await submitTurn(page.request, sessionId, [
+        {
+          name: 'respond_to_incident',
+          args: { incidentId: openedData.incidentId, action: step?.id },
+        },
+      ]);
+      expect(again.ok, 'the same step cannot run twice').toBe(false);
+      expect(JSON.stringify(again)).toMatch(/PRECONDITION_FAILED/);
+      expect(
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'the duplicate charges nothing',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: a completed step is not struck through on the card and the remaining count is never shown - the duplicate is prevented only by a generic engine error',
@@ -86,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Incidents', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Night charge is engine-side only - no overdue panel shows the published per-day charge as charged beside an estimated compounding loss',
+      'gap: the Night charge is engine-side only - no overdue panel shows the published per-day charge as charged beside an estimated compounding loss (F113-01: an escalated response resets the incident to open, losing the 1.5x late charge)',
     );
     await expect(office.getByText(/charged/i).first()).toBeVisible();
     await expect(office.getByText(/estimated/i).first()).toBeVisible();
@@ -100,7 +173,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Incidents', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the per-incident containment fraction the engine computes is not shown - only a response score percentage, and no gauge connects containment to the loss figure',
+      'gap: the per-incident containment fraction the engine computes is not shown - only a response score percentage, and no gauge connects containment to the loss figure (F113-03: contained incidents are never archived, so the containment rate is diluted across seasons)',
     );
     await expect(office.getByText(/containment/i).first()).toBeVisible();
   });

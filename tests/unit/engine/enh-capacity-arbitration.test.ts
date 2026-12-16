@@ -39,6 +39,7 @@ import {
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-capacity-arbitration]]
 const catalog = await loadCatalogBundle();
 
 function planFor(state: FarmState) {

@@ -1,5 +1,4 @@
 /** Agent tool for standing rosters, specialties, authority and exams. */
-// @lat: [[machinery-labor#Worker skill, authority, and standing rosters]]
 import { isCareTask } from '../../engine/care.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -27,6 +26,7 @@ import {
 } from '../registry-types.ts';
 import { laborToolEntries } from './labor.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 export { advanceStandingDuties, withinSpendAuthority, workerSkillFactor };
 
 /** Single entry point for the workforce-depth domain. */

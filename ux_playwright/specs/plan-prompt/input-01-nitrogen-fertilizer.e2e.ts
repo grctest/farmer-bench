@@ -30,6 +30,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no recommended default or band, the split-pass comparison exists only in the
  * engine, burn and leaching risk are prose rather than bands, there is no N
  * window countdown, and the review step has no nitrogen-specific deal block.
+ *
+ * Results (prompt_results/entity-readiness/inputs/nitrogen-fertilizer):
+ * partially ready; overall Partially functional, economics not evidenced;
+ * findings 0 critical, 1 high (N-11), 4 medium (N-1, N-2, N-3, N-8),
+ * 6 low (N-4, N-5, N-6, N-7, N-9, N-10).
  */
 const prompt = loadPrompt('plan-prompt/input-01-nitrogen-fertilizer.md');
 
@@ -69,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the pass has a generic dry-run preview but no retention estimate and no leaching risk band - the planner only reads yesterday\'s flux',
+      'gap: N-2/N-3 - the pass has a generic dry-run preview but no retention estimate and no leaching risk band - the planner only reads yesterday\'s flux; rain-driven urea volatilisation is unreachable from the live application and wet-spring retention is caller-driven rather than state-derived',
     );
     await expect(action.getByText(/leaching risk/i)).toBeVisible({
       timeout: 2_000,
@@ -87,7 +92,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: splitNitrogenEfficacy (0.67 single, 0.75 same-stage, 1.0 split) is engine knowledge with no surface - the planner defers split staging to the work order and the preview compares nothing',
+      'gap: splitNitrogenEfficacy (0.67 single, 0.75 same-stage, 1.0 split) is engine knowledge with no surface - the planner defers split staging to the work order and the preview compares nothing; the worn-spreader metered rate is also recorded but never settled (N-1)',
     );
     await expect(office.getByText(/split application/i)).toBeVisible({
       timeout: 2_000,
@@ -105,7 +110,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no over-application or out-of-window warning is surfaced on the desk or the form - the burn band and the top-dress cutoff exist only in the engine',
+      'gap: N-6/N-11 - no over-application or out-of-window warning is surfaced on the desk or the form - the burn band and the top-dress cutoff exist only in the engine, the max N rate is enforced but not published, and the RATE_ABOVE_MAX rejection is an unregistered code that the dispatcher turns into a HARNESS_ERROR',
     );
     await expect(
       office.getByText(/out of (the )?window|over-appl/i),
@@ -123,7 +128,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest readiness card shows no Nutrition line linking applied nitrogen to a yield outcome - the season recap keeps them separate and says the response is not published per field',
+      'gap: N-8 - the harvest readiness card shows no Nutrition line linking applied nitrogen to a yield outcome - the season recap keeps them separate and says the response is not published per field, and no committed fixed-seed N-response reconciliation exists',
     );
     await expect(office.getByText(/Nutrition/).first()).toBeVisible({
       timeout: 2_000,
@@ -141,7 +146,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine dispatches once and validates inventory and cash, but no purchase or application receipt in the desk reconciles one inventory move to one cash posting',
+      'gap: N-5 - the engine dispatches once and validates inventory and cash, but no purchase or application receipt in the desk reconciles one inventory move to one cash posting, and there is no duplicate-application guard: a retried call doubles the pass when inventory allows',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -179,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the nutrient gauges are keyed by raw field id (F-001), and no product picker annotates shed inventory - the form shows raw product ids',
+      'gap: N-10 - the nutrient gauges are keyed by raw field id (F-001), and no product picker annotates shed inventory - the form shows raw product ids and its fallback schema advertises keys the handler never reads',
     );
     await expect(
       office.getByRole('combobox', { name: /Product/ }),
@@ -195,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/lb\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: rate_lb_ac is a bare number (min 0) - the MRTN band computed in the same session never becomes the field\'s default, there is no clamp message and no reset to band',
+      'gap: N-6 - rate_lb_ac is a bare number (min 0) - the MRTN band computed in the same session never becomes the field\'s default, there is no clamp message and no reset to band, and the engine maximum is not published to the player',
     );
     await expect(
       action.getByRole('spinbutton', { name: 'Nitrogen rate' }),
@@ -213,7 +218,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: actionSummaryLines has no fertilize case, so the review shows only the selected target - soil N, retained estimate, risk bands, cost and cash after are never assembled with a receipt',
+      'gap: N-4 - actionSummaryLines has no fertilize case, so the review shows only the selected target - soil N, retained estimate, risk bands, cost and cash after are never assembled with a receipt; all applied N is also booked as immediately leachable nitrate',
     );
     await expect(office.getByText(/retained estimate/i)).toBeVisible({
       timeout: 2_000,
@@ -231,7 +236,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an untested field is simply omitted from the nutrient gauges and skipped by the advice, never labelled `N not tested` with a soil-test offer',
+      'gap: N-7/N-9 - an untested field is simply omitted from the nutrient gauges and skipped by the advice, never labelled `N not tested` with a soil-test offer; no N-sufficiency alert exists and EXPIRED_PRODUCT is not engine-backed',
     );
     await expect(office.getByText(/N not tested/).first()).toBeVisible({
       timeout: 2_000,

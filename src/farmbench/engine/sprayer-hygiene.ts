@@ -4,13 +4,15 @@
  * seam: with no registered sprayer the changeover gate is a no-op and spray
  * behavior stays bit-identical (residue is written only for registered machines).
  */
-// @lat: [[compliance-trade#Sprayer hygiene and changeover]]
+import type { UnknownRecord } from 'type-fest';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { machineDelivered } from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Hygiene seam and records]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
 /** Published mode-of-action classes for the four catalog crop-protection products. */
 export const PRODUCT_MODE = {
   'herbicide-broadleaf': 'broadleaf',
@@ -43,6 +45,7 @@ export const ILLEGAL_RINSATE_FINE_CENTS = 25_000;
 export const RINSATE_DETECTION_PROBABILITY = 0.25;
 export const POLLINATOR_NOTICE_VALID_DAYS = 30;
 
+// @lat: [[crop-operations#Crop operations#Field spray efficacy and over-application]]
 /** Bounded contamination efficacy debit from an unclean changeover. */
 export const CONTAMINATION_EFFICACY_CAP = 0.2;
 
@@ -252,6 +255,7 @@ export interface SprayChangeoverRefusal {
   readonly enablingTool: 'manage_sprayer clean';
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
 /**
  * Single refusal authority for every spray outlet: the persisted tank-residue
  * record decides, and the resolving cleanout tool rides along. Purpose: no
@@ -384,7 +388,7 @@ export interface SprayResidueRefusalInput {
   readonly fieldId: string;
   readonly machineId?: string;
   readonly productId?: string;
-  readonly overrides?: Record<string, unknown>;
+  readonly overrides?: UnknownRecord;
 }
 
 /** A coded residue refusal consumed by every outlet gate. */
@@ -554,10 +558,7 @@ export function residueTestFromLot(
 }
 
 /** Deterministic rinsate record id: one disposal per machine and day. */
-export function rinsateRecordIdFor(
-  clock: SimClock,
-  machineId: string,
-): string {
+export function rinsateRecordIdFor(clock: SimClock, machineId: string): string {
   return `RINSE-${clock.yearIndex}-${clock.day}-${machineId}`;
 }
 

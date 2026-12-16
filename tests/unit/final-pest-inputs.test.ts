@@ -21,6 +21,7 @@ import {
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { fieldWorkToolEntries } from '../../src/farmbench/tools/registry/field-work.ts';
 
+// @lat: [[unit#Unit test suite#final-pest-inputs]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

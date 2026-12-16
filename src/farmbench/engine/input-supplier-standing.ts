@@ -4,12 +4,12 @@
 import { recordInputSupplierStanding } from './reputation.ts';
 import type { FarmState, ReputationState } from './state/types.ts';
 
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Marker for one prepaid input order whose supplier standing was credited. */
 export function inputSupplierSettlementKey(orderId: string): string {
   return `input_supplier_settled:${orderId}`;
 }
 
-// @lat: [[community-welfare#Counterparty reputation]]
 /**
  * Credits the supplier once per settled order, preserving other reputation seams.
  * Purpose: a re-delivered order must never earn a second standing bump.

@@ -30,6 +30,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-c-coop]]
 const BUYER = 'buyer-wavec';
 
 /** Opens a fresh dispatcher session. */

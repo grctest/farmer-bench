@@ -1,4 +1,6 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
+import { isDefined } from 'remeda';
+import { match } from 'ts-pattern';
 import type { EntityRecordView, PondView, TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -69,7 +71,7 @@ import { AnimalCareWizard } from './animal-care-wizard';
 import type { DeskProps } from './desk-types';
 import { SaleGateBanner } from './sale-gate-banner';
 
-// @lat: [[operator-dashboard#Web client#Components#Animals desk]]
+// @lat: [[web-client#Web client#Components#Animals desk]]
 const KIND =
   /herd|animal|housing|colony|apiary|hive|ration|health|episode|poultry|bee|livestock/i;
 
@@ -110,7 +112,9 @@ function HerdWorkCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <CardTitle className="mr-auto">Herd work</CardTitle>
           <Badge variant={fridgeTone}>Fridge {work.fridgeTempC} °C</Badge>
-          <Badge variant={work.fridgeExcursions > 0 ? 'destructive' : 'secondary'}>
+          <Badge
+            variant={work.fridgeExcursions > 0 ? 'destructive' : 'secondary'}
+          >
             Excursions {work.fridgeExcursions}
           </Badge>
           <Badge variant="outline">
@@ -142,15 +146,15 @@ function HerdWorkCard({
           <p className={`text-xs ${M}`}>
             Drench resistance:{' '}
             {work.drenchResistance
-              .map((row) => `${row.herdId} ${Math.round(row.resistance * 100)}%`)
+              .map(
+                (row) => `${row.herdId} ${Math.round(row.resistance * 100)}%`,
+              )
               .join(' · ')}
           </p>
         )}
         <div className="flex flex-wrap gap-1.5">
           {workActions.length === 0 ? (
-            <p className={`text-xs ${M}`}>
-              Next step: {work.enablingTool}
-            </p>
+            <p className={`text-xs ${M}`}>Next step: {work.enablingTool}</p>
           ) : (
             workActions.map((action) => (
               <Button
@@ -564,14 +568,12 @@ function RationCard({
 }
 
 function ConditionGauge({ band }: { band: HerdConditionBand }) {
-  const tone =
-    band.tone === 'success'
-      ? 'success'
-      : band.tone === 'warning'
-        ? 'warning'
-        : band.tone === 'danger'
-          ? 'danger'
-          : 'default';
+  const tone = match(band.tone)
+    .with('success', () => 'success' as const)
+    .with('warning', () => 'warning' as const)
+    .with('danger', () => 'danger' as const)
+    .with('info', 'muted', () => 'default' as const)
+    .exhaustive();
   return (
     <section aria-label="Condition gauge" className="space-y-1">
       <h4 className={H}>Condition</h4>
@@ -1365,9 +1367,7 @@ function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
         <LineTable label="Protection" rows={rows} />
       )}
       {steps.length === 0 ? null : (
-        <p className={`text-xs ${M}`}>
-          Recovery steps: {steps.join(' → ')}
-        </p>
+        <p className={`text-xs ${M}`}>Recovery steps: {steps.join(' → ')}</p>
       )}
       <p className={`text-[11px] ${M}`}>
         A guardian dog is a working animal: the herd page never offers it a
@@ -1443,9 +1443,7 @@ function PondCard({
                 ]),
             ...(pond.conditionPct === undefined
               ? []
-              : [
-                  { label: 'Structure', value: `${pond.conditionPct}%` },
-                ]),
+              : [{ label: 'Structure', value: `${pond.conditionPct}%` }]),
             ...(pond.ration === undefined
               ? []
               : [{ label: 'Ration', value: pond.ration }]),
@@ -1477,7 +1475,8 @@ function PondCard({
                     value: `day ${pond.seasonStartDay}-${pond.seasonEndDay}`,
                   },
                 ]),
-            ...(pond.daysPastMaturity === undefined || pond.daysPastMaturity <= 0
+            ...(pond.daysPastMaturity === undefined ||
+            pond.daysPastMaturity <= 0
               ? []
               : [
                   {
@@ -1498,8 +1497,10 @@ function PondCard({
           ];
           const harvestArgs =
             harvest === undefined ? {} : pondPrefill(harvest, pond.id);
-          const stockArgs = stock === undefined ? {} : pondPrefill(stock, pond.id);
-          const careArgs = manage === undefined ? {} : pondPrefill(manage, pond.id);
+          const stockArgs =
+            stock === undefined ? {} : pondPrefill(stock, pond.id);
+          const careArgs =
+            manage === undefined ? {} : pondPrefill(manage, pond.id);
           return (
             <div key={pond.id} className="space-y-1.5 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1519,7 +1520,10 @@ function PondCard({
                 value={pond.growthDays ?? pond.daysGrowing}
                 max={
                   pond.growthTargetDays ??
-                  Math.max(1, (pond.growthDays ?? pond.daysGrowing) + pond.daysRemaining)
+                  Math.max(
+                    1,
+                    (pond.growthDays ?? pond.daysGrowing) + pond.daysRemaining,
+                  )
                 }
                 aria-label={`${pond.id} grow-out progress`}
               />
@@ -1531,11 +1535,12 @@ function PondCard({
                 {pond.waterLPerAcreToday === undefined
                   ? ''
                   : ` (${pond.waterLPerAcreToday} L/acre)`}
-                {' · '}delivered water is not published; the care action is
-                what tops the pond up.
+                {' · '}delivered water is not published; the care action is what
+                tops the pond up.
               </p>
               <div className="flex flex-wrap gap-1">
-                {harvest === undefined || Object.keys(harvestArgs).length === 0 ? null : (
+                {harvest === undefined ||
+                Object.keys(harvestArgs).length === 0 ? null : (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1546,7 +1551,8 @@ function PondCard({
                     {harvest.label}
                   </Button>
                 )}
-                {stock === undefined || Object.keys(stockArgs).length === 0 ? null : (
+                {stock === undefined ||
+                Object.keys(stockArgs).length === 0 ? null : (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1557,7 +1563,8 @@ function PondCard({
                     {stock.label}
                   </Button>
                 )}
-                {manage === undefined || Object.keys(careArgs).length === 0 ? null : (
+                {manage === undefined ||
+                Object.keys(careArgs).length === 0 ? null : (
                   <Button
                     size="sm"
                     variant="outline"
@@ -1622,7 +1629,9 @@ function SpeciesChores({
                   {titleCase(chore.severity)}
                 </Badge>
                 <span>{chore.message}</span>
-                <span className={`tabular-nums ${M}`}>due day {chore.dueDay}</span>
+                <span className={`tabular-nums ${M}`}>
+                  due day {chore.dueDay}
+                </span>
                 {choreAction === undefined ? (
                   <span className={M}>Next step: {chore.enablingTool}</span>
                 ) : (
@@ -2530,7 +2539,7 @@ function deadlineValue(deadline: DeadlineRecord): string {
         ? `${-daysUntil} d late`
         : `in ${daysUntil} d`
       : undefined,
-  ].filter((part): part is string => part !== undefined);
+  ].filter(isDefined);
   return parts.length === 0 ? 'scheduled' : parts.join(' · ');
 }
 
@@ -3009,9 +3018,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
                             <p className={`text-[11px] ${M}`}>
                               Welfare parts:{' '}
                               {welfare.components
-                                .map(
-                                  (part) => `${part.label} ${part.value}`,
-                                )
+                                .map((part) => `${part.label} ${part.value}`)
                                 .join(' · ')}
                             </p>
                           )}
@@ -3122,11 +3129,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
       )}
 
       {ponds.length === 0 ? null : (
-        <PondCard
-          ponds={ponds}
-          actions={actions}
-          onOpenAction={onOpenAction}
-        />
+        <PondCard ponds={ponds} actions={actions} onOpenAction={onOpenAction} />
       )}
 
       {openHerd === undefined ? null : (

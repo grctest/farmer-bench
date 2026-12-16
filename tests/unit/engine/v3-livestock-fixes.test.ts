@@ -43,6 +43,7 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-livestock-fixes]]
 const SEED = 'v3-livestock-fixes';
 
 async function base(): Promise<FarmState> {

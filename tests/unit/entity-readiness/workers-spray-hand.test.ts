@@ -37,6 +37,7 @@ import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-
 import { checkStandardSprayBlocks } from '../../../src/farmbench/tools/work-order-label-checks.ts';
 import { sprayLegalContextWithBuffer } from '../../../src/farmbench/tools/work-order-planning.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-spray-hand]]
 const SEED = 'workers-spray-hand';
 const catalog = await loadCatalogBundle();
 

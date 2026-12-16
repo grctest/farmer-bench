@@ -1,16 +1,17 @@
 /** Bounded projection of recorded provider turns into a prompt-budget review. */
+import type { UnknownRecord } from 'type-fest';
 import type { PromptBudgetTurnView, PromptBudgetView } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Provider configuration#Prompt budget]]
+// @lat: [[operator-dashboard#Operator dashboard#Provider configuration#Prompt budget]]
 /** Most recent trimmed provider turns carried into the review. */
 export const MAX_PROMPT_BUDGET_TURNS = 50;
 const MAX_SECTIONS = 16;
 const MAX_IDS = 12;
 const MAX_NAME_CHARS = 96;
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
+function asRecord(value: unknown): UnknownRecord | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : undefined;
 }
 

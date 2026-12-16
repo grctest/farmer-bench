@@ -21,6 +21,7 @@ import {
   type ZoneStrip,
 } from './layers.ts';
 
+// @lat: [[spatial-internals#Spatial internals#Grid IO]]
 /** Structured grid snapshot exchanged between io callers. */
 export interface GridSnapshot {
   readonly version: 1;
@@ -76,7 +77,6 @@ export function gridSnapshotChecksumV2(snapshot: GridSnapshot): string {
 }
 
 /** Serializes a field grid + dirty bits with an FNV checksum over rasters. */
-// @lat: [[spatial-internals#Grid IO]]
 export function snapshotGrid(
   field: FieldGrid,
   dirty: DirtyChunks,

@@ -28,6 +28,7 @@ import type {
 import { buyLivestock } from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { TOOL_REGISTRY } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#animal-fixes-critical]]
 const catalog = await loadCatalogBundle();
 const SEED = 'animal-fixes-critical';
 

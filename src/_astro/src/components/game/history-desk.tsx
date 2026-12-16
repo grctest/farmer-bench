@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { match } from 'ts-pattern';
 import { api } from '@/api/client';
 import type {
   PromptBudgetTurnView,
@@ -19,9 +20,14 @@ import { type Resource, useResource } from '@/hooks/use-resource';
 import { money, shortTime } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#History desk]]
+// @lat: [[web-client#Web client#Components#History desk]]
 type HistoryTab =
-  'transcript' | 'prompt-budget' | 'timeline' | 'chains' | 'inbox' | 'rollback';
+  | 'transcript'
+  | 'prompt-budget'
+  | 'timeline'
+  | 'chains'
+  | 'inbox'
+  | 'rollback';
 
 const TABS: readonly { id: HistoryTab; label: string }[] = [
   { id: 'transcript', label: 'Transcript' },
@@ -410,34 +416,36 @@ function seamEvidence(
   },
 ): string {
   const locks = evidence.guards?.locks ?? [];
-  switch (seam) {
-    case 'Identity':
-      return evidence.session === undefined
+  return match(seam)
+    .with('Identity', () =>
+      evidence.session === undefined ? 'not published' : 'current run ref',
+    )
+    .with('Round counter', () =>
+      evidence.session === undefined
         ? 'not published'
-        : 'current run ref';
-    case 'Round counter':
-      return evidence.session === undefined
+        : `${evidence.session.roundsLeft} rounds left (current)`,
+    )
+    .with('Failure counts', () =>
+      evidence.guards === undefined
         ? 'not published'
-        : `${evidence.session.roundsLeft} rounds left (current)`;
-    case 'Failure counts':
-      return evidence.guards === undefined
+        : `${locks.reduce((sum, lock) => sum + lock.failures, 0)} live`,
+    )
+    .with('Locked calls', () =>
+      evidence.guards === undefined
         ? 'not published'
-        : `${locks.reduce((sum, lock) => sum + lock.failures, 0)} live`;
-    case 'Locked calls':
-      return evidence.guards === undefined
+        : `${locks.filter((lock) => lock.locked).length} live`,
+    )
+    .with('Transcript length', () =>
+      evidence.transcriptTotal === undefined
         ? 'not published'
-        : `${locks.filter((lock) => lock.locked).length} live`;
-    case 'Transcript length':
-      return evidence.transcriptTotal === undefined
+        : `${evidence.transcriptTotal} entries (current)`,
+    )
+    .with('Store checkpoint', () =>
+      evidence.snapshots === undefined
         ? 'not published'
-        : `${evidence.transcriptTotal} entries (current)`;
-    case 'Store checkpoint':
-      return evidence.snapshots === undefined
-        ? 'not published'
-        : `snapshot ${evidence.snapshots.saveCursor.snapshotId} (current)`;
-    default:
-      return 'not published';
-  }
+        : `snapshot ${evidence.snapshots.saveCursor.snapshotId} (current)`,
+    )
+    .otherwise(() => 'not published');
 }
 
 /** Committed snapshots newest first, with the latest marked and the branch source named. */

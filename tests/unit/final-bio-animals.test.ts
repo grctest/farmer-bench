@@ -10,6 +10,7 @@ import {
   REPRODUCTION_CURVES,
 } from '../../src/farmbench/engine/livestock-growth.ts';
 
+// @lat: [[unit#Unit test suite#final-bio-animals]]
 const root = new URL('../../', import.meta.url);
 const animals = [
   'animals-01-layer-hen.md',

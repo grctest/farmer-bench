@@ -16,6 +16,7 @@ import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry
 import { herdHealthToolEntries } from '../../../src/farmbench/tools/registry/herd-health.ts';
 import { marketRhythmToolEntries } from '../../../src/farmbench/tools/registry/market-rhythm.ts';
 
+// @lat: [[unit-engine#Engine unit tests#cow-cluster-p1-fixes]]
 const catalog = await loadCatalogBundle();
 
 describe('P1 cow-cluster fixes', () => {

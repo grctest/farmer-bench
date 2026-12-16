@@ -40,7 +40,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Community, events, and diversification]]
 /** Shared events tool entries constant used across events calculations. */
 export const eventsToolEntries: readonly OrderedToolDefinition[] = [
   {

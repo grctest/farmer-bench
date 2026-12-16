@@ -161,3 +161,10 @@ Covers [[src/_elysia/app/tests/sse.test.ts]] with 3 tests.
 Verifies validity summary: all evidence present yields every row passing and release ready; a present but unverified manifest fails instead of passing; an absent manifest is not reported.
 
 Covers [[src/_elysia/app/tests/validity-summary.test.ts]] with 20 tests.
+
+## operator-auth
+
+Verifies operator cookies: parses bounded cookie headers and ignores malformed entries; serializes HttpOnly, SameSite, path, age, and secure attributes; creates, slides, revokes, and expires sessions.
+
+Covers [[src/_elysia/app/tests/operator-auth.test.ts]] with 11 tests.
+

@@ -20,6 +20,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * passport, a repair quote with order resume and a year-boundary carryover), but
  * no entity shows one Recovery card that quotes each remedy against its
  * residual, prices the post-recovery asset, or records a once-only claim.
+ *
+ * Results (prompt_results/consequences/cross-system/11-recovery-remediation-and-residual-damage):
+ * overall Partially functional; recovery actions are reachable and residual
+ * state persists across the year boundary; findings 1 high (F11-01 repair is
+ * priced from the pre-repair resale basis, restoring a near-worthless machine
+ * to full value for one cent), 1 medium (F11-02 sale-side residue refusal has
+ * no caller), 1 low (F11-03 failed residue test has no re-sample path).
  */
 const prompt = loadPrompt('consequences/cross-system/11-recovery-remediation-and-residual-damage.md');
 
@@ -46,7 +53,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the repair section quotes parts, labour, total and downtime, but no expected gain anywhere and no residual - RepairQuote carries parts, labour, total and days only',
+      'gap: the repair section quotes parts, labour, total and downtime, but no expected gain anywhere and no residual - RepairQuote carries parts, labour, total and days only (report; F11-01: the direct repair quote collapses to a 1-cent labour floor at condition 0 while the gain restores full value)',
     );
     await expect(repair.getByText(/expected gain/i).first()).toBeVisible();
   });
@@ -66,7 +73,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Recovery sources panel lists collateral and receivable values, but no residual damage is carried into resale quotes or across the year boundary',
+      'gap: the Recovery sources panel lists collateral and receivable values, but no residual damage is carried into resale quotes or across the year boundary (report; gate 5 passes - no residual field is cleared at day 365 - while gate 8 fails the repair-then-resell case because F11-01 erases the residual for free)',
     );
     await expect(office.getByText(/residual/i).first()).toBeVisible();
   });
@@ -81,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Recovery sources')).toBeVisible();
     test.fail(
       true,
-      'gap: dedupeOutcome is a result field and the journal prints its dedupe line after the fact; no remedy card stamps a claim, so a second claim is neither blocked nor explained',
+      'gap: dedupeOutcome is a result field and the journal prints its dedupe line after the fact; no remedy card stamps a claim, so a second claim is neither blocked nor explained (report; gate 9 passes - repair, shop, drying, disposal and insurance keys are all once-only)',
     );
     await expect(office.getByText(/second claim/i).first()).toBeVisible();
   });
@@ -96,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Recovery sources')).toBeVisible();
     test.fail(
       true,
-      'gap: no surface shows a cure clearing one gate while another hold stays with its own countdown; the sale gate is one banner and the recovery panel lists sources only',
+      'gap: no surface shows a cure clearing one gate while another hold stays with its own countdown; the sale gate is one banner and the recovery panel lists sources only (report; gate 4 passes - a treated herd blocks product lots without lineage while the scoped animals stay blocked by their own withdrawal)',
     );
     await expect(office.getByText(/gate that still blocks/i).first()).toBeVisible();
   });
@@ -114,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the auction check lists dependent orders and fields only - no quote, no deduction reasons - and nothing states that a repair leaves residual wear that still prices',
+      'gap: the auction check lists dependent orders and fields only - no quote, no deduction reasons - and nothing states that a repair leaves residual wear that still prices (report; F11-01: repair at condition 0 posts repairs 1c / cash 1c, then withRecomputedResale revalues the machine at the full-condition basis)',
     );
     await expect(office.getByText(/residual wear/i).first()).toBeVisible();
   });
@@ -128,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown shows asset and liability bucket totals with a residual, but no residue bucket value or cap, so the cap cannot be checked',
+      'gap: the NAV breakdown shows asset and liability bucket totals with a residual, but no residue bucket value or cap, so the cap cannot be checked (report; gate 3 bounds the per-lot residue NAV at ±100/−500 and the bucket at RESIDUE_NAV_BUCKET_CAP_CENTS = 10,000)',
     );
     await expect(office.getByText(/bucket cap/i).first()).toBeVisible();
   });
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(repair.getByText(/Parts|No repair quote reported/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the quote is parts, labour, total and days; there is no before -> after condition and no receipt reporting actual gain or residual in the damage units',
+      'gap: the quote is parts, labour, total and days; there is no before -> after condition and no receipt reporting actual gain or residual in the damage units (report; F11-01 makes the quote disagree with the restored value)',
     );
     await expect(office.getByText(/before → after|before -> after/i).first()).toBeVisible();
   });

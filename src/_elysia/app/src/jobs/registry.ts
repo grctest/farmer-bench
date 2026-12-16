@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sortBy } from 'remeda';
 import type {
   JobEvent,
   JobKind,
@@ -9,7 +10,7 @@ import type {
 } from '../protocol.ts';
 import { MAX_PERSISTED_JOBS, type PersistedJob } from './persistence.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job registry and runner]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job registry and runner]]
 const MAX_LOG_LINES = 5_000;
 const MAX_LOG_BYTES = 2_097_152;
 const MAX_EVENT_RING = 500;
@@ -139,14 +140,10 @@ export class JobRegistry {
 
   /** Newest records in their persisted shape (logs are not kept on disk). */
   history(): PersistedJob[] {
-    return [...this.jobs.values()]
-      .sort((left, right) =>
-        left.createdAt < right.createdAt
-          ? 1
-          : left.createdAt > right.createdAt
-            ? -1
-            : 0,
-      )
+    return sortBy(
+      [...this.jobs.values()],
+      [(record) => record.createdAt, 'desc'],
+    )
       .slice(0, MAX_PERSISTED_JOBS)
       .map((record) => ({
         jobId: record.jobId,
@@ -174,13 +171,7 @@ export class JobRegistry {
       if (status !== undefined && record.status !== status) continue;
       views.push(this.view(record));
     }
-    return views.sort((left, right) =>
-      left.createdAt < right.createdAt
-        ? 1
-        : left.createdAt > right.createdAt
-          ? -1
-          : 0,
-    );
+    return sortBy(views, [(view) => view.createdAt, 'desc']);
   }
 
   runningCount(): number {

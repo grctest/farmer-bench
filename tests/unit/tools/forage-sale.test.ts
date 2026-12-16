@@ -5,6 +5,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#forage-sale]]
 describe('forage sale path', () => {
   test('sells a baled hay lot for real cash at the catalog price', async () => {
     const run = await createRun({ seed: 'forage-sale' });

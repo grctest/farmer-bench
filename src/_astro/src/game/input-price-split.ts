@@ -1,6 +1,6 @@
 import type { InboxEntryView } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Input price split]]
+// @lat: [[web-client#Web client#Game logic#Input price split]]
 /** Where an input price row's numbers come from, never inferred. */
 export type InputPriceSource = 'catalog base' | 'tool readout';
 
@@ -31,7 +31,9 @@ export interface InputPriceCatalogRow {
 const INPUT_MARKET_TOOL = /^get_input_market$/;
 
 function finiteNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function text(value: unknown): string | undefined {

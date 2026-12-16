@@ -23,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * its own engine quote; but the drought-hedge comparison, the 38 °C heat
  * ceiling, the frost-tail calendar, the header-scope check and the 450¢/bu
  * stamp have no surface, and sorghum's Sep 15-Oct 31 harvest window is unread.
+ *
+ * Results (prompt_results/consequences/crops/06-sorghum): overall Partially
+ * functional; gates 1-3 and 9-10 pass (7 with caveats; 5, 6 and 8 partial);
+ * findings 1 high, 3 medium, 1 low - unharvested sorghum leaves no carryover
+ * evidence (SO-H1), the harvest window is advisory (SO-M1), the spot base
+ * 500 c/bu disagrees with the 450 c/bu reference (SO-M2) and the zoned harvest
+ * omits the shatter curve (SO-M3).
  */
 const prompt = loadPrompt('consequences/crops/06-sorghum.md');
 
@@ -64,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no crop-comparison surface at all - the 0.65 and 1.3 water-stress curves are never put side by side on one site',
+      'gap: the engine hedge is real (WATER_STRESS_KY.sorghum.overall = 0.65 against corn 1.3), but there is no crop-comparison surface at all - the two curves are never put side by side on one site',
     );
     await expect(office.getByText(/0\.65/)).toBeVisible();
     await expect(office.getByText(/1\.3/)).toBeVisible();
@@ -78,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: the catalog heat ceiling is not projected to any card; a heat alert reaches the suggestion board without naming the threshold',
+      'gap: the 38 °C catalog heat ceiling is not projected to any card; a heat alert reaches the suggestion board without naming the threshold',
     );
     await expect(office.getByText(/38 °C/)).toBeVisible();
     await expect(office.getByText(/loss begins above/i)).toBeVisible();
@@ -92,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: no frost-tail calendar exists and projected maturity is not computed anywhere in the client; the harvest window is projected but read only for produce',
+      'gap: SO-M1 - no frost-tail calendar exists and projected maturity is not computed anywhere in the client; the Sep 15-Oct 31 harvest window is projected but read only for produce, and the window is advisory rather than a gate',
     );
     await expect(office.getByText(/frost tail/i)).toBeVisible();
     await expect(office.getByText(/projected maturity/i)).toBeVisible();
@@ -118,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      "gap: no sorghum commodity stamp exists - the 450¢/bu reference and its difference from corn's 460¢/bu never appear on any surface",
+      "gap: SO-M2 - no sorghum commodity stamp exists: the 450 c/bu reference and its difference from corn 460 c/bu never appear on any surface, and the spot market base 500 c/bu disagrees with the catalog reference",
     );
     await expect(office.getByText(/450/)).toBeVisible();
   });
@@ -134,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText('(MM)')).toBeVisible();
     test.fail(
       true,
-      'gap: the depth is entered in millimetres, not acre-inches, with no soil-water-shortfall default and the fuel cost only in the preview',
+      'gap: Gate 7 (pass with caveats) - the depth is entered in millimetres, not acre-inches, with no soil-water-shortfall default and the fuel cost only in the preview; replant has no sorghum trigger row',
     );
     await expect(action.getByText(/acre-in/i)).toBeVisible();
     await expect(action.getByText(/fuel cost/i)).toBeVisible();
@@ -165,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('combobox', { name: 'Crop' })).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form has no maturity estimate and no frost-tail band before commitment.',
+      'gap: SO-M1 - the plant form has no maturity estimate and no frost-tail band before commitment.',
     );
     await expect(action.getByText(/frost tail/i)).toBeVisible();
     await expect(action.getByText(/maturity/i).first()).toBeVisible();
@@ -179,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: no sorghum sale receipt exists on the desk; the lot quote never carries a commodity stamp or itemised moisture and frost discounts',
+      'gap: SO-M2/SO-M3 - no sorghum sale receipt exists on the desk; the lot quote never carries a commodity stamp or itemised moisture and frost discounts, and the zoned harvest omits the generic shatter curve',
     );
     await expect(office.getByText(/450/)).toBeVisible();
     await expect(office.getByText(/frost discount/i)).toBeVisible();

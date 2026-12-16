@@ -16,6 +16,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * dispatch; but drying is a one-click generic action with no lot, target or
  * preview, the pre-sale gate never reads the heating quarantine or a lien, and
  * the persisted settlement receipt is a single net figure.
+ *
+ * Results (prompt_results/entity-readiness/seams/storage-drying-sale-grade-single-gate):
+ * partially ready (Partially functional); findings 1 high, 0 medium, 1 low -
+ * F1 settle_specialty_contract bypasses effectiveGradeForLot and the
+ * hold/quarantine gate, F2 the already-paid drying fee is credited only at the
+ * elevator outlet.
  */
 const prompt = loadPrompt('plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md');
 
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target moisture')).toBeVisible();
     test.fail(
       true,
-      'gap: drying is a blind button - the catalog entry fixes action dry_batch and exposes no lot, target, hours or bin, the dialog has no grade readout or projected grade, and there is no path from the drying receipt to a sale at the improved grade',
+      'gap: F1 (High) and stage-03 - drying is a blind button: the catalog entry fixes action dry_batch and exposes no lot, hours or bin, the dialog has no grade readout or projected grade, and there is no path from the drying receipt to a sale at the improved grade; the specialty outlet would not even apply the improved persisted grade',
     );
     await expect(action.getByText(/grade/i).first()).toBeVisible();
   });
@@ -66,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no shared grade badge is rendered on any outlet - grade lives in the ticket subtitle of one sale wizard, so spot, elevator and contract screens cannot be compared side by side',
+      'gap: F1 (High, Effective: Fail) - no shared grade badge is rendered on any outlet: grade lives in the ticket subtitle of one sale wizard, and settle_specialty_contract prices lot.grade directly without effectiveGradeForLot, so spot, elevator and contract screens cannot be compared side by side',
     );
     await expect(office.getByText(/source: stored lot/i).first()).toBeVisible();
   });
@@ -79,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: the storage desk knows siloHeatingRisk but the saleable-lot projection has no heating field and grainSaleGate checks only contract, PHI, traceability, moisture, sample grade and buyer test - a player can walk from an amber bin to the sale screen with no warning',
+      'gap: F1 (High) - the storage desk knows siloHeatingRisk but the saleable-lot projection has no heating field and grainSaleGate checks only contract, PHI, traceability, moisture, sample grade and buyer test; the specialty outlet runs no hold/quarantine/traceability/residue check at all, so a player can walk from an amber bin to a sale screen with no warning',
     );
     await expect(
       office.getByText(/cannot be sold at any outlet/i),
@@ -94,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target moisture')).toBeVisible();
     test.fail(
       true,
-      'gap: the drying dialog previews no fuel, time, cost or cash after - the engine plans fuel, hours and heat damage (storage.ts:1245-1275) but nothing is shown before the pass, and the batch id is persisted with no surface',
+      'gap: stage-03 - the drying dialog previews no fuel, time, cost or cash after: planDryerBatch and dryGrainLot compute the bounded moisture reduction, fee and heat damage, and the fee and fuel are charged once per batch id behind dryerBatchFeeOnceKey/dryerBatchOnceKey, but nothing is shown before the pass and the batch id is persisted with no surface (NO_DRYER_FUEL names refuel_dryer)',
     );
     await expect(action.getByText(/fuel/i).first()).toBeVisible();
   });
@@ -107,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no mixing preview exists on the bin card - bin mixing dockage appears only after the fact in the sale estimate (sale-estimate.ts:126-133), never as a weighted moisture blend before commit',
+      'gap: stage-01 (Effective: Pass) - no mixing preview exists on the bin card: binMixingDecision already derives the spread from persisted lots and refuses BIN_MOISTURE_SPREAD beyond BIN_MOISTURE_SPREAD_LIMIT_PCT = 2 or BIN_HANDLING_CLASS_MISMATCH, but bin mixing dockage appears only after the fact in the sale estimate (sale-estimate.ts:126-133), never as a weighted moisture blend before commit',
     );
     await expect(office.getByText(/blended moisture/i).first()).toBeVisible();
   });
@@ -120,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: the desk names a sample grade only as a risk flag; no sale surface refuses a relabel with the stored grade',
+      'gap: F1 (High) and stage-04 - the desk names a sample grade only as a risk flag; no sale surface refuses a relabel with the stored grade, and the specialty outlet never applies the shared sample-grade gate, so a heating/chilled/held lot can settle there at its persisted grade',
     );
     await expect(
       office.getByText(/prices the stored grade, not a new label/i),
@@ -135,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: the persisted receipt is a single net figure (market-depth.tsx:548-625) - no moisture dockage, grade discount, handling or freight line is rendered anywhere in the storage surface',
+      'gap: stage-05 - the persisted receipt is a single net figure (market-depth.tsx:548-625) - no moisture dockage, grade discount, handling or freight line is rendered anywhere in the storage surface, although buildSettlementTicket already itemises lines that sum exactly to net and the elevator reconciles the ticket against posted cash',
     );
     await expect(office.getByText(/moisture dockage/i).first()).toBeVisible();
   });
@@ -149,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Value: \$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no lot value is reconciled against drying cost or NAV beside the bins - both live in generic finance NAV buckets (finance-desk.tsx:1436-1470) - and no year-boundary carryover of a lot is shown',
+      'gap: stage-02 and stage-05 - no lot value is reconciled against drying cost or NAV beside the bins (both live in generic finance NAV buckets, finance-desk.tsx:1436-1470) and no year-boundary carryover of a lot is shown; the lot does persist with an absolute year ordinal and NAV sums each lot valueCents once',
     );
     await expect(office.getByText(/reconcil/i).first()).toBeVisible();
   });
@@ -181,7 +187,7 @@ test.describe(prompt.title, () => {
     await expect(target).toHaveAttribute('max', '25');
     test.fail(
       true,
-      'gap: the target is bounded and defaulted, but the dialog never states the one-pass moisture limit or the second-pass cost before confirm',
+      'gap: stage-03 - the target is bounded and defaulted, but the dialog never states the one-pass moisture limit or the second-pass cost before confirm: estimateDrying already bounds the reduction with dry-matter conservation and the overflow path returns CAPACITY_EXCEEDED with the blended wet remainder',
     );
     await expect(action.getByText(/one pass/i).first()).toBeVisible();
   });
@@ -194,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no shared grade badge or itemised ticket exists, so the same persisted grade cannot appear on two outlets, and no estimate label is rendered',
+      'gap: F1 (High) and F2 (Low) - no shared grade badge or itemised ticket exists, so the same persisted grade cannot appear on two outlets and no estimate label is rendered; even the one ticket that exists is not priced by the same gate at the specialty outlet, and the on-farm drying fee is credited only at the elevator',
     );
     await expect(office.getByText(/grade badge/i).first()).toBeVisible();
   });
@@ -207,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target moisture')).toBeVisible();
     test.fail(
       true,
-      'gap: no drying run can be completed here, and no ledger line is rendered inside the dialog',
+      'gap: stage-03 - no drying run can be completed here, and no ledger line is rendered inside the dialog; the fee and fuel once keys would make a second pass a replay rather than a second charge',
     );
     await expect(action.getByText(/ledger/i).first()).toBeVisible();
   });
@@ -220,7 +226,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no heating lot or second drying pass exists to exercise; nothing refuses a re-dry or names the single gate',
+      'gap: F1 (High) - no heating lot or second drying pass exists to exercise, nothing refuses a re-dry or names the single gate, and the single gate itself is not single: the specialty outlet bypasses it',
     );
     await expect(office.getByText(/already dried/i).first()).toBeVisible();
   });

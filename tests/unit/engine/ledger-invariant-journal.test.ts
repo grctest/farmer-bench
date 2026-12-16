@@ -7,6 +7,7 @@ import {
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 
+// @lat: [[unit-engine#Engine unit tests#ledger-invariant-journal]]
 const clock = { day: 1, phase: 'morning' as const, ticks: 4 };
 const entry = (accountId: string, direction: 'debit' | 'credit', amountCents: number) => ({
   accountId,

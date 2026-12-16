@@ -1,0 +1,2 @@
+v6:e516a8e321268e58a82373989dbd595dc9ecf7b5
+{"path":"src/_astro/src/components/ai/session-span-field.tsx","symbols":[{"name":"SessionSpanField","kind":"function","startLine":6,"endLine":34,"signature":"function SessionSpanField({"}],"timings":{"readMs":2.609291000000667,"hashMs":0.02547999999660533,"cacheReadMs":2.431706999996095,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.34678799999528565}}

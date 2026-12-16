@@ -14,6 +14,7 @@ import { machineCapabilityVerdict } from '../../src/farmbench/engine/scheduler/m
 import type { WorkOrderState } from '../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#v6-night-scheduler]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

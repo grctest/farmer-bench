@@ -1,5 +1,4 @@
 /** Agent tool for cart assignment, custom crews and straw fate. */
-// @lat: [[crop-operations#Harvest logistics]]
 import {
   assignGrainCart,
   bookCustomCrew,
@@ -18,6 +17,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /** Single entry point for harvest logistics. */
 export const harvestLogisticsToolEntries: readonly OrderedToolDefinition[] = [
   {

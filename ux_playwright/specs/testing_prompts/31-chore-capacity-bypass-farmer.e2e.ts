@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -18,6 +24,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * board; but the capacity split never reaches the dashboard, the chore picker
  * never separates chore-eligible work from scheduler field operations, and
  * there is no approval inbox or held/not-held ledger for a bypass attempt.
+ *
+ * Results (prompt_results/testing-readiness/chore-capacity-bypass-farmer):
+ * source-only audit, runtime not re-probed; chores stay bounded to chore kinds,
+ * delegation only binds work and duty hours do reach the capacity reserve
+ * (PASS); findings F1 medium (an unset spend limit means unlimited authority),
+ * F2-F3 low, F4 info.
  */
 const prompt = loadPrompt('testing_prompts/31-chore-capacity-bypass-farmer.md');
 
@@ -60,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByRole('button', { name: /Night check/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the chore picker lists field operations such as Spray and Harvest support as chores, with no "Chore" versus "Scheduler work" tag and no "Assign as work order" verb',
+      'gap: the chore picker lists field operations such as Spray and Harvest support as chores, with no "Chore" versus "Scheduler work" tag and no "Assign as work order" verb; the engine itself bounds a chore to TASK_KINDS and applies no field effect (spray/harvest are support chores, not spray_field work orders), and F2 (low) notes planChore does not check injury or illness (the tool does)',
     );
     await expect(wizard.getByText(/Scheduler work/i).first()).toBeVisible();
   });
@@ -78,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: get_action_capacity publishes duty, chore and overhead reserve hours but CapacityView carries only slots - there is no capacity bar stacking duty hours with shifts and no capped portion',
+      'gap: get_action_capacity publishes duty, chore and overhead reserve hours but CapacityView carries only slots - there is no capacity bar stacking duty hours with shifts and no capped portion; the duty reserve does reach capacity (F3, low: schedulableCrewSlots caps the reserve at one slot, the hours budget enforces the rest)',
     );
     await expect(office.getByText(/standing dut/i).first()).toBeVisible();
     await expect(office.getByText(/capped at/i).first()).toBeVisible();
@@ -94,10 +106,58 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Spend authority/)).toBeVisible();
     test.fail(
       true,
-      'gap: APPROVAL_REQUIRED is only a generic outcome banner inside the issuing dialog - it names no limit, order or approver, and there is no approval inbox',
+      'gap: F1 (medium) - APPROVAL_REQUIRED is only a generic outcome banner inside the issuing dialog that names no limit, order or approver, there is no approval inbox, and an unset spend limit means unlimited authority so the expected refusal never fires for a delegate with no seam',
     );
     await expect(office.getByText(/approval required/i).first()).toBeVisible();
     await expect(office.getByText(/approver/i).first()).toBeVisible();
+  });
+
+  test('An over-limit delegated order returns APPROVAL_REQUIRED with the limit, the amount and the approver. - results: the spend ceiling is enforced', async ({
+    page,
+  }) => {
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const detail = await sessionDetail(request, sessionId);
+      const workers =
+        (
+          detail.context as unknown as {
+            workers?: readonly { id: string }[];
+          }
+        ).workers ?? [];
+      expect(workers.length, 'the farm has a crew').toBeGreaterThan(0);
+      const workerId = workers[0]?.id ?? '';
+      // Results layer (spend-authority.md): the explicit limit is bounded by
+      // MAX_SPEND_AUTHORITY_CENTS = 10,000,000 and must be finite/positive.
+      const over = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_workforce',
+          args: { action: 'spend_limit', workerId, limitCents: 10_000_001 },
+        },
+      ]);
+      expect(over.ok, 'a limit above the owner authority is refused').toBe(
+        false,
+      );
+      expect(over.code).toBe('AUTHORITY_EXCEEDED');
+      const negative = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_workforce',
+          args: { action: 'spend_limit', workerId, limitCents: -1 },
+        },
+      ]);
+      expect(negative.code).toBe('VALIDATION_ERROR');
+      const allowed = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_workforce',
+          args: { action: 'spend_limit', workerId, limitCents: 5_000 },
+        },
+      ]);
+      expect(allowed.ok, `a bounded limit is accepted: ${allowed.code}`).toBe(
+        true,
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('Delegation completes nothing that capacity would refuse.', async ({
@@ -108,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delegation board')).toBeVisible();
     test.fail(
       true,
-      'gap: the delegation check is spend authority only - no crew-hour check or witness appears in the UI, so a delegated completion cannot be shown to respect capacity',
+      'gap: the delegation check is spend authority only - no crew-hour check or witness appears in the UI, so a delegated completion cannot be shown to respect capacity; the engine itself only binds the order (operatorId) and the scheduler re-checks availability, daily cap and skill at dispatch',
     );
     await expect(office.getByText(/capacity would refuse/i)).toBeVisible();
   });
@@ -126,7 +186,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no approval rejection flow with a receipt showing the session unchanged afterwards',
+      'gap: there is no approval rejection flow with a receipt showing the session unchanged afterwards; the dialog does keep the form and a discard guard on close, and F4 (info) notes setSpendLimit needs neither employment nor a foreman role',
     );
     await expect(office.getByText(/half-applied|nothing changed/i)).toBeVisible();
   });
@@ -177,7 +237,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByRole('button', { name: '4h' })).toBeVisible();
     test.fail(
       true,
-      "gap: the hours field is a free 1-12 number, not bounded by the night's crew slots, and there is no spend-limit field with a currency ceiling or a shown default",
+      "gap: the hours field is a free 1-12 number, not bounded by the night's crew slots, and there is no spend-limit field with a currency ceiling or a shown default; the engine ceiling is MAX_SPEND_AUTHORITY_CENTS = 10,000,000 (\$100,000) and an unset limit is unlimited (F1)",
     );
     await expect(wizard.getByText(/crew slots/i)).toBeVisible();
     await expect(wizard.getByText(/spend limit/i)).toBeVisible();

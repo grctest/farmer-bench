@@ -9,8 +9,8 @@ You are improving FarmBench's argument and value contract: every key set, alias,
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` and `CONTRIBUTING.md` in the root of the project. Focus especially on:
 
-- `lat.md/code-quality-improvements.md#Error handling and trust boundaries` — which boundaries must reject before a handler sees the value.
-- `lat.md/code-quality-improvements.md#Gates and verification` — the checks that prove a normalization is behavior-preserving.
+- `lat.md/error-model.md#Validation boundaries` — which boundaries must reject before a handler sees the value.
+- `lat.md/validity.md#Publication gates` — the checks that prove a normalization is behavior-preserving.
 - `lat.md/invariants.md#Invariant hub` — state-shape authorities that must agree with validation.
 - `lat.md/runner-internals.md#Guards, limits, and validation` — tool-argument validation and its canonical codes.
 

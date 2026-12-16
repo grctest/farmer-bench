@@ -28,6 +28,7 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 import { createSprayWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-neighbour-farmer]]
 const catalog = await loadCatalogBundle();
 const SEED = 'workers-neighbour-farmer';
 const HANSEN = 'neighbour-hansen';

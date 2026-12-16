@@ -2,7 +2,6 @@
  * Farm shop: parts inventory, bounded bay capacity and repair jobs.
  * All state is optional; absent seams leave repair and upkeep paths unchanged.
  */
-// @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
 import type { SimClock } from './clock.ts';
 import { BASE_POOL_CREW_DAYS } from './contractor-capacity.ts';
 import { addInfoDays } from './info-state.ts';
@@ -19,6 +18,7 @@ import {
 } from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Shop, parts and preventive maintenance]]
 /** Published common parts with provisional cost and lead-time bands. */
 export const SHOP_PARTS = {
   oil_filter: { label: 'Oil filter', costCents: 2_500, leadDays: 2 },
@@ -111,7 +111,6 @@ function withShop(state: FarmState, shop: ShopState): FarmState {
   };
 }
 
-// @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
 export function upgradeShopBayHours(
   state: FarmState,
   requestedHours: number,
@@ -559,6 +558,7 @@ export interface CustomHireReplacementQuote {
   readonly reason: string;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Quotes paid replacement cover for an out-of-service machine. Fee is
  * integer cents (`coverDays * per-day fee + acres * per-acre`), timing comes
@@ -615,6 +615,7 @@ export function quoteCustomHireReplacement(input: {
   };
 }
 
+// @lat: [[scheduler#Work scheduling#Work orders]]
 export function customHireWindowAvailable(input: {
   readonly poolCrewDays: number;
   readonly bookedCrewDays: number;

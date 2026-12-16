@@ -49,6 +49,7 @@ import {
 import { buyLivestock } from '../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#care-welfare-evidence]]
 const catalog = await loadCatalogBundle();
 const SEED = 'care-welfare-evidence';
 

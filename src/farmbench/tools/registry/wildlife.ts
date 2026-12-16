@@ -1,5 +1,4 @@
 /** Agent tools for vertebrate crop protection: scouting, controls and status. */
-// @lat: [[precision-agronomy#Vertebrate pests]]
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { scoutingCostCents } from '../../engine/scouting.ts';
 import {
@@ -23,6 +22,7 @@ import {
 } from '../registry-types.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Vertebrate pests]]
 /** Tool entries for the opt-in vertebrate pest domain. */
 export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
   {

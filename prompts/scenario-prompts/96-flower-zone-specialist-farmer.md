@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -14,11 +14,12 @@ Focus especially on:
 
 - `lat.md/spatial-realism.md` and `lat.md/spatial-internals.md` — Field zones, coverage masks, and per-zone soil/spray state.
 - `lat.md/crops.md` — Crop development; Yield and harvest; `flowering` stage and crop-quality history.
+- `lat.md/flowers.md` — Flower enterprise contract; repeat-cut lifecycle; zoned harvest counters, bunch units and grade ladder.
 - `lat.md/crop-operations.md` — Operation handlers; Harvest losses and field history; Quality grading.
 - `lat.md/scheduler.md` — Work orders, Coverage and zones, Carry-over and resume.
 - `lat.md/invariants.md`, `lat.md/state-seams.md`, `lat.md/scoring.md` — Zone invariants, lot IDs, and NAV.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md` — Zone tool registration and argument normalization.
-- `lat.md/finance.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — settlement and current implementation leads.
+- `lat.md/finance.md`, `lat.md/flowers.md`, `lat.md/validity.md` — settlement and current implementation leads.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, zones, and the public tool surface are supposed to work, and what a zoned flower enterprise is supposed to be able to do.
 
@@ -48,7 +49,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 2. **Zone setup** — `createFieldZones` or `buildFieldZonesFromPlan`/`buildFieldZonesFromSamples`; verify `FIELD_ZONES_MIN`/`FIELD_ZONES_MAX`, `ZONE_ACRES_TOLERANCE`, unique ids, and `zoneAcresTotal` against the parent field.
 3. **Per-zone planting** — `plantZone` through `parseZoneScope`, `planPlantFanout`, and `bindRunnableCropWorkOrder`; verify `validateZonePlant`, acre bounds, seed/acre units, and `mixedFieldNotice` handling when zones disagree.
 4. **Per-zone cut counts** — `harvestZone` through `planHarvestFanout`; verify each zone returns a positive integer count, a unique lot ID, and a cut number, and that `fieldRollupCropId` does not collapse distinct zone stands.
-5. **Units and quality per zone** — trace `fieldZonesYieldFactor`, `dailyQualityProduct`, and `withStandTelemetry`; verify a stem/bunch unit is preserved per zone and that no `bu` fallback or root-weight unit converts a flower lot. Record the missing stem unit as a finding.
+5. **Units and quality per zone** — trace `fieldZonesYieldFactor`, `dailyQualityProduct`, and `withStandTelemetry`; verify the `bunch` unit is preserved per zone and that no `bu` fallback or root-weight unit converts a flower lot. Record any unit leak as a finding.
 6. **Lot IDs and no bushel fallback** — `consumeInventoryQuantity` and `postharvest` lot minting; verify a zone cut lot cannot be sold or consumed as a grain lot, that duplicate lot IDs are rejected, and that field-level rollup keeps provenance.
 7. **Repeat-cut parity** — schedule a second cut in every zone and compare counts, grade, and lot structure across zones under the same seed; verify parity or an explained zone-specific cause rather than a first-cut-only implementation.
 8. **Observation, durability, and profit** — `buildZoneAlerts`, ledger/NAV settlement, and invariants after Night and a year boundary; reconcile per-zone labor and revenue, repeat a cycle, and keep technical support separate from economic viability.
@@ -57,7 +58,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-Zones are implemented for crops generally, but there is no flower crop id, no per-zone stem/bunch unit, and no zone-level cut counter. **Do not cite invented symbols** such as `zoneFlowerStand`, `zoneCutCount`, `stemLotUnit`, or `flowerHarvestZone`. Cite only the nearest-owner symbols below, and record every missing flower-zone capability — crop compatibility, cut counter, stem unit, lot namespace, observation line, and invariant — as a **finding** with the exact file/symbol where it belongs. A generic zone path that has never been exercised by a cut crop is evidence of absence, not proof of a flower loop.
+Zones are implemented for crops generally, and zoned flower harvest now shares flower crop ids, the `bunch` unit, a per-zone cut counter and flower-grade observation. **Do not cite invented symbols** such as `zoneFlowerStand`, `zoneCutCount`, `stemLotUnit`, or `flowerHarvestZone`. Cite only the nearest-owner symbols below, and record every remaining missing flower-zone capability - cooler holding, heat rule, invariant or NAV line - as a **finding** with the exact file/symbol where it belongs. A shared zone path that drops a flower-specific gate is a defect, not proof of a flower loop.
 
 Specifically verify:
 
@@ -85,4 +86,4 @@ Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/obser
 Resolved since audit: ZO-05 resolved - `zone-observability.ts` exposes `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` and `buildZoneAlerts` emits a flower-specific line; also ZO-06 (`flower_cull`) and AUD-03.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) ZO-04 - zone tools are `realism_v1`-gated (README.md:14); under the recorded `standard` control the whole-field flower cycle is canonical, and `zoneStandPlanterParity` has no live caller.
+Still open: (Medium) ZO-04 - `zoneStandPlanterParity` has no live caller; zoned flower harvest still stamps no cooler holding record (see `src/farmbench/engine/crop-zones.ts#harvestZone`), and the flower heat branch is missing.

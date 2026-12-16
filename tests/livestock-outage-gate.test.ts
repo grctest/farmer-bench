@@ -16,6 +16,7 @@ import { manageLivestock } from '../src/farmbench/tools/livestock/registry-lives
 import { buyLivestock } from '../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#livestock-outage-gate]]
 const catalog = await loadCatalogBundle();
 const SEED = 'livestock-outage-gate';
 

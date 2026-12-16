@@ -1,3 +1,4 @@
+import type { UnknownRecord } from 'type-fest';
 import { requestIdFor } from './ids.ts';
 import {
   type ApiErrorCode,
@@ -6,7 +7,7 @@ import {
   SCHEMA_VERSION,
 } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Protocol and errors#Error mapping]]
+// @lat: [[operator-dashboard#Operator dashboard#Protocol and errors#Error mapping]]
 const STATUS_BY_CODE: Record<ApiErrorCode, number> = {
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
@@ -28,13 +29,9 @@ const STATUS_BY_CODE: Record<ApiErrorCode, number> = {
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;
-  readonly details?: Record<string, unknown>;
+  readonly details?: UnknownRecord;
 
-  constructor(
-    code: ApiErrorCode,
-    message: string,
-    details?: Record<string, unknown>,
-  ) {
+  constructor(code: ApiErrorCode, message: string, details?: UnknownRecord) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
@@ -70,10 +67,7 @@ export function errorEnvelope(
   };
 }
 
-export function badRequest(
-  message: string,
-  details?: Record<string, unknown>,
-): ApiError {
+export function badRequest(message: string, details?: UnknownRecord): ApiError {
   return new ApiError('BAD_REQUEST', message, details);
 }
 

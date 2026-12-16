@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * harvest, but no player surface shows sugar, tare, clamp days, frost
  * protection choices or a settlement that explains the pay, so the
  * contract-to-co-op story is invisible.
+ *
+ * Results (prompt_results/entity-readiness/equipment/beet-defoliator-lifter):
+ * partially functional; the lift/clamp loop is source-verified end to end and
+ * economics are not established; findings 4 medium (BEET-01 the co-op contract
+ * is a 0.8x price fallback, not a gate, BEET-02 full-clamp preflight is
+ * bushel-only, COLD-EXPOSURE-CAP, USED-BASIS) and 2 low (COLD-WEAR-VALUE,
+ * LAYUP-DEAD-BRANCH).
  */
 const prompt = loadPrompt('plan-prompt/equipment-30-beet-defoliator-lifter.md');
 
@@ -56,6 +69,29 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const shop = await shopRow(page);
     await expect(shop.getByText('42 day lead')).toBeVisible();
+    // Engine authority (stage 2): the set is T3 and an unqualified operator is
+    // refused with the training path, no cash moved.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'beet_defoliator_lifter' } },
+      ]);
+      expect(result.ok, 'an unqualified operator cannot buy T3 kit').toBe(
+        false,
+      );
+      expect(result.code).toBe('TIER_NOT_QUALIFIED');
+      expect(JSON.stringify(result)).toMatch(/equipment_training/);
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'a refused T3 purchase posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the lead is a dealer line - it never meets the lifting window (September 20 - November 15) and no tracker follows the arrival',
@@ -85,7 +121,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Storage');
     test.fail(
       true,
-      'gap: co-op records live on the neighbours/finance desks and no beet card carries a red no-contract state',
+      'gap: co-op records live on the neighbours/finance desks and no beet card carries a red no-contract state; BEET-01 means the engine never refuses an unsigned beet sale - market-sale-paths prices it at the 0.8x spot fallback - so the UI must not promise a stricter gate than the engine enforces',
     );
     await expect(page.getByText(/No contract - roots may be refused/)).toBeVisible();
   });
@@ -123,7 +159,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Storage');
     test.fail(
       true,
-      'gap: clamp refusals are engine codes (INVALID_CLAMP_HOLD_DAYS) and no receipt shows roots and cash unchanged',
+      'gap: clamp refusals are engine codes (INVALID_CLAMP_HOLD_DAYS) and no receipt shows roots and cash unchanged; BEET-02 means a full clamp is not in the harvest preflight because BIN_FULL sums only capacityUnit bu structures while root stores are cwt',
     );
     await expect(page.getByRole('region', { name: 'Refusal receipt' })).toBeVisible();
   });

@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { fieldHistoryRow } from '@/game/crop-plan';
@@ -9,9 +10,8 @@ import { plantBackGate } from '@/game/pest-plan';
 import { cropPlan } from '@/game/season-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Crop season wizard]]
+// @lat: [[web-client#Web client#Components#Crop season wizard]]
 export function CropSeasonWizard({
   context,
   actions,
@@ -39,9 +39,7 @@ export function CropSeasonWizard({
   const cropEntry =
     field?.crop === undefined
       ? undefined
-      : context.crops.find(
-          (entry) => asRecord(entry)['cropId'] === field.crop,
-        );
+      : context.crops.find((entry) => asRecord(entry)['cropId'] === field.crop);
   const history =
     field === undefined
       ? undefined

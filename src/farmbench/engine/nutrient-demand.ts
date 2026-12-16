@@ -516,6 +516,7 @@ export function cropNutrientRemovalKgHa(input: {
   };
 }
 
+// @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
 /** Returns the fraction of N demand supplied by fixation, suppressed by soil N. */
 export function cropNitrogenFixationFraction(
   cropId: string,

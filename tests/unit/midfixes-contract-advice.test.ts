@@ -5,6 +5,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-contract-advice]]
 const SEED = 'midfixes-contract-advice';
 const catalog = await loadCatalogBundle();
 

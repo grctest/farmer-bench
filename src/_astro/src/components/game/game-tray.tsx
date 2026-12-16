@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { TrayTab } from '@/game/tray-tabs';
 
-// @lat: [[operator-dashboard#Web client#Components#Game tray]]
+// @lat: [[web-client#Web client#Components#Game tray]]
 export interface TrayPanel {
   readonly id: TrayTab;
   readonly label: string;

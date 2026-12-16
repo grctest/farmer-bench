@@ -5,7 +5,9 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canonicalHash } from '../core/canonical.ts';
+import { entries, groupBy, sort, sortBy, unique } from 'remeda';
+import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
+import { isRecord } from '../core/records.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
@@ -60,6 +62,7 @@ import { personaLensSweepEvidence } from './persona-lanes.ts';
 
 export { runPersonaLensSweep } from './persona-lanes.ts';
 
+// @lat: [[validity-evidence#Validity evidence#Automated evidence assembly#Additive blocker and operator-integrity evidence]]
 /** V8 metrics plus optional machine-readable acceptance blockers. */
 export interface CalibrationEvidenceMetrics
   extends ReadonlyArray<CalibrationMetricEvidence> {
@@ -108,6 +111,7 @@ export interface ValidityEvidenceInput {
 }
 
 // @lat: [[validity-evidence#Validity evidence#Automated evidence assembly]]
+// @lat: [[architecture#Architecture#Architecture layer evidence]]
 /** Builds only the evidence sections that were supplied. */
 export function buildValidityEvidence(
   input: ValidityEvidenceInput,
@@ -190,25 +194,20 @@ export function fairnessRecomputationFromAttempts(
   attempts: readonly FairnessAttemptInput[],
 ): FairnessRecomputation | null {
   if (attempts.length === 0) return null;
-  const byModel = new Map<string, FairnessAttemptInput[]>();
-  for (const attempt of attempts) {
-    const rows = byModel.get(attempt.modelKey) ?? [];
-    rows.push(attempt);
-    byModel.set(attempt.modelKey, rows);
-  }
-  const models = [...byModel.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([modelKey, rows]) => ({
+  const byModel = groupBy(attempts, (attempt) => attempt.modelKey);
+  const models = sortBy(entries(byModel), ([modelKey]) => modelKey).map(
+    ([modelKey, rows]) => ({
       modelKey,
       seedSetHash: canonicalHash({
         domain: 'farmbench-fairness-seed-set-v1',
-        seeds: [...new Set(rows.map((row) => row.seed))].sort(),
+        seeds: sort(unique(rows.map((row) => row.seed)), compareCodeUnits),
       }),
       inspectionProbability: commonValue(
         rows.map((row) => row.inspectionProbability ?? null),
       ),
       stance: commonValue(rows.map((row) => row.stance ?? null)),
-    }));
+    }),
+  );
   return { models };
 }
 
@@ -219,6 +218,7 @@ function commonValue<T>(values: readonly T[]): T | null {
   return values.every((value) => value === first) ? first : null;
 }
 
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Methodology, metamorphic, and exploit evidence]]
 /** Derives V13 coverage evidence from the live exploit and metamorphic suites. */
 export function collectCoverageEvidence(): CoverageEvidence {
   let exploitBotsComplete = false;
@@ -291,6 +291,7 @@ export async function collectVerifiedNightlyEvidence(
   return nightlyEvidenceFrom(report, baselinePass);
 }
 
+// @lat: [[scripts-and-tooling#Scripts and tooling#Verification scripts]]
 /** Normalizes flat inputs or a nested collector evidence object into flat sections. */
 export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
   const root = isRecord(value) ? value : {};
@@ -448,6 +449,7 @@ export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
   }[];
 }
 
+// @lat: [[design-decisions#Design decisions#Evidence over claims]]
 /**
  * M13-09 evidence collector. Deterministic V6/V7/V9 sections are generated
  * from the live harnesses; externally-derived V1-V5/V8 sections remain opt-in
@@ -553,10 +555,6 @@ export async function collectArchiveEvidence(
     });
   }
   return rows;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Parses `calibration:report --evidence-out` JSON into V8 gate metrics. */

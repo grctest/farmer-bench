@@ -13,6 +13,7 @@ import { postWorkOrderCosts } from '../../../src/farmbench/engine/scheduler/inde
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-combine-class7]]
 const catalog = await loadCatalogBundle();
 const SEED = 'combine-class7-readiness';
 

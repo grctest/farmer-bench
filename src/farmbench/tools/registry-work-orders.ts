@@ -211,6 +211,7 @@ export function coverTerminationEligible(
   );
 }
 
+// @lat: [[scheduler#Work scheduling#Work orders]]
 /**
  * True when a stand may be cleared without erasing bankable value: a failed
  * stand is residue that must be cleared before replanting, and a zone with no
@@ -379,6 +380,7 @@ const PUBLISHED_WORK_SPEED_KMH = 6;
 const LEGACY_IMPLEMENT_WIDTH_BAND_M = [0.5, 30] as const;
 const LEGACY_WORK_SPEED_BAND_KMH = [1, 20] as const;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Initializes operation work order from the supplied inputs, applying required defaults. */
 export function createOperationWorkOrder(
   state: FarmState,
@@ -1183,6 +1185,7 @@ export function createOperationWorkOrder(
   };
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Soil testing]]
 /** Creates a fertilizer work order backed by delivered product inventory. */
 export function createFertilizerWorkOrder(
   state: FarmState,
@@ -1783,6 +1786,7 @@ export function createFertilizerWorkOrder(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
 /** Creates a crop-protection spray work order backed by delivered inventory. */
 export function createSprayWorkOrder(
   state: FarmState,

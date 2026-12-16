@@ -1,5 +1,4 @@
 /** Tools for opening, responding to and inspecting emergency incidents. */
-// @lat: [[runner-scripts#Emergency response playbooks]]
 import {
   incidentAlerts,
   incidentContainmentRate,
@@ -15,6 +14,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Emergency response playbooks]]
 /** Tool entries for the incident-response surface. */
 export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
   {

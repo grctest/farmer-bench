@@ -18,6 +18,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-13]]
 const catalog = await loadCatalogBundle();
 
 /** Mean daily temperature the freezing predicate consumes for a seed. */

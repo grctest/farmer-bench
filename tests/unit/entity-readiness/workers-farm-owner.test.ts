@@ -25,6 +25,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-farm-owner]]
 const catalog = await loadCatalogBundle();
 
 function hireTool() {

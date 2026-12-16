@@ -35,6 +35,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-equipment-operator]]
 const catalog = await loadCatalogBundle();
 
 /** Tool invocation context shared by the registry-level checks. */

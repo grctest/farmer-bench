@@ -16,6 +16,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * there is no breeding calendar, pregnancy timeline with gestation day or loss
  * band, no calving pen with dystocia risk and method fees, no newborn tray with
  * hours left, and no weaning card.
+ *
+ * Results (prompt_results/agent-readiness-v6/conception-to-weaning-farmer):
+ * partially functional; breeding, gestation, calving, colostrum and the shared
+ * sale gates execute, but CW-08 lets unassisted calving ignore dystocia, CW-01
+ * banks a colostrum newborn for a lost calf and CW-04 reopens a lost pregnancy
+ * with no notice.
  */
 const prompt = loadPrompt('scenario-prompts/90-conception-to-weaning-farmer.md');
 
@@ -33,7 +39,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: Breed a herd is a generic catalog form - no condition gate, service fee or conception band is previewed before commit',
+      'gap: Breed a herd is a generic catalog form - no condition gate, service fee or conception band is previewed before commit; Results CW-02 (Medium) lets the caller declare the nitrogen tank level and CW-03 (Medium) makes a same-phase retry reuse the same seeded draw while still charging the fee',
     );
     await expect(office.getByText(/conception band/i).first()).toBeVisible();
   });
@@ -68,7 +74,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the reproduction timeline shows only breeding status, days bred, calving due and lactation day - no gestation day, loss band or birth-day authority marker',
+      'gap: the reproduction timeline shows only breeding status, days bred, calving due and lactation day - no gestation day, loss band or birth-day authority marker; Results stage 3 confirms the species window is the single due-date authority and a caller-supplied gestation length is echoed as ignored',
     );
     await expect(office.getByText(/birth day source|birth authority/i).first()).toBeVisible();
   });
@@ -82,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: Assist a birth offers only method and operator inputs - dystocia risk, its inputs, the assist window, method fees and outcome bands are engine-side only',
+      'gap: Assist a birth offers only method and operator inputs - dystocia risk, its inputs, the assist window, method fees and outcome bands are engine-side only; Results CW-08 (High) shows unassisted calving never consults dystocia risk and CW-09 (Medium) publishes no assist-window alert',
     );
     await expect(office.getByText(/dystocia/i).first()).toBeVisible();
   });
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no newborn tray - the litter panel shows a head count, no per-calf hours left, and no missed-calf accounting with its survival effect',
+      'gap: there is no newborn tray - the litter panel shows a head count, no per-calf hours left, and no missed-calf accounting with its survival effect; Results CW-01 (Medium) shows a lost calf still banks a colostrum newborn and a full reserve, and CW-05 keeps mortalityCheck as a dead compatibility shim beside the live dailyMortality path',
     );
     await expect(office.getByText(/hours left/i).first()).toBeVisible();
   });
@@ -142,7 +148,7 @@ test.describe(prompt.title, () => {
     // ...but there is no outlet comparison and no price-rejection note.
     test.fail(
       true,
-      'gap: there is no outlet picker or shared-gate comparison, so identical gates across outlets and caller-price rejection cannot be checked',
+      'gap: there is no outlet picker or shared-gate comparison, so identical gates across outlets and caller-price rejection cannot be checked; Results stage 6 verifies one livestockSaleGate serves sell, product sale and processing, with caller wean age/weight ignored',
     );
     await expect(
       office.getByRole('combobox', { name: /outlet/i }),
@@ -160,7 +166,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no reproduction season summary - the season recap is score, weather and pasture with no reproductive tally',
+      'gap: the Animals desk has no reproduction season summary - the season recap is score, weather and pasture with no reproductive tally; Results CW-10 (Medium, economic) shows the managed-versus-neglected comparison is confounded by CW-01, CW-03 and CW-08',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -243,7 +249,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-calf newborn row, so a calf with no colostrum reading has no "not yet measured" state',
+      'gap: there is no per-calf newborn row, so a calf with no colostrum reading has no "not yet measured" state; Results CW-01 means a calf that died at birth can still be shown as feedable',
     );
     await expect(office.getByText(/not yet measured/i).first()).toBeVisible();
   });
@@ -279,7 +285,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no protocol can be booked and no withdrawal sale can be attempted from the desk, so neither the published AI date nor a refusal with its release day can be observed',
+      'gap: no protocol can be booked and no withdrawal sale can be attempted from the desk, so neither the published AI date nor a refusal with its release day can be observed; Results CW-04 (Medium) shows a gestation loss reopens the dam with no notice, and CW-06 leaves the forecast parturition item unretired',
     );
     await expect(office.getByText(/published AI date/i).first()).toBeVisible();
     await expect(office.getByText(/release day/i).first()).toBeVisible();

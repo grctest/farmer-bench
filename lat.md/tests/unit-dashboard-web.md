@@ -737,3 +737,10 @@ Covers [[src/_astro/tests/work-window.test.ts]] with 7 tests.
 Verifies worker plan: maps crew records and availability flags; estimates base wage and warns about overtime and fatigue; handles a missing worker.
 
 Covers [[src/_astro/tests/worker-plan.test.ts]] with 8 tests.
+
+## operator-session
+
+Verifies operator session exchange: extracts only the token fragment; exchanges the fragment once and never stores it; does nothing without a fragment token.
+
+Covers [[src/_astro/tests/operator-session.test.ts]] with 6 tests.
+

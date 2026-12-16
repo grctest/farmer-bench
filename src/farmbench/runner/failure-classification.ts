@@ -1,3 +1,4 @@
+import { match } from 'ts-pattern';
 import type {
   ProviderError,
   ProviderErrorAttribution,
@@ -73,46 +74,57 @@ export function providerAttribution(
 ): ProviderAttributionResult {
   const code = typeof input === 'string' ? input : input.code;
   const message = typeof input === 'string' ? '' : input.message;
-  switch (code) {
-    case 'RATE_LIMIT':
-      return {
-        failureClass: 'provider_failure',
-        attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: rate limit reported by provider (${attributionLabelFor(code)})`,
-      };
-    case 'TIMEOUT':
-      return {
-        failureClass: 'provider_failure',
-        attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider request timed out (${attributionLabelFor(code)})`,
-      };
-    case 'AUTH':
-      return {
-        failureClass: 'provider_failure',
-        attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider rejected credentials (${attributionLabelFor(code)})`,
-      };
-    case 'MODEL_NOT_FOUND':
-      return {
-        failureClass: 'provider_failure',
-        attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: requested model is unavailable (${attributionLabelFor(code)})`,
-      };
-    case 'CONTEXT_OVERFLOW':
-      return {
-        failureClass: 'context_overflow',
-        attributableTo: 'agent',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.agent}: prompt exceeded the model context window (${attributionLabelFor(code)})`,
-      };
-    case 'NOT_CONFIGURED':
-      return {
-        failureClass: 'harness_error',
-        attributableTo: 'harness',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.harness}: provider credentials or client are not configured (${attributionLabelFor(code)})`,
-      };
-    case 'UNKNOWN':
-      break;
-  }
+  const attributed = (
+    failureClass: FailureClass,
+    attributableTo: ProviderAttributionResult['attributableTo'],
+    rationale: string,
+  ): ProviderAttributionResult => ({ failureClass, attributableTo, rationale });
+  const fromCode = match(code)
+    .with('RATE_LIMIT', () =>
+      attributed(
+        'provider_failure',
+        'provider',
+        `${PROVIDER_ATTRIBUTION_LABELS.provider}: rate limit reported by provider (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('TIMEOUT', () =>
+      attributed(
+        'provider_failure',
+        'provider',
+        `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider request timed out (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('AUTH', () =>
+      attributed(
+        'provider_failure',
+        'provider',
+        `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider rejected credentials (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('MODEL_NOT_FOUND', () =>
+      attributed(
+        'provider_failure',
+        'provider',
+        `${PROVIDER_ATTRIBUTION_LABELS.provider}: requested model is unavailable (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('CONTEXT_OVERFLOW', () =>
+      attributed(
+        'context_overflow',
+        'agent',
+        `${PROVIDER_ATTRIBUTION_LABELS.agent}: prompt exceeded the model context window (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('NOT_CONFIGURED', () =>
+      attributed(
+        'harness_error',
+        'harness',
+        `${PROVIDER_ATTRIBUTION_LABELS.harness}: provider credentials or client are not configured (${attributionLabelFor(code)})`,
+      ),
+    )
+    .with('UNKNOWN', () => undefined)
+    .exhaustive();
+  if (fromCode !== undefined) return fromCode;
   if (/malform|invalid json|unparseable|bad payload/i.test(message)) {
     return {
       failureClass: 'provider_failure',

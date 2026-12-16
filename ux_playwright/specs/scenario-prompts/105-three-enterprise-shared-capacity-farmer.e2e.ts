@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,12 @@ import {
  * shared across the farm, but there is no Capacity board on the map, no three
  * enterprise lanes, no contention dialog, no priority control in Guided Farm,
  * and no per-enterprise settlement split.
+ *
+ * Results (prompt_results/agent-readiness-v6/three-enterprise-shared-capacity-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 1 low
+ * (TESC-01, TESC-02); capacity is one farm-wide pool and arbitration is
+ * deterministic and enterprise-fair, but shared-asset costs carry no
+ * enterprise attribution.
  */
 const prompt = loadPrompt('scenario-prompts/105-three-enterprise-shared-capacity-farmer.md');
 
@@ -49,9 +61,41 @@ test.describe(prompt.title, () => {
     await expect(
       crew.getByText(/Crew-hour bar and overhead reserve are not published/),
     ).toBeVisible();
+    // Engine authority (stage 2, fully functional for contention): the
+    // capacity readout is one finite pool - crew, machines and trucks - and
+    // the schedulable part never exceeds it.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_action_capacity' },
+      ]);
+      expect(
+        read.ok,
+        `the capacity readout should answer: ${read.code}`,
+      ).toBe(true);
+      const details = read.results[0]?.details ?? {};
+      const crew = Number(details['crew']);
+      const crewHours = Number(details['crewHours']);
+      const available = Number(details['availableCrewHours']);
+      expect(crew, 'the owner is at least one hand').toBeGreaterThanOrEqual(1);
+      expect(
+        Number(details['effectiveCrew']),
+        'there is one crew number, not one per enterprise',
+      ).toBe(crew);
+      expect(
+        available,
+        'available hours are cut from the one phase pool, never added per enterprise',
+      ).toBeLessThanOrEqual(crewHours + 0.001);
+      expect(
+        Number(details['schedulableCrew']),
+        'schedulable slots never exceed the crew',
+      ).toBeLessThanOrEqual(crew);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: capacity is a count of slots, not a pool with committed and free hands-hours, fleet-hours and power across three enterprise lanes',
+      'gap: capacity is a count of slots, not a pool with committed and free hands-hours, fleet-hours and power across three enterprise lanes (TESC-02: the published default crew of 2 is dead - capacityResourcesForState always returns 1 + employed)',
     );
     await expect(crew.getByText(/hands-hours/i)).toBeVisible();
     await expect(crew.getByText(/fleet-hours/i)).toBeVisible();
@@ -101,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV total')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-enterprise settlement split reconciling each enterprise once against the NAV buckets',
+      'gap: there is no per-enterprise settlement split reconciling each enterprise once against the NAV buckets (stage 5: NAV sums each bucket once, but TESC-01 drops enterpriseId at settlement)',
     );
     await expect(office.getByText(/settlement split/i)).toBeVisible();
     await expect(office.getByText(/counts once|no double count/i)).toBeVisible();
@@ -118,7 +162,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement split table exists, so a shared cost is never shown as one farm-level line labelled "not split per enterprise"',
+      'gap: no settlement split table exists, so a shared cost is never shown as one farm-level line labelled "not split per enterprise" (TESC-01: fuel, cooler service and wages post to farm accounts with no enterpriseId)',
     );
     await expect(
       crew.getByText(/not split per enterprise|unavailable/i).first(),

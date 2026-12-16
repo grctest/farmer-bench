@@ -29,6 +29,16 @@ import {
  * specialty ticket surface is the seed board that filters the florist
  * programme out, and signing, filing documents, booking a slot and delivering
  * exist only as raw tools reached through the Manual tool index.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer):
+ * fail - not agent-ready; findings 4 high, 4 medium, 3 low - a premium is paid
+ * with no signed contract (F62-01), the booked slot and due day never gate
+ * settlement (F62-02), the `SPEC-DELIVERY-` booking leaks and is never priced
+ * (F62-03), a completely missed delivery charges nothing and nothing renews
+ * (F62-04); committed quantity is caller-optional (F62-05), variety is not
+ * locked (F62-06), documents are checkboxes (F62-07), shortfall is capped
+ * (F62-08), the cleanout gate is a truthy string (F62-09), there is no
+ * contract-status read (F62-10) and the crop guide hides the programme (F62-11).
  */
 const prompt = loadPrompt('sales-prompts/62-flower-specialty-contract-farmer.md');
 
@@ -51,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Lot')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no offer list - the player must already know the programme id florist_recurring to sign, and no screen renders its terms',
+      'gap: F62-01 (High) - there is no offer list; the player must already know the programme id florist_recurring to sign, no screen renders its terms, and a sampled lot can claim the premium with no signed contract at all',
     );
     await expect(action.getByText(/florist standing order/i)).toBeVisible();
   });
@@ -81,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/document|variety/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the four required documents (grade certificate, variety record, delivery slot, cool holding log) and the contracted variety are never rendered - the lot picker carries no variety identity either',
+      'gap: F62-06 (Medium) and F62-07 (Medium) - the four required documents (grade certificate, variety record, delivery slot, cool holding log) and the contracted variety are never rendered, and the lot picker carries no variety identity; filed documents are plain strings, not evidence',
     );
     await expect(action.getByText(/document/i)).toBeVisible();
     await expect(action.getByText(/variety/i)).toBeVisible();
@@ -118,7 +128,7 @@ test.describe(prompt.title, () => {
     // ...but the shortfall charge is never posted as a visible line.
     test.fail(
       true,
-      'gap: the shortfall charge and the delivered-versus-required meter are not projected - only a deadline appears, with no amount posted',
+      'gap: F62-02 (High) and F62-04 (High) - the booked slot and due day never gate settlement, a completely missed delivery charges nothing, and the delivered-versus-required meter is not projected; only a deadline appears, with no amount posted',
     );
     await expect(page.getByText(/shortfall/i).first()).toBeVisible();
   });

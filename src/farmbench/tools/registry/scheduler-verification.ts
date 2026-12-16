@@ -7,6 +7,7 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import type { VerificationOutcome } from '../../engine/verification.ts';
 
+// @lat: [[scheduler#Work scheduling#Scheduler verification and missing-record pricing#Missing-record findings]]
 /** Count of `missing_record:` reasons in one verification outcome. */
 export function missingRecordFindings(outcome: VerificationOutcome): number {
   return outcome.reasons.filter((reason) =>
@@ -14,7 +15,6 @@ export function missingRecordFindings(outcome: VerificationOutcome): number {
   ).length;
 }
 
-// @lat: [[scheduler#Scheduler verification and missing-record pricing#Priced re-filing]]
 /**
  * Books the bounded published re-filing cost and the owner's rework hours.
  * The price is independent of check kind and of whether the operator is hired:

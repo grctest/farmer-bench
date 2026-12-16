@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,8 +29,26 @@ import {
  * the 550-degree-day band, the resistance delta before a spray and the
  * harvest-loss attribution the prompt is built around are not visible to the
  * player.
+ *
+ * Results (prompt_results/entity-readiness/crops/corn): partially functional;
+ * 8 active findings (0 critical, 0 high, 1 medium, 7 low); green snap is dead
+ * (CG-01), while harvest grading, storage and sale outlets are fully
+ * functional on one price authority, settledLotPriceCents.
  */
 const prompt = loadPrompt('plan-prompt/pest-01-corn-rootworm.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Pests desk, where the rootworm drawer and treatment live. */
 async function pests(page: Page) {
@@ -122,9 +146,23 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await pests(page);
+    // Results layer (stages 01, 09-12): corn's guide publishes the real GDD
+    // target, a harvested lot carries moisture and grade to every outlet, and
+    // every outlet settles through the one settledLotPriceCents authority -
+    // the loss can reach the price; only the attribution surface is missing.
+    await engineSession(page, async (sessionId) => {
+      const guide = await submitTurn(page.request, sessionId, [
+        { name: 'get_crop_guide' },
+      ]);
+      expect(guide.ok).toBe(true);
+      expect(
+        JSON.stringify(guide),
+        'the corn guide publishes its 1,425 C-day maturity target',
+      ).toContain('"toMaturityGDays":1425');
+    });
     test.fail(
       true,
-      'gap: the harvest attribution names causes rather than a final loss (pest-desk.tsx:463-591) and its lot table omits grade, so no settled grade or outlet price reflects a rootworm loss',
+      'gap: the harvest attribution names causes rather than a final loss (pest-desk.tsx:463-591) and its lot table omits grade, so no settled grade or outlet price reflects a rootworm loss - even though corn harvest writes grade/moisture to the lot and every outlet reads the same settledLotPriceCents authority (stage 10); CG-01 also leaves green snap dead, so V8-V12 wind damage cannot reach the stand at all',
     );
     await expect(
       page.getByText(/rootworm cost you \d+ bu|cut this lot by \d+ bu/i),

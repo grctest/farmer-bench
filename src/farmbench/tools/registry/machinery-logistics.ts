@@ -104,6 +104,7 @@ function calibrationKindsForMachine(
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Shared calibrate tool entry constant used across machinery logistics calculations. */
 export const calibrateToolEntry: OrderedToolDefinition = {
   order: 69,
@@ -332,6 +333,7 @@ export const IMPLEMENT_FOULING_REFUSAL_PCT = 0.5;
 /** Refusal code when residue/fouling persists until a paid cleanout. */
 export const IMPLEMENT_FOULED_CODE = 'IMPLEMENT_FOULED';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Persisted fouling/residue share 0..1 for a tillage/planter implement.
  * Purpose: one clamp read by wear/fuel/emergence settlement so residue

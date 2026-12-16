@@ -24,6 +24,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * power state unavailable, and there is no control palette with coverage and
  * power, no patrol card, no alarm response action on a row, no deterrence
  * breakdown and no season comparison.
+ *
+ * Results (prompt_results/agent-readiness-v6/farm-security-farmer):
+ * partially functional; findings 0 critical, 2 high, 2 medium, 3 low - alarm
+ * response has no effect on deterrence or loss (FS-1), the tech tree cannot pay
+ * back within 365 days (FS-2), theft triggers yearly regardless of the 0.05
+ * probability (FS-3), settlement ignores per-site patrol scope (FS-4), expired
+ * controls consume the cap (FS-5), same-day patrols double charge (FS-6) and
+ * power-loss has no alert (FS-7); the prior alarm-cap finding is resolved.
  */
 const prompt = loadPrompt('scenario-prompts/79-farm-security-farmer.md');
 
@@ -49,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Power state: unavailable/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-site overview - controls are a flat catalogue, and the power state and patrol clock are declared unavailable instead of shown per site',
+      'gap: FS-7 (Low) - there is no per-site overview; the status payload does publish controls, alarms, patrol recency, deterrence, exposure and powered per control, yet the desk declares power and the patrol clock unavailable, and a power loss or coverage gap has no alert',
     );
     await expect(
       office.getByRole('region', { name: /site coverage/i }),
@@ -65,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Control catalogue').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Control catalogue lists installed records only - the four-control catalog with coverage, cost, power need and persistence is never shown before install, and buying hides among quick actions',
+      'gap: FS-5 (Low) - the Control catalogue lists installed records only; the four-control catalog with coverage, cost, power need and persistence (365 days) is never shown before install, buying hides among quick actions, and expired controls are never pruned so the 12-record cap can be consumed forever',
     );
     await expect(office.getByText(/power need/i).first()).toBeVisible();
     await expect(office.getByText(/coverage/i).first()).toBeVisible();
@@ -79,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Alarm inbox').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the alarm inbox is empty at the start and rows are inert - no severity, raised day, response cost ($8) or Investigate button, and the alarm is not a selectable record so a resolved record cannot stay inspectable',
+      'gap: FS-1 (High) - the alarm inbox is empty at the start and rows are inert - no severity, raised day, response cost (800 cents) or Investigate button; investigating charges once (ALREADY_CONTAINED after) but no theft or deterrence path reads alarms, so the resolved record cannot stay inspectable and the response protects nothing',
     );
     await expect(office.getByText(/response cost/i).first()).toBeVisible();
     await expect(office.getByText(/investigate/i).first()).toBeVisible();
@@ -94,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Deterrence meter: unavailable/i)).toBeVisible();
     test.fail(
       true,
-      'gap: deterrence is a single unavailable note plus one combined factor on the gate card - there are no separate factor rows for cameras, condition, persistence, power or patrol recency',
+      'gap: FS-4 (Medium) - deterrence is a single unavailable note plus one combined factor on the gate card - there are no separate factor rows for cameras (0.25 loss share), condition, persistence, power or patrol recency (x0.9 within 7 days), and settlement calls the farm-wide factor without the site id',
     );
     await expect(office.getByText(/patrol recency/i).first()).toBeVisible();
   });
@@ -107,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Theft and incident log').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the theft log is filtered inbox text that prints the producing tool name - there is no theft with date, site, severity, deterrence at the time or posted loss',
+      'gap: FS-3 (Medium) - the theft log is filtered inbox text that prints the producing tool name; there is no theft with date, site, severity, deterrence at the time or posted loss, and theft is guaranteed once a year because the trigger ignores the 0.05 annual probability',
     );
     await expect(office.getByText(/posted loss/i).first()).toBeVisible();
   });
@@ -120,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Security desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no protected-versus-unprotected season comparison on the Security desk, so control cost, response cost and avoided loss are never grouped',
+      'gap: FS-2 (High) - there is no protected-versus-unprotected season comparison on the Security desk, so control cost, response cost and avoided loss are never grouped; source arithmetic bounds the maximum avoided loss at about 2,375 cents a year against 605,000 cents of controls at one site',
     );
     await expect(
       office.getByRole('region', { name: /season comparison/i }),
@@ -139,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/unavailable - patrol stamps/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no theft forecast or hidden-thief readout, so their unavailable state cannot be shown',
+      'gap: there is no theft forecast or hidden-thief readout, so their unavailable state cannot be shown (the future theft chance and the hidden thief stay unpublished)',
     );
     await expect(office.getByText(/theft forecast|future theft/i).first()).toBeVisible();
   });
@@ -152,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Security desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: the control catalogue prints raw control ids in mono, records keep engine kinds, and there is no labelled site or control choice',
+      'gap: the control catalogue prints raw control ids in mono, records keep engine kinds, and there is no labelled site or control choice (siteId is free text)',
     );
     await expect(
       office.getByRole('combobox', { name: /site|control/i }),
@@ -167,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Control catalogue').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there are no control cards - the catalogue is empty at the start and shows condition only for installed records, with no coverage, cost, power need or disabled reason',
+      'gap: there are no control cards - the catalogue is empty at the start and shows condition only for installed records, with no coverage, cost, power need or disabled reason (an owned control should say "installed", an unpowered site "no power")',
     );
     await expect(office.getByText(/coverage/i).first()).toBeVisible();
   });
@@ -180,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Deterrence meter: unavailable/i)).toBeVisible();
     test.fail(
       true,
-      'gap: no factor is listed, so an unpublished factor can never read "not published" instead of 0%',
+      'gap: no factor is listed, so an unpublished factor can never read "not published" instead of 0% - deterrence is clamped to 0.05..1 and only the combined value is shown',
     );
     await expect(
       office.getByRole('region', { name: /deterrence breakdown/i }),

@@ -19,6 +19,7 @@ import type { HerdState } from '../../src/farmbench/engine/state/herd-state.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { speciesHusbandryToolEntries } from '../../src/farmbench/tools/registry/species-husbandry.ts';
 
+// @lat: [[unit#Unit test suite#w4-poultry]]
 const base = await createRun({ seed: 'w4-poultry' });
 
 /** Returns one herd or fails the test loudly. */

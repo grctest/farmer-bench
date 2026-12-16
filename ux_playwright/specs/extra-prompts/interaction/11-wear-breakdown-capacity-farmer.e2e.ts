@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice, openTray } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,8 +27,29 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * capacity board, but it never binds a machine's slots to its condition, never
  * names the grounded exclusion in the Capacity card, and never links wear,
  * lay-up or repair to a ledger line.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer):
+ * PASS WITH FINDINGS - capacity follows the serviceable fleet, breakdowns ground
+ * and pause, repair withholds the slot and posts a once-keyed charge, and lay-up
+ * removes capacity and posts its cost; findings 0 critical, 0 high, 2 medium,
+ * 2 low (WB-01..WB-04).
  */
 const prompt = loadPrompt('extra-prompts/interaction/11-wear-breakdown-capacity-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-fleet-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** The Machinery (Equipment) desk with the fleet summary. */
 async function machineryDesk(page: Page): Promise<Locator> {
@@ -53,6 +80,32 @@ test.describe(prompt.title, () => {
     // ...and the capacity board publishes the aggregate slot total.
     await openTray(page, 'Crew');
     await expect(page.getByText(/\d+ machine slots/)).toBeVisible();
+    // Results layer (stages 1-2): the machinery status and the capacity tool
+    // are the engine authorities for serviceable slots.
+    await engineSession(page, async (sessionId) => {
+      const machinery = await submitTurn(page.request, sessionId, [
+        { name: 'get_machinery_status' },
+      ]);
+      expect(
+        machinery.ok,
+        `the machinery status answers: ${machinery.code}`,
+      ).toBe(true);
+      const text = JSON.stringify(machinery);
+      expect(text, 'condition is published per machine').toContain(
+        'condition',
+      );
+      expect(text, 'the out-of-service state is published').toContain(
+        'outOfService',
+      );
+      const capacity = await submitTurn(page.request, sessionId, [
+        { name: 'get_action_capacity' },
+      ]);
+      expect(
+        capacity.ok,
+        `the capacity tool answers: ${capacity.code}`,
+      ).toBe(true);
+      expect(JSON.stringify(capacity)).toContain('schedulableMachines');
+    });
     test.fail(
       true,
       'gap: the Capacity board counts machine slots as one total and never names a grounded machine; the Fleet row only shows a Down badge',
@@ -67,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Avg condition')).toBeVisible();
     test.fail(
       true,
-      'gap: the fleet shows a condition gauge per machine, but no per-phase wear delta; wear is only a static percentage',
+      'gap: the fleet shows a condition gauge per machine, but no per-phase wear delta; wear is only a static percentage (the engine applies it live and lowers resale value)',
     );
     await expect(office.getByText(/wear this phase|condition dropped/i)).toBeVisible();
   });
@@ -83,7 +136,7 @@ test.describe(prompt.title, () => {
     // ...but it never binds the quote to a downtime or a withheld slot.
     test.fail(
       true,
-      'gap: the Repair & resume section only prints quote fields the engine publishes; there is no downtime/slot-withholding preview or confirm, and no repair is posted from that block',
+      'gap: the Repair & resume section only prints quote fields the engine publishes; there is no downtime/slot-withholding preview or confirm, and no repair is posted from that block (the engine repair is once-keyed and withholds the slot)',
     );
     await expect(page.getByText(/slot back on day/i)).toBeVisible();
   });
@@ -99,7 +152,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a Laid up badge can appear, but there is no per-machine lay-up cost and no explicit "does not apply this season" state (the winter banner only shows when a freeze is near)',
+      'gap: a Laid up badge can appear, but there is no per-machine lay-up cost and no explicit "does not apply this season" state (the winter banner only shows when a freeze is near); WB-03 (medium) - lay-up can charge 8,500 cents repeatedly for the same machine, and WB-02 (low) - the manual lay-up branch is dead code',
     );
     await expect(office.getByText(/Lay-up does not apply/i)).toBeVisible();
   });
@@ -112,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/\d+ crew slots/)).toBeVisible();
     test.fail(
       true,
-      'gap: the Capacity board shows slot totals but no dispatched count for the phase and no contributor list, so the two cannot be compared or reconciled',
+      'gap: the Capacity board shows slot totals but no dispatched count for the phase and no contributor list, so the two cannot be compared or reconciled; WB-01 (low) - an empty fleet still reports one machine slot from DEFAULT_CAPACITY_RESOURCES',
     );
     await expect(page.getByText(/dispatched this phase/i)).toBeVisible();
   });
@@ -124,7 +177,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Machines').first()).toBeVisible();
     test.fail(
       true,
-      'gap: maintenance amounts appear as plain figures with no link to the ledger entry behind them',
+      'gap: maintenance amounts appear as plain figures with no link to the ledger entry behind them; WB-04 (medium) - dealer repairs credit parts inventory without consuming the lot',
     );
     await expect(office.getByRole('link', { name: /ledger/i })).toBeVisible();
   });

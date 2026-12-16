@@ -22,6 +22,7 @@ import type {
 import { sprayThresholdBlock } from '../../src/farmbench/tools/registry/field-work-resistance.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractfixes-consultation]]
 const SEED = 'contractfixes-consultation';
 const BRIEF =
   'A detailed agronomic brief describing the field, crop stage, scouting counts and the requested treatment decision for this season.';

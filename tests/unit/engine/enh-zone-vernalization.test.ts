@@ -11,6 +11,7 @@ import {
 } from '../../../src/farmbench/engine/crop-zones.ts';
 import { hashCanonical } from '../../../src/farmbench/engine/state/canonical.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-zone-vernalization]]
 function firstZone(zones: readonly ZoneWithCrop[]): ZoneWithCrop {
   const zone = zones[0];
   if (zone === undefined) throw new Error('expected a zone');

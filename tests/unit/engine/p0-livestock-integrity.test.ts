@@ -46,6 +46,7 @@ import {
   speciesForLivestockProduct,
 } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-livestock-integrity]]
 const catalog = await loadCatalogBundle();
 const context = { catalog };
 

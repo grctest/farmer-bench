@@ -24,6 +24,7 @@ import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-03b]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

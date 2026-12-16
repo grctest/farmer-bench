@@ -19,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-05]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-05';
 

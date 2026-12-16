@@ -4,6 +4,7 @@
 import { machineGrounded } from '../engine/machinery.ts';
 import type { ToolSession } from './dispatcher.ts';
 
+// @lat: [[runner-internals#Runner internals#Scripted recovery]]
 /** Tool invocation shape shared by the dispatcher and direct scripted paths. */
 export type ScriptedInvoke = (
   name: string,
@@ -25,7 +26,6 @@ interface ScriptedMachineryIds {
 /**
  * Repairs and resumes the machinery a scripted field relies on before work.
  */
-// @lat: [[runner-internals#Scripted recovery]]
 export async function recoverScriptedMachinery(
   session: ToolSession,
   invoke: ScriptedInvoke,

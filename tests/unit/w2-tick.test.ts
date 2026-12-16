@@ -6,6 +6,7 @@ import { createLivestockSystem } from '../../src/farmbench/engine/livestock.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#w2-tick]]
 const catalog = await loadCatalogBundle();
 
 function singleHerdState(input: {

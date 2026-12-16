@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -19,6 +25,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * reasons with a price multiplier - but there is no animal-products shelf, no
  * dressing yield exists in the engine at all, and no screen shows a
  * processor's acceptance rules or a processor ticket.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/21-wool-fish-carcass-grading-farmer):
+ * Ready with defects; findings 2 medium, 4 low - a C-grade fish lot can never be
+ * sold or disposed of and blocks other fish sales (F-21-01), dressing share is
+ * species-specific at the processor but 0.74 for all species at auction
+ * (F-21-02), the acceptance multiplier is a readout only (F-21-03),
+ * WOOL_CENTS_PER_LB duplicates the catalog price (F-21-04), fish has no product
+ * row (F-21-05) and carcass grade/yield are not observable pre-sale (F-21-06).
  */
 const prompt = loadPrompt('sales-prompts/21-wool-fish-carcass-grading-farmer.md');
 
@@ -26,6 +40,12 @@ const prompt = loadPrompt('sales-prompts/21-wool-fish-carcass-grading-farmer.md'
 async function desk(page: Page, tab: string): Promise<Locator> {
   await openOffice(page, tab);
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The tool names this session advertises. */
+async function toolNames(page: Page, sessionId: string): Promise<readonly string[]> {
+  const context = await turnContext(page.request, sessionId);
+  return (context.tools ?? []).map((tool) => tool.name);
 }
 
 test.describe(prompt.title, () => {
@@ -45,9 +65,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Product' }),
     ).toBeVisible();
+    // Engine authority (stage 2): the product and fish outlets are exposed.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const names = await toolNames(page, sessionId);
+      expect(names, 'the product sale tool is exposed').toContain(
+        'sell_product',
+      );
+      expect(names, 'the sole fish outlet is exposed').toContain('sell_fish');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: products appear only in the generic market lot and inventory tables - there is no animal-products shelf grouping wool, fish and carcass, so sellability per product is never shown',
+      'gap: products appear only in the generic market lot and inventory tables - there is no animal-products shelf grouping wool, fish and carcass, so sellability per product is never shown; F-21-05 notes fish has no product-catalog row and sells only through its dedicated outlet',
     );
     await expect(
       office.getByRole('region', { name: 'Animal products' }),
@@ -69,7 +100,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: dressing yield does not exist in the engine, so it can appear nowhere - the fleece panel has a grade but no yield, and the packhouse says harvest, cooling and sale lots are not published',
+      'gap: dressing yield does not exist in the engine, so it can appear nowhere - the fleece panel has a grade but no yield, and the packhouse says harvest, cooling and sale lots are not published; F-21-06 leaves carcass grade and the payout basis unobservable before the sale',
     );
     await expect(office.getByText(/dressing yield/i)).toBeVisible();
   });
@@ -84,7 +115,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no processor ticket and no animal-product receipt to reconcile - the persisted receipt board is elevator-only',
+      'gap: there is no processor ticket and no animal-product receipt to reconcile - the persisted receipt board is elevator-only; F-21-03 also leaves the acceptance price multiplier as an echoed readout',
     );
     await expect(office.getByText(/processor ticket/i)).toBeVisible();
   });
@@ -144,7 +175,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the buyer board compares counterparties by standing, not one product\'s net across outlets - no per-unit bid for a wool, fish or carcass lot exists',
+      'gap: the buyer board compares counterparties by standing, not one product\'s net across outlets - no per-unit bid for a wool, fish or carcass lot exists; F-21-02 gives beef 0.62 at the processor but 0.74 at auction',
     );
     await expect(office.getByText(/per-unit bid/i)).toBeVisible();
   });

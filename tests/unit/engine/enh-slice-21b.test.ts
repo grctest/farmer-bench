@@ -45,6 +45,7 @@ import {
   type SourceRecord,
 } from '../../../src/farmbench/catalog/source-register.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-21b]]
 interface CalibrationRule {
   readonly id: string;
   readonly description: string;

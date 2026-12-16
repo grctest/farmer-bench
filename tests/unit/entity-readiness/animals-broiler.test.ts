@@ -58,6 +58,7 @@ import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import { HERD_CAPACITY_CAPS } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-broiler]]
 const catalog = await loadCatalogBundle();
 const SEED = 'entity-readiness-broiler';
 

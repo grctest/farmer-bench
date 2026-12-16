@@ -23,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * receivables appear in the contract book; but there is no Sale line header,
  * pen strip, processor-versus-auction comparison, processor day queue, auction
  * sheet, movement certificate drawer or exit recap.
+ *
+ * Results (prompt_results/agent-readiness-v6/processing-auction-market-farmer):
+ * partially functional; findings 0 high, 2 medium, 1 low - pickup-day capacity
+ * is checked against today and never reserved (F1), an unbounded pickupDay can
+ * persist an invalid scheduled item (F2), and the deadstock rejection names an
+ * unusable remedy (F3); PA-01 no longer reproduces (herdId is read).
  */
 const prompt = loadPrompt('scenario-prompts/73-processing-auction-market-farmer.md');
 
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Treatment withdrawal', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Market desk has no herd strip or pen badges, so the clocks are never shown per pen with days remaining - a clear row carries no day count at all',
+      'gap: stage 4 proves one shared gate across every live outlet, but the Market desk has no herd strip or pen badges, so the clocks are never shown per pen with days remaining - a clear row carries no day count at all',
     );
     await expect(
       office.getByRole('region', { name: /herd strip/i }),
@@ -78,7 +84,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet comparison card, so species price, fee breakdowns, shrink and cash-today versus receivable are never shown together',
+      'gap: stage 2/3 compute species-specific processor payout and auction commission/yardage/shrink engine-side, but there is no outlet comparison card, so they are never shown together with cash-today versus receivable',
     );
     await expect(
       office.getByRole('region', { name: /outlet comparison/i }),
@@ -96,7 +102,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: processor slot capacity by day is not published on the Market desk - the queue verb is not curated, so a full day cannot show "full" and a next open day',
+      'gap: F1 (Medium) - processor slot capacity by day is not published on the Market desk (the queue verb is not curated), pickup-day capacity is checked against today and never reserved, so a full day cannot show "full" and a next open day',
     );
     await expect(office.getByText(/slots left|capacity left/i).first()).toBeVisible();
   });
@@ -111,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Movement certificate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet card or pen, so the shared gate cannot be compared across outlets or shown to consume nothing; certificate and traceability are "not checked"',
+      'gap: stage 4 is functional engine-side (the same gate, returning before any head or cash move, is called by auction, processor, cull and product paths), but there is no outlet card or pen to compare it across outlets; F3 also maps DEADSTOCK_NOT_SALEABLE to depopulate instead of husbandry_task task=dispose, and certificate/traceability are "not checked"',
     );
     await expect(
       office.getByRole('region', { name: /outlet/i }),
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: weight advice is buried in a generic manage_markets dialog, is not labelled advisory, and has no outlet-card readout',
+      'gap: stage 5 confirms weight advice is purely advisory engine-side (no price field, no mutation, no gate bypass), but it is buried in a generic manage_markets dialog, is not labelled advisory, and has no outlet-card readout',
     );
     await expect(office.getByText(/advisory/i).first()).toBeVisible();
   });
@@ -143,7 +149,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no auction sheet or processor receivable ledger - the auction is a bare head-count form, and an unsold pen only returns AUCTION_UNSOLD',
+      'gap: stage 3/6 settle auction net (seeded bids, reserve 0.85 of book, 2.5% shrink, 0.16 spread, commission/yardage) and processor receivables exactly once engine-side, but there is no auction sheet or receivable ledger - the auction is a bare head-count form, and an unsold pen only returns AUCTION_UNSOLD',
     );
     await expect(office.getByText(/gavel/i).first()).toBeVisible();
     await expect(office.getByText(/receivable/i).first()).toBeVisible();
@@ -159,7 +165,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no season exit recap by outlet, and no NAV breakdown that proves herds, lots and receivables are counted once',
+      'gap: stage 6 finds no NAV double count (herds, inventory and receivables are separate buckets) and stage 7 leaves economic viability not established, but there is no season exit recap by outlet showing that breakdown',
     );
     await expect(
       office.getByRole('region', { name: /exit recap/i }),
@@ -176,7 +182,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Not checked').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet card or receipt, and NO_DELIVERY_SLOT / AUCTION_UNSOLD have no plain-language entry; pens, outlets and days are not labelled choices',
+      'gap: there is no outlet card or receipt, and NO_DELIVERY_SLOT / AUCTION_UNSOLD have no plain-language entry; pens, outlets and days are not labelled choices, and F2 admits an unbounded pickup day',
     );
     await expect(
       office.getByRole('combobox', { name: /outlet/i }),
@@ -193,7 +199,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet head stepper - the send-to-processing form has a plain head field and never shows the transport welfare limit for the chosen truck',
+      'gap: there is no outlet head stepper - the send-to-processing form has a plain head field and never shows the transport welfare limit for the chosen truck, though transport welfare settles the processor payout engine-side',
     );
     await expect(
       office.getByRole('spinbutton', { name: /head/i }),
@@ -210,7 +216,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no processor pickup day list - pickup day is a free number in the generic form with no capacity, so no day can be disabled as "full" with the next open day named',
+      'gap: F1/F2 (Medium) - there is no processor pickup day list: pickup day is a free number in the generic form with no reserved capacity (and an unbounded value can break the Night invariant), so no day can be disabled as "full" with the next open day named',
     );
     await expect(office.getByText(/^full$|full · next/i)).toBeVisible();
   });
@@ -225,7 +231,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet review stage showing both nets, the gates and the pickup or auction day, and no in-dialog receipt for it',
+      'gap: there is no outlet review stage showing both nets, the gates and the pickup or auction day, and no in-dialog receipt (seal, head, outlet, gavel or processor price, commission, yardage, shrink, fees, net, cash-today or receivable) for it',
     );
     await expect(
       office.getByRole('button', { name: 'Review' }),

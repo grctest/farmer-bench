@@ -13,6 +13,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
 
+// @lat: [[unit#Unit test suite#sales-tails-coop]]
 const catalog = await loadCatalogBundle();
 
 function coopState(): FarmState {

@@ -1,0 +1,2 @@
+v6:a31bf5caa3aa4407b567518572074a9efa244148
+{"path":"src/_astro/src/components/game/suggestions-panel.tsx","symbols":[{"name":"SHOWN","kind":"const","startLine":14,"endLine":14,"signature":"const SHOWN = 4;"},{"name":"SuggestionsPanel","kind":"function","startLine":16,"endLine":79,"signature":"function SuggestionsPanel({"}],"timings":{"readMs":2.838756999997713,"hashMs":0.031630999998014886,"cacheReadMs":2.322914000003948,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.509172000005492}}

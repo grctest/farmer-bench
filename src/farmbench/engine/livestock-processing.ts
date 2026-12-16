@@ -174,6 +174,7 @@ declare module './state/types.ts' {
 /** Fallback processor id when the catalog names no processor. */
 export const DEFAULT_PROCESSOR_ID = 'processor';
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /** Persisted slot-ledger key for one processor and calendar day. */
 export function processorSlotLedgerKey(input: {
   readonly processorId: string;
@@ -217,6 +218,7 @@ export function processorBookedHead(
   return 0;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables#Herd-state settlement: grades, slots and tank temperature]]
 /**
  * Returns the updated per-processor slot ledger with `head` booked. Callers
  * persist the returned record on `extendedSystems.processorSlotLedger`
@@ -478,6 +480,7 @@ export function auctionSpreadFractionForState(state: FarmState): number {
 /** Calibrated processor welfare floor, shared with the welfare index. */
 export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /**
  * Builds the `kind:'processing'` scheduled receivable a spot sale must book
  * when `channel:'processor'` is requested, so the Night pickup outcome can
@@ -958,6 +961,7 @@ export interface DeliveryAcceptanceResult {
   readonly grade: string;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 /** Processor gate for live animals: weight, welfare, disease and residue. */
 export function processorDeliveryAcceptance(
   input: DeliveryAcceptanceInput,

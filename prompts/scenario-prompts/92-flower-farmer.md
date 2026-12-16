@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Direct channels; `lat.md/events-markets.md` — Markets and prices; `lat.md/finance.md` — Ledger; Night settlement.
 - `lat.md/machinery-labor.md` — Labor and hand-cut capacity; `lat.md/weather.md` — Field weather and work windows.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/scheduler.md`, `lat.md/invariants.md`, `lat.md/scoring.md`, `lat.md/state-seams.md` — current tool ownership, work orders, and NAV.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what an annual repeat-cut flower enterprise is supposed to be able to do.
 
@@ -49,7 +49,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 3. **Bloom and tending** — `scout_field`, `spray_field`, `irrigate_field`, `manage_greenhouse`, and `release_beneficials`; trace `stageForGdd`, `FLOWERING_GDD_FRACTION`, `floweringHeatGroup`, label/REI gates, and weather windows into live quality instead of advisory notes.
 4. **First cut** — `harvest_field` into inventory; verify the cut consumes the correct stand fraction, mints a unique provenance lot, uses a stem/bunch unit rather than `bu`, and leaves the stand open for another cut.
 5. **Repeat cuts** — schedule a second and third cut from the same stand; verify regrowth, per-cut labor/energy charges, cut counts, unique lot IDs, and that a first cut does not terminate the stand as a grain harvest would.
-6. **Bunch grading and cooling** — `build_postharvest_line` and `process_harvest_lot`; trace graded-lot minting, stem-to-bunch conversion, grade table, daily capacity, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, cooler capacity/energy, and one-time spoilage. Record the absence of a dedicated cooler or bunch-grade table as a finding.
+6. **Bunch grading and cooling** — `build_postharvest_line` and `process_harvest_lot`; trace graded-lot minting, stem-to-bunch conversion, grade table, daily capacity, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, cooler capacity/energy, and one-time spoilage. Record any cooler-capacity or bunch-grade gap as a finding.
 7. **Florist sale** — `sell_direct` and `sell_product` with `get_market_channels`/`get_market_standing`; verify channel acceptance, standing and capacity, caller-price rejection through `settledLotPriceCents`, buyer standing, cash versus receivable posting, and one-time inventory consumption.
 8. **Profit and repeatability** — reconcile seed/plugs, hand labor, cooling, spoilage, and bunch revenue into cash, inventory, and NAV; repeat a second planting-to-sale cycle and cross a year boundary, keeping technical support separate from economic viability.
 
@@ -57,7 +57,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-FarmBench currently has no flower crop id, no `manage_flower`/cut-flower tool, no stem or bunch inventory unit, no dedicated cooler asset, and no florist channel. **Do not cite hypothetical flower symbols** (for example `manage_flower`, `cutStemLot`, `bouquetLine`, `flowerCooler`, or `floristContract`) as if they existed. Cite only the current nearest-owner symbols below, and record every missing flower-specific tool, state field, unit, grade table, Night pass, sale gate, observation, invariant, or NAV bucket as a **finding** naming the exact file/symbol where it would have to be added. A nearest-owner trace that stops at a generic crop or postharvest path is evidence of absence, not proof of a flower loop.
+FarmBench now has flower crop ids (`cut_flowers`, `sunflower_flowers`), a bunch sale unit, a flower cooler asset, and `florist_direct`/`flower_cull` channels, but no `manage_flower`/cut-flower tool. **Do not cite hypothetical flower symbols** (for example `manage_flower`, `cutStemLot`, `bouquetLine`, `flowerCooler`, or `floristContract`) as if they existed. Cite only the current nearest-owner symbols below, and record every missing flower-specific tool, state field, unit, grade table, Night pass, sale gate, observation, invariant, or NAV bucket as a **finding** naming the exact file/symbol where it would have to be added. A nearest-owner trace that stops at a generic crop or postharvest path is evidence of absence, not proof of a flower loop.
 
 Specifically verify:
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/agent-readiness-v6/flower-farmer/`, never to an
 
 New/relevant symbols: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`.
 Changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/flower-quality.ts`.
-Resolved since audit: AUD-01 is resolved on the source side - the flower enterprise is implemented end-to-end (`FLOWER_CROP_IDS`, `flower-contract.ts`, `applyFlowerHarvestCompletion`, `florist_direct`/`flower_cull`); also FF-03 cull outlet, FF-04 cooler gate, AUD-03 `buyerStandingBlock`, HI-04 transplant crops.
+Resolved since audit: AUD-01 is resolved on the source side - the flower enterprise is implemented end-to-end (`FLOWER_CROP_IDS`, `flower-contract.ts`, `applyFlowerHarvestCompletion`, `florist_direct`/`flower_cull`); also AUD-02's heat-rule half (`floweringHeatGroup` routes both flower ids and `FLOWERING_HEAT_RULES` has entries for them), FF-03 cull outlet, FF-04 cooler gate, AUD-03 `buyerStandingBlock`, HI-04 transplant crops.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) AUD-02 - `floweringHeatGroup`/`FLOWERING_HEAT_RULES` have no flower branch, so hot bloom never reaches grade through the calibrated rule; FF-05 no separate flower NAV line.
+Still open: (Medium) FF-05 - no separate flower NAV line; flower value rides the shared inventory and growing-crop buckets.

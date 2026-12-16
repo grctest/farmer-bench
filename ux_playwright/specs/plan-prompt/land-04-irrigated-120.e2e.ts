@@ -7,6 +7,7 @@ import {
   sessionDetail,
   stopSession,
   submitTurn,
+  turnContext,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -26,6 +27,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * identity and pivot feature are not on the map, `winterise_irrigation` is not
  * a player action, there is no stage strip with recommended depths, and the
  * water-right status does not gate the `Irrigate` verb as a card.
+ *
+ * Results (prompt_results/entity-readiness/land/irrigated-120): partially
+ * ready; stages 1-12 audited, 8 functional, 3 partially functional (2, 8, 9)
+ * and 1 not verifiable (12); findings 1 high, 1 medium, 3 low - acquired pivot
+ * fields lose `irrigation_pivot` from the field record (IR-01) and the rent lot
+ * publishes 28,000¢/ac against a ~24,371¢/ac engine reserve (IR-02).
  */
 const prompt = loadPrompt('plan-prompt/land-04-irrigated-120.md');
 
@@ -117,9 +124,23 @@ test.describe(prompt.title, () => {
       office.getByText('Frost watch & winterisation', { exact: true }),
     ).toBeVisible();
     await expect(office.getByText(/Winterise by day \d+/)).toBeVisible();
+    // Engine authority (stages 1 and 8): the winterisation tool exists in the
+    // registry (and the pivot feature is what grants the water right), even
+    // though the catalog exposes no verb.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(
+        names.some((name) => /winteri[sz]e/.test(name)),
+        'the winterisation tool exists in the registry',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: winterise_irrigation is a hidden registry tool - the deadline counts down on the frost card with no player verb to act on it (water-desk.tsx:1157-1206)',
+      'gap: winterise_irrigation is a hidden registry tool - the deadline counts down on the frost card with no player verb to act on it (water-desk.tsx:1157-1206); IR-01 means an acquired pivot field can also be treated as dryland at winterisation',
     );
     await expect(
       office.getByRole('button', { name: /Winteri[sz]e/ }).first(),
@@ -154,7 +175,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no receipt reconciles a purchase, sale or water charge once - the generic receipt does not total the cash effect',
+      'gap: no receipt reconciles a purchase, sale or water charge once - the generic receipt does not total the cash effect, and IR-02 shows the rent lot at 28,000¢/ac against a ~24,371¢/ac engine reserve',
     );
     await expect(buy.getByText(/settled once|posts? once/i)).toBeVisible({
       timeout: 2_000,
@@ -187,6 +208,15 @@ test.describe(prompt.title, () => {
         after.context?.session.phase,
         'the phase did not advance on a refused batch',
       ).toBe(before.context?.session.phase);
+      // Engine authority (stage 11): a parcel that is not held cannot be sold,
+      // and the refusal is specific and non-destructive.
+      const sell = await submitTurn(request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'irrigated_120' } },
+      ]);
+      expect(sell.ok, 'selling a parcel that is not held is refused').toBe(false);
+      expect(JSON.stringify(sell), 'the refusal names the unknown parcel').toMatch(
+        /UNKNOWN_PARCEL/,
+      );
     } finally {
       await stopSession(request, sessionId);
     }

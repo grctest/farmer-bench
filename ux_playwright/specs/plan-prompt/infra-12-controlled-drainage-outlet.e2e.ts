@@ -29,6 +29,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * outlet card, badge, hold/release verb, preview, reminder or work-window read,
  * and the only way to change the gate is the raw `manage_water_ops` specialist
  * action.
+ *
+ * Results (prompt_results/entity-readiness/infra/controlled-drainage-outlet):
+ * partially ready; overall Partially functional, economics Not verifiable;
+ * findings 0 critical, 0 high, 1 medium (CD-M1), 2 low (CD-L1, CD-L2).
  */
 const prompt = loadPrompt('plan-prompt/infra-12-controlled-drainage-outlet.md');
 
@@ -50,9 +54,37 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Traffic' }),
     ).toBeVisible();
+    // Stage 2: the drainage status publishes the outlet mode, set day and the
+    // age-ramped retention (0 to 60%) per field, with a bounded coefficient.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_drainage_status', args: {} },
+      ]);
+      expect(status.ok).toBe(true);
+      const fields = (status.results[0]?.details?.['fields'] ??
+        []) as readonly Record<string, unknown>[];
+      for (const field of fields) {
+        if (field['outletControl'] !== undefined) {
+          expect(['free', 'controlled']).toContain(field['outletControl']);
+        }
+        if (field['retentionPct'] !== undefined) {
+          expect(Number(field['retentionPct'])).toBeGreaterThanOrEqual(0);
+          expect(Number(field['retentionPct'])).toBeLessThanOrEqual(60);
+        }
+        if (field['effectiveDrainageMmPerDay'] !== undefined) {
+          expect(
+            Number(field['effectiveDrainageMmPerDay']),
+          ).toBeGreaterThanOrEqual(0);
+        }
+      }
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no outlet card opens the gate action and no hold/release verb is offered - the only writer is the raw manage_water_ops specialist action, so the state effect on water, trafficability and work windows cannot be explained in play',
+      'gap: CD-L1 - no outlet card opens the gate action and no hold/release verb is offered - the only writer is the raw manage_water_ops specialist action, so the state effect on water, trafficability and work windows cannot be explained in play; the exported setDrainageBlocked also persists nothing, only the tool wrapper writes',
     );
     await expect(office.getByText(/work window/i).first()).toBeVisible({
       timeout: 2_000,
@@ -73,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the per-field table has retention and effective drainage, but there is no outlet card, no preview and no next field-operation consequence before a commit',
+      'gap: CD-M1 - the per-field table has retention and effective drainage, but there is no outlet card, no preview and no next field-operation consequence before a commit; the age-ramped retention shown in status is not the retention used by the effective drainage coefficient, which is frozen at the day-0 35%',
     );
     await expect(office.getByText(/next field operation/i)).toBeVisible({
       timeout: 2_000,
@@ -128,10 +160,20 @@ test.describe(prompt.title, () => {
         { name: 'repair_tile', args: {} },
       ]);
       expect(result.ok, 'a tile repair without a field is refused').toBe(false);
+      const outlet = await submitTurn(request, sessionId, [
+        {
+          name: 'manage_water_ops',
+          args: { action: 'outlet', fieldId: 'F-999', mode: 'controlled' },
+        },
+      ]);
+      expect(outlet.ok, 'an outlet on an unknown field is refused').toBe(
+        false,
+      );
+      expect(outlet.results[0]?.details?.['code']).toBe('UNKNOWN_FIELD');
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents ?? 0,
-        'the refused repair posts no cash',
+        'the refused repair and outlet post no cash',
       ).toBe(cashBefore);
     } finally {
       await stopSession(request, sessionId);
@@ -221,7 +263,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no block/release confirm step and no receipt with the mode before and after - the dry-run path is the generic tool preview',
+      'gap: CD-M1 - there is no block/release confirm step and no receipt with the mode before and after - the dry-run path is the generic tool preview, and the retention the confirm would show disagrees with the coefficient actually applied',
     );
     await expect(office.getByText(/before\s*(->|→)\s*after/i)).toBeVisible({
       timeout: 2_000,

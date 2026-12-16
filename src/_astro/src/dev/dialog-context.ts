@@ -1,6 +1,6 @@
 import type { ToolView, TurnContext } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Tool schema, form and harness helpers]]
 /**
  * Synthetic context for the dev dialog harness. Every value is made up: the
  * harness exists so Playwright can screenshot and audit real dialogs without a
@@ -78,26 +78,65 @@ const TOOLS: readonly ToolView[] = [
     { herd_id: ID, action: ID, head: NUM, product: ID },
     { domain: 'livestock' },
   ),
-  tool('assign_task', { workerId: ID, task: ID, hours: NUM, targetId: ID, instruction: ID }),
-  tool('manage_workforce', {
-    action: ID,
+  tool('assign_task', {
     workerId: ID,
     task: ID,
-    specialty: ID,
-    certification: ID,
-    limitCents: NUM,
-    intervalDays: NUM,
-    dutyId: ID,
-    assignees: { type: 'array', items: { type: 'string' } },
-  }, { domain: 'labor' }),
-  tool('buy_livestock', { species: ID, head: NUM, housing: ID }, { domain: 'livestock' }),
-  tool('sell_product', { product: ID, quantity: NUM, lotId: ID }, { domain: 'markets' }),
-  tool('manage_storage', { action: ID, grainLotId: ID, structureId: ID, targetMoisturePct: NUM }),
+    hours: NUM,
+    targetId: ID,
+    instruction: ID,
+  }),
+  tool(
+    'manage_workforce',
+    {
+      action: ID,
+      workerId: ID,
+      task: ID,
+      specialty: ID,
+      certification: ID,
+      limitCents: NUM,
+      intervalDays: NUM,
+      dutyId: ID,
+      assignees: { type: 'array', items: { type: 'string' } },
+    },
+    { domain: 'labor' },
+  ),
+  tool(
+    'buy_livestock',
+    { species: ID, head: NUM, housing: ID },
+    { domain: 'livestock' },
+  ),
+  tool(
+    'sell_product',
+    { product: ID, quantity: NUM, lotId: ID },
+    { domain: 'markets' },
+  ),
+  tool('manage_storage', {
+    action: ID,
+    grainLotId: ID,
+    structureId: ID,
+    targetMoisturePct: NUM,
+  }),
   tool('build_processing_line', { kind: ID }),
-  tool('refuel', { machineId: ID, litres: NUM, source: ID }, { domain: 'machinery' }),
-  tool('hire_worker', { role: ID, skill: NUM, index: NUM, hourlyWageCents: NUM, seasonPhase: ID }, { domain: 'labor' }),
-  tool('open_option', { contractId: ID, quantity: NUM, strikeCentsPerUnit: NUM }, { domain: 'markets' }),
-  tool('get_inventory', { cursor: NUM, limit: NUM }, { readOnly: true, domain: 'observe' }),
+  tool(
+    'refuel',
+    { machineId: ID, litres: NUM, source: ID },
+    { domain: 'machinery' },
+  ),
+  tool(
+    'hire_worker',
+    { role: ID, skill: NUM, index: NUM, hourlyWageCents: NUM, seasonPhase: ID },
+    { domain: 'labor' },
+  ),
+  tool(
+    'open_option',
+    { contractId: ID, quantity: NUM, strikeCentsPerUnit: NUM },
+    { domain: 'markets' },
+  ),
+  tool(
+    'get_inventory',
+    { cursor: NUM, limit: NUM },
+    { readOnly: true, domain: 'observe' },
+  ),
   tool(
     'repay_term_loan',
     {
@@ -113,13 +152,17 @@ const TOOLS: readonly ToolView[] = [
     },
     { domain: 'finance' },
   ),
-  tool('record_chain_audit', {
-    chainId: ID,
-    dutyId: ID,
-    status: ID,
-    evidenceTool: ID,
-    note: ID,
-  }, { domain: 'chains' }),
+  tool(
+    'record_chain_audit',
+    {
+      chainId: ID,
+      dutyId: ID,
+      status: ID,
+      evidenceTool: ID,
+      note: ID,
+    },
+    { domain: 'chains' },
+  ),
 ];
 
 const PRODUCTS = [
@@ -178,8 +221,20 @@ export function harnessContext(): TurnContext {
     alerts: [],
     deadlines: [],
     fields: [
-      { fieldId: 'F-001', acres: 40, cropId: 'corn', stage: 'vegetative', ph: 6.2 },
-      { fieldId: 'F-002', acres: 80, cropId: 'wheat', stage: 'tillering', ph: 6.8 },
+      {
+        fieldId: 'F-001',
+        acres: 40,
+        cropId: 'corn',
+        stage: 'vegetative',
+        ph: 6.2,
+      },
+      {
+        fieldId: 'F-002',
+        acres: 80,
+        cropId: 'wheat',
+        stage: 'tillering',
+        ph: 6.8,
+      },
       { fieldId: 'F-003', acres: 22, stage: 'fallow', ph: 5.4 },
     ],
     herds: [
@@ -306,14 +361,52 @@ export function harnessContext(): TurnContext {
       },
     ],
     housings: [
-      { housingId: 'HSG-1', name: 'Freestall barn (HSG-1)', capacityHead: 120, condition: 90 },
-      { housingId: 'HSG-2', name: 'Brooder shed (HSG-2)', capacityHead: 500, condition: 70 },
+      {
+        housingId: 'HSG-1',
+        name: 'Freestall barn (HSG-1)',
+        capacityHead: 120,
+        condition: 90,
+      },
+      {
+        housingId: 'HSG-2',
+        name: 'Brooder shed (HSG-2)',
+        capacityHead: 500,
+        condition: 70,
+      },
     ],
     inventory: [
-      { id: 'L-001', lotId: 'L-001', productId: 'seed-corn', quantity: 1200, unit: 'seeds', valueCents: 1200 },
-      { id: 'L-002', lotId: 'L-002', productId: 'diesel', quantity: 640, unit: 'L', valueCents: 83_200 },
-      { id: 'L-003', lotId: 'L-003', productId: 'hay', quantity: 2400, unit: 'kg', valueCents: 28_800 },
-      { id: 'L-004', lotId: 'L-004', productId: 'honey_extracted', quantity: 120, unit: 'lb', valueCents: 78_000 },
+      {
+        id: 'L-001',
+        lotId: 'L-001',
+        productId: 'seed-corn',
+        quantity: 1200,
+        unit: 'seeds',
+        valueCents: 1200,
+      },
+      {
+        id: 'L-002',
+        lotId: 'L-002',
+        productId: 'diesel',
+        quantity: 640,
+        unit: 'L',
+        valueCents: 83_200,
+      },
+      {
+        id: 'L-003',
+        lotId: 'L-003',
+        productId: 'hay',
+        quantity: 2400,
+        unit: 'kg',
+        valueCents: 28_800,
+      },
+      {
+        id: 'L-004',
+        lotId: 'L-004',
+        productId: 'honey_extracted',
+        quantity: 120,
+        unit: 'lb',
+        valueCents: 78_000,
+      },
     ],
     crops: [
       { cropId: 'corn', name: 'Corn' },

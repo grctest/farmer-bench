@@ -37,6 +37,7 @@ import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-baler-hay-equipment]]
 const catalog = await loadCatalogBundle();
 const SEED = 'baler-test';
 const catalogView = { machines: catalog.equipment.machines };

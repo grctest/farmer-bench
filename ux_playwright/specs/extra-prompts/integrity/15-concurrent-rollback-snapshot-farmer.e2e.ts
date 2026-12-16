@@ -15,6 +15,14 @@ import { batchRollsBack } from '../../../support/probes.ts';
  * seam publishes a before/after pair, the strike and locked-call counters are
  * live-only, and the product states outright that two sessions are two farms
  * rather than two writers on one farm.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/concurrent-rollback-snapshot-farmer):
+ * Pass with Low edge-case gaps; the batch snapshot covers the documented
+ * mutable seams, keeps guard counters monotonic, deep-clones the grid and
+ * truncates durable rows to the checkpoint; findings 0 medium, 5 low (CR-01 run
+ * by reference, CR-02 transcript length restore, CR-03 harnessErrors retained
+ * undocumented, CR-04 semaphore is not the ordering authority, CR-05 cache
+ * telemetry not restored).
  */
 const prompt = loadPrompt('extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md');
 
@@ -28,6 +36,9 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
     // The observable half of the restore: a failed batch leaves no applied row.
     await batchRollsBack(page);
+    // Results (stage 5): the snapshot covers the documented seams and the
+    // durable store is truncated to the checkpoint; CR-01 (run by reference)
+    // and CR-02 (transcript restored by length) are the residual edges.
     test.fail(
       true,
       'gap: Guided Farm has no Session Console or seam checklist; batches are not exposed with a snapshot to restore, so no per-seam before/after pair exists',

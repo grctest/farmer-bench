@@ -13,6 +13,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-dairy-cull]]
 const catalog = await loadCatalogBundle();
 
 const DAIRY_CATALOG_PRICE_CENTS = 200_000;

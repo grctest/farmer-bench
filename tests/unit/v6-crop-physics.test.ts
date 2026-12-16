@@ -56,6 +56,7 @@ import {
   STRICT_BLOCKING_LABEL_REASONS,
 } from '../../src/farmbench/tools/work-order-label-checks.ts';
 
+// @lat: [[unit#Unit test suite#v6-crop-physics]]
 const baseSoil: SoilState = {
   texture: 'loam',
   organicMatterPct: 3,

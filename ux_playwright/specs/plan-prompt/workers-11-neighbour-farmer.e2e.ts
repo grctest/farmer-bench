@@ -26,6 +26,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * published distance and bearing, trade and equipment-loan terms have no
  * preview or obligation banner, complaints have no response path, and
  * neighbours and competitors still share one table.
+ *
+ * Results (prompt_results/entity-readiness/workers/neighbour-farmer): overall
+ * partially functional; findings 0 critical, 0 high, 2 medium, 4 low - no
+ * neighbour-notification gate before a spray (NF-01) and lend/borrow moves no
+ * machine capacity (NF-02).
  */
 const prompt = loadPrompt('plan-prompt/workers-11-neighbour-farmer.md');
 
@@ -83,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Standing strip')).toBeVisible();
     test.fail(
       true,
-      'gap: standing is visible, but there is no trade sheet with a standing-adjusted unit price, spot comparison or cash-after line before confirm',
+      'gap: standing is visible, but there is no trade sheet with a standing-adjusted unit price, spot comparison or cash-after line before confirm; results: the engine prices sell at 0.95 + standing/1000 and buy at 1 - (standing - 50)/1000, a bounded ±5% band, and standing +1 mirrors after each trade (stage-2)',
     );
     await expect(office.getByText(/standing-adjusted/i)).toBeVisible();
   });
@@ -95,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Hansen Family Farm').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the competitor table mixes neighbour and competitor records by kind regex, separated only by a chip and a Kind column - no card says "Competing farm"',
+      'gap: the competitor table mixes neighbour and competitor records by kind regex, separated only by a chip and a Kind column - no card says "Competing farm"; results: neighbour-hansen and npc-hansen are distinct records (state.neighbours vs state.competitors), but counterpartyKind returns unknown for the neighbour (NF-03)',
     );
     await expect(office.getByText(/Competing farm/)).toBeVisible();
   });
@@ -106,7 +111,7 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     test.fail(
       true,
-      'gap: complaints appear only as retrospective cause rows, with no respond action beside them and no standing-delta preview',
+      'gap: complaints appear only as retrospective cause rows, with no respond action beside them and no standing-delta preview; results: each complaint lowers standing by its kind/magnitude and mirrors reputation, and respond_to_complaint funds a priced mitigation (stage-3)',
     );
     await expect(office.getByText(/repair path/i)).toBeVisible();
   });
@@ -117,7 +122,7 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     test.fail(
       true,
-      'gap: equipment loans have no surface at all - share_equipment and return_equipment are reachable only through the tool index, and no row tracks an outstanding loan or due day',
+      'gap: equipment loans have no surface at all - share_equipment and return_equipment are reachable only through the tool index, and no row tracks an outstanding loan or due day; results: NF-02 - borrowing only pays cash and records a loan (no machine joins capacity) and lending never removes the machine from dispatch',
     );
     await expect(office.getByText(/outstanding obligation/i)).toBeVisible();
   });
@@ -129,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Shared capacity')).toBeVisible();
     test.fail(
       true,
-      'gap: capacity is a read-only table - there is no slot booking control on the board where contention is shown and no fairness verdict',
+      'gap: capacity is a read-only table - there is no slot booking control on the board where contention is shown and no fairness verdict; results: NPC bookings really occupy the shared slots and a farm booking is refused SLOT_FULL with nextAvailableDay, so contention and no-double-booking are engine-enforced (stage-4)',
     );
     await expect(office.getByText(/cannot be double-booked/i)).toBeVisible();
   });
@@ -167,6 +172,10 @@ test.describe(prompt.title, () => {
         inventoryJson(after),
         'a rejected trade moves no inventory',
       ).toBe(inventoryBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -189,7 +198,7 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     test.fail(
       true,
-      'gap: there is no trade sheet with a bounded quantity or a standing-adjusted price preview - trade is only a schema form',
+      'gap: there is no trade sheet with a bounded quantity or a standing-adjusted price preview - trade is only a schema form; results: the handler validates neighbour, kind, product, quantity and funds before any mutation and derives the price itself, so a caller cannot set it (stage-5/6)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /Quantity/i }),

@@ -18,6 +18,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-zoned-harvest-settlement]]
 const catalog = await loadCatalogBundle();
 
 function standFor(

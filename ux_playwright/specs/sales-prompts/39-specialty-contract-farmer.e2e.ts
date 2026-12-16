@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -17,6 +22,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the specialty path, but the dashboard has no programme board, no terms
  * panel, no lot passport with programme identity, and no guided way to sign a
  * contract or file its documents.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/39-specialty-contract-farmer):
+ * partial; findings 3 high, 6 medium, 5 low - documents are checkbox ids and
+ * are skipped without a contract (H1), the stewardship audit gate fails open
+ * (H2), isolation evidence is caller-supplied (H3), the malting settlement
+ * reports a different figure than it posts (M1) and a premium can be paid
+ * without a signed contract (M5).
  */
 const prompt = loadPrompt('sales-prompts/39-specialty-contract-farmer.md');
 
@@ -39,6 +51,39 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Price board' }),
     ).toBeVisible();
+    // Engine authority (stages 2-3): a programme signs into a real contract
+    // carrying its premium, and one published document files exactly once.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const signed = await submitTurn(page.request, sessionId, [
+        { name: 'sign_specialty_contract', args: { programmeId: 'ip_corn' } },
+      ]);
+      expect(signed.ok, 'the ip_corn programme signs').toBe(true);
+      expect(signed.results[0]?.details?.['programmeId']).toBe('ip_corn');
+      expect(signed.results[0]?.details?.['premiumCentsPerBu']).toBe(50);
+      const contractId = signed.results[0]?.details?.['contractId'];
+      expect(typeof contractId).toBe('string');
+      const filed = await submitTurn(page.request, sessionId, [
+        {
+          name: 'file_specialty_document',
+          args: { contractId, document: 'approved_seed_sku' },
+        },
+      ]);
+      expect(filed.ok).toBe(true);
+      expect(filed.results[0]?.details?.['filed']).toBe(true);
+      const again = await submitTurn(page.request, sessionId, [
+        {
+          name: 'file_specialty_document',
+          args: { contractId, document: 'approved_seed_sku' },
+        },
+      ]);
+      expect(
+        again.results[0]?.details?.['filed'],
+        'the same document cannot be filed twice',
+      ).toBe(false);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no programme board, document-filing step, lot preparation or guided programme delivery in the Market desk - sign and file are Manual-only tools',

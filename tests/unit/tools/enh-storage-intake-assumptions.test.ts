@@ -17,6 +17,7 @@ import {
 import { PROVISIONAL_WARM_GRAIN_TEMP_C } from '../../../src/farmbench/tools/registry/observability.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-storage-intake-assumptions]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-storage-intake-assumptions';
 

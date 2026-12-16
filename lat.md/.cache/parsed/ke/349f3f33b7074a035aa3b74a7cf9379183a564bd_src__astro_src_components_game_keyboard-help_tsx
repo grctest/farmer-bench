@@ -1,0 +1,2 @@
+v6:ce210a259753ad2be6dd0e0943e089b3169670bf
+{"path":"src/_astro/src/components/game/keyboard-help.tsx","symbols":[{"name":"FIXED_SHORTCUTS","kind":"const","startLine":7,"endLine":13,"signature":"const FIXED_SHORTCUTS: readonly (readonly [string, string])[] = ["},{"name":"KeyboardHelp","kind":"function","startLine":15,"endLine":63,"signature":"function KeyboardHelp({"}],"timings":{"readMs":2.7176130000007106,"hashMs":0.027390000002924353,"cacheReadMs":2.2951739999989513,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4451799999951618}}

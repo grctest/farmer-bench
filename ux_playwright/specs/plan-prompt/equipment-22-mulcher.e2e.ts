@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,12 @@ import {
  * there is no `mulch` verb anywhere in the dashboard, no
  * N/residue/establishment preview or receipt, and the order bonus is only
  * mentioned after the fact in an inbox alert.
+ *
+ * Results (prompt_results/entity-readiness/equipment/mulcher): partially
+ * functional; both operations settle real stand/N/residue state and economics
+ * are not established; findings 3 medium (MULCHER-M-01 the calibration kind is
+ * registered but its 5% residue loss has no settlement consumer,
+ * COLD-EXPOSURE-CAP, USED-BASIS) and 1 low (COLD-WEAR-VALUE).
  */
 const prompt = loadPrompt('plan-prompt/equipment-22-mulcher.md');
 
@@ -113,6 +125,37 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await desk(page);
+    // Engine authority (stage 2): the mulcher is 1,200,000 c with a zero-day
+    // lead, and a second purchase is refused without a cash move.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'mulcher' } },
+      ]);
+      expect(first.ok, `the mulcher should be orderable: ${first.code}`).toBe(
+        true,
+      );
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(1_200_000);
+      expect(first.results[0]?.details?.['delivered']).toBe(true);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(1_200_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'mulcher' } },
+      ]);
+      expect(second.ok, 'a second mulcher is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no termination receipt shows fuel, hours, condition and cash settling exactly once',
@@ -132,6 +175,11 @@ test.describe(prompt.title, () => {
     await expect(
       action.getByRole('region', { name: 'Calibration' }),
     ).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: MULCHER-M-01 - the mulcher calibration kind is registered (365 days, 1 h) but mulcherCalibrationLossPct (5% residue-incorporation loss, MULCHER_MAX_RESIDUE_LOSS_PCT) has no settlement caller, so paying for a calibration changes no mulch outcome',
+    );
+    await expect(page.getByText(/5% residue/i)).toBeVisible();
   });
 
   test('The termination log persists and is inspectable.', async ({ page }) => {

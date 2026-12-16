@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { difference } from 'remeda';
 import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
@@ -81,6 +82,7 @@ import { loadSupplyShockCatalog } from './supply-shocks.ts';
 import { loadVarietyCatalog } from './varieties.ts';
 import { loadWaterCatalog } from './water.ts';
 
+// @lat: [[catalog-loaders#Catalog loaders#Community and competitors]]
 /** All versioned catalog data needed to construct a run. */
 export interface CatalogBundle {
   readonly calendar: CalendarCatalog;
@@ -120,6 +122,7 @@ export interface CatalogBundle {
 }
 
 // @lat: [[catalog#Catalogs and run configuration#Catalog bundle]]
+// @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
 /** A validated catalog bundle plus its stable content hash. */
 export interface LoadedCatalogBundle extends CatalogBundle {
   readonly hash: string;
@@ -128,8 +131,7 @@ export interface LoadedCatalogBundle extends CatalogBundle {
 
 const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 
-// @lat: [[architecture#Architecture#Run lifecycle]]
-// @lat: [[catalog#Catalog bundle]]
+// @lat: [[architecture#Architecture#Run lifecycle#Run creation and phase ticking]]
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
 /** Options for catalog loading; `fresh` bypasses the process cache. */
 export interface LoadCatalogOptions {
@@ -196,11 +198,13 @@ function freezeCatalogBundle(value: unknown, seen: WeakSet<object>): void {
   Object.freeze(value);
 }
 
+// @lat: [[catalog#Catalogs and run configuration#Catalog cache]]
 /** Clears the process cache; tests that mutate catalog data should call this. */
 export function clearCatalogCache(): void {
   catalogCache = null;
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle]]
 export async function loadCatalogBundle(
   loadOptions: LoadCatalogOptions = {},
 ): Promise<LoadedCatalogBundle> {
@@ -493,7 +497,7 @@ function assertCanonicalCropRegistry(crops: CropCatalog): void {
     }
     seen.add(crop.id);
   }
-  const missing = CROP_IDS.filter((id) => !seen.has(id));
+  const missing = difference(CROP_IDS, [...seen]);
   if (missing.length > 0) {
     throw new TypeError(
       `crops is missing canonical crop IDs: ${missing.join(', ')}`,

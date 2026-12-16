@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Top-level barrels]]
 /** Re-exports the engine surface through generated facets. */
+// @lat: [[api-barrels#API barrels#Top-level barrels]]
 export * from './public/engine-core.ts';
 export * from './public/engine-finance.ts';
 export * from './public/engine-livestock.ts';

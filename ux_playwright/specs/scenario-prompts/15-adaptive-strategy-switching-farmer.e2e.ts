@@ -17,6 +17,15 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * carry-over rows, domain chips and a 14-day cash estimate, but no Strategy
  * desk renders the plan, no pivot planner diffs a switch, and the
  * resume-condition tool has no player surface.
+ *
+ * Results (prompt_results/agent-readiness-v6/adaptive-strategy-switching-farmer):
+ * partially functional; findings 0 high, 1 medium, 2 low - livestock retirement
+ * discards state without settlement (F15-02), advance_one_day's registry
+ * handler is a no-op (AS-01) and apiary retirement marks contracts settled
+ * without settling cash (AS-02). Verified: the canonical system set is fixed
+ * by the catalog, so a mid-season pivot is simulated on the next tick; resume
+ * gates are engine-observed and a closed window cancels with a priced sunk
+ * cost; farm-plan amendment and latest-revision selection are coherent.
  */
 const prompt = loadPrompt('scenario-prompts/15-adaptive-strategy-switching-farmer.md');
 
@@ -36,11 +45,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Plan tray previews staged chore calls only - there is no pivot preview with one-time cost, recurring cost, and preserved versus stranded asset lists',
+      'gap: the Plan tray previews staged chore calls only - there is no pivot preview with one-time cost, recurring cost, and preserved versus stranded asset lists; results stage 3 verifies the catalog-fixed system set means an added enterprise is simulated on the next tick, but nothing previews its cost or what is preserved or stranded, and F15-02 leaves the livestock exit unsettled',
     );
     await expect(page.getByText(/one-time cost/i)).toBeVisible();
     await expect(page.getByText(/recurring cost/i)).toBeVisible();
     await expect(page.getByText(/stranded/i)).toBeVisible();
+    await expect(page.getByText(/preserved/i).first()).toBeVisible();
   });
 
   test('An exit lists leftover inventory, contracts, work orders and obligations before confirm.', async ({
@@ -53,10 +63,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Farm office' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no exit checklist - terminate_lease and sell_livestock preview the engine result but never list leftover inventory, binding contracts, open work orders or rent still due, and retire_enterprise is not even in the catalog',
+      'gap: there is no exit checklist - terminate_lease and sell_livestock preview the engine result but never list leftover inventory, binding contracts, open work orders or rent still due, and retire_enterprise is not even in the catalog; results F15-02 verifies retire_enterprise target=livestock returns livestock: [] without settling herd book value, feed reserve value, product lots, liens, work orders or contracts, and AS-02 verifies the apiary branch marks contracts settled with zero fulfilled colonies without reversing the booking deposit',
     );
     await expect(office.getByText(/exit checklist/i)).toBeVisible();
     await expect(office.getByText(/sunk cost/i)).toBeVisible();
+    await expect(office.getByText(/write-off|deposit/i).first()).toBeVisible();
   });
 
   test('A paused order after a pivot shows a cause and a resume or cancel path.', async ({
@@ -69,10 +80,11 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Capacity').first()).toBeVisible();
     test.fail(
       true,
-      'gap: paused rows show status, overdue bumps and the resume window, but no cause attributed to a pivot and no Resume or Cancel action - set_resume_conditions has no player editor',
+      'gap: paused rows show status, overdue bumps and the resume window, but no cause attributed to a pivot and no Resume or Cancel action - set_resume_conditions has no player editor; results stage 6 verifies resume gates are engine-observed (caller observations refused), the 21-day AUTO_CANCEL_PAUSED_DAYS cap, a closed window cancelling with a priced sunk cost, and operator pauses never auto-resuming',
     );
     await expect(page.getByRole('button', { name: /resume/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /cancel/i })).toBeVisible();
+    await expect(page.getByText(/21 days?|sunk cost/i).first()).toBeVisible();
   });
 
   test('A newly added enterprise visibly runs on the next tick.', async ({
@@ -172,10 +184,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no pivot scale, budget or resume-threshold control exists to bound, label or default, and no 30-day contribution estimate is shown',
+      'gap: no pivot scale, budget or resume-threshold control exists to bound, label or default, and no 30-day contribution estimate is shown; results stage 6 verifies set_resume_conditions accepts only min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max and lightning_clear, with out-of-range values refused as VALIDATION_ERROR, but no player editor exposes them',
     );
     await expect(page.getByText(/30-day/i)).toBeVisible();
     await expect(page.getByText(/estimate/i).first()).toBeVisible();
+    await expect(
+      page.getByText(/min soil temp|max soil moisture|wind below/i).first(),
+    ).toBeVisible();
   });
 
   test('The pivot preview shows current state (plan versus actual, domains live) next to the choice, and the deal - costs, preserved, stranded - before commitment.', async ({
@@ -223,9 +238,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no exit preview lists continuing obligations and no paused order shows its cause with a resume path',
+      'gap: no exit preview lists continuing obligations and no paused order shows its cause with a resume path; results F15-02 leaves continuing obligations unsettled on a livestock retirement and AS-02 leaves the apiary deposit unreversed, while the resume machinery itself is complete',
     );
     await expect(office.getByText(/continuing obligations/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /resume/i })).toBeVisible();
+    await expect(office.getByText(/unsettled|write-off|deposit/i).first()).toBeVisible();
   });
 });

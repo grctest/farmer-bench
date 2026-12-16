@@ -10,6 +10,7 @@ import {
 import { EXPLOIT_BOT_IDS } from '../../../src/farmbench/validity/exploits.ts';
 import { REQUIRED_METAMORPHIC_IDS } from '../../../src/farmbench/validity/metamorphic.ts';
 
+// @lat: [[unit-validity#Validity unit tests#coverage-contract]]
 const ROOT = join(import.meta.dir, '..', '..', '..');
 
 function source(relativePath: string): string {

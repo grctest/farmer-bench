@@ -47,6 +47,7 @@ import {
 import { financeCreditToolEntries } from '../../../src/farmbench/tools/registry/finance-credit.ts';
 import { programsToolEntries } from '../../../src/farmbench/tools/registry/programs.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-finance-wiring]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

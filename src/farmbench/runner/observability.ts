@@ -3,6 +3,7 @@
  * transform is deterministic, read-only and seed-addressed, and farm state is
  * never included or mutated. Levels model noisy, delayed and missing records.
  */
+import type { UnknownRecord } from 'type-fest';
 import { canonicalHash } from '../core/canonical.ts';
 import type {
   AlertObservation,
@@ -15,6 +16,7 @@ import type {
 /** Named observability level variant used across observability. */
 export type ObservabilityLevel = 'full' | 'noisy' | 'delayed' | 'missing';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Scenario library validation]]
 /** Shared observability levels constant used across observability calculations. */
 export const OBSERVABILITY_LEVELS: readonly ObservabilityLevel[] = [
   'full',
@@ -175,6 +177,7 @@ function ambiguousAlerts(
 }
 
 // @lat: [[providers#Providers#Fidelity and perturbation]]
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /**
  * Returns an agent-safe observation for the requested fidelity level.
  * `full` returns the input unchanged; every other level is a pure copy.
@@ -322,7 +325,7 @@ const NOISY_NUMERIC_KEYS: Readonly<Record<string, number>> = {
 
 function recordId(entry: unknown, index: number): string {
   if (entry !== null && typeof entry === 'object') {
-    const record = entry as Record<string, unknown>;
+    const record = entry as UnknownRecord;
     for (const key of ['id', 'lotId', 'fieldId', 'machineId', 'workerId']) {
       const value = record[key];
       if (typeof value === 'string' && value.length > 0) return value;
@@ -422,7 +425,7 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
     return value;
   }
 
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   const next: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(record)) {
     if (context.level === 'delayed' && CURRENT_DAY_KEYS.has(key)) {
@@ -474,7 +477,7 @@ function withoutCurrentDay(
       .map((entry) => withoutCurrentDay(entry, context));
   }
   if (value === null || typeof value !== 'object') return value;
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   const next: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(record)) {
     next[key] = CURRENT_DAY_KEYS.has(key)
@@ -492,7 +495,7 @@ function isCurrentDayRecord(
     return value.some((entry) => isCurrentDayRecord(entry, context));
   }
   if (value === null || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   const day = record['day'];
   const yearIndex = record['yearIndex'];
   return (

@@ -22,7 +22,6 @@ export const ENV_TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
   set_field_layout: 'set_field_microclimate',
 };
 
-// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /** Water sub-action keys the generated fallback omits from the per-tool surface. */
 const WATER_ACTION_ARG_KEYS: readonly string[] = [
   'waterAction',
@@ -241,7 +240,6 @@ const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
   dispose_expired_finished_good: ['lotId', 'lot_id'],
 };
 
-// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 const REPRODUCTION_ID_ARG_KEYS: readonly string[] = [
   'protocolId',
   'protocol_id',
@@ -317,6 +315,7 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   ),
 };
 
+// @lat: [[tool-domains#Tool domains#Dry run]]
 export const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'machinery',
   'labor',
@@ -346,6 +345,7 @@ export interface AuditedToolArg {
   readonly evidence: string;
 }
 
+// @lat: [[tool-domains#Tool domains#Schema fallbacks#Ignored argument policy]]
 /**
  * Root-caller-trust audit of declared arguments outside the recorded handler
  * surface: every key is classified so it is accepted for a real reason or rejected
@@ -738,6 +738,7 @@ export function declaredToolArgKeys(
   return sawProperties ? keys : undefined;
 }
 
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 /** Caller price aliases derived from the sale-handler ignored-argument sets. */
 export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
   ...IGNORED_SALE_PRICE_ARGS,
@@ -751,7 +752,6 @@ export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
   'marketValueCents',
 ]);
 
-// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 export const READ_ONLY_IGNORED_ARG_KEYS: ReadonlySet<string> = new Set([
   'expiredStock',
   'expired_stock',
@@ -1112,6 +1112,7 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   ...V4_HANDLER_ARG_KEYS,
 ];
 
+// @lat: [[scoring#Scoring and benchmark#Schema, observation and NAV]]
 /**
  * Handler keys cited by the v6 readiness audits that were still missing from
  * the generated fallback surface. Kept in the TS source (not only the JSON) so
@@ -1385,6 +1386,7 @@ const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
   ],
 };
 
+// @lat: [[tool-catalog#Tool catalog#Provider schema surface]]
 /** Fallback argument keys for one tool, including the shared handler keys. */
 export function fallbackArgKeysFor(name: string): readonly string[] {
   const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
@@ -1867,6 +1869,7 @@ function statusForTool(tool: ToolDefinition): ToolSchemaStatus {
   return 'hand-written';
 }
 
+// @lat: [[error-model#Error model#Validation boundaries]]
 export function toolSchemaStatus(toolName: string): ToolSchemaStatus {
   const alias =
     CONSULTATION_TOOL_ALIASES[toolName] ?? ENV_TOOL_NAME_ALIASES[toolName];

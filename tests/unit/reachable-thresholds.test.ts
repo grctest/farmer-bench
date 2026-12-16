@@ -62,6 +62,7 @@ import {
   waterloggingStressFactor,
 } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#reachable-thresholds]]
 describe('reachable wired physics thresholds', () => {
   test('hail swath placement diverges two seeded fields across the kill gate', () => {
     const seed = 'reachable-hail';

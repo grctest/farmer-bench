@@ -1,5 +1,6 @@
 /** Defines work-order lifecycle state and operations for queueing and execution. */
 
+import type { Simplify } from 'type-fest';
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { FarmBenchError } from '../../core/errors.ts';
 import { createId, nextSequenceNumber } from '../../core/ids.ts';
@@ -146,6 +147,7 @@ export const WORK_ORDER_DOMAINS = [
 
 export type WorkOrderDomain = (typeof WORK_ORDER_DOMAINS)[number];
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Named work order effect data variant used across work orders. */
 export type WorkOrderEffectData =
   | {
@@ -406,6 +408,7 @@ export type CoverageMaskDetail =
   | 'unsupported-resolution'
   | 'unavailable';
 
+// @lat: [[spatial-internals#Spatial internals#Coverage masks]]
 /** Acres-accurate coverage truth for a zoned order (work-order coverage owner). */
 export interface WorkOrderCoverage {
   readonly cellM: number;
@@ -577,6 +580,7 @@ const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
   failed: [],
 };
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Creates a proposed work order with the dispatch geometry frozen. */
 export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
   if (input.acres <= 0) {
@@ -730,6 +734,7 @@ export function reserveWorkOrder(
   };
 }
 
+// @lat: [[scheduler#Work scheduling#Activation parity]]
 export interface ActivationCapabilityVerdict {
   readonly ok: boolean;
   readonly code: string;
@@ -889,6 +894,7 @@ const ACRES_TO_SQM = 4046.8564224;
  * permille-band runs with a logged note. Progress math stays acres-exact either way.
  */
 export const WORK_ORDER_MASK_CELL_CAP = 100_000;
+// @lat: [[scheduler#Work scheduling#Coverage encoding and zone commits]]
 /** Shared work order mask run cap constant used across work orders calculations. */
 export const WORK_ORDER_MASK_RUN_CAP = 512;
 /**
@@ -1633,10 +1639,12 @@ export function isOverdue(
  */
 export function preemptForHigherPriority(
   orders: readonly WorkOrderState[],
-  incoming: Pick<WorkOrderState, 'id' | 'priority'> & {
-    readonly machineId?: string | null;
-    readonly operatorId?: string | null;
-  },
+  incoming: Simplify<
+    Pick<WorkOrderState, 'id' | 'priority'> & {
+      readonly machineId?: string | null;
+      readonly operatorId?: string | null;
+    }
+  >,
   currentDay: number,
   currentYearIndex: number,
 ): { readonly orders: WorkOrderState[]; readonly preemptedIds: string[] } {
@@ -1754,6 +1762,7 @@ const RESOURCE_HOLDING: ReadonlySet<WorkOrderStatus> = new Set(
   RESOURCE_HOLDING_STATUSES,
 );
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /** True when a status string still holds resource bindings. */
 export function isResourceHoldingStatus(status: string): boolean {
   return RESOURCE_HOLDING.has(status as WorkOrderStatus);
@@ -1764,6 +1773,7 @@ export function orderHoldsMachine(order: WorkOrderState): boolean {
   return order.machineId !== null && RESOURCE_HOLDING.has(order.status);
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /**
  * True when the order still occupies its operator slot. Weather and
  * zone-blocked pauses release the operator (the machine stays on hold), so
@@ -1835,6 +1845,7 @@ export interface CustomHireWindowCompletion {
   readonly mintsInventory: false;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Prices a recorded-only replacement window at real cost: integer cents
  * from acres and the per-acre rate plus cover days at the shop per-day fee.

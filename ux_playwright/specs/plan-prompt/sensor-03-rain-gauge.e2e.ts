@@ -15,6 +15,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Info desks, but no surface names it, shows a field-local rainfall number or
  * explains what it is not - and the engine files it as a moisture sensor, which
  * contradicts the card's honesty promise.
+ *
+ * Results (prompt_results/entity-readiness/sensor/rain-gauge): partially ready
+ * (Partially functional); findings 0 high, 5 medium, 5 low - RG-01 moisture
+ * scope has three disagreeing authorities, RG-04 quantity > 1 bypasses the
+ * duplicate guard, RG-06 the two public sensor catalogs disagree on price. The
+ * catalog row is 18,000c, 1 owner-hour, 80 acres, 1,825 days and 0.72 noise.
  */
 const prompt = loadPrompt('plan-prompt/sensor-03-rain-gauge.md');
 
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Info desk only lists installed devices and the Shop has no Sensors & Information tab, so there is no gauge card to buy, no install step and no scouting read to use it on',
+      'gap: RG-06 (Medium) - the Info desk only lists installed devices and the Shop has no Sensors & Information tab: there is no gauge card (18,000c, 1 owner-hour, 80 acres, 1,825 days, 0.72 noise) to buy, no install step and no scouting read to use it on; the bundled public catalog also omits rain_gauge and prices the other devices differently from the debited authority',
     );
     await expect(office.getByText(/rain gauge/i).first()).toBeVisible();
   });
@@ -72,7 +78,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: the coverage matrix is only a kind list per field - no scope explainer says the gauge covers pest, weed and stand scouting but not soil moisture or the forecast, and no link points to the probe or station',
+      'gap: RG-01 (Medium) - the coverage matrix is only a kind list per field: no scope explainer says the gauge covers pest, weed and stand scouting but not soil moisture or the forecast, and no link points to the probe or station; three authorities disagree on whether the gauge helps moisture (focus map includes field_sensor, scout_field_visit excludes it, irrigation advice counts it via the soil_moisture alias)',
     );
     await expect(page.getByText(/does not cover/i).first()).toBeVisible();
   });
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the form cannot prevent or explain a duplicate or field-less install - the field choice lists no existing gauge first and the refusal only exists as a tool error code',
+      'gap: RG-04 (Medium) - the form cannot prevent or explain a duplicate or field-less install: the field choice lists no existing gauge first, the refusal only exists as a tool error code (DUPLICATE_SENSOR), and quantity > 1 bypasses the guard because it is checked once before the install loop',
     );
     await expect(page.getByText(/already has a rain gauge/i)).toBeVisible();
   });
@@ -97,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(weatherStrip(page)).toBeVisible();
     test.fail(
       true,
-      'gap: no gauge reading exists, and the scouting read shows neither a local-gauge source nor a before/after band - the scouting noise effect is real but invisible',
+      'gap: RG-02 (Medium) and stage-04 - no gauge reading exists, and the scouting read shows neither a local-gauge source nor a before/after band: the scouting noise effect is real (errorBand from the published multiplier, feeding pest economics) but invisible, and get_sensors advertises a per-focus multiplier it never returns',
     );
     await expect(page.getByText(/source: rain gauge on this field/i).first()).toBeVisible();
   });
@@ -111,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: no gauge is ever purchased, and the NAV breakdown has no sensor line with a counted-once note - the Info desk sums record fields instead of the published residual map',
+      'gap: RG-03 (Medium) and RG-10 (Low) - no gauge is ever purchased, and the NAV breakdown has no sensor line with a counted-once note: the Info desk sums record fields instead of the published residual map, expired records permanently consume the 40-slot cap, and forced-liquidation NAV carries the device at half its cost',
     );
     await expect(office.getByText(/rain gauge/i).first()).toBeVisible();
   });
@@ -124,7 +130,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no gauge read exists, and nothing on the surface shows that a gauge read is a band rather than the hidden rainfall draw',
+      'gap: stage-03 - no gauge read exists, and nothing on the surface shows that a gauge read is a band rather than the hidden rainfall draw; the band arithmetic already derives the error band from the published multiplier, never the realized draw',
     );
     await expect(page.getByText(/hidden field truth/i).first()).toBeVisible();
   });
@@ -136,7 +142,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: no shop or scouting surface names the device - installed devices (when any exist) are listed by raw kind and record id in mono',
+      'gap: RG-05 (Low) - no shop or scouting surface names the device: installed devices (when any exist) are listed by raw kind and record id in mono, and the handler aliases sensor/sensor_id are rejected at the boundary even though the handler reads them',
     );
     await expect(page.getByText(/Tipping-bucket rain gauge/i).first()).toBeVisible();
   });
@@ -154,7 +160,7 @@ test.describe(prompt.title, () => {
     ).toBe('SELECT');
     test.fail(
       true,
-      'gap: the field picker lists fields only and never shows an existing gauge on them, so a duplicate install cannot be seen or prevented',
+      'gap: RG-04 (Medium) - the field picker lists fields only and never shows an existing gauge on them, so a duplicate install cannot be seen or prevented, and quantity bypasses the guard',
     );
     await expect(
       field.locator('option', { hasText: /gauge|sensor/i }).first(),
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no rain read carries the field-local label (the strip is farm-wide with no band) and no gauge band is rendered',
+      'gap: RG-01 (Medium) - no rain read carries the field-local label (the strip is farm-wide with no band) and no gauge band is rendered; the installed record carries no reading at all',
     );
     await expect(page.getByText(/field-local/i).first()).toBeVisible();
   });
@@ -184,7 +190,7 @@ test.describe(prompt.title, () => {
     await expect(weatherStrip(page)).toBeVisible();
     test.fail(
       true,
-      'gap: no scouting card with a before/after band or a source label is rendered',
+      'gap: RG-02 (Medium) - no scouting card with a before/after band or a source label is rendered; the tool returns sensorMultiplier and subscriptionMultiplier but the surface never shows the band it paid for',
     );
     await expect(
       page.getByText(/source: (rain gauge|farm estimate)/i).first(),
@@ -198,7 +204,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: the gauge is actually filed as a soil_moisture sensor in the engine mapping, and there is no coverage explainer or wrong-device message pointing from a rain gauge to the soil probe or the weather station',
+      'gap: RG-01 (Medium) - the gauge is actually filed as a soil_moisture sensor in the engine mapping and is counted by irrigation advice, while scout_field_visit excludes it, and there is no coverage explainer or wrong-device message pointing from a rain gauge to the soil probe or the weather station',
     );
     await expect(page.getByText(/not a moisture probe/i).first()).toBeVisible();
   });

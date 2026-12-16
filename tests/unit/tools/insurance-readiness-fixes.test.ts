@@ -11,6 +11,7 @@ import {
   isKnownToolCode,
 } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-tools#Tool unit tests#insurance-readiness-fixes]]
 describe('domain rejection status mapping', () => {
   test('every named domain rejection maps to rejected', () => {
     for (const code of DOMAIN_REJECTION_CODES) {

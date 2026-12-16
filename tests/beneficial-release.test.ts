@@ -5,6 +5,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#beneficial-release]]
 const catalog = await loadCatalogBundle();
 const SEED = 'beneficial-release';
 

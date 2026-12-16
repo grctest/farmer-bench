@@ -15,6 +15,7 @@ import type { FarmState } from './state/types.ts';
 /** Max items per paginated observability call. */
 export const OBS_PAGE_MAX = 25;
 
+// @lat: [[tool-domains#Tool domains#Variable-rate application tool#variable_rate_apply entry]]
 /** Error codes surfaced by zone/head paginated tools (additive). */
 export const OBS_ERRORS = {
   zoneNotFound: 'ZONE_NOT_FOUND',
@@ -35,6 +36,7 @@ export interface PageResult<T> {
 }
 
 // @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
+// @lat: [[tool-plumbing#Tool plumbing#Grid observability tool#get_grid_status entry]]
 /** Cursor pagination over an array; cursor is a numeric offset. */
 export function paginate<T>(
   rows: readonly T[],
@@ -302,6 +304,7 @@ function bounded(
     : fallback;
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
 /** Herd value on the single NAV authority: head/health/condition relative to the opening baseline. */
 export function livestockNavValueCents(
   herd: FarmState['livestock'][number],

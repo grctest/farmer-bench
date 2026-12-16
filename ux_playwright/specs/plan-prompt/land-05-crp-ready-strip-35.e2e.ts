@@ -1,9 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import {
+  createSession,
   openAction,
   openOffice,
   openTray,
+  stopSession,
+  submitTurn,
+  turnContext,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -23,6 +27,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * desk, there is no conservation tab with practice, term, duties or calendar,
  * the acreage deadline is a generic row with a raw tool chip, and the payment
  * is legible only as a ledger line.
+ *
+ * Results (prompt_results/entity-readiness/land/crp-ready-strip-35): partially
+ * ready; stages 1-12 audited, 9 functional, 2 partially functional (2, 9) and
+ * 1 not verifiable (12); findings 1 medium, 4 low - the sale lot shows a
+ * rent-capitalisation engine quote (~8,922¢/ac) beside the 180,000¢/ac sale
+ * gate (CR-01), the enrolment effects object is advisory (CR-02) and acquired
+ * fields lose `program_eligible` (CR-04).
  */
 const prompt = loadPrompt('plan-prompt/land-05-crp-ready-strip-35.md');
 
@@ -49,6 +60,20 @@ test.describe(prompt.title, () => {
       office.getByRole('button', { name: 'Guided application' }),
     ).toBeVisible();
     await expect(office.getByText('Open deadlines')).toBeVisible();
+    // Engine authority (stages 1 and 10): the auction readout publishes the
+    // strip's program eligibility even though the parcel table drops it.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const lots = await submitTurn(page.request, sessionId, [
+        { name: 'get_land_auctions', args: {} },
+      ]);
+      expect(lots.ok, `get_land_auctions answers: ${lots.code}`).toBe(true);
+      expect(JSON.stringify(lots), 'program eligibility is published').toMatch(
+        /program.?eligible/i,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the desk lists program records and quick actions, but there is no enroll / file / payment flow with a practice picker and a deadline card',
@@ -81,6 +106,16 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await programsDesk(page);
     await expect(office.getByText('Applications')).toBeVisible();
+    // Engine authority (stages 3 and 9): the exit tool exists in the registry
+    // and a leased CRP parcel carries the CRP_COVER clawback.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the exit tool exists').toContain('unenroll_crp');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: unenroll_crp is a registry tool outside the curated catalog (leases.ts:2269-2325) - no exit flow previews the clawback before confirming',
@@ -130,6 +165,20 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     // The NAV breakdown is a real ledger panel.
     await expect(office.getByText('NAV breakdown')).toBeVisible();
+    // Engine authority (stage 11): the strip is not held at the start, so a
+    // sale is refused specifically rather than posting twice.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const sell = await submitTurn(page.request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'crp_ready_strip_35' } },
+      ]);
+      expect(sell.ok, 'selling a parcel that is not held is refused').toBe(false);
+      expect(JSON.stringify(sell), 'the refusal names the unknown parcel').toMatch(
+        /UNKNOWN_PARCEL/,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no sale flow posts to NAV once - the asset-sales slice is a generic engine readout and the conservation bucket is not singled out (market-desk.tsx:1145-1149, finance-desk.tsx:1436-1468)',
@@ -199,6 +248,10 @@ test.describe(prompt.title, () => {
     await expect(
       enroll.getByText(/That (is|did not go through)|Code: /).first(),
     ).toBeVisible();
+    // The filing form is real: it asks for the crop and the filed acres.
+    await page.keyboard.press('Escape');
+    const file = await openAction(page, 'File the acreage report');
+    await expect(file.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
       'gap: no filing receipt distinguishes a prepared report from a filed one',

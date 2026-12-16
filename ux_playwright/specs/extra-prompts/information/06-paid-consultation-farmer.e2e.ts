@@ -15,6 +15,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * button, but there is no specialist directory, no cap meter, no scope stamp,
  * and a request is made through a generic tool form where the specialist id and
  * the sub-action are typed by hand.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/paid-consultation-farmer):
+ * 8 stages audited, 7 work, 1 partial (the A/B run was not re-probed);
+ * findings 2 medium (PC-01 per-specialist counters are lifetime while the cap
+ * is per year, PC-02 the reliability draw is seed-recomputable), 3 low
+ * (PC-03 id collision after cancel, PC-04 the 24-record cap is never pruned,
+ * PC-05 the vet's effective fee differs from the menu price). Fee, latency,
+ * scope, suggestion vocabulary and the cap are enforced in code.
  */
 const prompt = loadPrompt('extra-prompts/information/06-paid-consultation-farmer.md');
 
@@ -36,7 +44,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no specialist directory - specialists appear only as reply rows, so fee, reply nights and cap left are never shown together',
+      'gap: there is no specialist directory - specialists appear only as reply rows, so fee, reply nights and cap left are never shown together; PC-05 adds that the vet\'s effective fee can differ from the published menu price',
     );
     await expect(office.getByText(/consultations left/i)).toBeVisible();
   });
@@ -70,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Consult replies')).toBeVisible();
     test.fail(
       true,
-      'gap: no cap meter is rendered and no request control exists to block - the cap is not part of this desk at all',
+      'gap: no cap meter is rendered and no request control exists to block - the cap is not part of this desk at all, and PC-01 shows the published per-specialist counters count lifetime requests while enforcement counts the current year',
     );
     await expect(office.getByText(/no consultations left/i)).toBeVisible();
   });
@@ -100,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Consult replies')).toBeVisible();
     test.fail(
       true,
-      'gap: the reply card falls back to the raw specialist id as its name and prints the raw enabling tool as "Next: <tool_name>", and the second-opinion row joins raw source ids',
+      'gap: the reply card falls back to the raw specialist id as its name and prints the raw enabling tool as "Next: <tool_name>", and the second-opinion row joins raw source ids; PC-03 shows ids can also collide after a cancellation',
     );
     await expect(office.getByText(/within .*domain/i)).toBeVisible();
   });

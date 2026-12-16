@@ -8,6 +8,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { listTools } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-c-crew]]
 /** Opens a fresh dispatcher session. */
 async function sessionFor(seed: string) {
   return createSession(await createRun({ seed }));

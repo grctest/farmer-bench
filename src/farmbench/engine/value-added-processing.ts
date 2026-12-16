@@ -42,10 +42,10 @@ export type FinishedGoodSaleBlockWithSpoilage =
   | FinishedGoodSaleBlock
   | 'EXPIRED_PRODUCT';
 
-// @lat: [[crop-operations#Value-added processing]]
 /** Pounds per kilogram, used when a raw lot is booked for a kg-denominated line. */
 export const LB_PER_KG = 2.2046226218;
 
+// @lat: [[crop-operations#Crop operations#Value-added processing]]
 /** Published value-added lines with provisional yield and cost bands.
  *
  * `salePriceCentsPerKg` is a provisional finished-good price register: the
@@ -339,6 +339,7 @@ export function cropYearDeadline(ordinal: number): {
   };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /**
  * Records one Night notice by id and mirrors its deadline onto the deadline wall:
  * the id is the event key, so a repeated Night updates instead of appending, and
@@ -469,6 +470,7 @@ export function gradedLotPriceCentsPerKg(
 /** Sale blocks specific to a post-harvest graded lot. */
 export type GradedLotSaleBlock = 'WITHDRAWAL_ACTIVE' | 'EXPIRED_PRODUCT' | null;
 
+// @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
 /**
  * Gate for a graded crop lot at a sale outlet. Purpose: graded lots are
  * ordinary crop lots for pricing, but their lineage and dated shelf life must
@@ -618,6 +620,7 @@ function sourceWithdrawalUntilTick(
   return until;
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /** Sale gate for a finished good: lineage and inherited withdrawal must be clean. */
 export function finishedGoodSaleGate(
   state: FarmState,
@@ -879,6 +882,7 @@ export function decommissionProcessingLine(
   };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Weaning and young-stock sale]]
 /** Processes one raw lot into a graded finished lot on an owned line. */
 export function processValueAddedBatch(
   state: FarmState,

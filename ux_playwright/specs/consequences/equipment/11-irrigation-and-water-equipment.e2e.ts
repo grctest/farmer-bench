@@ -23,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * ends at "Open irrigation form" instead of a deal-and-confirm, the stock trough
  * and shared-well spread are thin, and the planner's per-row Irrigate button
  * bypasses the guided preview.
+ *
+ * Results (prompt_results/consequences/equipment/11-irrigation-and-water-equipment):
+ * overall Partially functional; the permit/well gates, energy pricing, stage
+ * weights, winterisation/burst, pump-dependent gating and stock water are live;
+ * findings 1 high (F1 drought outlet never settles), 2 medium (F2 free
+ * uniformity write, F3 unguarded Night burst bill), 3 low.
  */
 const prompt = loadPrompt('consequences/equipment/11-irrigation-and-water-equipment.md');
 
@@ -67,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Depth')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard names the right status, but the planner row still bypasses it - its Irrigate button opens the raw action with empty prefill and a disabled row explains itself only in a hover title, with no Renew inline',
+      'gap: the wizard names the right status, but the planner row still bypasses it - its Irrigate button opens the raw action with empty prefill and a disabled row explains itself only in a hover title, with no Renew inline (report; gate 1 proves NO_WATER_RIGHT_CODE and WATER_RIGHT_EXPIRED_CODE refuse at order time)',
     );
     await expect(wizard.getByText(/renew/i).first()).toBeVisible();
   });
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the irrigation planner prints a bare soil number with no target band, so the excess side is never priced in mm and kWh - only the deficit is',
+      'gap: the irrigation planner prints a bare soil number with no target band, so the excess side is never priced in mm and kWh - only the deficit is (report; gate 3 bounds soil water to field capacity/saturation and notices over-application)',
     );
     await expect(office.getByText(/excess/i).first()).toBeVisible();
   });
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the frost card lists due rows and a burst estimate, but the day-280 deadline countdown and the per-system burst exposure before it happens are not shown',
+      'gap: the frost card lists due rows and a burst estimate, but the day-280 deadline countdown and the per-system burst exposure before it happens are not shown (report; gate 6 confirms winterisationStatus exposes the day-280 deadline, days until, winterised day and enabling tool)',
     );
     await expect(office.getByText(/burst risk/i).first()).toBeVisible();
   });
@@ -123,7 +129,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a burst is not listed with the fields it blocks, no repair window is tied to those fields, and the repair cost is not shown beside them',
+      'gap: a burst is not listed with the fields it blocks, no repair window is tied to those fields, and the repair cost is not shown beside them (report; burst repair is 65,000c once-keyed at Night, but F3: the Night bill has no funds guard)',
     );
     await expect(office.getByText(/fields blocked/i).first()).toBeVisible();
   });
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the well and pump are asset rows with condition and affects, but no view shows one failed well cascading to crop, livestock and dairy water together',
+      'gap: the well and pump are asset rows with condition and affects, but no view shows one failed well cascading to crop, livestock and dairy water together (report; gate 4 traces pumpDependentOrdersGate to crops, livestock reserves and dairy cooling, with repair_infrastructure_asset as the enabling tool)',
     );
     await expect(office.getByText(/pump failure/i).first()).toBeVisible();
   });
@@ -154,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no water, energy, repair or crop-sale lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no water, energy, repair or crop-sale lines settle once where the player can read them (report; gate 9 finds the Night burst bill once-keyed settlement:burst-irrigation-repair:<field>:<year>)',
     );
     await expect(office.getByText(/energy/i).first()).toBeVisible();
   });
@@ -190,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(depth).toHaveAttribute('max', '100');
     test.fail(
       true,
-      "gap: depth is bounded 0-100 mm but not by the well capacity and not defaulted from the field's deficit; there is no rate input at all and no \"not published\" state",
+      "gap: depth is bounded 0-100 mm but not by the well capacity and not defaulted from the field's deficit; there is no rate input at all and no \"not published\" state (report; F2: inspect_pivot and irrigate_field still accept caller uniformityPct/growthStage although WATER_CALLER_INPUT_HANDLING declares them refused)",
     );
     await expect(wizard.getByText(/rate/i).first()).toBeVisible();
   });
@@ -212,7 +218,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Estimate cost')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard ends at "Open irrigation form" - no cash before -> after block, no right margin, and no in-dialog receipt with "Do another" (the settled receipt is a separate read-only box)',
+      'gap: the wizard ends at "Open irrigation form" - no cash before -> after block, no right margin, and no in-dialog receipt with "Do another" (the settled receipt is a separate read-only box) (report; F3: the Night burst bill can take cash negative)',
     );
     await expect(wizard.getByText(/right margin/i).first()).toBeVisible();
   });

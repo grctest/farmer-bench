@@ -9,6 +9,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { applyObservability } from '../../../src/farmbench/runner/observability.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-herd-detail-view]]
 const catalog = await loadCatalogBundle();
 
 function starter(): FarmState {

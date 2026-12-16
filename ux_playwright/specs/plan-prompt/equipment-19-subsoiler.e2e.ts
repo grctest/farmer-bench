@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,12 @@ import {
  * options", there is no compaction profile, no moisture-window verdict and no
  * shallow-pass fuel compare, so the expensive, high-stakes pass is the least
  * explained one.
+ *
+ * Results (prompt_results/entity-readiness/equipment/subsoiler): partially
+ * functional; the deep-rip loop is source-verified end to end and economics are
+ * not established; findings 2 medium (COLD-EXPOSURE-CAP, USED-BASIS) and 3 low
+ * (COLD-WEAR-VALUE, UPTAKE-CLAIM-NUANCE - the crop benefit is the soil-grading
+ * factor, not water/nutrient uptake - and TRAFFIC-REFUSAL-VS-QUEUE).
  */
 const prompt = loadPrompt('plan-prompt/equipment-19-subsoiler.md');
 
@@ -142,7 +154,7 @@ test.describe(prompt.title, () => {
     await desk(page);
     test.fail(
       true,
-      'gap: only a compaction warning string exists in field conditions - no vertical profile, no before/after, and no next-season rooting note',
+      'gap: only a compaction warning string exists in field conditions - no vertical profile, no before/after, and no next-season rooting note; UPTAKE-CLAIM-NUANCE means the real crop benefit is the harvest soil-grading factor (soilGradingQualityFactor), not water/nutrient uptake',
     );
     await expect(
       page.getByRole('region', { name: 'Compaction profile' }),
@@ -167,10 +179,39 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    test.fail(
-      true,
-      'gap: a failed batch is not rolled back for the player - no receipt carries the rolledBack flag, so a retry cannot be shown to avoid a double post',
-    );
+    // Engine authority (stage 1): the subsoiler is 900,000 c with a 7-day lead,
+    // and a second purchase of the same id is refused without a cash move.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'subsoiler' } },
+      ]);
+      expect(
+        first.ok,
+        `the subsoiler should be orderable: ${first.code}`,
+      ).toBe(true);
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(900_000);
+      expect(first.results[0]?.details?.['leadTimeDays']).toBe(7);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(900_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'subsoiler' } },
+      ]);
+      expect(second.ok, 'a second subsoiler is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      const afterSecond = await sessionDetail(request, sessionId);
+      expect(
+        afterSecond.context?.finance?.cashCents ?? 0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
+    // And a batch with one bad call rolls the good one back.
     await batchRollsBack(page);
   });
 

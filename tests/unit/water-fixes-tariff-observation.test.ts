@@ -14,6 +14,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#water-fixes-tariff-observation]]
 function droughtState(state: FarmState): FarmState {
   return {
     ...state,

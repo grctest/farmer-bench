@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Server entry and HTTP#Request context]]
+// @lat: [[operator-dashboard#Operator dashboard#Server entry and HTTP#Request context#HTTP context types]]
 export interface HttpSet {
   status?: number | string;
   headers: Record<string, string | number>;
@@ -24,6 +24,7 @@ export interface ErrorContext extends RequestContext {
 
 export interface AuthContext extends RequestContext {
   operatorJwt: { verify(token: string): unknown };
+  set: HttpSet;
 }
 
 export function routeParam(

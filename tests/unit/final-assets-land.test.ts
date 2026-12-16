@@ -6,6 +6,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#final-assets-land]]
 const catalog = await loadCatalogBundle();
 const LAND_PROMPTS = [
   'land-01-home-place-40.md',

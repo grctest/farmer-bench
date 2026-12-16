@@ -45,6 +45,7 @@ export function stripTrialYearHarvestDay(
     : 365;
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 export function stripTrialYearReady(
   trial: StripTrialRecord,
   yearIndex: number,

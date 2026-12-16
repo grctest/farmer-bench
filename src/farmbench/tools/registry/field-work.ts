@@ -280,8 +280,9 @@ const ZONE_SCOPE_PROPERTIES: Readonly<Record<string, Record<string, unknown>>> =
 const ZONE_WORK_HINT =
   ' Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.';
 
-// @lat: [[tool-catalog#Tool catalog#Field and animals]]
+// @lat: [[tool-catalog#Tool catalog#Field and animals#Field work and scheduling]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Shared field work tool entries constant used across field work calculations. */
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -16,6 +16,7 @@ import {
   wellCapacityMm,
 } from '../../../src/farmbench/engine/water-rights.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-water-service-status]]
 const catalog = await loadCatalogBundle();
 const SEED = 'wave-a-water-service';
 

@@ -25,6 +25,7 @@ import { marketCrop } from './markets.ts';
 import { filedAcreageFor, PROGRAM_DOC_FILED_PREFIX } from './programs.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /**
  * Whether a crop policy is still in force for the named crop today.
  * Purpose: the `insurance_maintained` covenant must not be satisfied by a
@@ -67,7 +68,6 @@ export const RMA_INSURANCE_DEADLINES = {
  * stay registered in the insurance tool group; standingNeutral records the
  * audit decision not to invent a cosmetic reputation effect.
  */
-// @lat: [[compliance-trade#Finance, certification and program authority]]
 export const INSURANCE_ADJUSTER_SERVICE = {
   id: 'farmbench:insurance-adjuster',
   name: 'Insurance adjuster service',
@@ -114,6 +114,7 @@ export function insuranceForceMajeureEventIds(): readonly string[] {
   ];
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Observation parity and insurance calendar]]
 /**
  * What insurance and disaster aid treat as force majeure: the shared event authority
  * plus the gates the engine enforces, so the claim flow invents no copy.
@@ -419,6 +420,7 @@ export function preventedPlantingCentsForCrop(
   );
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** Approved actual production history from the most recent 4-10 crop years. */
 export function aphYieldFromHistory(
   yields: readonly number[],
@@ -490,6 +492,7 @@ export function harvestYieldsBefore(
     .map(([, totals]) => totals.bushels / totals.acres);
 }
 
+// @lat: [[enterprise-economics#Enterprise economics]]
 /** Subsidised premium paid by the producer after the federal share. */
 export function insuranceSubsidyCents(
   grossPremiumCents: number,
@@ -556,6 +559,7 @@ export function preventedPlantingPaidKey(dedupeKey: string): string {
   return `pp_paid:${dedupeKey}`;
 }
 
+// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
 /**
  * Funds marker key for one consumed prevented-planting event per policy year.
  * Purpose: stops a multi-day qualifying event from paying a full indemnity on

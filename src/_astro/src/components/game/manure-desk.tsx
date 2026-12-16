@@ -22,7 +22,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { ManureSpreadWizard } from './manure-spread-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Manure desk]]
+// @lat: [[web-client#Web client#Components#Manure desk]]
 const MANURE_KIND =
   /manure|waste|nutrient|lagoon|pit|stockpile|compost|application|windrow|facility|haul/i;
 const STRUCTURE_KIND =
@@ -1101,10 +1101,7 @@ function WasteBoard({
                       {penalties
                         .filter((entry) => entry.yearIndex === year)
                         .map((entry) => (
-                          <li
-                            key={entry.id}
-                            className="flex flex-wrap gap-2"
-                          >
+                          <li key={entry.id} className="flex flex-wrap gap-2">
                             <Badge variant="outline">{entry.code}</Badge>
                             <span className="tabular-nums">
                               day {entry.day}
@@ -1285,12 +1282,7 @@ export function ManureDesk({
         );
       })()}
 
-      <WasteBoard
-        context={context}
-        hub={hub}
-        actions={actions}
-        open={open}
-      />
+      <WasteBoard context={context} hub={hub} actions={actions} open={open} />
 
       <div role="tablist" aria-label="Manure sections" className={TAB_LIST}>
         {HUB_TABS.map((entry) => (

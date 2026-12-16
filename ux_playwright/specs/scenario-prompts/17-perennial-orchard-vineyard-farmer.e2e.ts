@@ -21,6 +21,17 @@ import {
  * there is no profile comparison, no establishment flow with a payback
  * warning, no sell passport with a lien chip, no exit preview and no perennial
  * season reconciliation.
+ *
+ * Results (prompt_results/agent-readiness-v6/perennial-orchard-vineyard-farmer):
+ * partially functional, boundary-limited by design; findings 1 high, 1 medium,
+ * 2 low - bearing ages (apple 4, grape 3, peach 3, cherry 5) exceed the
+ * one-year scored horizon so only strawberry can monetise in-window (F17-01),
+ * thinning below target has no yield effect (PB-01), the establishment
+ * occupancy guard omits intercrop/pasture/protected structure (PB-02), and
+ * bearsWithinHorizon is off by one at the boundary (PB-03). Verified:
+ * establishment posts capital once into one PERENNIAL-<fieldId> NAV structure,
+ * care windows are wrap-aware and annual, sale is caller-price-free and
+ * lien-guarded, and removal settles carried resale and releases the field.
  */
 const prompt = loadPrompt('scenario-prompts/17-perennial-orchard-vineyard-farmer.md');
 
@@ -38,11 +49,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no profile comparison - with no block established the hub only says to establish one, with no years-to-bearing, establishment cost, training factor or payback-beyond-season chip',
+      'gap: there is no profile comparison - with no block established the hub only says to establish one, with no years-to-bearing, establishment cost, training factor or payback-beyond-season chip; results stage 1 verifies PERENNIAL_PROFILES carries apple 4, grape 3, peach 3, cherry 5 and strawberry 1 against PERENNIAL_RUN_HORIZON_YEARS = 1, with noMonetizationPath when bearingAgeYears > 1 and paybackBeyondHorizon published, and PB-03 makes bearsWithinHorizon = yearsToBearing <= 1 claim a bearing year that is outside the horizon',
     );
     await expect(office.getByText(/years to bearing/i)).toBeVisible();
     await expect(office.getByText(/training/i)).toBeVisible();
     await expect(office.getByText(/beyond this season/i)).toBeVisible();
+    await expect(office.getByText(/strawberry/i).first()).toBeVisible();
   });
 
   test('Establishing a block changes NAV and blocks annual planting on that field.', async ({
@@ -60,10 +72,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: establishment is only a generic quick action - there is no crop choice, training system, capital or NAV-created preview, and the annual-planting exclusion on the field is never shown',
+      'gap: establishment is only a generic quick action - there is no crop choice, training system, capital or NAV-created preview, and the annual-planting exclusion on the field is never shown; results stage 2 verifies establishment posts equipment debit / cash credit and creates one structures[] asset PERENNIAL-<fieldId> at resale = establishment cost, and plant_field refuses a block field with PRECONDITION_FAILED BLOCK_FIELD_OCCUPIED naming remove_perennial_block, but PB-02 shows the establish guard omits live intercrop, pasture acres and protected structures that the fish-pond guard checks',
     );
     await expect(office.getByText(/annual planting/i)).toBeVisible();
     await expect(office.getByText(/NAV/i).first()).toBeVisible();
+    await expect(office.getByText(/annual planting is not allowed/i).first()).toBeVisible();
   });
 
   test('Prune and thin are once-per-year and window-gated, with an overdue alert.', async ({
@@ -109,10 +122,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no juvenile block exists to refuse a harvest, and the hub names no first-harvest year - the disabled Harvest reason hardcodes "year 4 or later" instead of the crop profile',
+      'gap: no juvenile block exists to refuse a harvest, and the hub names no first-harvest year - the disabled Harvest reason hardcodes "year 4 or later" instead of the crop profile; results stage 4 verifies harvest refuses a juvenile block with NOT_BEARING, and the engine first bears in establishedYearIndex + bearingAgeYears - 1 (apple year 3, grape/peach year 2, cherry year 4 from year 0)',
     );
     await expect(office.getByText(/first harvest/i)).toBeVisible();
     await expect(office.getByText(/year \d/i).first()).toBeVisible();
+    await expect(office.getByText(/juvenile/i).first()).toBeVisible();
   });
 
   test('Selling enforces the lien gate and shows the settled price when a caller price is rejected.', async ({
@@ -124,10 +138,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fruit lots')).toBeVisible();
     test.fail(
       true,
-      'gap: the fruit lot shows a product id, quantity and value only - there is no sell passport with a lien chip, settled grade price or caller-price rejection path',
+      'gap: the fruit lot shows a product id, quantity and value only - there is no sell passport with a lien chip, settled grade price or caller-price rejection path; results stage 5 verifies sell_perennial_fruit is the only lawful outlet, reads no caller price, is lien-guarded (SALE_REQUIRES_LIEN_RELEASE), refuses a sample grade with QUALITY_REFUSED and offers only a paid 2,500 c disposal, and settles the lot in full on an instant-sale basis',
     );
     await expect(office.getByText(/settled price/i)).toBeVisible();
     await expect(office.getByText(/lien/i).first()).toBeVisible();
+    await expect(office.getByText(/disposal|2,500/i).first()).toBeVisible();
   });
 
   test('Removing a block releases the field, posts salvage and leaves no residual NAV.', async ({
@@ -139,10 +154,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: remove_perennial_block is a registry tool with no Exit panel - no salvage estimate, field release summary or "NAV that will disappear" line is rendered',
+      'gap: remove_perennial_block is a registry tool with no Exit panel - no salvage estimate, field release summary or "NAV that will disappear" line is rendered; results stage 6 verifies removal settles salvage at the carried structure resale (basis structure-resale), zeroes it after a same-year harvest, removes the structure so no residual NAV remains, releases the field with a history row, and refuses a pledged structure with SALE_REQUIRES_LIEN_RELEASE naming pay_off_lien',
     );
     await expect(office.getByText(/salvage/i)).toBeVisible();
     await expect(office.getByText(/residual NAV/i)).toBeVisible();
+    await expect(office.getByText(/lien release|same year/i).first()).toBeVisible();
   });
 
   test('The season view separates cash from both NAV bases.', async ({
@@ -182,10 +198,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Block hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no yield-score, crop-load or sale-quantity control exists without a block, and no weight or price figure is marked measured versus estimated',
+      'gap: no yield-score, crop-load or sale-quantity control exists without a block, and no weight or price figure is marked measured versus estimated; results stage 4 verifies record_block_yield is advisory and refuses a non-finite or out-of-0..1 score with PRECONDITION_FAILED, while thin persists cropLoadPct 0..100 but PB-01 shows a crop load below target has no yield effect (only overload is penalised)',
     );
     await expect(office.getByText(/crop load/i)).toBeVisible();
     await expect(office.getByText(/estimated/i).first()).toBeVisible();
+    await expect(office.getByText(/0\.\.1|0 to 1|0-100/i).first()).toBeVisible();
   });
 
   test('The establish and sell dialogs show current state (years to bearing, lien) next to the choice and the full deal before commitment.', async ({

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/land-water.md` — Parcels and ownership, Leases.
 - `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting, Failure attribution.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — finance, credit, market-sale, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit trust-boundary leads are historical only, not proof.
 
 ## 2. Adopt the persona
 
@@ -79,4 +79,4 @@ Write results to `prompt_results/agent-readiness-v6/lender-covenant-collateral-f
 New/relevant symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`.
 Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
 Resolved since audit: M-43-3 (guarantee fee preview) and L-43-4 (duplicate package-status path) are fixed and re-verified.
-Still open (Medium): M-43-1 - `eligibleCollateralFromState` hardcodes livestock/insured-crop collateral to zero, so those classes cannot raise the borrowing base.
+Still open (High): LEND-01 - an unconsented operating-line draw writes a permanent `new_debt_without_consent` marker that keeps breaching later years. M-43-1 does not reproduce: `eligibleCollateralFromState` computes livestock and insured-crop collateral from state.

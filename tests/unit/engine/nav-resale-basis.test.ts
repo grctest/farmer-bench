@@ -18,6 +18,7 @@ import {
 import type { StructureState } from '../../../src/farmbench/engine/state/storage-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#nav-resale-basis]]
 const catalog = await loadCatalogBundle();
 
 /** Opening state with one machine replaced by the supplied record. */

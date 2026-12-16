@@ -718,6 +718,7 @@ export function signForwardContract(
   };
 }
 
+// @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /**
  * Locks the delivery-day reference price on an HTA contract. Unpriced HTAs
  * settle at the delivery-day spot; pricing early removes the upside.

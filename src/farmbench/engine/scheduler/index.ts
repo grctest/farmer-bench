@@ -650,6 +650,7 @@ function pauseOnStopRuleBreach(
   );
 }
 
+// @lat: [[finance-night#Night finance internals#Night and work-order wiring]]
 /** Advances active work orders against available field hours and pauses on trafficability. */
 export function runScheduler(
   state: FarmState,
@@ -2122,6 +2123,7 @@ export function requeueBlockedWorkOrder(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
 /**
  * Posts actual burn litres plus wear for an order: on-board-fuel machines credit
  * diesel inventory (a zero-litre pass posts nothing), others post one cash credit.
@@ -2279,6 +2281,7 @@ export interface SchedulerSystemOptions {
   readonly dieselProduct?: DieselCatalogQuote;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Scheduler capacity and state invariants]]
 /** Builds a tick system that advances work orders and posts completion fuel costs. */
 export function createSchedulerSystem(
   options: SchedulerSystemOptions,

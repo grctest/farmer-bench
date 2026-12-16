@@ -17,6 +17,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-b-coop-hedging-fixes]]
 /** Fresh dispatcher session for a named seed. */
 async function sessionFor(seed: string): Promise<ToolSession> {
   return createSession(await createRun({ seed }));

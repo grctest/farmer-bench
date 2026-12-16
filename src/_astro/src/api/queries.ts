@@ -10,7 +10,7 @@ import type {
   RunsPage,
 } from './types.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Fetch client and queries]]
+// @lat: [[web-client#Web client#API client and state#Fetch client and queries]]
 const [createFetcherStore] = nanoquery();
 
 export const $config = createFetcherStore<ConfigView>(['config'], {
@@ -40,8 +40,8 @@ export const runsFilter = atom<RunsFilter>({
 const runsKey = computed(runsFilter, (filter) => JSON.stringify(filter));
 
 export const $runs = createFetcherStore<RunsPage>(['runs', runsKey], {
-  fetcher: (_key, encoded) => {
-    const filter = JSON.parse(String(encoded)) as RunsFilter;
+  fetcher: () => {
+    const filter = runsFilter.get();
     return api.listRuns({
       ...(filter.provider === '' ? {} : { provider: filter.provider }),
       ...(filter.outcome === '' ? {} : { outcome: filter.outcome }),

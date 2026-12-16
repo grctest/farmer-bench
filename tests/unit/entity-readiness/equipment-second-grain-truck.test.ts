@@ -22,6 +22,7 @@ import {
 } from '../../../src/farmbench/tools/registry/logistics.ts';
 import { regulatoryHaulDistanceKm } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-second-grain-truck]]
 const catalog = await loadCatalogBundle();
 
 /** Opening farm state for the fixture helpers below. */

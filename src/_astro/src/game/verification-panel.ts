@@ -1,7 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import type { GameActionView } from '@/game/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Verification panel]]
+// @lat: [[web-client#Web client#Game logic#Verification panel]]
 export const VERIFY_TOOL = 'verify_field';
 export const VERIFY_STATUS_TOOL = 'get_verification_status';
 
@@ -182,8 +182,12 @@ export function prefillForAction(
   const fields = fieldsOf(selected);
   const prefill: Record<string, unknown> = {};
   const workOrderId =
-    textField(fields, ['workOrderId', 'work_order_id', 'orderId', 'order_id']) ??
-    (/work.?order/i.test(selected.kind) ? selected.id : undefined);
+    textField(fields, [
+      'workOrderId',
+      'work_order_id',
+      'orderId',
+      'order_id',
+    ]) ?? (/work.?order/i.test(selected.kind) ? selected.id : undefined);
   const idKey = action.propertyKeys.find((key) =>
     (ID_KEYS as readonly string[]).includes(key),
   );

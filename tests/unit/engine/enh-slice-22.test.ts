@@ -10,6 +10,7 @@ import type {
 import { finishedGoodSaleGate } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-22]]
 const catalog = await loadCatalogBundle();
 
 function invoke(name: string, state: FarmState, args: unknown) {

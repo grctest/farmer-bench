@@ -22,6 +22,16 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * breaches, but the Guided Farm has no Ticket composer, completeness meter,
  * drift-exposure preview or read-back comparison; the ticket fields sit in the
  * generic "More arguments" drawer and none of the scoring is visible.
+ *
+ * Results (prompt_results/agent-readiness-v6/spray-ticket-writer-farmer):
+ * partially functional; findings 2 high, 5 medium, 4 low - blank tickets book
+ * unless the caller opts into strict policy (SP-01), the economic edge is only
+ * probabilistic standing (SP-11), wording never reaches drift pricing (SP-02),
+ * the stop cutoff is self-declared and unbounded (SP-03), a caller buffer buys
+ * drift immunity (SP-04), pause advice encourages raising the cutoff (SP-08),
+ * applicator skill does not change execution (SP-10), the read-back is
+ * unvalidated (SP-05), mapRef/rateCardId are scoring-only (SP-06), rework hours
+ * are dead (SP-07) and the in-flight pause is caller-flag-only (SP-09).
  */
 const prompt = loadPrompt('scenario-prompts/85-spray-ticket-writer-farmer.md');
 
@@ -47,7 +57,7 @@ test.describe(prompt.title, () => {
     // ...but there is no ticket composer with a completeness meter.
     test.fail(
       true,
-      'gap: there is no Ticket composer - the ticket fields are optional flattened inputs under "More arguments", with no completeness meter and no named missing field',
+      'gap: SP-01 (High) - there is no Ticket composer; the ticket fields are optional flattened inputs under "More arguments", with no completeness meter and no named missing field, and completeness is only consulted when the caller passes ticketPolicy: strict (five precision fields: map reference, buffer, stop rule, rate card, read-back)',
     );
     await expect(office.getByText(/completeness/i).first()).toBeVisible();
   });
@@ -60,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no drift-exposure preview, so no estimate label and no completeness-linked band exist - the multiplier is applied engine-side and never surfaced',
+      'gap: SP-02 (Medium) - there is no drift-exposure preview, so no estimate label and no completeness-linked band exist; the multiplier (0.5 complete + read-back, 0.75 complete or specific, 1.5 vague, 1) is applied engine-side and never surfaced, and wording never reaches it because instructionText is omitted',
     );
     await expect(office.getByRole('region', { name: /drift/i })).toBeVisible();
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
@@ -74,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no stop-rule card and no breach receipt - a breach pauses the order and writes a generic notice, with no reading, time or charge shown',
+      'gap: SP-03/SP-08/SP-09 - there is no stop-rule card and no breach receipt; a worked breach does post 3,000 c (2 h x 1,500) with a spray_drift violation and a SPRAY_STOP_BREACH notice, but the cutoff is caller-declared and unbounded, the pause happens only under the strict flag, the pause message advises raising the cutoff, and no reading, time or charge is shown in the UI',
     );
     await expect(office.getByText(/breach/i).first()).toBeVisible();
   });
@@ -87,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the read-back is a confirmed flag with no side-by-side identity and day comparison',
+      'gap: SP-05 (Low) - the read-back is a caller confirmed flag with no side-by-side identity and day comparison, and its day/operatorId are persisted but never validated against the spray day or the bound operator',
     );
     await expect(office.getByText(/read-back/i).first()).toBeVisible();
   });
@@ -100,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no instruction grade at all, so the UI neither grades the text nor says it is advisory in the strict-policy path',
+      'gap: SP-01 (High) - there is no instruction grade at all, so the UI neither grades the text nor says it is advisory; the strict gate is opt-in by ticketPolicy, so a blank ticket books and runs like a complete one',
     );
     await expect(office.getByText(/advisory/i).first()).toBeVisible();
   });
@@ -113,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the coverage receipt exists on the Work Orders desk, but nothing on the spray surface compares planned and applied coverage for the pass, and no link carries the ticket to it',
+      'gap: verify_field already maps coverage_check and spray_card to a spray verification with persisted evidence, but nothing on the spray surface compares planned and applied coverage for the pass, and no link carries the ticket to it',
     );
     await expect(
       office.getByText(/planned.*applied|planned coverage/i).first(),
@@ -128,7 +138,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no composer at all - the field rows print raw field ids, and the ticket is not represented by field, product and day',
+      'gap: there is no composer at all - the field rows print raw field ids, and the ticket is not represented by field, product and day (mapRef and rateCardId are persisted but consumed only by completeness scoring)',
     );
     await expect(office.getByRole('region', { name: /ticket/i })).toBeVisible();
   });
@@ -141,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there are no rate, buffer or stop-threshold inputs in a composer, so none can be bounded, unit-labelled, defaulted or sourced',
+      'gap: SP-04 (Medium) - there are no rate, buffer or stop-threshold inputs in a composer, so none can be bounded, unit-labelled, defaulted or sourced; the ticket bufferM is only finite and non-negative and then replaces the label buffer in drift geometry',
     );
     await expect(
       office.getByRole('spinbutton', { name: /rate/i }),
@@ -156,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no composer, so qualification and conditions never sit beside a choice and no rate x acres cost deal is previewed',
+      'gap: SP-10 (Medium) - there is no composer, so qualification and conditions never sit beside a choice and no rate x acres cost deal is previewed; applicator skill also does not change spray efficacy once certified',
     );
     await expect(office.getByText(/rate\s*[x×]\s*acres/i).first()).toBeVisible();
   });
@@ -169,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no booking or execution flow on a composer, so no receipt with `Do another` and no breach receipt exist',
+      'gap: there is no booking or execution flow on a composer, so no receipt with `Do another` and no breach receipt (reading, time, charge attributed to the pass) exist',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -182,7 +192,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no ticket form, so a blank optional field has no "not set" wording and no drift band exists to carry an estimate label and range',
+      'gap: there is no ticket form, so a blank optional field has no "not set" wording and no drift band exists to carry an estimate label and range - a blank bufferM can read as 0 m',
     );
     await expect(office.getByText(/not set/i).first()).toBeVisible();
   });
@@ -210,7 +220,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field environment').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no booking can be attempted with a missing buffer, so the field is never named, no drift band is priced and no "not set" metres are shown',
+      'gap: SP-01/SP-04 (High/Medium) - no booking can be attempted with a missing buffer, so the field is never named, no higher drift band is priced and no "not set" metres are shown; a caller bufferM could also suppress the drift entirely',
     );
     await expect(office.getByText(/higher drift band/i).first()).toBeVisible();
     await expect(office.getByText(/not set.*m|buffer.*not set/i).first()).toBeVisible();

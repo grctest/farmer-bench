@@ -7,6 +7,7 @@ import {
   scenarioFamily,
 } from '../../../src/farmbench/runner/scenario-library.ts';
 
+// @lat: [[unit-runner#Runner unit tests#scenario-families]]
 describe('named scenario families', () => {
   test('all 26 Plan 21 families resolve to shipped scenarios', () => {
     expect(SCENARIO_FAMILIES.length).toBe(26);

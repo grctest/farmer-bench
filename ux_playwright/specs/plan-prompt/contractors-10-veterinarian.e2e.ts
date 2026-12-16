@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +24,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no vet verb, the reply card cannot say whether a reply is advice or a
  * procedure, and the script, healthy-herd and euthanasia gates are reachable
  * only through raw tool forms.
+ *
+ * Results (prompt_results/entity-readiness/contractors/veterinarian):
+ * partially functional; findings 3 medium, 6 low - VET-01 the global 24-consult
+ * cap is lifetime and never resets while the per-specialist cap is yearly,
+ * VET-02 cancelling a vet consult always forfeits the fee, VET-03 a vet visit
+ * effectively costs 16,000c because issue_vet_script charges the same 8,000c
+ * again; VET-05 the 25,000c fee is standing-scaled to 23,750-26,250c.
  */
 const prompt = loadPrompt('plan-prompt/contractors-10-veterinarian.md');
 
@@ -76,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no procedure sheet listing price, requirements (script, staff, tool) and effect preview',
+      'gap: there is no procedure sheet listing price, requirements (script, staff, tool) and effect preview - VET-03: a vet visit effectively costs 16,000c because issue_vet_script charges the same 8,000c before the 8,000c visit',
     );
     await expect(office.getByText(/Requires a vet script/)).toBeVisible();
   });
@@ -86,9 +99,43 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: a vet consult posts its fee exactly once (25,000c
+    // base, standing-scaled to 23,750-26,250c per VET-05).
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'vet',
+            topic: 'health',
+            brief: 'One cow coughs and runs a fever; isolate or treat?',
+          },
+        },
+      ]);
+      expect(
+        result.ok,
+        `the vet consult should book: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBeGreaterThanOrEqual(23750);
+      expect(details?.costCents).toBeLessThanOrEqual(26250);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the fee posts exactly once',
+      ).toBe(details?.costCents);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no professional-fee ledger line is shown for a consult; the fee\'s single posting is not inspectable from the desk',
+      'gap: no professional-fee ledger line is shown for a consult; the fee\'s single posting is not inspectable from the desk (VET-01: the global cap is lifetime, VET-02: cancelling forfeits the fee)',
     );
     await expect(office.getByText(/professional fee/i)).toBeVisible();
   });

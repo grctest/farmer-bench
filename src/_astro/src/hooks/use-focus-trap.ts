@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
+// @lat: [[web-client#Web client#API client and state#Stores and hooks#Interaction and rendering hooks]]
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

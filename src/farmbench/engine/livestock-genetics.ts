@@ -460,6 +460,7 @@ export function pedigreeAncestors(
   return [...new Set(out)].slice(0, 64);
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health]]
 export function pedigreeInbreedingPct(
   records: readonly GeneticsRecordState[],
   sireId: string,
@@ -866,6 +867,7 @@ export function syncProtocolSireSelection(input: {
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 export interface SyncConceptionInput {
   readonly sireId?: string;
   readonly semenSku?: string;

@@ -436,6 +436,7 @@ export function createSoilTestRecord(input: {
   };
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Information dating]]
 /** Reports whether the scheduled lab result is available on the current run date. */
 export function soilTestResultAvailable(
   record: SoilTestRecord,

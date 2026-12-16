@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +29,12 @@ import {
  * raw ids, the quality gauge has no premium marker or rain band, the rain alert
  * offers no choices or costs, and storage capacity and full-store honesty are
  * missing.
+ *
+ * Results (prompt_results/entity-readiness/equipment/forage-cutter): partially
+ * functional; the mow/rake/bale loop is source-verified end to end and
+ * economics are not established; findings 3 medium (FORAGE-01 full storage
+ * blocks baling but not mowing, COLD-EXPOSURE-CAP, USED-BASIS) and 2 low
+ * (COLD-WEAR-VALUE, LAYUP-DEAD-BRANCH).
  */
 const prompt = loadPrompt('plan-prompt/equipment-27-forage-cutter.md');
 
@@ -65,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Multipliers are estimates/)).toBeVisible();
     test.fail(
       true,
-      'gap: the multipliers are a sentence after the planner - the quality gauge has no premium marker or rain band, and there is no cut-now-versus-wait comparison',
+      'gap: the multipliers are a sentence after the planner - the quality gauge has no premium marker or rain band, and there is no cut-now-versus-wait comparison; foragePriceFactor is 1.08 at cut day 0, falls 1.5%/day to 0.75 and is x0.85 when the windrow was rained on',
     );
     await expect(office.getByText(/Rain coming/)).toBeVisible();
   });
@@ -115,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Forage lots' })).toBeVisible();
     test.fail(
       true,
-      'gap: ForageLotView has no storage id or capacity, so a full barn cannot be seen before a failed job and no full-store notice with Sell or Move exists',
+      'gap: ForageLotView has no storage id or capacity, so a full barn cannot be seen before a failed job and no full-store notice with Sell or Move exists; FORAGE-01 also means storage is checked only at baling (STORAGE_FULL with nextStorage) - mowing and raking never consult it, so a full store can still strand a cut windrow',
     );
     await expect(office.getByRole('region', { name: 'Storage panel' })).toBeVisible();
   });
@@ -124,6 +135,23 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await desk(page);
+    // Engine authority (stage 2): the cutter is 1,200,000 c with a 7-day lead
+    // and the exact [alfalfa, cover_mix] scope.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'forage_cutter' } },
+      ]);
+      expect(bought.ok, `the cutter should be orderable: ${bought.code}`).toBe(
+        true,
+      );
+      expect(bought.results[0]?.details?.['purchasePriceCents']).toBe(1_200_000);
+      expect(bought.results[0]?.details?.['leadTimeDays']).toBe(7);
+      expect(bought.results[0]?.details?.['delivered']).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no forage receipt shows fuel, hours, condition and cash settling exactly once',

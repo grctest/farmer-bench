@@ -16,6 +16,7 @@ import type {
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#equipfixes-dairy]]
 const catalog = await loadCatalogBundle();
 const SEED = 'equipfixes-dairy';
 

@@ -24,7 +24,7 @@ import {
 } from './emergency-response.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[environmental-systems#Fail-closed gates and recovery]]
+// @lat: [[environmental-systems#Environmental systems#Fail-closed gates and recovery]]
 /** One recovery source and the cents it has actually posted. */
 export interface DisasterRecoverySourceView {
   readonly source: 'aid' | 'insurance';

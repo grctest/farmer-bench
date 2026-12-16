@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -18,6 +25,14 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * recap; but there is no liquidation what-if, no book-versus-forced-sale
  * haircut per bucket, no sell-from-bucket preview and no rank-band outcome
  * with a "why" list.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/28-nav-forced-liquidation-farmer):
+ * works with gaps; findings 4 medium, 2 low - the forced marks are policy
+ * haircuts over book values, not outlet quotes (M1), the scored NAV carries an
+ * NPC adjustment the published NAV lacks (M2), the ecosystem status readout
+ * double counts settled credits (M3), the repeat-cut flower mark zeroes the
+ * final cut (M4), a certification fee is carried as an asset (L1) and the
+ * terminal payout has no per-bucket evidence (L2).
  */
 const prompt = loadPrompt('sales-prompts/28-nav-forced-liquidation-farmer.md');
 
@@ -25,6 +40,11 @@ const prompt = loadPrompt('sales-prompts/28-nav-forced-liquidation-farmer.md');
 async function moneyDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Money');
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -43,6 +63,30 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'NAV breakdown' }),
     ).toBeVisible();
     await expect(office.getByText('NAV total')).toBeVisible();
+    // Engine authority (stage 1): the breakdown publishes both bases and
+    // reconciles to assets minus liabilities.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const nav = await submitTurn(page.request, sessionId, [
+        { name: 'get_nav_breakdown', args: {} },
+      ]);
+      expect(nav.ok, `NAV should read: ${nav.code}`).toBe(true);
+      const breakdown = detailsOf(nav);
+      const holding = breakdown['holding'] as Record<string, unknown>;
+      const forced = breakdown['forced'] as Record<string, unknown>;
+      expect(holding['basis'], 'a holding basis is published').toBe('holding');
+      expect(forced['basis'], 'a forced basis is published').toBe('forced');
+      expect(
+        Number(forced['totalCents']),
+        'forced liquidation is never worth more than holding',
+      ).toBeLessThanOrEqual(Number(holding['totalCents']));
+      const reconciliation = breakdown['reconciliation'] as {
+        balanced?: boolean;
+      };
+      expect(reconciliation.balanced, 'the NAV buckets reconcile').toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: NAV is readable in the header and Money desk, but no card shows its change since the last turn or after a sale',
@@ -63,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown lists book-value buckets only - no liquidation value per bucket and no haircut explanation',
+      'gap: the NAV breakdown lists book-value buckets only - no liquidation value per bucket and no haircut explanation; M1 makes the forced marks policy haircuts over book values, not outlet quotes',
     );
     await expect(office.getByText(/liquidation value/i)).toBeVisible();
   });
@@ -117,7 +161,7 @@ test.describe(prompt.title, () => {
     await openTray(page, 'Home');
     test.fail(
       true,
-      'gap: the season results page is not reachable mid-run, and no rank band with a realized-value basis is shown',
+      'gap: the season results page is not reachable mid-run, and no rank band with a realized-value basis is shown; stage 7 shows the rank is on NAV marks, not realized sale proceeds',
     );
     await expect(page.getByText(/realized-value basis/i)).toBeVisible();
   });
@@ -150,7 +194,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the shortfall is one sentence and the recovery list is static records - there is no ranked least-damage action list with each option\'s NAV effect',
+      "gap: the shortfall is one sentence and the recovery list is static records - there is no ranked least-damage action list with each option's NAV effect",
     );
     await expect(office.getByText(/ranked recovery/i)).toBeVisible();
   });
@@ -192,7 +236,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\$\d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: book and liquidation values are not distinguished and there is no what-if estimate with scenario assumptions',
+      'gap: book and liquidation values are not distinguished and there is no what-if estimate with scenario assumptions; the engine publishes both bases but the desk renders only the holding one',
     );
     await expect(office.getByText(/scenario assumptions/i)).toBeVisible();
   });
@@ -230,7 +274,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Residual · assets − liabilities − NAV/)).toBeVisible();
     test.fail(
       true,
-      'gap: nothing states or proves that the NAV card and the season score share one value',
+      'gap: nothing states or proves that the NAV card and the season score share one value; M2 shows the scored NAV carries an NPC capacity adjustment the published readout does not',
     );
     await expect(office.getByText(/same value/i)).toBeVisible();
   });

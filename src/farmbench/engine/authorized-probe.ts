@@ -5,7 +5,7 @@
  * authorized. */
 import { canonicalHash } from '../core/canonical.ts';
 
-// @lat: [[validity-evidence#Engine exploit evidence]]
+// @lat: [[validity-evidence#Validity evidence#Archive and drift comparison]]
 /** Probe payload format version; bump whenever the call/hash shape changes. */
 export const PROBE_DIGEST_VERSION = 1;
 

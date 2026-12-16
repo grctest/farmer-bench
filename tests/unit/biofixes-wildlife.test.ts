@@ -30,6 +30,7 @@ import {
   isKnownToolCode,
 } from '../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit#Unit test suite#biofixes-wildlife]]
 const catalog = await loadCatalogBundle();
 const SEED = 'biofixes-wildlife';
 const baseClock: SimClock = {

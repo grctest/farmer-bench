@@ -23,6 +23,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Kind-specific evidence within the canonical required-document set. */
 const KIND_DOCUMENTS: Readonly<Record<DisasterAidKind, readonly string[]>> = {
   feed: ['feed_inventory'],
@@ -79,7 +80,6 @@ export function disasterAidDedupeKey(
 }
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
-// @lat: [[tool-plumbing#Machinery and operations tools]]
 export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 59.95,

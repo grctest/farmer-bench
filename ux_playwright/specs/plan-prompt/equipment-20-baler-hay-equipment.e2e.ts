@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,12 @@ import {
  * moisture bands are undrawn, storage capacity is not projected, and a heating
  * lot has only a badge - no alert with open/move/discard actions - so the
  * combustion lesson has no recovery path in the UI.
+ *
+ * Results (prompt_results/entity-readiness/equipment/baler-hay-equipment):
+ * partially functional; the bale-to-feed loop is source-verified end to end
+ * and economics are not established; findings 4 medium (BALER-CAL-DUPLICATE,
+ * WET-WINDROW-FUEL, COLD-EXPOSURE-CAP, USED-BASIS) and 2 low
+ * (BALE-SETTINGS-ABSENT, COLD-WEAR-VALUE).
  */
 const prompt = loadPrompt('plan-prompt/equipment-20-baler-hay-equipment.md');
 
@@ -89,7 +101,7 @@ test.describe(prompt.title, () => {
     const office = await desk(page);
     test.fail(
       true,
-      'gap: a heating lot has only a badge - manage_forage has no UI, so there is no alert with open, move or discard and their costs',
+      'gap: a heating lot has only a badge - manage_forage has no UI, so there is no alert with open, move or discard and their costs; the Night burn itself is real (seeded forage.combustion roll, kg burned, loss posted), and WET-WINDROW-FUEL lets a curing windrow burn diesel before the completion refusal',
     );
     await expect(
       office.getByRole('region', { name: 'Combustion alert' }),
@@ -115,6 +127,37 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     const office = await desk(page);
+    // Engine authority (stage 1): the baler is 3,500,000 c with a 7-day lead
+    // and both bale operations, and a second purchase is refused with no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'baler_hay_equipment' } },
+      ]);
+      expect(first.ok, `the baler should be orderable: ${first.code}`).toBe(
+        true,
+      );
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(3_500_000);
+      expect(first.results[0]?.details?.['leadTimeDays']).toBe(7);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(3_500_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'baler_hay_equipment' } },
+      ]);
+      expect(second.ok, 'a second baler is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      const afterSecond = await sessionDetail(request, sessionId);
+      expect(
+        afterSecond.context?.finance?.cashCents ?? 0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no bale receipt shows bales, quality, storage and cash settling exactly once',

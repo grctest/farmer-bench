@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Obligations, tax, and bankruptcy.
 - `lat.md/scoring.md` — NAV and outcomes, Optional NAV buckets and settlement posting.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — operations, infrastructure, scheduler, machinery, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit trust-boundary leads are historical only, not proof.
 
 ## 2. Adopt the persona
 
@@ -79,4 +79,4 @@ Write results to `prompt_results/agent-readiness-v6/resilient-power-automation-f
 New/relevant symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`, `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`.
 Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/infrastructure-assets.ts`.
 Resolved since audit: the `get_power_status` installed-switch condition and purchase-install note are fixed and re-verified.
-Still open (Medium): M-39-1 - `generatorUsable` is false whenever `automationAssets` exists without a live `generator_auto_transfer` asset.
+Still open (Medium): backup power is usable without a `generator_auto_transfer` asset - `generatorUsable` returns true when the transfer switch is absent, so the earlier M-39-1 description had the polarity backwards.

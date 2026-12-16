@@ -14,7 +14,7 @@ import {
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[runner-scripts#Whole-farm planning and budgeting]]
+// @lat: [[runner-scripts#Scripted runs and runners#Whole-farm planning and budgeting]]
 /** One agent-authored whole-farm plan. */
 export interface FarmPlan {
   readonly id: string;

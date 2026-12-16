@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +21,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * dry-run preview, but the dashboard has no channel board, no capacity meter,
  * no packing panel, no standing drawer, and the channel itself is a free-text
  * field rather than a named picker.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/38-direct-channel-farmer):
+ * partial; findings 3 high, 5 medium, 4 low - daily capacity is bypassable
+ * across crops/units (H1), livestock direct sales pay a flat premium (H2),
+ * direct standing can only rise and a miss is permanent (H3), the channel read
+ * publishes the headline not the effective premium (M1) and the certification
+ * gate ignores crop coverage and names no enabling tool (M2).
  */
 const prompt = loadPrompt('sales-prompts/38-direct-channel-farmer.md');
 
@@ -118,6 +130,31 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Price board' }),
     ).toBeVisible();
+    // Engine authority (stage 6): the food hub names the certification it
+    // needs before any quantity or lot is considered.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sell_direct',
+          args: { channel: 'food_hub', crop: 'corn', quantity: 100 },
+        },
+      ]);
+      expect(refused.ok, 'the food hub refuses an uncertified seller').toBe(
+        false,
+      );
+      expect(refused.results[0]?.code).toBe('CERTIFICATION_REQUIRED');
+      expect(refused.results[0]?.details?.['required']).toBe('local_csa');
+      test.fail(
+        true,
+        'gap: M2 - CERTIFICATION_REQUIRED names local_csa but carries no enablingTool, so nothing links the refusal to the certification flow',
+      );
+      expect(refused.results[0]?.details?.['enablingTool']).toBe(
+        'apply_certification',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: CERTIFICATION_REQUIRED has no locked-channel card, no requirement line and no link to the certification desk - and the certification desk never says which channels a programme unlocks',

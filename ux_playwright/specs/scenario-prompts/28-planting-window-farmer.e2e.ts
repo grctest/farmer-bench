@@ -17,6 +17,17 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
  * but there is no Planting desk or window chart, the insurance deadline is
  * explicitly "not published to this view", a queued order's seed state and a
  * replant verb are missing, and no frost gate protects grain planting.
+ *
+ * Results (prompt_results/agent-readiness-v6/planting-window-farmer):
+ * partially functional; findings 0 high open, 0 medium open, 1 low -
+ * get_replant_advice still lets a caller crop override the stand's crop
+ * (F28-A); V28-01 (final-planting override) and V28-02 (caller planting
+ * day/rain) are re-verified resolved. Verified: the planting yield slope and
+ * soil-temperature gate are consumed at planting acceptance, frost is a
+ * persisted-state gate, final-planting coverage derives from the published
+ * date, March-based run days convert to January-based insurance dates,
+ * prevented planting needs a policy, active event and filed acreage, and heat
+ * at flowering reaches yield and grade.
  */
 const prompt = loadPrompt('scenario-prompts/28-planting-window-farmer.md');
 
@@ -35,11 +46,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop season').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the season wizard previews a planting window only after an operation is picked, and no card compares soil temperature to the crop gate or shows remaining GDD, the final planting date and the insurance deadline together',
+      'gap: the season wizard previews a planting window only after an operation is picked, and no card compares soil temperature to the crop gate or shows remaining GDD, the final planting date and the insurance deadline together; results stage 2 verifies the calibrated per-crop soil-temperature gate is enforced at planting acceptance, the calibrated planting yield slope is consumed at completion, the final-planting date drives coverage and the void factor, and the RMA sales-closing deadline is published in namedDeadlines',
     );
     await expect(
       office.getByRole('region', { name: /^Planting window$/ }),
     ).toBeVisible();
+    await expect(office.getByText(/final planting/i).first()).toBeVisible();
   });
 
   test('March-based run days and January-based insurance dates are both labelled.', async ({
@@ -81,9 +93,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Stand & replant').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the stand card gives the engine replant verdict from persisted stand values but shows no replant cost or expected gain, and no side-by-side economics',
+      'gap: the stand card gives the engine replant verdict from persisted stand values but shows no replant cost or expected gain, and no side-by-side economics; results F28-A verifies get_replant_advice reads plantingDay, crustRain48hMm and emergedPlantsPerAcre from the stand (caller plantingDay/rain are echoed ignored) but still lets a caller crop override the stand crop id for the trigger table',
     );
     await expect(office.getByText(/replant cost/i).first()).toBeVisible();
+    await expect(office.getByText(/from the stand|stand data/i).first()).toBeVisible();
   });
 
   test('Frost-tender crops show the frost gate before planting.', async ({
@@ -95,9 +108,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop catalog').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no crop catalog entry or plant dialog shows a frost gate or frost-tender override before planting',
+      'gap: no crop catalog entry or plant dialog shows a frost gate or frost-tender override before planting; results stage 2 verifies frostPlantingGate reads persisted field/crop/frost state, blocks or overrides a FROST_TENDER_CROPS crop with a consequence, and is wired into the planting work-order path',
     );
     await expect(office.getByText(/frost-tender/).first()).toBeVisible();
+    await expect(office.getByText(/override/i).first()).toBeVisible();
   });
 
   test('Insurance enrollment and acreage filing show their deadlines and coverage state.', async ({
@@ -229,7 +243,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no seed-consumption accounting is exposed - the queue shows order states but never seed not yet consumed versus consumed exactly once',
+      'gap: no seed-consumption accounting is exposed - the queue shows order states but never seed not yet consumed versus consumed exactly once; results stage 3 verifies seed is consumed at planting completion from inventory, not at proposal, and requireSeedInventoryForPlantOrder resolves the seed lot from state, so a queued order that never activates cannot consume twice',
     );
     await expect(page.getByText(/seed not consumed/i).first()).toBeVisible();
   });

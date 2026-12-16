@@ -1,0 +1,2 @@
+v6:3e472b1002bd3bcad2d2900b9c65bb0d7b79df40
+{"path":"src/_astro/src/components/game/animal-care-wizard.tsx","symbols":[{"name":"AnimalCareWizard","kind":"function","startLine":12,"endLine":163,"signature":"function AnimalCareWizard({"}],"timings":{"readMs":2.6776000000027125,"hashMs":0.029460000005201437,"cacheReadMs":2.502198000001954,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9904430000024149}}

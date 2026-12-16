@@ -7,7 +7,7 @@ import { asRecord } from '@/game/format.ts';
 import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Lime card]]
+// @lat: [[web-client#Web client#Components#Lime card]]
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 
 export interface LimeFieldRow {

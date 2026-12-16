@@ -25,6 +25,7 @@ import type { CoverGrazingRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
+// @lat: [[crops#Crops and soil#Intercropping and polyculture]]
 declare module './state/field-state.ts' {
   interface CoverGrazingRecord {
     readonly residualCm?: number;
@@ -35,7 +36,6 @@ declare module './state/field-state.ts' {
   }
 }
 
-// @lat: [[crops#Intercropping and polyculture]]
 /** Published companion/cover profiles with provisional competition bands. */
 export const INTERCROP_PROFILES = {
   clover: {

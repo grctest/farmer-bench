@@ -12,6 +12,7 @@ import { postEvasionFine } from '../../../src/farmbench/engine/livestock-sale-ga
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-once-key-convergence]]
 const catalog = await loadCatalogBundle();
 
 describe('once-key convergence', () => {

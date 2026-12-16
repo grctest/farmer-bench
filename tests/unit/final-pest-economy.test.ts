@@ -21,6 +21,7 @@ import {
   sprayThresholdBlock,
 } from '../../src/farmbench/tools/registry/field-work-resistance.ts';
 
+// @lat: [[unit#Unit test suite#final-pest-economy]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

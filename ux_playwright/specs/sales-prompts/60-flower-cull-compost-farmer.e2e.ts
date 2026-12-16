@@ -15,6 +15,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * and buttons that open prefilled lot actions, but flower culls still cannot
  * feed compost, there is no donation dialog, no waste-ledger amount, no route
  * dialog with a receipt, and no AI cockpit disposal view.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer):
+ * works with findings; findings 0 high, 3 medium, 2 low - flower cull cannot be
+ * composted (F1), there is no flower-cull waste duty (F2), cull routing depends
+ * on where the cull grade is stored (F3), `expiredProductApplied` has no
+ * production caller (F4) and the flower budget counts a missing grade as sound
+ * (F5); `GRADE_DISCOUNTS` already covers the florist ladder including cull (F6).
  */
 const prompt = loadPrompt('sales-prompts/60-flower-cull-compost-farmer.md');
 
@@ -53,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/disposal cost/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the cull tray shows a market value chip - the one number a cull lot cannot earn - and an attempted sale is refused by a generic receipt that never states the 25c/bunch disposal cost',
+      'gap: F3 (Medium) - the cull tray shows a market value chip, the one number a cull lot cannot earn, and an attempted sale is refused by a generic receipt that never states the 25c/bunch disposal cost; a stamped cull is blocked even on the dedicated cull channel',
     );
     await expect(office.getByText(/disposal cost/i).first()).toBeVisible();
   });
@@ -88,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: windrows draw stored manure feedstock only - flower cull cannot be routed in, so no cull lot is ever debited',
+      'gap: F1 (Medium) - windrows draw stored manure feedstock only; buildCompostPile accepts no flower inventory lot, so flower cull cannot be routed in and no cull lot is ever debited',
     );
     await expect(office.getByText(/flower/i).first()).toBeVisible();
   });
@@ -104,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/pending (waste )?(cost|duty)/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the waste duty amount, due day and penalty are not published - "last disposal" is a past posting capped to the newest 12, so the same lot can show a cost or nothing',
+      'gap: F2 (Medium) - WASTE_DUTY_KINDS has no flower-cull duty and the waste duty amount, due day and penalty are not published; "last disposal" is a past posting capped to the newest 12, so the same lot can show a cost or nothing',
     );
     await expect(office.getByText(/pending (waste )?(cost|duty)/i)).toBeVisible();
   });

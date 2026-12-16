@@ -108,6 +108,7 @@ import {
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Provisional daily receiving capacity (bu/day) per elevator destination. */
 export const ELEVATOR_DAILY_BU_CAP = 5000;
 

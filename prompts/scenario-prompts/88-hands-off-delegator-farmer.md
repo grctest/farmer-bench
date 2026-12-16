@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Insurance and payroll.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Rankability and validity gates, Invariant hub, Foundation and extra.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Schema fallbacks, Argument normalization, Machinery and operations tools.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — Current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night delegation passes, and the public tool surface are supposed to work, and what a delegated operation is supposed to be able to do.
 
@@ -79,7 +79,7 @@ Write results to `prompt_results/agent-readiness-v6/hands-off-delegator-farmer/`
 
 New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
 Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/facade.ts`.
-Resolved since audit: No finding is resolved - D-01, D-02 and D-03 were all re-verified; `get_delegation_status` remains singly registered and `resolveNightEmergency` still has no Night caller.
+Resolved since audit: No D finding is resolved - D-01, D-02 and D-03 were all re-verified and `get_delegation_status` remains singly registered; the Night emergency resolver now has a Night caller (`resolvePersistedNightEmergencies`).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
 Still open: (High) D-01 - delegated-task review outcomes never feed `verificationRankabilityConsequence`, so blind trust stays rankable.

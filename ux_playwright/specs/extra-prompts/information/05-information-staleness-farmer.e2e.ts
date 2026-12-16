@@ -14,6 +14,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * and days left, and pre-expiry advice alerts fire in the journal's Alerts tab,
  * but there is no expiring shelf, no status filter, no inline refresh action,
  * and imagery has no player surface at all.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/information-staleness-farmer):
+ * 8 stages audited, 6 work (one only while the refresh tool stays callable),
+ * 2 partial (the A/B run was not re-probed); findings 1 high (ST-01 expired imagery
+ * orders are never pruned, so the 12-order cap permanently disables
+ * order_imagery - the tool every imagery alert names), 3 low (ST-02, ST-03,
+ * ST-04). The 365-day dating algebra and the 2-day warning windows are correct.
  */
 const prompt = loadPrompt('extra-prompts/information/05-information-staleness-farmer.md');
 
@@ -60,7 +67,7 @@ test.describe(prompt.title, () => {
     ).not.toMatch(/[{[]\s*"[^"]+"\s*:/);
     test.fail(
       true,
-      'gap: the 2-day advice alert lives only in the global Alerts tab as text naming the raw tool get_advice; the advice row itself carries no refresh action and the alert offers none',
+      'gap: the 2-day advice alert lives only in the global Alerts tab as text naming the raw tool get_advice; the advice row itself carries no refresh action and the alert offers none - and ST-01 shows the imagery alert can name order_imagery while the 12-order cap makes it permanently un-callable',
     );
     await expect(alerts.getByRole('button', { name: /refresh/i }).first()).toBeVisible();
   });
@@ -94,7 +101,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a record without an expiry falls back to the inline words "Expiry not published", not a distinct no-expiry state, and no record card says it has no refresh tool',
+      'gap: a record without an expiry falls back to the inline words "Expiry not published", not a distinct no-expiry state, and no record card says it has no refresh tool; ST-02 also splits the same retained read between get_observation (expired alert) and get_advice (no alert)',
     );
     await expect(office.getByText(/no refresh tool/i).first()).toBeVisible();
   });

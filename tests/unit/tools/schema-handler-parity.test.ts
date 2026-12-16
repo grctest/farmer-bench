@@ -15,6 +15,7 @@ import {
   toolAcceptsDryRun,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#schema-handler-parity]]
 const providerSchemas = new Map(
   exportToolSchemas().map((entry) => [entry.name, entry] as const),
 );

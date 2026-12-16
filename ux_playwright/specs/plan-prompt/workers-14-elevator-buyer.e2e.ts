@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,12 @@ import {
  * but there is no week slot calendar with booking, no queue position, no
  * drying-gain comparison, no freight line in the sale estimate, and elevator
  * negotiation is not joined to the sale flow.
+ *
+ * Results (prompt_results/entity-readiness/workers/elevator-buyer): partially
+ * functional; findings 1 high, 2 medium, 4 low; ELEV-H1 lets a negotiated sale
+ * settle without the lien, food-safety or severe-moisture gates, ELEV-M2 prints
+ * a moisture discount settlement never charges, and ELEV-L2 makes the two slot
+ * reads disagree.
  */
 const prompt = loadPrompt('plan-prompt/workers-14-elevator-buyer.md');
 
@@ -63,6 +74,20 @@ test.describe(prompt.title, () => {
         office.getByText('No saleable lots in storage.'),
       ).toBeVisible();
     }
+    // The elevator buyer is a counterparty only: the standing key is
+    // `elevator`, addressed through the `elevator-staff` contact string.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const standing = await submitTurn(page.request, sessionId, [
+        { name: 'get_reputation', args: { counterpartyId: 'elevator' } },
+      ]);
+      expect(
+        standing.ok,
+        `the elevator standing should answer: ${standing.code}`,
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Moisture, grade, dockage and handling are visible before the player commits.', async ({
@@ -78,11 +103,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sale estimate has no handling or freight line - handling appears only in the haul estimate - and each row has no "why"',
+      'gap: the sale estimate has no handling or freight line - handling (3 c/bu) appears only on the haul - and each row has no "why"; ELEV-M2 also prints a moisture discount line that settlement never charges',
     );
     const ticket = office.getByRole('region', { name: 'Settlement ticket' });
     await expect(ticket.getByText('Handling')).toBeVisible();
     await expect(ticket.getByText('Freight')).toBeVisible();
+    await expect(ticket.getByText(/why/i).first()).toBeVisible();
   });
 
   test('Operating hours and slot contention are visible, and a slot cannot be double-booked.', async ({
@@ -95,9 +121,39 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Elevator queue' }),
     ).toBeVisible();
     await expect(office.getByText(/units booked/)).toBeVisible();
+    // Engine authority (stage 4): seven rolling days at 5,000 units/day,
+    // shared with NPC bookings, and free capacity is the arithmetic remainder.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const slotsTurn = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_slots', args: {} },
+      ]);
+      expect(slotsTurn.ok).toBe(true);
+      const slots = slotsTurn.results[0]?.details as
+        | {
+            slots?: readonly unknown[];
+            capacityUnits?: number;
+            bookedUnits?: number;
+            availableUnits?: number;
+          }
+        | undefined;
+      expect(slots?.slots?.length, 'seven rolling days are published').toBe(7);
+      expect(
+        slots?.capacityUnits,
+        'the arena cap is 5,000 bu per day',
+      ).toBe(7 * 5000);
+      expect(
+        slots?.availableUnits,
+        'free units are capacity minus the pooled bookings',
+      ).toBe(
+        Math.max(0, (slots?.capacityUnits ?? 0) - (slots?.bookedUnits ?? 0)),
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: operating hours are absent from ElevatorView (the player meets them only as a refusal), and the slot board is read-only with no week calendar, Book or Cancel',
+      'gap: operating hours are absent from ElevatorView (the player meets them only as a refusal), and the slot board is read-only with no week calendar, Book or Cancel; ELEV-L2 assigns the same aggregate NPC booking to all seven days and the two slot reads disagree on free units',
     );
     await expect(office.getByText(/receiving hours|open hours/i)).toBeVisible();
     await expect(
@@ -128,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine refuses a replayed ticket but explainCode has no ALREADY_SETTLED entry and the Settlement receipt board has no per-ticket paid stamp, so a replay is never explained in words',
+      'gap: the engine refuses a replayed ticket (ALREADY_SETTLED against the persisted state-derived ticket id) but explainCode has no ALREADY_SETTLED entry and the Settlement receipt board has no per-ticket paid stamp, so a replay is never explained in words; `elevator-staff` also reports a stale duplicate reputation record (ELEV-L1)',
     );
     await expect(office.getByText(/already paid/i).first()).toBeVisible();
   });
@@ -145,7 +201,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: drying is an amber sentence quoting the moisture dock - there is no "dry first and gain about $X" comparison, and the gate remedy names manage_storage action:dry_batch rather than a player action',
+      'gap: drying is an amber sentence quoting the moisture dock - there is no "dry first and gain about $X" comparison, and the gate remedy names manage_storage action:dry_batch rather than a player action (a severe-moisture lot is refused as ELEVATOR_REJECTED)',
     );
     const gate = office.getByRole('region', { name: /Sale gate/ });
     if ((await gate.count()) > 0) {
@@ -182,9 +238,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/days/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the queue KPI is a bare day count with no farm position, no ETA range and no "estimated wait" label',
+      'gap: the queue KPI is a bare day count with no farm position, no ETA range and no "estimated wait" label; ELEV-L2 publishes the same queue depth for every day',
     );
     await expect(office.getByText(/estimated wait/i).first()).toBeVisible();
+    await expect(office.getByText(/your position/i).first()).toBeVisible();
   });
 
   test('The net and cash-after line are beside Confirm, and the settlement ticket is the in-dialog receipt with a paid stamp and "Sell another".', async ({
@@ -204,6 +261,7 @@ test.describe(prompt.title, () => {
       office.getByRole('button', { name: 'Sell another' }),
     ).toBeVisible();
     await expect(office.getByText(/paid/i).first()).toBeVisible();
+    await expect(office.getByText(/cash after/i).first()).toBeVisible();
   });
 
   test('A ticket marked paid cannot be re-run, and a test names that behaviour.', async ({
@@ -218,7 +276,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no paid ticket exists in the UI, so the replay block cannot be exercised or named',
+      'gap: no paid ticket exists in the UI, so the replay block cannot be exercised or named (the engine guard is ALREADY_SETTLED on the persisted ticket id)',
     );
     await expect(
       office.getByText(/This ticket is already paid/i),

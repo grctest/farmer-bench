@@ -21,6 +21,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * the resumed checksum, but the Guided Farm has no checkpoint card, replay
  * dialog, comparison or replay evidence; the grid drawer explicitly defers
  * snapshots and checkpoints to get_grid_status.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/08-grid-snapshot-replay-farmer):
+ * partially ready; findings 2 medium, 2 low - the replay prints the resumed
+ * checksum without comparing it (M1), a missing grid row set reads as an empty
+ * grid (M2), base rasters are stored beside the deltas (L1) and replay is
+ * CLI-only, not agent-dispatchable (L2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/08-grid-snapshot-replay-farmer.md');
 
@@ -47,6 +53,10 @@ test.describe(prompt.title, () => {
     const snapshots = await snapshotDesk(page);
     await expect(snapshots.getByText('latest').first()).toBeVisible();
     await expect(snapshots.getByText(/Save cursor: snapshot \d+/).first()).toBeVisible();
+    // The committed row carries its day, phase and tick, but the hash is
+    // printed as an unlabelled digest and no layer list exists.
+    await expect(snapshots.getByText(/day \d+ · \w+/).first()).toBeVisible();
+    await expect(snapshots.getByText(/tick \d+/).first()).toBeVisible();
     test.fail(
       true,
       'gap: the snapshot row shows a state hash and the save cursor, but no layer list and no codec - the grid layers a snapshot contains are never shown, and the Grid seam reads "not published"',
@@ -59,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/committed snapshot/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no verify or replay control on a snapshot, so a tampered checksum cannot be detected, named or rejected before replay in the UI',
+      'gap: stage 3 verifies the checksum engine-side and throws on a tampered record, but there is no verify or replay control on a snapshot, so a tampered checksum cannot be detected, named or rejected before replay in the UI',
     );
     await expect(snapshots.getByText(/does not match its checksum/)).toBeVisible();
   });
@@ -74,7 +84,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: persisted grid replay is CLI-only (replay.ts restores snapshots and reports resumedMatches) - no dashboard route serves it, and no in-memory versus persisted verification level or final fingerprint is published',
+      'gap: M1 and L2 - persisted grid replay is CLI-only and prints the resumed checksum without comparing it to a recorded pre-stop value or a post-replay stateHash, so no dashboard route, verification level or final fingerprint is published',
     );
     await expect(snapshots.getByText(/restored fingerprint|in-memory/i)).toBeVisible();
   });
@@ -98,7 +108,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no post-replay comparison exists - there is no side-by-side fingerprint, cell count or verification level',
+      'gap: no post-replay comparison exists - there is no side-by-side fingerprint, cell count or verification level, and stage 7 reports only a printable resumed checksum',
     );
     await expect(snapshots.getByText(/cells compared/)).toBeVisible();
   });
@@ -112,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/day \d+ · \w+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the snapshot list has no field column - it orders by commit sequence only, with no checksum prefix or verification level',
+      'gap: stage 6 orders persisted rows by field_id, but the snapshot list has no field column - it orders by commit sequence only, with no checksum prefix or verification level',
     );
     await expect(snapshots.getByRole('columnheader', { name: 'Field' })).toBeVisible();
   });

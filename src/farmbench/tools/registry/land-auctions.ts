@@ -114,7 +114,8 @@ function engineReserveCentsPerAcre(input: {
   );
 }
 
-// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Land and manure]]
+// @lat: [[land-water#Land, leases, and water#Leases]]
 /** Shared land auctions tool entries constant used across land auctions calculations. */
 export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -16,6 +16,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-a-value-added]]
 const PARLOR = {
   machineId: 'M-PARLOR',
   equipmentId: 'milking_parlor',

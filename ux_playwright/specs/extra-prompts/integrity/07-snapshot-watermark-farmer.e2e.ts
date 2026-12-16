@@ -1,6 +1,14 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice, openTray } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
+import { batchRollsBack } from '../../../support/probes.ts';
 
 /**
  * Snapshot watermark farmer - gameplay UX prompt
@@ -13,6 +21,12 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * watermarks and a checkpointed save cursor, and the Runs detail shows the
  * cursor and a replay of frames, but nothing shows a range, a row count, a
  * commit preview, a rollback or an exactly-once replay count.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/snapshot-watermark-farmer):
+ * overall Functional; 8 stages audited - watermark writes are transactional
+ * with the row append and a rollback resets them in the same transaction;
+ * findings 0 medium, 3 low (W-01 cursor not observable, W-02 prefix not
+ * verified, W-03 transcript append on crash-retry).
  */
 const prompt = loadPrompt('extra-prompts/integrity/07-snapshot-watermark-farmer.md');
 
@@ -31,7 +45,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: Guided Farm has no save-stream cursor; the Runs page save-stream card is a separate route and publishes no cursor chip here',
+      'gap: Guided Farm has no save-stream cursor; the Runs page save-stream card is a separate route and publishes no cursor chip here; W-01 records the append watermarks are not observable to the agent or operator',
     );
     await expect(page.getByText(/committed through row/)).toBeVisible();
   });
@@ -41,6 +55,9 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stage 6): a failed batch leaves no applied row, so the
+    // commit cursor cannot have advanced past it.
+    await batchRollsBack(page);
     test.fail(
       true,
       'gap: there is no rollback probe and no cursor to hold; a failed turn only reports its error code',
@@ -54,6 +71,31 @@ test.describe(prompt.title, () => {
     await expect(
       page.getByRole('region', { name: /Journal turns/ }),
     ).toBeVisible();
+    // Results (stages 3 and 7): a commit is one transaction and a replay of
+    // the same call id is served from the committed outcome, not executed a
+    // second time.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {}, callId: 'ux-replay-once' },
+      ]);
+      expect(first.ok, 'the commit succeeds').toBe(true);
+      const committed = await sessionDetail(page.request, sessionId);
+      const replay = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {}, callId: 'ux-replay-once' },
+      ]);
+      expect(
+        replay.results[0]?.dedupeOutcome,
+        'the replay is served from the cache',
+      ).toBe('cached');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.session.phase,
+        'the replay advanced nothing',
+      ).toBe(committed.context?.session.phase);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no replay table; the journal lists turns with no occurrence count per committed row',

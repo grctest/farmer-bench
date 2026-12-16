@@ -15,7 +15,7 @@ import {
   notPublishedForGate,
 } from '@/game/release-evidence';
 
-// @lat: [[operator-dashboard#Web client#Components#Release Panel]]
+// @lat: [[web-client#Web client#Components#Release Panel]]
 const STATE_LABEL: Readonly<Record<ValidityGateRowView['state'], string>> = {
   pass: 'pass',
   fail: 'fail',

@@ -22,6 +22,7 @@ import {
 } from '../../src/farmbench/engine/tax.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#v6-finance-lease-insurance]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

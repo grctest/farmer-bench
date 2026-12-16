@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import {
   axeClean,
@@ -26,6 +32,13 @@ import {
  * timeline, withdrawal clocks and an ordered sale gate, but the calving
  * assistant, spread panel, disposal economics, buyer refusal reasons and any
  * condition trend are missing.
+ *
+ * Results (prompt_results/consequences/animals/01-beef-cow-calf): overall
+ * Partially functional; gates 3/10 strict pass (5, 7, 8 and 9 pass with
+ * caveats; 4, 6 and 10 partially functional); findings 2 medium, 6 low -
+ * shared-water contact is never passed (L-03), per-head hunger tiers are
+ * computed but unpublished (L-02) and multi-carcass disposal is priced from
+ * the newest death (M-02).
  */
 const prompt = loadPrompt('consequences/animals/01-beef-cow-calf.md');
 
@@ -80,7 +93,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: condition and reserves are single current gauges (MetricGauge draws one value and one bar), with no 14-day sparkline or pre-mortality history, so the slope before the cliff cannot be seen',
+      'gap: L-02 and Gate 6 (Partially functional) - condition and reserves are single current gauges (MetricGauge draws one value and one bar) and the per-head hunger tier is never surfaced, with no 14-day sparkline or pre-mortality history, so the slope before the cliff cannot be seen',
     );
     await expect(
       office.getByRole('region', { name: /condition trend/i }),
@@ -100,12 +113,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Care due: /).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the warning names the cause and days left, but not the severity or affected ids, and the enabling action is a raw tool token (husbandry_task), not a player verb with a button; the care-due card also sits only on the herd board and disappears on the herd page',
+      'gap: Gate 6 (Partially functional) - the warning names the cause and days left, but not the severity or affected ids, and the enabling action is a raw tool token (manage_livestock action:feed), not a player verb with a button; the care-due card also sits only on the herd board and disappears on the herd page; L-02 leaves the hunger tier unpublished',
     );
     await expect(office.getByText(/condition will fall tonight/i)).toBeVisible();
     await expect(
       office.getByRole('button', { name: /^Feed / }).first(),
     ).toBeVisible();
+    await expect(office.getByText(/manage_livestock action:/)).toBeHidden();
   });
 
   test('Recovery is reachable, charged once and leaves residual damage visible.', async ({
@@ -186,7 +200,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the History tab lists linked records for the current session only; there is no year-boundary diff or carried-damage record',
+      'gap: Gate 5 (Pass with caveats) carries every clock across the rollover in the engine, but the History tab lists linked records for the current session only; there is no year-boundary diff or carried-damage record',
     );
     await expect(
       office.getByRole('region', { name: 'Year boundary' }),
@@ -227,6 +241,37 @@ test.describe(prompt.title, () => {
     // quantity at all, so nothing can be bounded or defaulted yet.
     await expect(action.getByLabel('Target')).toContainText('H-001');
     await expect(action.getByText('layer · 60 head', { exact: true })).toBeVisible();
+    // Engine authority (verification #1-#3): the purchase is bounded by the
+    // species minimum and cap, and the starter reserve is the documented one.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'beef_cow_calf', head: 6 } },
+      ]);
+      expect(
+        bought.ok,
+        `the 6-head beef purchase should succeed: ${bought.code}`,
+      ).toBe(true);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        (after.context?.finance?.cashCents ?? 0) - cashBefore,
+        'the purchase posts 900,000c of herd plus 6,480c of starter feed',
+      ).toBe(-906_480);
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'beef_cow_calf', head: 41 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 40-head cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+      const tooFew = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'beef_cow_calf', head: 5 } },
+      ]);
+      expect(tooFew.ok, 'buying below the 6-head minimum is refused').toBe(false);
+      expect(tooFew.code).toBe('BATCH_BELOW_MINIMUM');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       "gap: the feed form has no kg quantity input, no reserve-gap default and no day's-need basis, and there is no 0-24 h assist window anywhere on the herd surface",

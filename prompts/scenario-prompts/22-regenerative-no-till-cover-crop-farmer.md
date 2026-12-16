@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production e
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/enterprise-economics.md` — Varieties and soil grading.
 - `lat.md/scheduler.md`, `lat.md/simulation.md`, and `lat.md/state-seams.md` — work-order completion, tick effects, and field-local records.
 - `lat.md/marketing-channels.md`, `lat.md/finance.md`, and `lat.md/scoring.md` — harvest sale, input costs, and NAV.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — current intercropping/amendment/field-work ownership and remediation leads.
+- `lat.md/tool-catalog.md` and `lat.md/tool-plumbing.md` — current intercropping/amendment/field-work ownership.
 
 Understand which policy fields are advisory, which alter actual work completion, and how cover/amendment effects reach soil, crop quality, and sale value.
 
@@ -81,5 +81,5 @@ Write results to `prompt_results/agent-readiness-v6/regenerative-no-till-cover-c
 
 New/relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`.
 Changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry/intercropping.ts`.
-Resolved since audit: none - every prior cover-crop finding still reproduces in current source.
-Still open (Medium): F22-01 - `cropPlanLedgerVariance` matches postings by memo substring on `plan.fieldId` rather than a structured field, miscounting plan variance.
+Resolved since audit: the memo-substring match behind F22-01 is fixed - `cropPlanLedgerVariance` now reads the structured `posting.fieldId`.
+Still open (Medium): F22-01 - field attribution is incomplete: only two harvest repair postings stamp `fieldId`, so seed, fertilizer, chemical, field-work, storage, and sale debits are missing from realized cost and plan variance is understated. F22-B - graze-then-terminate banks the full cover N credit after the biomass was removed.

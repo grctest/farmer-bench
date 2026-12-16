@@ -8,6 +8,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#perennial-block-schemas]]
 const FIELD_TOOLS = [
   'prune_perennial_block',
   'harvest_perennial_block',

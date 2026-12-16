@@ -1,7 +1,8 @@
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import type { JsonObject, JsonValue } from 'type-fest';
 import type { LogLine } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#Log Panel]]
+// @lat: [[web-client#Web client#Components#Log Panel]]
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'raw';
 
 export interface ParsedLogLine {
@@ -31,13 +32,13 @@ export function parseLogLine(log: LogLine): ParsedLogLine {
     raw: log.line,
   } as const;
   try {
-    const parsed: unknown = JSON.parse(log.line);
+    const parsed: JsonValue = JSON.parse(log.line);
     if (
       parsed !== null &&
       typeof parsed === 'object' &&
       !Array.isArray(parsed)
     ) {
-      const record = parsed as Record<string, unknown>;
+      const record = parsed as JsonObject;
       const message = record['message'];
       if (typeof message === 'string') {
         const level = record['level'];

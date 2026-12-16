@@ -103,7 +103,7 @@ function withdrawalDiscipline(): { pass: boolean; detail: string } {
 }
 
 // @lat: [[design-decisions#Design decisions#Evidence over claims]]
-// @lat: [[validity-evidence#Validity evidence#Coverage and methodology]]
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Methodology, metamorphic, and exploit evidence]]
 /** Methodology formulas with plan references and executable checks. */
 export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
   {

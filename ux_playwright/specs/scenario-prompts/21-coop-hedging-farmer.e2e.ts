@@ -20,6 +20,15 @@ import {
  * menus and margin-call detail, but co-op membership, capital calls,
  * patronage settlement and failure write-down exist only as engine tools with
  * a read-only finance tile, and no hedge ticket shows a worst case.
+ *
+ * Results (prompt_results/agent-readiness-v6/coop-hedging-farmer): partially
+ * functional; findings 0 critical, 0 high, 0 medium, 2 low - a negotiated sale
+ * can take quantity from the caller when the accepted offer has no persisted
+ * quantity (F21-A), and the buyer-default collection leg never books at the
+ * published zero recovery constant (F21-B); the earlier fee-override findings
+ * are verified fixed. Verified: co-op equity is a NAV bucket at the 15%
+ * haircut, forward/HTA/options/futures reject caller economics, the
+ * negotiation reservation stays hidden, and a margin call has a 3-night cure.
  */
 const prompt = loadPrompt('scenario-prompts/21-coop-hedging-farmer.md');
 
@@ -54,10 +63,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hedge ticket - opening an option or future is a generic form, the chain is never a ladder with intrinsic and time value, and no screen states worst case or the liquidation rule',
+      'gap: there is no hedge ticket - opening an option or future is a generic form, the chain is never a ladder with intrinsic and time value, and no screen states worst case or the liquidation rule; results stage 4 verifies the premium is engine-derived from the underlying mark, days and standing, futures post FUTURES_INITIAL_MARGIN_RATE = 8% initial margin, and a maintenance breach sets a 3-night cure before force liquidation',
     );
     await expect(office.getByText(/worst case/i)).toBeVisible();
     await expect(office.getByText(/liquidat/i).first()).toBeVisible();
+    await expect(office.getByText(/8%|margin rate/i).first()).toBeVisible();
   });
 
   test('A margin call names the amount, the cure days and the consequence of inaction.', async ({
@@ -69,9 +79,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: the margin-call block only exists inside market depth when a futures position is open - there is no alert, no Guided recommendation and no prefill into deposit_futures_margin',
+      'gap: the margin-call block only exists inside market depth when a futures position is open - there is no alert, no Guided recommendation and no prefill into deposit_futures_margin; results stage 4 verifies FUTURES_MARGIN_CURE_DAYS = 3 with a MARGIN_CALL notice naming deposit_futures_margin, and a token deposit does not restart the cure clock',
     );
     await expect(office.getByText(/cure days/i)).toBeVisible();
+    await expect(office.getByText(/3 nights?|three nights?/i).first()).toBeVisible();
   });
 
   test('The negotiation room shows rounds, expiry and the market band but never the hidden reservation price.', async ({
@@ -97,9 +108,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contract book')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no collections tray with a default notice, haircut, appeal path and restored standing - appeal_contract_default exists only as a generic action',
+      'gap: there is no collections tray with a default notice, haircut, appeal path and restored standing - appeal_contract_default exists only as a generic action; results stage 3/6 verify a buyer default applies the 50% BUYER_DEFAULT_HAIRCUT_PCT to the receivable, records a -25 default reputation (-30 above 100,000 c lost) and blacklists the buyer, with appeal_contract_default registered - but F21-B shows BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0, so the COLLECT-<contract> leg is never booked',
     );
     await expect(office.getByText(/haircut/i)).toBeVisible();
+    await expect(office.getByText(/50%|collection/i).first()).toBeVisible();
   });
 
   test('Co-op equity, capital calls and patronage appear in NAV once, in the correct bucket.', async ({
@@ -113,9 +125,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: co-op patronage, equity and capital calls are their own read-only panel with no bucket in the NAV breakdown, so they cannot be traced into NAV once',
+      'gap: co-op patronage, equity and capital calls are their own read-only panel with no bucket in the NAV breakdown, so they cannot be traced into NAV once; results stage 2/7 verify co-op equity is a NAV bucket at the published 15% haircut in both bases, the invariant ties equityCents to the co-op_equity ledger balance, patronage splits 50/50 cash/equity once per year, and a failure write-down clears the ledger asset once',
     );
     await expect(office.getByText(/co-op equity in NAV/i)).toBeVisible();
+    await expect(office.getByText(/15%|haircut/i).first()).toBeVisible();
   });
 
   test('The settlement receipt marks each line settled or estimate and matches the ledger.', async ({
@@ -207,8 +220,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contract book')).toBeVisible();
     test.fail(
       true,
-      'gap: no negotiation session or band indicator exists on the opening farm, so the never-render-the-reservation rule cannot be named',
+      'gap: no negotiation session or band indicator exists on the opening farm, so the never-render-the-reservation rule cannot be named; results stage 5 verifies the reservation is seeded from run seed + session id + opening day + profile spread + relationship factor and omitted from publicNegotiationSessions, the band is 0.5x-2x the engine mark, and an out-of-band settlement is refused with reopen_negotiation',
     );
     await expect(office.getByText(/band indicator/i)).toBeVisible();
+    await expect(office.getByText(/private|hidden/i).first()).toBeVisible();
   });
 });

@@ -18,6 +18,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * guided light/molt actions, but there is no slider with the stimulatory
  * marker, no daily cost (the engine charges none), no shell quality or grade
  * split on the egg panel, no nightly lot line, and no production curve.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/layer-photoperiod-egg-output-farmer):
+ * verdict PASS WITH FINDINGS; findings 0 high, 3 medium, 4 low - LPE-01
+ * lighting is free, LPE-02 the status multiplier is age-blind, LPE-03 the flock
+ * readout reports one batch; LPE-04..LPE-07 are low (natural day length not
+ * wired, split egg authority, shell quality ignores feed/health, no paired
+ * maintained-vs-short-day lens).
  */
 const prompt = loadPrompt('environmental-prompts/75-layer-photoperiod-egg-output-farmer.md');
 
@@ -46,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Molt recovery')).toBeVisible();
     test.fail(
       true,
-      'gap: the flock readout is buried in the Eggs section after the egg count - there is no flock card leading with light hours, lay multiplier and molt state',
+      'gap: the flock readout is buried in the Eggs section after the egg count - there is no flock card leading with light hours, lay multiplier and molt state; LPE-03: the flock observation reports one batch as the whole flock, and LPE-02: the status multiplier omits the age factor',
     );
     const text = await eggs.innerText();
     expect(
@@ -64,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('12 h')).toBeVisible();
     test.fail(
       true,
-      'gap: no light programme panel exists; the "Set layer lighting" tool form shows no daily cost and no persisted value readback, and the engine charges no lighting cost at all (costCents is always 0)',
+      'gap: no light programme panel exists; the "Set layer lighting" tool form shows no daily cost and no persisted value readback, and LPE-01: the engine charges no lighting cost at all (setLayerLightProgram returns costCents 0 and posts no ledger entry)',
     );
     await expect(eggs.getByText(/Cost per day/i)).toBeVisible();
   });
@@ -78,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: the journal has no nightly egg lot entry reconciling its count to the lay multiplier and molt state - the panel shows a running count and the collect tool, not one settled lot per night with a receipt',
+      'gap: the journal has no nightly egg lot entry reconciling its count to the lay multiplier and molt state - the panel shows a running count and the collect tool, not one settled lot per night with a receipt; LPE-05: advanceLayerProgramNight posts no eggs, the livestock tick accrues them and collect_eggs mints the lot once per day, while molt suppression sits outside layerLayMultiplier',
     );
     await expect(turns.getByText(/egg lot/i)).toBeVisible();
   });
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no shell-quality readout exists, so its feed and health drivers are never named - shell quality is published per batch and never rendered',
+      'gap: no shell-quality readout exists, so its feed and health drivers are never named - shell quality is published per batch and never rendered; LPE-06: shellQualityPct only changes at registration, placement, molt and recovery, so feed and health never move it',
     );
     await expect(eggs.getByText(/shell quality/i)).toBeVisible();
   });
@@ -104,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Photoperiod')).toBeVisible();
     test.fail(
       true,
-      'gap: the light panel does not exist, so the stimulatory point (14 h) is never marked on any track',
+      'gap: the light panel does not exist, so the stimulatory point (14 h) is never marked on any track; STIMULATORY_LIGHT_HOURS = 14 with the clamped light factor is engine truth no surface draws',
     );
     await expect(eggs.getByText(/stimulatory point/i)).toBeVisible();
   });
@@ -137,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('12 h')).toBeVisible();
     test.fail(
       true,
-      'gap: no light-hours slider or numeric input is surfaced with the programme bounds, a unit chip or a persisted default',
+      'gap: no light-hours slider or numeric input is surfaced with the programme bounds, a unit chip or a persisted default; the schema is a bare hours number, so the engine\'s 8-18 refusal is the first feedback',
     );
     await expect(eggs.getByRole('slider')).toBeVisible();
     await expect(eggs.getByText(/dark hours/i)).toBeVisible();
@@ -151,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Lay multiplier')).toBeVisible();
     test.fail(
       true,
-      'gap: no light panel previews a multiplier range, daily cost or welfare limit, and no receipt repeats settled values',
+      'gap: no light panel previews a multiplier range, daily cost or welfare limit, and no receipt repeats settled values; LPE-01: there is no daily cost to preview, and LPE-02: the published multiplier is age-blind',
     );
     await expect(eggs.getByText(/welfare limit/i)).toBeVisible();
   });
@@ -164,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Eggs ready')).toBeVisible();
     test.fail(
       true,
-      'gap: the egg panel publishes one count ("Eggs ready") with no settled-versus-estimate distinction, and an unpublished lay value reads "not published" rather than "not available"',
+      'gap: the egg panel publishes one count ("Eggs ready") with no settled-versus-estimate distinction, and an unpublished lay value reads "not published" rather than "not available"; LPE-02: the multiplier shown can differ from the herd-status value for the same flock',
     );
     await expect(eggs.getByText(/Last night .*settled|Tonight .*est\./i)).toBeVisible();
     await expect(eggs.getByText('not available').first()).toBeVisible();
@@ -201,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Flock registered')).toBeVisible();
     test.fail(
       true,
-      'gap: no light value can be persisted, no nightly lot is shown reconciling to it, and nothing marks a double-post guard',
+      'gap: no light value can be persisted, no nightly lot is shown reconciling to it, and nothing marks a double-post guard; LPE-05: the once-per-day guard lives in collect_eggs, not in the Night write the prompt names',
     );
     await expect(eggs.getByText(/double-post/i)).toBeVisible();
   });

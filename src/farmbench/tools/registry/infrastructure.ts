@@ -73,6 +73,7 @@ export type BinEntryInputResolution =
       readonly data: { readonly field: string; readonly reason: string };
     };
 
+// @lat: [[environmental-systems#Environmental systems#Worker safety]]
 /**
  * Validates caller shapes and derives the confined-space gate from persisted
  * state. Oxygen, harness and observer are never caller-supplied: claims are
@@ -126,8 +127,7 @@ export function dryingHeatShare(
 }
 
 /** Shared infrastructure tool entries constant used across registry construction. */
-// @lat: [[tool-plumbing#Machinery and operations tools]]
-// @lat: [[unit-tools#Tool unit tests#infrastructure registration surfaces]]
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 59.91,
@@ -950,7 +950,6 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
-  // @lat: [[land-water#Drainage]]
   {
     order: 60.01,
     tool: {

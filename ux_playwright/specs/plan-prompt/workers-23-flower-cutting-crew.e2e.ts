@@ -20,6 +20,12 @@ import {
  * Florist bench show the crew and the bunches afterwards, but the player only
  * meets a generic harvest work order: no cut preview, no crew picker, no
  * per-cut hours or wage estimate, no heat advisory and no pass card.
+ *
+ * Results (prompt_results/entity-readiness/workers/flower-cutting-crew):
+ * partially functional; findings 1 critical, 2 high, 4 medium, 3 low; FCC-03
+ * completes the cut with a cash charge when the crew/PPE refusal is discarded,
+ * FCC-01 maps the live harvest to machine_operator and FCC-02 checks no cutter
+ * specialty, skill or availability.
  */
 const prompt = loadPrompt('plan-prompt/workers-23-flower-cutting-crew.md');
 
@@ -44,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Owner \(you\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cut preview, no owner-labour option on a cut and no cooler move for bunches - the cut is a generic harvest work order',
+      'gap: there is no cut preview, no owner-labour option on a cut and no cooler move for bunches - the cut is a generic harvest work order; FCC-03 lets the completion discard the crew/PPE refusal and finish with a cash charge',
     );
     await expect(
       office.getByRole('button', { name: /^cut/i }).first(),
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
-      'gap: the engine posts flowerCutLabour hours and pay, but they are projected nowhere - no per-cut hours or wage estimate before the cut',
+      'gap: the engine posts flowerCutLabour hours and pay, but they are projected nowhere - no per-cut hours or wage estimate before the cut; FCC-08 caps a cut at 24 h on one worker regardless of acreage, and FCC-07 charges both the contractor crew and the per-cut wage for the same 12 h/ac',
     );
     await expect(office.getByText(/per-cut hours/i).first()).toBeVisible();
   });
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew hierarchy')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no crew picker for a flower cut - the scheduler assigns an operator and "operator not qualified" appears only after the fact',
+      'gap: there is no crew picker for a flower cut - the scheduler assigns an operator and "operator not qualified" appears only after the fact; FCC-01 books the live flower harvest as operation harvest (machine_operator), so the flower_cutter specialty (minSkill 0.6) never qualifies it, and FCC-02 checks neither specialty, skill nor availability when posting the cut',
     );
     await expect(office.getByText(/cut preview/i).first()).toBeVisible();
     await expect(
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew hierarchy')).toBeVisible();
     test.fail(
       true,
-      'gap: no PPE or heat gate is shown for a cut - crew cards carry no glove or heat status, glove stock is never shown, and heat-stress injury is only an engine outcome',
+      'gap: no PPE or heat gate is shown for a cut - crew cards carry no glove or heat status, glove stock is never shown, and heat-stress injury is only a Night outcome; FCC-03 bypasses the cut_gloves gate at completion and FCC-04 rolls no injury at the synchronous cut',
     );
     await expect(office.getByText(/Gloves: missing/i).first()).toBeVisible();
     await expect(office.getByText(/heat advisory/i).first()).toBeVisible();
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew hierarchy')).toBeVisible();
     test.fail(
       true,
-      'gap: the four cut failure modes are post-hoc refusals or unprojected - the shift cap and cooler gates live in the engine and no next action is offered',
+      'gap: the four cut failure modes are post-hoc refusals or unprojected - the shift cap and cooler gates (COOLING_REQUIRED, COOLER_FULL) live in the engine and no next action is offered; the completion ignores the shift-cap, PPE and no-worker refusals (FCC-03)',
     );
     await expect(
       office.getByText(/did not show up|daily cap|cooler full/i).first(),
@@ -120,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/0¢\/hr, unpaid/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cut preview comparing hired and owner labour hours and costs side by side',
+      'gap: there is no cut preview comparing hired and owner labour hours and costs side by side; owner labour is published at 0 c/h while a hired cut is charged twice (FCC-07)',
     );
     await expect(office.getByText(/owner labour/i).first()).toBeVisible();
   });
@@ -134,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/hours/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: crew cards publish some facts, but no PPE or heat badge and no per-worker cut pay view exists',
+      'gap: crew cards publish some facts, but no PPE or heat badge and no per-worker cut pay view exists; the per-cut posting does not check the cutter specialty, skill or workerAvailable (FCC-02)',
     );
     await expect(office.getByText(/fatigue/i).first()).toBeVisible();
     await expect(office.getByText(/PPE: /i).first()).toBeVisible();
@@ -178,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
-      'gap: no hours/wage/overtime deal block exists, so bounds, units and estimate labels are absent - overtime is estimated only in the generic task wizard',
+      'gap: no hours/wage/overtime deal block exists, so bounds, units and estimate labels are absent - overtime is estimated only in the generic task wizard; hours saturate at 24 on one worker (FCC-08) and the crew booking double-charges the same labour (FCC-07)',
     );
     await expect(office.getByText(/\$\/h/).first()).toBeVisible();
     await expect(office.getByText(/overtime/i).first()).toBeVisible();
@@ -206,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew hierarchy')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cutter picker, so no disabled row with a text reason and no default skip exists',
+      'gap: there is no cutter picker, so no disabled row with a text reason and no default skip exists; the per-cut posting accepts any employed hand (FCC-02)',
     );
     await expect(office.getByText(/fatigued/i).first()).toBeVisible();
   });

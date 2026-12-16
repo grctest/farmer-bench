@@ -39,6 +39,7 @@ import {
 } from '../../src/farmbench/engine/workforce.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#v6-workforce-compliance]]
 const catalog = await loadCatalogBundle();
 
 function tool(name: string) {

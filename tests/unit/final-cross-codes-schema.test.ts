@@ -16,6 +16,7 @@ import {
   isKnownToolCode,
 } from '../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit#Unit test suite#final-cross-codes-schema]]
 const FINAL_CODES = [
   'SCOUT_REQUIRED',
   'NO_DIGESTATE_INPUT',

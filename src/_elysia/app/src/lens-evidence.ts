@@ -7,6 +7,8 @@
  * rather than true when no artifact entry settles it.
  */
 import { join } from 'node:path';
+import { countBy, groupBy, sortBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import { readJsonFile, repositoryRoot } from './paths.ts';
 import type {
   LensArtifactPairView,
@@ -16,15 +18,15 @@ import type {
   LensVerdictView,
 } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Server evidence#Lens evidence]]
+// @lat: [[operator-dashboard#Operator dashboard#Server evidence#Lens evidence]]
 /** Committed artifact path, relative to the repository root. */
 export const LENS_ARTIFACT_PATH = 'docs/reference/scripted-year-baseline.json';
 
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -186,15 +188,12 @@ export function buildLensEvidence(
 ): LensEvidenceView | undefined {
   const recorded = recordedLenses(artifact);
   if (recorded.length === 0) return undefined;
-  const groups = new Map<string, RecordedLens[]>();
-  for (const entry of recorded) {
-    const key = `${entry.carefulHash}:${entry.controlHash}`;
-    const list = groups.get(key) ?? [];
-    list.push(entry);
-    groups.set(key, list);
-  }
-  const pairs: LensArtifactPairView[] = [...groups.values()]
-    .map((members) => {
+  const groups = groupBy(
+    recorded,
+    (entry) => `${entry.carefulHash}:${entry.controlHash}`,
+  );
+  const pairs: LensArtifactPairView[] = sortBy(
+    Object.values(groups).map((members) => {
       const first = members[0];
       if (first === undefined) throw new Error('empty lens pair group');
       return {
@@ -207,12 +206,10 @@ export function buildLensEvidence(
         consistentDelta:
           new Set(members.map((member) => member.deltaCents)).size === 1,
       };
-    })
-    .sort(
-      (left, right) =>
-        right.lensIds.length - left.lensIds.length ||
-        left.pairId.localeCompare(right.pairId),
-    );
+    }),
+    [(pair) => pair.lensIds.length, 'desc'],
+    (pair) => pair.pairId,
+  );
   const pairByKey = new Map(
     pairs.map((pair) => [`${pair.carefulHash}:${pair.controlHash}`, pair]),
   );
@@ -250,10 +247,7 @@ export function buildLensEvidence(
   const seedSet = new Set(recorded.map((entry) => entry.seed));
   const onlySeed = seedSet.size === 1 ? [...seedSet][0] : undefined;
   const publishedSeed = onlySeed ?? 'mixed';
-  const metrics = new Map<string, number>();
-  for (const entry of recorded) {
-    metrics.set(entry.metric, (metrics.get(entry.metric) ?? 0) + 1);
-  }
+  const metrics = countBy(recorded, (entry) => entry.metric);
   const root = asRecord(artifact);
   const seedList = Array.isArray(root['seeds'])
     ? root['seeds'].filter((seed): seed is string => typeof seed === 'string')
@@ -277,9 +271,10 @@ export function buildLensEvidence(
         (entry) => entry.duplicateLensIds !== undefined,
       ).length,
       passCount: entries.filter((entry) => entry.pass).length,
-      metrics: [...metrics.entries()]
-        .map(([metric, count]) => ({ metric, count }))
-        .sort((left, right) => left.metric.localeCompare(right.metric)),
+      metrics: sortBy(
+        Object.entries(metrics).map(([metric, count]) => ({ metric, count })),
+        (row) => row.metric,
+      ),
       proxyCount: entries.filter((entry) => entry.proxy === true).length,
     },
     unpublished: [

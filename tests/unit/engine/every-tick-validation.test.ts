@@ -5,6 +5,7 @@ import { assertSummaryInvariants } from '../../../src/farmbench/engine/state/inv
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick, type TickSystem } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#every-tick-validation]]
 /** A system that silently inflates cash without a matching ledger posting. */
 function corruptCashSystem(): TickSystem {
   return {

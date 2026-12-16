@@ -17,6 +17,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * not a bushel - never becomes a visible conversion chain: the plant form asks
  * for unitless `seed_units`, the "population" gauge reports bushels, and no
  * screen ties 32 lb/bu to pounds, seeds, bags, grade and price.
+ *
+ * Results (prompt_results/entity-readiness/crops/oats): partially functional;
+ * findings 6 medium, 4 low - advertised co-op and CSA oats channels are absent
+ * (OA-01), food-grade moisture/test-weight documents are never checked at
+ * settlement (OA-02), the 90 bu/ac ceiling is not a bound (OA-03) and the
+ * harvest window is advisory (OA-04); economic result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-05-oats.md');
 
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(oatsCard(office).getByText('2.5 bu/ac')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no "Why bushels?" card and no conversion chain - the glossary defines test weight but nothing ties 32 lb/bu to pounds, seeds, bags, grade and price',
+      'gap: there is no "Why bushels?" card and no conversion chain - the glossary defines test weight but nothing ties 32 lb/bu to pounds, seeds, bags, grade and price. The engine already converts 2.5 bu/ac x 32 lb/bu x 15,500 seeds/lb = 1,240,000 seeds/ac',
     );
     await expect(office.getByText(/32 lb\/bu/).first()).toBeVisible();
   });
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: seed_units is unitless and crop-dependent, and the form labels neither bu/ac nor seeds/ac; there is no frost line and no cost chain before commitment',
+      'gap: seed_units is unitless and crop-dependent, and the form labels neither bu/ac nor seeds/ac; there is no frost line and no cost chain before commitment. The engine accepts a 500,000-1,800,000 seeds/ac band and the frost gate only runs at submit',
     );
     await expect(plant.getByText(/seeds\/ac/i)).toBeVisible();
     await expect(plant.getByText(/frost/i)).toBeVisible();
@@ -90,7 +96,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the bin strip shows moisture and a heating badge at most - there is no mould-risk meter, no airflow status and no "run airflow / dry / sell now" recommendation with discounts',
+      'gap: the bin strip shows moisture and a heating badge at most - there is no mould-risk meter, no airflow status and no "run airflow / dry / sell now" recommendation with discounts; the Night storage path (wet clock, heating above ~20% / 20 C, mycotoxin) already prices the loss',
     );
     await expect(office.getByText(/mould risk/i).first()).toBeVisible();
   });
@@ -106,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the market shows buyer rows and a grade string, but no feed-versus-food comparison card with each grade requirement and the reason a lot grades one way',
+      'gap: the market shows buyer rows and a grade string, but no feed-versus-food comparison card with each grade requirement and the reason a lot grades one way. OA-01: coop_contract and direct_csa do not list oats; OA-02: the 75c/bu food-grade programme lists moisture_record and test_weight_record but settlement never reads them',
     );
     await expect(office.getByText(/food grade/i).first()).toBeVisible();
   });
@@ -150,7 +156,7 @@ test.describe(prompt.title, () => {
     const plant = await plantOats(page);
     test.fail(
       true,
-      'gap: the seed input carries no unit label, no bound and no oat default; invalid values are only rejected by the engine, not explained at the field',
+      'gap: the seed input carries no unit label, no bound and no oat default; invalid values are only rejected by the engine, not explained at the field (the engine band is 500,000-1,800,000 seeds/ac)',
     );
     await expect(
       plant.getByRole('spinbutton', { name: /seed/i }),
@@ -165,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no seed calculator exists - the chain stops at a server-side seed count, and the receipt is generic with no acres, bags, frost exposure or round spent.',
+      'gap: no seed calculator exists - the chain stops at a server-side seed count, and the receipt is generic with no acres, bags, frost exposure or round spent. The seed SKU itself is sane here: 45c/bu x 2.5 bu/ac = $1.125/ac',
     );
     await expect(plant.getByText(/pounds/i)).toBeVisible();
     await expect(plant.getByText(/bags/i)).toBeVisible();

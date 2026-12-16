@@ -25,6 +25,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#consultation-budget-scope]]
 const BRIEF =
   'A detailed brief covering the field history, current scouting counts and the decision that needs a professional opinion this week.';
 const SEED = 'consultation-budget-scope';

@@ -16,6 +16,14 @@ import { loadPrompt } from '../../support/prompts.ts';
  * panel; but the herd has no robot/manual/milked chip, there is no payback
  * panel, no "it stamps the day, it does not create milk" statement on the
  * milker card, and the manual milking fallback is not next to the robot card.
+ *
+ * Results (prompt_results/entity-readiness/automation/robotic-milker):
+ * partially functional; findings 0 critical, 0 high, 5 medium, 7 low - the
+ * stamp-only effect is honest and reaches the yield/mastitis formulas, but the
+ * milker stamps dry or zero-head herds (RM-M1), service re-bills the annual fee
+ * per wear cycle (RM-M2), labour is credited for worn or unbound assets
+ * (RM-M3), schemas hide `linkedId`/`assetId` (RM-M4) and outage args are
+ * rejected (RM-M5).
  */
 const prompt = loadPrompt('plan-prompt/automation-02-robotic-milker.md');
 
@@ -61,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(MILKING_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no milker purchase dialog exists, so no payback estimate with assumptions is shown before confirmation',
+      'gap: no milker purchase dialog exists, so no payback estimate with assumptions is shown before confirmation; RM-M2 also re-bills the 900,000 c annual fee per ~100-night wear cycle (~4.19M/year against the advertised 900,000)',
     );
     await expect(office.getByText(/payback/i)).toBeVisible();
   });
@@ -74,7 +82,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the nightly log is empty and no milker outcome reaches the inbox - the last-run join can even read "Not published" after a successful rule night',
+      'gap: the nightly log is empty and no milker outcome reaches the inbox - the last-run join can even read "Not published" after a successful rule night (it looks for `asset:<id>` while rule nights record the rule id), and get_automation_status omits the last execution (RM-L7)',
     );
     await expect(office.getByText(/Robotic milker/)).toBeVisible();
   });
@@ -89,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/creates no milk by itself/)).toBeVisible();
     test.fail(
       true,
-      'gap: the stamp-only sentence lives only in the rule catalogue - no milker card states what it does and does not do, and no herd chip marks the milking day',
+      'gap: the stamp-only sentence lives only in the rule catalogue - no milker card states what it does and does not do, and no herd chip marks the milking day; the engine stamp is confirmed honest (no milk lot is minted; it feeds missedMilkingFactor and mastitis risk) but it also stamps dry or zero-head herds and always counts as applied (RM-M1)',
     );
     await expect(office.getByText(/What it does not do/i)).toBeVisible();
   });
@@ -104,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Equipment desk never links to the Dairy milking verbs, so an outage on the milker card offers no "Milk manually" button',
+      'gap: the Equipment desk never links to the Dairy milking verbs, so an outage on the milker card offers no "Milk manually" button; RM-L2 also splits the gates - collect treats a condition>0 robot as a parlor substitute without checking power, while Night requires power but not condition',
     );
     await expect(
       office.getByRole('button', { name: /Milk manually/ }),
@@ -119,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the 40-head gate and the asset cap appear only after a refusal - the purchase form and card show neither',
+      'gap: the 40-head gate (SCALE_NOT_MET on dairy-cow head) and the 20-asset cap (RECORD_CAP_EXCEEDED) appear only after a refusal - the purchase form and card show neither',
     );
     await expect(office.getByText(/40 head/)).toBeVisible();
     await expect(office.getByText(/of 20|asset cap/i)).toBeVisible();
@@ -135,7 +143,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the crew panel has no automation labour line - 4 h saved and 1.5 h kept live only in the Equipment desk header',
+      'gap: the crew panel has no automation labour line - 4 h saved and 1.5 h kept live only in the Equipment desk header; RM-M3 also credits the saving and charges 2,700 c/night upkeep for a worn or rule-unbound milker',
     );
     await expect(page.getByText(/4 h\/day saved/)).toBeVisible();
     await expect(page.getByText(/1\.5 h still needed/)).toBeVisible();
@@ -149,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no milker asset exists, so no resale line, single cash update or NAV removal is shown',
+      'gap: no milker asset exists, so no resale line, single cash update or NAV removal is shown; the engine prices resale at capital x condition and posts once, but RM-L5 leaves the bound rule pointing at the sold asset',
     );
     await expect(office.getByText(/resale/i).first()).toBeVisible();
     await expect(office.getByText(/NAV/).first()).toBeVisible();
@@ -164,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Milk room')).toBeVisible();
     test.fail(
       true,
-      'gap: the herd milking chip only reports done/due/missed - it never distinguishes robot, manual or not milked, and the robot path is not named',
+      'gap: the herd milking chip only reports done/due/missed - it never distinguishes robot, manual or not milked, and the robot path is not named; RM-M1 lets a dry or zero-head herd be stamped as milked',
     );
     await expect(office.getByText(/Not milked - action needed/)).toBeVisible();
   });
@@ -177,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(MILKING_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no purchase dialog exists - the 18,000,000¢ capital, 900,000¢ service, 6 kW load, 4 h saved, 1.5 h kept and the payback estimate with assumptions are never shown',
+      'gap: no purchase dialog exists - the 18,000,000¢ capital, 900,000¢ service, 6 kW load, 4 h saved, 1.5 h kept and the payback estimate with assumptions are never shown; with per-cycle repairs the cash upkeep exceeds the notional labour credit',
     );
     await expect(office.getByText(/18,000,000|180,000\.00/)).toBeVisible();
     await expect(office.getByText(/payback .*estimate/i)).toBeVisible();
@@ -191,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(MILKING_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the rule row prints the raw engine kind (set_milking) in monospace, and no money/power figures are shown for the milker at all',
+      'gap: the rule row prints the raw engine kind (set_milking) in monospace, and no money/power figures are shown for the milker at all; the profile is 6 kW and RM-M4 hides `assetId` from the provider schema',
     );
     await expect(office.getByText(/6 kW/)).toBeVisible();
   });
@@ -235,7 +243,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/creates no milk by itself/)).toBeVisible();
     test.fail(
       true,
-      'gap: with no robot and no manual-milking link in the Equipment desk, neither invariant can be exercised end to end',
+      'gap: with no robot and no manual-milking link in the Equipment desk, neither invariant can be exercised end to end; RM-L2 is the concrete counterexample - the collect gate accepts an unpowered robot while the Night gate refuses it',
     );
     await expect(
       office.getByRole('button', { name: /Milk manually/ }),

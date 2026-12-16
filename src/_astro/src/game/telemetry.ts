@@ -1,9 +1,11 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Local telemetry]]
+import type { JsonObject, JsonValue } from 'type-fest';
+
 /**
  * Local, per-session instrumentation for the validation pass. Counters live in
  * localStorage only; nothing is sent anywhere. The point is to answer "did the
  * player find the loop, and how fast" without real-player playtests.
  */
+// @lat: [[web-client#Web client#Game logic#Local telemetry]]
 export const TELEMETRY_EVENTS = [
   'session_started',
   'action_chosen',
@@ -38,10 +40,10 @@ function wholeNumber(value: unknown): number | undefined {
 /** Reads a stored snapshot defensively; a hostile value degrades to empty. */
 export function parseTelemetrySnapshot(value: unknown): TelemetrySnapshot {
   if (typeof value !== 'object' || value === null) return EMPTY_TELEMETRY;
-  const record = value as Record<string, unknown>;
+  const record = value as JsonObject;
   const rawCounts =
     typeof record['counts'] === 'object' && record['counts'] !== null
-      ? (record['counts'] as Record<string, unknown>)
+      ? (record['counts'] as JsonObject)
       : {};
   const counts: Partial<Record<TelemetryEvent, number>> = {};
   for (const event of TELEMETRY_EVENTS) {
@@ -70,8 +72,7 @@ export function recordTelemetry(
   at = new Date().toISOString(),
 ): TelemetrySnapshot {
   const firstActionDay =
-    snapshot.firstActionDay ??
-    (event === 'action_chosen' ? day : undefined);
+    snapshot.firstActionDay ?? (event === 'action_chosen' ? day : undefined);
   const firstHarvestDay =
     snapshot.firstHarvestDay ?? (event === 'harvest' ? day : undefined);
   return {
@@ -90,7 +91,7 @@ export function readTelemetry(sessionId: string): TelemetrySnapshot {
   try {
     const raw = window.localStorage.getItem(`${KEY_PREFIX}${sessionId}`);
     if (raw === null) return EMPTY_TELEMETRY;
-    return parseTelemetrySnapshot(JSON.parse(raw));
+    return parseTelemetrySnapshot(JSON.parse(raw) as JsonValue);
   } catch {
     return EMPTY_TELEMETRY;
   }

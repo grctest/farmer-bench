@@ -34,7 +34,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/runner/dispatcher.ts` (`invokeToolCore`, `invokeTool`, `invokeBatch`, `sessionOperatorTelemetry`, idempotency keys), `src/farmbench/runner/phase-controller.ts` (`parseSleepRequest`, `MAX_END_DAY_TRANSITIONS`).
 - `src/farmbench/runner/limits.ts`, `src/farmbench/runner/invoke-guards.ts`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#toolStatusForCode`.
-- `src/farmbench/tools/tool-codes.ts`, `src/farmbench/tools/dry-run.ts#invokeDryRun`, `src/farmbench/engine/observe.ts#buildObservation` (`lockedUntilPhase`).
+- `src/farmbench/tools/tool-codes.ts`, `src/farmbench/tools/dry-run.ts#invokeDryRun`, `src/farmbench/engine/observe.ts#buildObservation` (round budget), `src/farmbench/runner/dispatcher.ts` (`lockedUntilPhase` on `LIMIT_REACHED`, `phaseLocks` telemetry).
 - `src/farmbench/runner/observability.ts`, `src/farmbench/runner/timeline.ts`, `src/farmbench/cli/commands/replay.ts`, `src/farmbench/persistence/run-store.ts#openRunStore`.
 - `src/farmbench/engine/facade.ts#endPhase`, `src/farmbench/engine/tick.ts#runTick` — every dispatched phase still commits.
 

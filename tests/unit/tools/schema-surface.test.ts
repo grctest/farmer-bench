@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 import { TOOL_ARG_ALIASES } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-tools#Tool unit tests#schema-surface]]
 function propertiesOf(
   inputSchema: Record<string, unknown> | undefined,
 ): Record<string, unknown> {

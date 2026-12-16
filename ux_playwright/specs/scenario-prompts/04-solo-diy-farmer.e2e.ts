@@ -21,6 +21,12 @@ import {
  * orders already carry a resume window and auto-cancel clock, but there is no
  * Day desk, no rest planner, no resume-condition drawer, no Solo badge or
  * no-hire rule, and the season recap never puts hours worked beside profit.
+ *
+ * Results (prompt_results/agent-readiness-v6/solo-diy-farmer): partially
+ * functional; findings 0 critical, 0 high, 2 medium, 2 low - the solo loop is
+ * supported, but F-SOLO-01 leaves the 12-hour owner cap a readout with an 18h
+ * Night ceiling, F-SOLO-02 never books sunk cost on cancellation and F-SOLO-03
+ * returns a skippedDay object on a normal advance.
  */
 const prompt = loadPrompt('scenario-prompts/04-solo-diy-farmer.md');
 
@@ -42,7 +48,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Workload/)).toBeVisible();
     test.fail(
       true,
-      'gap: no rest debt is projected - workerReadiness carries hours, budget, overtime and fatigue but no recovery or debt field, and the card lives in the People desk, not a Day desk',
+      'gap: no rest debt is projected - workerReadiness carries hours, budget, overtime and fatigue but no recovery or debt field, and the card lives in the People desk, not a Day desk; F-SOLO-01 leaves the hour cap a readout, not a gate',
     );
     await expect(office.getByText(/rest debt/i)).toBeVisible();
   });
@@ -90,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the paused rail shows auto-cancel but no sunk inputs or cost, and the cancel receipt is the generic action receipt',
+      'gap: the paused rail shows auto-cancel but no sunk inputs or cost, and the cancel receipt is the generic action receipt; F-SOLO-02 never books the sunk cost',
     );
     await expect(office.getByText(/sunk cost/i)).toBeVisible();
   });
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the day advance has no skipped-work list with a reason per order - the queue shows progress percent only',
+      'gap: the day advance has no skipped-work list with a reason per order - the queue shows progress percent only; F-SOLO-03 returns a misleading skippedDay object on a normal full-day advance',
     );
     await expect(page.getByText(/skipped/i)).toBeVisible();
   });
@@ -173,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: starting an order opens the generic form with cost and rounds left - there is no solo-fit preview with hours needed versus left, fatigue after, completion day or slipped jobs, and no in-dialog receipt',
+      'gap: starting an order opens the generic form with cost and rounds left - there is no solo-fit preview with hours needed versus left, fatigue after, completion day or slipped jobs, and no in-dialog receipt; F-SOLO-01 means the hours cap cannot actually refuse the start',
     );
     await expect(page.getByText(/fatigue after/i)).toBeVisible();
     await expect(page.getByText(/slip/i).first()).toBeVisible();

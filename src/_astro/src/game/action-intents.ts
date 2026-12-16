@@ -1,18 +1,13 @@
 import type { GameActionGroup } from './action-catalog';
 import type { GameActionView, GameVerb } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Action intents]]
+// @lat: [[web-client#Web client#Game logic#Action intents]]
 /**
  * Player intents: what the player is trying to accomplish, as opposed to the
  * engine's verb taxonomy. The verb stays visible as a sub-label so the screen
  * never hides what the engine actually did.
  */
-export type ActionIntentId =
-  | 'field'
-  | 'herd'
-  | 'business'
-  | 'people'
-  | 'time';
+export type ActionIntentId = 'field' | 'herd' | 'business' | 'people' | 'time';
 
 export interface ActionIntent {
   readonly id: ActionIntentId;

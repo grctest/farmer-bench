@@ -2,7 +2,7 @@ import type { GameSuggestion } from './suggestions';
 import type { GameObjective } from './tutorial';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Recommended chore]]
+// @lat: [[web-client#Web client#Game logic#Recommended chore]]
 export interface Recommendation {
   readonly action: GameActionView;
   readonly reason: string;

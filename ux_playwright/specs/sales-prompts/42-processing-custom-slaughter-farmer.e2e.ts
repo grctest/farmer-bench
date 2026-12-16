@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -17,6 +22,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * with a sale-block reason, but there is no processor hub, calendar, queue card
  * or receivable card; the player meets the math only inside a generic form and
  * a generic receipt.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/42-processing-custom-slaughter-farmer):
+ * partial; findings 2 high, 5 medium, 4 low - slot capacity is booked against
+ * the send day not the pickup day (H1), delivery refusals carry no enabling
+ * tool (H2), the reported welfare multiplier is not the applied one (M1), the
+ * queue read is a hypothetical plan (M2) and capacity shrinks as animals are
+ * sent (M3).
  */
 const prompt = loadPrompt('sales-prompts/42-processing-custom-slaughter-farmer.md');
 
@@ -101,6 +113,34 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Processing lines', { exact: true }),
     ).toBeVisible();
+    // Engine authority (stage 5): the queue read is state-backed and ignores
+    // caller capacity figures; its remaining places come from the engine.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const queue = await submitTurn(page.request, sessionId, [
+        {
+          name: 'get_processor_queue',
+          args: { dailyCapacityHead: 999_999, usedToday: 7 },
+        },
+      ]);
+      expect(queue.ok, `the queue read answers: ${queue.code}`).toBe(true);
+      expect(
+        queue.results[0]?.ignoredArgs,
+        'caller capacity figures are ignored',
+      ).toEqual(['dailyCapacityHead', 'usedToday']);
+      const details = queue.results[0]?.details ?? {};
+      expect(details['dailyCapacityHead']).toEqual(expect.any(Number));
+      expect(details['usedToday']).toEqual(expect.any(Number));
+      expect(details['remainingToday']).toBe(
+        Math.max(
+          0,
+          (details['dailyCapacityHead'] as number) -
+            (details['usedToday'] as number),
+        ),
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: capacity and slot planning exist in the engine but no queue depth is shown before booking, and no sent load updates a queue card',

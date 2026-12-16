@@ -18,6 +18,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * checklist with evidence, no audit panel, no journey map, no buyer
  * eligibility, and the premium that is reachable this season is never
  * distinguished from organic's carryover-only one.
+ *
+ * Results (prompt_results/entity-readiness/certification/organic): partially
+ * functional; findings 0 critical, 0 high, 2 medium, 5 low - the transitional
+ * sibling shares the organic machinery: CF-01 keeps a dead, divergent
+ * transitional definition, ORG-1 mismatches the published expected-record count
+ * with the sale gate, ORG-2 prorates the premium by acres over sale units,
+ * ORG-3 enforces outlet eligibility only for local_csa and ORG-5 never expires
+ * or renews a certification.
  */
 const prompt = loadPrompt('plan-prompt/certification-02-organic-transitional.md');
 
@@ -68,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(program).toContainText('Transitional Organic');
     test.fail(
       true,
-      'gap: the form lists both names with no distinction, no badge and no "reachable this season" sentence - transitionYears 0 never reaches the client as an explanation',
+      'gap: the form lists both names with no distinction, no badge and no "reachable this season" sentence - transitionYears 0 never reaches the client as an explanation; CF-01 also leaves a dead engine fallback with `crop_ids: ["*"]` that diverges from the catalog row',
     );
     await expect(action.getByText(/reachable this season/)).toBeVisible();
   });
@@ -81,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /acres/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the form gathers acres but never prices them - 1,500¢ × acres is not shown before Apply, and no receipt restates the posted fee',
+      'gap: the form gathers acres but never prices them - 1,500¢ × acres is not shown before Apply, and no receipt restates the posted fee; the engine charges 1,500¢ x acres once after all gates',
     );
     await expect(action.getByText(/1,500¢\/acre x \d+ ac =/)).toBeVisible();
   });
@@ -94,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no two-record checklist and no record form on the desk - the record count is a bare n/expected cell and the missing kind never blocks a premium with an action',
+      'gap: there is no two-record checklist and no record form on the desk - the record count is a bare n/expected cell and the missing kind never blocks a premium with an action; ORG-1 makes the published expected count disagree with the sale gate',
     );
     await expect(office.getByText(/1 of 2/)).toBeVisible();
   });
@@ -107,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: the audit is a flat catalog percentage with no window, history or consequence, and no "about one in three applications" sentence or seeded-window line is rendered',
+      'gap: the audit is a flat catalog percentage with no window, history or consequence, and no "about one in three applications" sentence or seeded-window line is rendered; the seeded schedule exists in get_certifications, and the sale audit only fires on incomplete records',
     );
     await expect(office.getByText(/about one in three/)).toBeVisible();
     await expect(office.getByText(/next audit day/i)).toBeVisible();
@@ -121,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no buyer-eligibility list and no pre-sale premium line - the premium is resolved inside the sale and reported only in the result',
+      'gap: there is no buyer-eligibility list and no pre-sale premium line - the premium is resolved inside the sale and reported only in the result; ORG-2 also collapses the premium by treating sale units as acres, and ORG-3 gates outlets only for local_csa',
     );
     await expect(
       office.getByRole('region', { name: 'Buyer eligibility' }),
@@ -137,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: the ALREADY_ENROLLED refusal points at the Programs desk rather than Certification, and no link to the existing certification is rendered',
+      'gap: the ALREADY_ENROLLED refusal points at the Programs desk rather than Certification, and no link to the existing certification is rendered; the engine guard itself is specific and charges nothing',
     );
     await expect(office.getByText(/already in transition/)).toBeVisible();
   });
@@ -150,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no journey map exists - the slice carries no startedAt, certifiedAt or days remaining, so "now vs organic later" cannot be drawn honestly',
+      'gap: no journey map exists - the slice carries no startedAt, certifiedAt or days remaining, so "now vs organic later" cannot be drawn honestly; ORG-5 means the certification never expires or renews either',
     );
     await expect(office.getByText(/Step 1 of 2/)).toBeVisible();
   });
@@ -163,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the generic action receipt restates neither records nor the audit chance, and there is no record form at all',
+      'gap: the generic action receipt restates neither records nor the audit chance, and there is no record form at all; ORG-1 can also leave the sales view permanently pointing at log_certification_record',
     );
     await expect(action.getByText(/records 0 of 2/)).toBeVisible();
   });
@@ -195,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(acres).toBeVisible();
     test.fail(
       true,
-      'gap: acres is a bare number input (min 0, no max, no step, no default), no fee line is computed, and the field is not chosen from the farm field list',
+      'gap: acres is a bare number input (min 0, no max, no step, no default), no fee line is computed, and the field is not chosen from the farm field list; the engine bounds acres below total farm acres',
     );
     await expect(acres).toHaveAttribute('max', /\d/);
     await expect(acres).toHaveAttribute('step', '1');
@@ -210,7 +218,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: no sale preview surface shows a premium line at all, so an ineligible buyer has neither an explicit no-premium line nor a link to eligible buyers',
+      'gap: no sale preview surface shows a premium line at all, so an ineligible buyer has neither an explicit no-premium line nor a link to eligible buyers; the premium is only in the sale result',
     );
     await expect(office.getByText(/No transitional organic premium/)).toBeVisible();
   });
@@ -223,7 +231,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: no audit panel explains the 35% as a chance; a suspension has no banner and could only appear as a record field',
+      'gap: no audit panel explains the 35% as a chance; a suspension has no banner and could only appear as a record field - suspension is a real status change with a compliance violation and a fine, and reinstate_certification is the recovery',
     );
     await expect(office.getByText(/about one in three/)).toBeVisible();
     await expect(office.getByText(/Suspended/)).toBeVisible();

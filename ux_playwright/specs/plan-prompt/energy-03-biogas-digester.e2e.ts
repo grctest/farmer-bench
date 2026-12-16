@@ -15,6 +15,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * digestate applied only through generic specialist actions, while the herd
  * gate, the digester card, the digestate card and the NAV reconciliation the
  * prompt is built around are not projected to the dashboard at all.
+ *
+ * Results (prompt_results/entity-readiness/energy/biogas-digester): overall
+ * Partially functional; technical support partially functional and economic
+ * viability not established; stages 1 and 7 fully functional with 2, 3, 4, 5,
+ * 6 and 8 partially functional; findings 0 critical, 0 high, 3 medium, 4 low -
+ * the flat payment survives feedstock loss (EN-BG-01), the advertised NAV
+ * delta of 0 disagrees with the -1,000,000c NAV fall (EN-BG-02) and digestate
+ * bypasses the manure setback/winter gates (EN-BG-03).
  */
 const prompt = loadPrompt('plan-prompt/energy-03-biogas-digester.md');
 
@@ -47,9 +55,11 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const action = await runDigesterBuild(page);
-    // The refusal carries the exact counts, but only after submitting.
+    // Results: stage 2 - the 100-head gate is a real engine check
+    // (DIGESTER_MIN_HEAD = 100), but only after submitting.
     await expect(action).toContainText(/Required Head\s*\d+/);
     await expect(action).toContainText(/Current Head\s*\d+/);
+    await expect(action).toContainText(/100/);
   });
 
   test('Building shows capital and NAV change, with no double-count.', async ({
@@ -60,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText('Nav Delta Cents')).toBeVisible();
     test.fail(
       true,
-      'gap: the refused build shows a raw "Nav Delta Cents 0" field and no capital figure - the one-season NAV delta is exactly zero by construction and is never itemised',
+      'gap: EN-BG-02 (Medium; stage 5 Partially functional) - the refused build shows a raw "Nav Delta Cents 0" field and no capital figure: digesterNavDeltaCents() counts a year of revenue as an asset (0), while computeNav on the built state falls by 1,000,000c (resale 1,200,000 - capital 2,000,000 - payable 200,000), and the entry is not itemised',
     );
     await expect(action.getByText(/capital/i).first()).toBeVisible();
   });
@@ -72,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: no digester exists, so there is no settlement action and no repeat-settlement explanation - ALREADY_SETTLED has no copy in language.ts',
+      'gap: EN-BG-01/EN-BG-05 (Medium/Low; stage 3 Partially functional) - no digester exists, so there is no settlement action and no repeat-settlement explanation; ALREADY_SETTLED has no copy, the flat payment keeps paying after the herd is sold, and a skipped year is silently forfeited with no deadline alert',
     );
     await expect(office.getByText(/already settled/i).first()).toBeVisible();
   });
@@ -87,7 +97,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the apply form exists, but no digestate inventory (kg on hand or value) is shown anywhere - the inventory value is folded into a storage total',
+      'gap: EN-BG-03 (Medium; stage 4 Partially functional) - the apply form exists, but no digestate inventory (kg on hand or value) is shown anywhere and digestate bypasses the manure setback, winter-spread and application-window gates that finished compost honours (applied through applyNutrients directly)',
     );
     await expect(action.getByText(/kg on hand|available/i).first()).toBeVisible();
   });
@@ -110,7 +120,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no digester is ever built, so its NAV and cash cannot be checked across a save or a year boundary',
+      'gap: EN-BG-02/EN-BG-05 (Medium/Low; stages 5-6) - no digester is ever built, so its NAV and cash cannot be checked across a save or a year boundary; the advertised NAV delta is wrong and settlement has no deadline or catch-up',
     );
     await expect(
       page.getByText(/digester.*NAV|NAV.*digester/i).first(),
@@ -140,7 +150,7 @@ test.describe(prompt.title, () => {
     await runDigesterBuild(page);
     test.fail(
       true,
-      'gap: the refusal receipt shows no capital, no annual payment and no period label - only a zero NAV memo, so "flat, not monthly" is never stated',
+      'gap: EN-BG-02/EN-BG-04 (Medium/Low; stages 3 and 5) - the refusal receipt shows no capital, no annual payment and no period label - only a zero NAV memo; BIOGAS_REVENUE_IS_FLAT is true but "flat, not monthly" is never stated, and the tool reports the gross 1,000,000c while cash rises by 997,000c',
     );
     await expect(
       page.getByText(/flat .*per year|annual payment/i).first(),
@@ -157,7 +167,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the apply form has no kg/rate control (the engine applies min(lot, max(1, acres)) kg) and previews no N/P/K contribution or handling cost before Apply',
+      'gap: EN-BG-03 (Medium; stage 4 Partially functional) - the apply form has no kg/rate control (the engine applies min(lot, max(1, acres)) kg) and previews no N/P/K contribution or handling cost before Apply; N is derived at 0.075 kg per kg applied and handling costs 1c/kg',
     );
     await expect(
       action.getByRole('spinbutton', { name: /kg|rate/i }),
@@ -172,7 +182,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no head-gate dialog (the build runs and is refused afterwards), and the digestate dialog was not checked for axe',
+      'gap: EN-BG-02/EN-BG-03 (Medium; stages 2 and 4) - there is no head-gate dialog (the build runs and is refused afterwards), and the digestate dialog was not checked for axe',
     );
     await expect(
       action.getByRole('heading', { name: /head gate/i }),
@@ -193,7 +203,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the field picker marks no ineligible field with a reason such as "energy site - not eligible" or "already applied today"',
+      'gap: EN-BG-03 (Medium; stage 4 Partially functional) - the field picker marks no ineligible field with a reason such as "energy site - not eligible" or "already applied today"; the engine refuses FIELD_IS_ENERGY_SITE and ALREADY_APPLIED only after submit',
     );
     await expect(
       action

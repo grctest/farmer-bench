@@ -11,7 +11,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `README.md` — the shipped-command and readiness claims (no-op `run`, `scripted_farm_year`, `season`, validity gates).
 - `lat.md/lat.md` — the graph index and its promise to describe implemented state.
 - `lat.md/cli-and-operations.md`, `lat.md/cli-commands.md` — the command surface the README advertises.
-- `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/testing-readiness.md` — what is proven versus proposed.
+- `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/testing.md` — what is proven versus proposed.
 
 From these documents first, build a list of concrete claims about commands, gates, and behavior that can be checked against source and tests.
 
@@ -27,7 +27,7 @@ For every documented claim, find the implementation that proves or disproves it 
 2. **Evidence check** — trace each claim to a source symbol or test; mark it as implemented, partially implemented, or planned.
 3. **Rewrite stale claims** — reword anything that describes intent as if it were shipped, and move hypothetical designs out of `lat.md/` as required by the project instructions.
 4. **Section hygiene** — confirm every section has a leading paragraph of at most 250 characters and that no section is an empty heading with children only.
-5. **Link continuity** — keep all wiki links valid after rewrites; update `lat.md/navigation.md` where a subsystem moved or was renamed in prose.
+5. **Link continuity** — keep all wiki links valid after rewrites; update `lat.md/lat.md` where a subsystem moved or was renamed in prose.
 6. **Validation** — run `lat check`, `bun run check`, and the CLI commands the README advertises (`farmbench --help`, `catalog check`, `smoke`, `run`) at a fixed seed.
 
 ## 4. Verify reality against intent in the codebase

@@ -12,6 +12,7 @@ import {
   wildlifeObservationConfidencePct,
 } from '../../../src/farmbench/engine/wildlife.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-wildlife-lot-damage]]
 const catalog = await loadCatalogBundle();
 
 function sunflowerStand() {

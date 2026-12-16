@@ -6,6 +6,7 @@ import {
 } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#schema-rollout]]
 installSchemaRolloutTools(TOOL_REGISTRY);
 
 describe('tool schema rollout', () => {

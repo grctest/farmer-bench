@@ -36,6 +36,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Tax and filings]]
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
 /** Shared finance-tax tool entries covering prepayments and year-end filing. */
 export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [

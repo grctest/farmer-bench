@@ -30,6 +30,17 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * the critical slice is dropped before it reaches the UI, the preview is
  * clipped to 200 characters, and there is no Large Read card, digest verify,
  * narrow or page action, cached-view bound or journal receipt.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/tool-result-truncation-auditability-farmer):
+ * PARTIAL - the bound is real and the envelope is auditable, but the digest
+ * path can throw and the critical slice is not size-bounded; findings 0 high,
+ * 1 medium, 4 low, 2 info - the envelope carries truncated/bytes/limit/digest/
+ * critical/preview with a canonical SHA-256 digest, but the digest throws on
+ * JSON-legal values (TR-01), the critical slice can exceed the cap (TR-02),
+ * medium alerts with the only enabling tool are dropped unflagged (TR-03),
+ * the estimator under-counts `toJSON` objects (TR-04), the digest is not
+ * verifiable from persisted artifacts (TR-05) and the 512 KiB limit is not
+ * advertised before the read (TR-06).
  */
 const prompt = loadPrompt('extra-prompts/observability/13-tool-result-truncation-auditability-farmer.md');
 
@@ -54,7 +65,7 @@ test.describe(prompt.title, () => {
     await closeAction(page);
     test.fail(
       true,
-      'gap: there is no Large Read card and no size-limit line; truncation metadata is only rendered inside an action receipt when the engine actually bounds a result, which no guided surface triggers on demand',
+      'gap: there is no Large Read card and no size-limit line; truncation metadata is only rendered inside an action receipt when the engine actually bounds a result, which no guided surface triggers on demand (results TR-06: the 512 KiB limit is not advertised anywhere before the read)',
     );
     await expect(page.getByText(/This read was shortened/)).toBeVisible();
   });
@@ -66,7 +77,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: no receipt strip with those six fields exists; OutcomeBanner can show bytes/limit/digest/preview for a bounded result, but nothing triggers a bounded read and the critical count is never rendered',
+      'gap: no receipt strip with those six fields exists; OutcomeBanner can show bytes/limit/digest/preview for a bounded result, but nothing triggers a bounded read and the critical count is never rendered (results TR-07: the envelope omits the canonicalization version and the preview is a raw text slice)',
     );
     await expect(page.getByText(/critical count/i)).toBeVisible();
   });
@@ -78,7 +89,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: the digest is only ever printed as text in an outcome receipt - there is no verify action and no recomputation against the original read',
+      'gap: the digest is only ever printed as text in an outcome receipt - there is no verify action and no recomputation against the original read (results TR-05: the pre-truncation payload is discarded, so the digest is verifiable only by replaying the run)',
     );
     await expect(
       page.getByRole('button', { name: /verify digest/i }),
@@ -92,7 +103,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: no critical panel or loss flag exists on any surface; a truncation block lists bytes/limit/digest only, never which critical field was kept or lost - the engine\'s critical object is dropped by primitiveDetails',
+      'gap: no critical panel or loss flag exists on any surface; a truncation block lists bytes/limit/digest only, never which critical field was kept or lost - the engine\'s critical object is dropped by primitiveDetails (results TR-02: the critical slice is unbounded; TR-03: only high/critical alerts are kept, so a medium alert with the only enabling tool is dropped unflagged)',
     );
     await expect(page.getByText(/critical.*(kept|survived)/i)).toBeVisible();
   });
@@ -104,7 +115,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: the estimate is an engine-internal pre-serialization over-count; the UI never shows an estimate, so its conservatism cannot be observed or trusted from a player surface',
+      'gap: the estimate is an engine-internal pre-serialization over-count; the UI never shows an estimate, so its conservatism cannot be observed or trusted from a player surface (results TR-04: objects with toJSON, e.g. Date, are under-counted)',
     );
     await expect(page.getByText(/estimated size/i)).toBeVisible();
   });
@@ -136,6 +147,19 @@ test.describe(prompt.title, () => {
       ]);
       expect(first.ok, 'the engine can page a wide zone read').toBe(true);
       expect(first.results[0]?.details?.['total']).toBeDefined();
+      // Results (stage 5 of the zone audit): `paginate` is a correct slice, so
+      // a one-row page starts the next page exactly one row later.
+      const one = await submitTurn(page.request, sessionId, [
+        { name: 'get_management_zones', args: { limit: 1 } },
+      ]);
+      expect(one.ok, 'a one-row page reads').toBe(true);
+      const oneTotal = one.results[0]?.details?.['total'] as number | undefined;
+      if ((oneTotal ?? 0) > 1) {
+        expect(
+          one.results[0]?.details?.['nextCursor'],
+          'a short page reports where the next page starts',
+        ).toBe(1);
+      }
     } finally {
       await stopSession(page.request, sessionId);
     }
@@ -156,7 +180,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: no receipt strip exists; an outcome receipt can print bytes of limit and a digest, but never the critical count or preview length, and there is no expand for the exact byte number',
+      'gap: no receipt strip exists; an outcome receipt can print bytes of limit and a digest, but never the critical count or preview length, and there is no expand for the exact byte number (results TR-07: the digest algorithm/version is not named in the envelope)',
     );
     await expect(page.getByText(/preview length/i)).toBeVisible();
   });
@@ -187,7 +211,7 @@ test.describe(prompt.title, () => {
     await advanceReceipt(page);
     test.fail(
       true,
-      'gap: there is no critical panel at all, so its zero state and lost-item naming are never rendered',
+      'gap: there is no critical panel at all, so its zero state and lost-item naming are never rendered (results TR-03: medium alerts carrying the only enabling tool or deadline are dropped with no count or id)',
     );
     await expect(page.getByText('none survived')).toBeVisible();
   });

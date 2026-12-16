@@ -227,6 +227,7 @@ function seedUnitsScheduled(state: FarmState, productId: string): number {
     .reduce((total, item) => total + (item.quantity ?? 0), 0);
 }
 
+// @lat: [[scripts-and-tooling#Scripts and tooling#Static type and module gates#Reference-year partial checks]]
 /** Runs a scripted whole-farm lifecycle through consecutive crop years. */
 export async function runScriptedFarmYears(
   seed: string,

@@ -2,7 +2,6 @@
  * Market rhythm: scheduled report days, cash-bid cadence and live-weight
  * classes. Report steps are additive to the existing evening price close.
  */
-// @lat: [[events-markets#Market report rhythm]]
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { marketCrop, recordMarketClose } from './markets.ts';
@@ -17,6 +16,7 @@ import {
   supplyShockRationingPct,
 } from './supply-shocks.ts';
 
+// @lat: [[events-markets#Markets and risks#Market report rhythm]]
 /** Published report days with provisional volatility bands. */
 export const MARKET_REPORTS = [
   {

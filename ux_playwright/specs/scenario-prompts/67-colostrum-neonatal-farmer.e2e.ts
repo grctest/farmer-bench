@@ -23,6 +23,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * feeding, birth assistance and copper assessment, but there is no newborn tray
  * with the colostrum window, reserve or fed/missed counts, no mineral dosing
  * flow with a pre-dose risk band, and no season survival summary.
+ *
+ * Results (prompt_results/agent-readiness-v6/colostrum-neonatal-farmer):
+ * partially functional; findings 1 medium, 1 low - colostrum feeding mutates
+ * the reserve and fed counts but posts no ledger entry and consumes no
+ * replacer lot (CN-D), and the newborn count is derived from colostrum litres
+ * rather than actual births (L-67-1).
  */
 const prompt = loadPrompt('scenario-prompts/67-colostrum-neonatal-farmer.md');
 
@@ -62,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no newborn tray - no calf row shows hours left in the colostrum window, sorts by urgency, or keeps a missed calf visible with its reason',
+      'gap: the Animals desk has no newborn tray - no calf row shows hours left in the colostrum window, sorts by urgency, or keeps a missed calf visible with its reason; L-67-1 (Low): newborns increments by round(litres / COLOSTRUM_LITRES_PER_CALF), so twins are inferred from the reserve rather than counted from real births',
     );
     await expect(
       office.getByRole('region', { name: /newborn/i }),
@@ -79,7 +85,7 @@ test.describe(prompt.title, () => {
     // (window, reserve, fed, missed) exists in the engine but is not projected.
     test.fail(
       true,
-      'gap: there is no colostrum feed sheet - litres per calf, calves covered, reserve after and a partial marker are never shown',
+      'gap: there is no colostrum feed sheet - litres per calf, calves covered, reserve after and a partial marker are never shown; CN-D (Medium): giveColostrum posts no ledger entry and consumes no replacer lot - the reserve is minted at birth as litter x 2 L and consumed for free, and there is no way to buy more when it runs out',
     );
     await expect(office.getByText(/litres per calf/i).first()).toBeVisible();
   });
@@ -104,7 +110,7 @@ test.describe(prompt.title, () => {
     // on a flag change.
     test.fail(
       true,
-      'gap: the Mineral safety panel joins flags into one string with no dosing lot, quantity, cost or Night timestamp on a flag change',
+      'gap: the Mineral safety panel joins flags into one string with no dosing lot, quantity, cost or Night timestamp on a flag change; the engine does clear at most one flag per Night from mineralBalancingDose and writes the lot down proportionally, but the clearing history is not surfaced',
     );
     await expect(
       office.getByRole('region', { name: /mineral dose/i }),
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     // with vet cost and deaths.
     test.fail(
       true,
-      'gap: the Mineral safety panel shows copper figures but no read-only risk band with a reason before a dose, and no toxic outcome with vet cost, deaths and withdrawal',
+      'gap: the Mineral safety panel shows copper figures but no read-only risk band with a reason before a dose, and no toxic outcome with vet cost, deaths and withdrawal; the engine settles dosedHead, deathsHead, vetCostCents and a 28-day withdrawal treatment, capped at 100 head attributed',
     );
     await expect(office.getByText(/copper risk/i).first()).toBeVisible();
   });
@@ -146,7 +152,7 @@ test.describe(prompt.title, () => {
     // report: "no card or risk readout" for the assist action.
     test.fail(
       true,
-      'gap: the Lifecycle tab has no calving-assist card - jack, vet and section fees and their dam/calf outcomes are never shown',
+      'gap: the Lifecycle tab has no calving-assist card - jack, vet and section fees ($30/$120/$350) and their dam/calf outcomes are never shown; in the engine the loss probability scales with 2 - operatorSkill and a section always saves the calf at a dam health penalty',
     );
     await expect(office.getByRole('button', { name: /assist/i })).toBeVisible();
   });
@@ -201,7 +207,7 @@ test.describe(prompt.title, () => {
     // deaths and sale eligibility; the recap has a herd-value row only."
     test.fail(
       true,
-      'gap: the Animals desk has no neonatal season summary separating technical support from economic viability',
+      'gap: the Animals desk has no neonatal season summary separating technical support from economic viability; the engine prices neonatal mortality as newbornShare * (1 - cover) * 0.02 and resets colostrum counts on a year rollover, so the tally exists but is never read back',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),

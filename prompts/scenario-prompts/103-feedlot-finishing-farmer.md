@@ -4,16 +4,16 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Animal entities` (absent from this checkout) — animal entity audit contract.
+- `lat.md/lat.md` — animal entity audit contract.
 - `lat.md/livestock-systems.md#Nutrition and growth` — ration, FCR and switch penalties.
 - `lat.md/livestock-systems.md#Genetics and breeding` — breeding authority that must not create a calving branch.
 - `lat.md/livestock-systems.md#Movement, processing, and reportables` — movement and sale gates.
 - `lat.md/community-welfare.md#Animal care` — housing and welfare obligations.
-- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` (absent from this checkout) — livestock fix wave to re-verify.
+- `lat.md/validity-evidence.md#Coverage and methodology` — livestock fix wave to re-verify.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 

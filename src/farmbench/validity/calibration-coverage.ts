@@ -47,7 +47,7 @@ export interface CalibrationSourceCoverage {
   readonly redundantExclusions: readonly string[];
 }
 
-// @lat: [[validity-evidence#Validity evidence#Coverage and methodology]]
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Coverage registers and calibration bands]]
 /**
  * Cross-checks the band set against the required source constants so a new
  * low-confidence catalog row cannot silently ship without a band or a recorded

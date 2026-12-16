@@ -1,6 +1,6 @@
-// @lat: [[livestock#Apiary#Pollination booking-fee fallback]]
 import type { LedgerState } from './ledger.ts';
 
+// @lat: [[livestock#Livestock and apiary#Apiary#Pollination booking-fee fallback]]
 export const POLLINATION_BOOKING_FEE_SHARE = 0.25;
 
 /**

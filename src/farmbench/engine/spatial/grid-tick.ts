@@ -112,6 +112,7 @@ import {
 /** Ticks per crop year (4 phases x 365 days); per-tick demand slice. */
 export const GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR;
 
+// @lat: [[spatial-internals#Spatial internals#Level of detail]]
 /**
  * Layer count used for the pre-alloc LOD estimate: 18 SoA layers +
  * 6 running-day accumulators + tickWeight/tickWeightThermal/qDay + the two
@@ -236,6 +237,7 @@ export interface GridQualityField {
   readonly burn?: GridBurnReceipt;
 }
 
+// @lat: [[state-model#State model#Core and extensions]]
 /** Canonical state seam carrying grid quality into scoring/settlement. */
 export interface GridQualityState {
   readonly fields: Readonly<Record<string, GridQualityField>>;
@@ -253,6 +255,7 @@ declare module '../state/record-state.ts' {
   }
 }
 
+// @lat: [[state-model#State model#NAV views]]
 /**
  * Grid closes have to reach the canonical scoring path; the diagnostic
  * `lastGridTickStats()` array alone never affects NAV. The seam is only
@@ -536,6 +539,8 @@ function storeKey(seed: string, fieldId: string): string {
 }
 
 // @lat: [[spatial-realism#Spatial realism#Grid truth]]
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
+// @lat: [[spatial-realism#Spatial realism]]
 /** True when the grid tick does anything for this state. */
 export function gridTickEnabled(state: FarmState): boolean {
   return state.fields.some(
@@ -557,6 +562,7 @@ function allocSoilsForField(field: FarmState['fields'][number]): AllocSoils {
   };
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Grid observability tool#Live grid summary]]
 /**
  * Zone -> cell-range strips (full-width horizontal bands in zone order), rows
  * apportioned by acreage with largest-remainder rounding; remainder rows are
@@ -1442,6 +1448,7 @@ function closeNightChunks(input: {
   };
 }
 
+// @lat: [[spatial-internals#Spatial internals#Shards and reference close]]
 export function shardParityNoticeForEntry(
   entry: GridFieldEntry,
   fieldId: string,
@@ -1481,6 +1488,7 @@ export function shardParityNoticeForEntry(
   };
 }
 
+// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
 /**
  * Runs the grid step for one tick (the §B insertion: after scheduler,
  * before livestock). Returns the input state by reference when disabled
@@ -1859,6 +1867,7 @@ export interface GridSnapshotRecord {
   readonly record: GridTickSnapshot;
 }
 
+// @lat: [[spatial-internals#Spatial internals#Grid IO]]
 /** Snapshot record for one field grid (extended with thermal fallback). */
 export function snapshotFieldGrid(
   seed: string,
@@ -2001,6 +2010,7 @@ function encodeGridChunkDelta(input: {
   };
 }
 
+// @lat: [[spatial-internals#Spatial internals#Delta encoding]]
 /** Encodes the dirty grid-chunk slices of one live layer (sorted, deterministic). */
 export function encodeFieldDelta(
   seed: string,

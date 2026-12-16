@@ -17,7 +17,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Labor, payroll, and training]]
 /** Shared labor training tool entries constant used across labor training calculations. */
 export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
   {

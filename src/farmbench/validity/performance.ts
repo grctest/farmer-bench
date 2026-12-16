@@ -35,6 +35,7 @@ export interface PerformanceBudget {
 }
 
 // @lat: [[validity#Validity#Calibration and performance]]
+// @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
 /** Wall-clock budgets for hot paths; values are provisional guardrails. */
 export const PERFORMANCE_BUDGETS: readonly PerformanceBudget[] = [
   { label: 'tick', maxMs: 50, description: 'single 12-system tick' },
@@ -211,6 +212,7 @@ export interface NightCloseParity {
   readonly pass: boolean;
 }
 
+// @lat: [[validity#Validity#Performance profile evidence]]
 /** Shard counts exercised by the Night-close parity verdict. */
 export const NIGHT_CLOSE_PARITY_SHARD_COUNTS = [1, 2, 4, 8] as const;
 

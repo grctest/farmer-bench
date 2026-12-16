@@ -1,6 +1,7 @@
 /** Worker onboarding ramp primitives with no engine back-edges. */
 import type { WorkerState } from './labor.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Hiring, morale, and comp]]
 /** Default onboarding ramp window in days. */
 export const ONBOARDING_RAMP_DAYS = 14;
 
@@ -76,7 +77,6 @@ export function onboardingRampDaysRemaining(
   );
 }
 
-// @lat: [[machinery-labor#Hiring, morale, and comp]]
 /**
  * Hours multiplier for one worker's ramp state: >1 while onboarding, else 1.
  * Purpose: single state-derived lever shared by chore pricing and the crew

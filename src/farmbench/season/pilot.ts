@@ -4,6 +4,7 @@
  * never rank models. The pilot never ranks models for publication, only judges
  * whether the setup is stable enough for a full season. No provider calls.
  */
+import { countBy, groupBy } from 'remeda';
 import { canonicalHash } from '../core/canonical.ts';
 import { median as pilotMedian } from '../runner/stats.ts';
 import type { AttemptManifest } from './orchestration.ts';
@@ -120,21 +121,15 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
   if (attempts.length === 0) {
     throw new RangeError('pilot evaluation requires at least one attempt');
   }
-  const byModel = new Map<string, PilotAttempt[]>();
-  for (const attempt of attempts) {
-    const group = byModel.get(attempt.modelKey) ?? [];
-    group.push(attempt);
-    byModel.set(attempt.modelKey, group);
-  }
-  const models: PilotModelStats[] = [...byModel.entries()].map(
+  const byModel = groupBy(attempts, (attempt) => attempt.modelKey);
+  const models: PilotModelStats[] = Object.entries(byModel).map(
     ([modelKey, group]) => {
       const navs = group.map((attempt) => attempt.navCents);
       const failures = group.filter((attempt) => attempt.failed);
-      const failureClasses: Record<string, number> = {};
-      for (const attempt of failures) {
-        const key = attempt.failureClass ?? 'unknown';
-        failureClasses[key] = (failureClasses[key] ?? 0) + 1;
-      }
+      const failureClasses = countBy(
+        failures,
+        (attempt) => attempt.failureClass ?? 'unknown',
+      );
       const costs = group
         .map((attempt) => attempt.costCents)
         .filter((cost): cost is number => cost !== null);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../errors.ts';
 import type { BatchCall } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Human provider and turn queue]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Human provider and turn queue]]
 export interface TurnResolution {
   readonly calls: readonly BatchCall[];
   readonly text?: string;

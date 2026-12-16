@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  openTray,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +31,13 @@ import {
  * no spill forecast, no construction-review notice, no pump verb, and the
  * spread sheet cannot bound a pump volume by the lagoon or by the field's
  * agronomic cap.
+ *
+ * Results (prompt_results/entity-readiness/manure/lagoon): partially
+ * functional; no runtime probe, 8 stages fully functional, stage 3 and 9
+ * partial; findings 1 high, 2 medium, 2 low - the manage_manure provider
+ * schema omits required arguments (MNP-LAG-01), overflow is fined once per
+ * episode (MNP-LAG-02) and turn labour is deferred and double counted
+ * (MNP-LAG-03).
  */
 const prompt = loadPrompt('plan-prompt/manure-02-manure-lagoon.md');
 
@@ -51,6 +65,17 @@ test.describe(prompt.title, () => {
       await expect(office.getByRole('tab', { name: tab })).toBeVisible();
     }
     await expect(office.getByText('Waste duties')).toBeVisible();
+    // Engine authority (stage 1): the storage and application tools exist,
+    // even though the provider schema cannot express every argument.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the manure storage tool exists').toContain('manage_manure');
+      expect(names, 'the manure application tool exists').toContain('apply_manure');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no pump verb - manage_manure supports register/status/haul/sell/pile/turn/apply (registry/manure-storage.ts:98-281) - and the MMP card quotes a tool name to the player (manure-plan.ts:280-282)',
@@ -66,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tabpanel', { name: 'Storage' })).toBeVisible();
     test.fail(
       true,
-      'gap: a fresh farm registers no lagoon, and the desk says the engine publishes days-to-full as an estimate, not a daily level projection (manure-desk.tsx:376-379) - no level, forecast or fine is on screen until a facility exists',
+      'gap: a fresh farm registers no lagoon, and the desk says the engine publishes days-to-full as an estimate, not a daily level projection (manure-desk.tsx:376-379) - no level, forecast or fine is on screen until a facility exists; MNP-LAG-02 adds that a full lagoon is fined once per episode (18,000¢), not per Night',
     );
     await expect(office.getByText(/days? to full/i)).toBeVisible({
       timeout: 2_000,
@@ -84,6 +109,16 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tabpanel', { name: 'Compliance' })).toBeVisible();
     // The row is honest about the absence, which is the supported part.
     await expect(office.getByText(/construction review/i).first()).toBeVisible();
+    // Engine authority (stage 4): the 1,000 AU review is enforced and the
+    // filing tool accepts the construction-review report.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the report filing tool exists').toContain('file_report');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: construction review is invisible as an event - the desk prints "Not published" (manure-desk.tsx:843-846) with no deadline and no Prepare report button, even though the 1,000 AU rule and the filing action exist (manure-management.ts:156-158, registry/compliance.ts:513-549)',
@@ -119,7 +154,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no receipt or card reconciles the lagoon level after a pump with the nutrients credited to the field - the mass strip only appears after applications exist',
+      'gap: no receipt or card reconciles the lagoon level after a pump with the nutrients credited to the field - the mass strip only appears after applications exist, and MNP-LAG-01 keeps fieldId out of the advertised manage_manure schema',
     );
     await expect(office.getByText(/level after/i)).toBeVisible({
       timeout: 2_000,

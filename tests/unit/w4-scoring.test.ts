@@ -29,6 +29,7 @@ import {
   verificationFieldsFor,
 } from '../../src/farmbench/engine/verification.ts';
 
+// @lat: [[unit#Unit test suite#w4-scoring]]
 /** A valid opening state for the assertions below. */
 async function openingState(): Promise<FarmState> {
   return (await createRun({ seed: 'w4-scoring' })).state;

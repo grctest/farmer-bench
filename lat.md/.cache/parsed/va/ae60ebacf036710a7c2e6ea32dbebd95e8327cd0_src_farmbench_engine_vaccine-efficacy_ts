@@ -1,2 +1,2 @@
-v6:53704291de041cd4970775e3bfd063cdba335cd1
-{"path":"src/farmbench/engine/vaccine-efficacy.ts","symbols":[{"name":"vaccineEfficacy","kind":"function","startLine":6,"endLine":9,"signature":"function vaccineEfficacy(state: FarmState): number {"}],"timings":{"readMs":1.9486780000006547,"hashMs":0.03309900000022026,"cacheReadMs":1.3219680000001972,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.17677999999796157}}
+v6:7129e9a02ee61884c01a389c4936cec78c52e965
+{"path":"src/farmbench/engine/vaccine-efficacy.ts","symbols":[{"name":"vaccineEfficacy","kind":"function","startLine":6,"endLine":9,"signature":"function vaccineEfficacy(state: FarmState): number {"}],"timings":{"readMs":2.076208000002225,"hashMs":0.03579099999842583,"cacheReadMs":2.677962000001571,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.2036450000014156}}

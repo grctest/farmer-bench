@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -15,6 +20,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * read from old records rather than the engine, the transport is fixed at
  * standard four hours, there is no destination picker, no keep-versus-cull
  * cost comparison and no settlement ticket.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/45-cull-cow-sale-farmer):
+ * partial; findings 1 high, 7 medium, 4 low - `cull_livestock` bypasses the
+ * cull price curve (H1), the base cull price is an uncalibrated literal (M1),
+ * the observation quote is not the settlement quote (M2), transport is
+ * hard-coded (M4) and critical transport welfare does not block (M6).
  */
 const prompt = loadPrompt('sales-prompts/45-cull-cow-sale-farmer.md');
 
@@ -175,6 +186,34 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await herdPage(page);
     await expect(office.getByText('Sale gate')).toBeVisible();
+    // Engine authority (stage 6): the head count must be a positive whole
+    // number bounded by the herd; nothing is removed on a refusal.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const zero = await submitTurn(page.request, sessionId, [
+        { name: 'cull_livestock', args: { herdId: 'H-001', headCount: 0 } },
+      ]);
+      expect(zero.ok, 'zero head is refused').toBe(false);
+      expect(zero.results[0]?.code).toBe('VALIDATION_ERROR');
+      const fractional = await submitTurn(page.request, sessionId, [
+        { name: 'cull_livestock', args: { herdId: 'H-001', headCount: 1.5 } },
+      ]);
+      expect(fractional.ok, 'a fractional head count is refused').toBe(false);
+      expect(fractional.results[0]?.code).toBe('VALIDATION_ERROR');
+      const tooMany = await submitTurn(page.request, sessionId, [
+        {
+          name: 'cull_livestock',
+          args: { herdId: 'H-001', headCount: 1_000_000 },
+        },
+      ]);
+      expect(tooMany.ok, 'more head than the herd holds is refused').toBe(false);
+      expect(tooMany.results[0]?.code).toBe('INSUFFICIENT_INVENTORY');
+      expect(tooMany.results[0]?.details?.['available']).toEqual(
+        expect.any(Number),
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no cull sale head-count control, so no bound, unit chip or default exists',

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow input entity
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/events-markets.md`, `lat.md/finance.md` — input orders, supplier quotes, lead time, deposits, cash and ledger posting.
 - `lat.md/enterprise-economics.md`, `lat.md/nutrient-herd-detail.md` — seed expense per acre and its place in the enterprise budget.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — planting work orders, enabling tools and the seed prerequisite.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/navigation.md` — exposed input/order tools, schemas and availability predicates.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/lat.md` — exposed input/order tools, schemas and availability predicates.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, input orders and the public tool surface are supposed to work, and what a complete purchasing-to-planting life for flower seed/plugs is supposed to be able to do — including whether distinct, population-bearing, identity-bound SKUs have a complete loop at all.
 

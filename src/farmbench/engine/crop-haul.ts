@@ -454,7 +454,7 @@ export function haulLoadGate(
   };
 }
 
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Hauling, drying, and harvest intake]]
 /**
  * Moves a grain lot into elevator storage, posting the handling fee. The
  * deterministic received-lot id is the idempotency key, because haul completion

@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +28,14 @@ import {
  * 28-day lead, three price figures, a power check, a calibration board and a
  * planting form, but nothing stages "order before the window", previews potato
  * seed/population/nitrogen from acres, or explains a short stand afterwards.
+ *
+ * Results (prompt_results/entity-readiness/crops/potato): partially functional;
+ * identity, contract gate, blight pressure, cure grade, root-storage decay and
+ * the crop-scoped harvester are source-live, economics are not established;
+ * findings 1 high (POT-01 a zoned lift mints a bu lot root storage refuses),
+ * 5 medium (POT-02 static cure, POT-03 advisory outlet matrix, POT-04 a generic
+ * planter is accepted for potato, POT-05 co-op refuses root lots, POT-06
+ * PVY/blackleg advisory only) and 4 low (POT-07..POT-10).
  */
 const prompt = loadPrompt('plan-prompt/equipment-28-potato-planter-4row.md');
 
@@ -69,6 +84,36 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText('Potato planter (4-row)').first()).toBeVisible();
     await plainLanguage(page);
     await shop.getByRole('button', { name: 'Close' }).click();
+    // Engine authority (stage 1): the planter is T2, 150 hp, potato-scoped and
+    // an unqualified operator is refused with the training path, no cash moved.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'potato_planter_4row' } },
+      ]);
+      expect(result.ok, 'an unqualified operator cannot buy T2 kit').toBe(
+        false,
+      );
+      expect(result.code).toBe('TIER_NOT_QUALIFIED');
+      expect(
+        JSON.stringify(result),
+        'the refusal names the qualification path',
+      ).toMatch(/equipment_training/);
+      expect(
+        JSON.stringify(result),
+        'the refusal names the enabling tool',
+      ).toMatch(/manage_workforce/);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused T2 purchase posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     const office = await desk(page);
     test.fail(
       true,
@@ -119,7 +164,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText('Crops: potato')).toBeVisible();
     test.fail(
       true,
-      'gap: the scope is a raw id line with no "Potato only" chip and no explanation of what a corn or beet field would see',
+      'gap: the scope is a raw id line with no "Potato only" chip and no explanation of what a corn or beet field would see; POT-04 means the scoped-planter check only constrains a planter with a non-empty crop_scope, so the generic 8-row planter is accepted for potato while the potato harvester is enforced',
     );
     await expect(shop.getByText(/Potato only/)).toBeVisible();
   });
@@ -146,7 +191,7 @@ test.describe(prompt.title, () => {
     await desk(page);
     test.fail(
       true,
-      'gap: the planter is not owned, and the calibration board publishes a due date and a sentence - the 12% population error is never quantified where the player decides',
+      'gap: the planter is not owned, and the calibration board publishes a due date and a sentence - the 12% population error (UNCALIBRATED_SEED_ERROR_PCT) and 8% draft uplift are never quantified where the player decides, and potato publishes typical_final_stand_fraction null so no stand fudge can hide',
     );
     await expect(page.getByRole('region', { name: 'Calibration' })).toBeVisible();
     await expect(page.getByText(/population error/i)).toBeVisible();

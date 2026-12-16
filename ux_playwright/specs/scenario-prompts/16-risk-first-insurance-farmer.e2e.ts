@@ -22,6 +22,16 @@ import {
  * lapse state, no solvency header with a coverage summary, no persistent
  * incident card outside the Security desk, no aid receivable bucket and no
  * insurance result in the season recap.
+ *
+ * Results (prompt_results/agent-readiness-v6/risk-first-insurance-farmer):
+ * partially functional; findings 1 high, 2 medium, 1 low - the coverage-voiding
+ * sales-closing filing is due day 15 while enrollment stays legal to day 74 and
+ * the premium is billed either way (INS-01), the crop-loss notice window is
+ * measured from a caller lossDay (INS-02), the appeal deadline and current-year
+ * denial lookup disagree across the year boundary (INS-03), and incident alerts
+ * omit the loss count and next deadline (F16-02). Verified: claim documents are
+ * state-derived, a non-crop lapse persists across the year reset, and premium,
+ * indemnity, prevented planting, appeal and non-crop claims are once-keyed.
  */
 const prompt = loadPrompt('scenario-prompts/16-risk-first-insurance-farmer.md');
 
@@ -41,10 +51,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('table').filter({ hasText: 'Premium' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: policies are a generic records table with coverage, premium, deductible and expiry only - no subsidy, no sales-closing, acreage or premium dates, and no lapse state derived from expiry or status',
+      'gap: policies are a generic records table with coverage, premium, deductible and expiry only - no subsidy, no sales-closing, acreage or premium dates, and no lapse state derived from expiry or status; results INS-01 verifies the insurance_sales_closing filing is due day 15 (missed outcome coverage_reduced_or_voided) while enroll_insurance accepts policies to RMA sales-closing day 74, the premium is billed on its due day, and year-end settlement voids the indemnity via COVERAGE_VOIDING_FILING_IDS - a late filing cannot cure it',
     );
     await expect(office.getByText(/subsidy/i)).toBeVisible();
     await expect(office.getByText(/lapse/i)).toBeVisible();
+    await expect(office.getByText(/sales closing/i).first()).toBeVisible();
   });
 
   test('A claim row shows its status stage, required documents, notice window and estimate-versus-paid marker.', async ({
@@ -56,10 +67,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: a policy row carries at most one claim-status badge - there is no claim row with a stage chip, required documents, notice-window position or an estimate-versus-paid marker',
+      'gap: a policy row carries at most one claim-status badge - there is no claim row with a stage chip, required documents, notice-window position or an estimate-versus-paid marker; results INS-02 verifies the 72-hour window (CROP_CLAIM_NOTICE_DAYS = 3) is measured from a caller-supplied lossDay with no persisted event, harvest or incident anchor, and the adjuster hold is reportedDay + 7 with readiness requiring notice met, documents complete and hold cleared',
     );
     await expect(office.getByText(/notice window/i)).toBeVisible();
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
+    await expect(office.getByText(/adjuster hold/i)).toBeVisible();
   });
 
   test('A denial is shown with a plain-language reason and a working appeal path.', async ({
@@ -71,10 +83,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Policies')).toBeVisible();
     test.fail(
       true,
-      'gap: no denial surface exists - a policy row can show a status and appeal days left at most, with no plain-language denial reason and no appeal action (appeal_insurance_denial has no catalog card)',
+      'gap: no denial surface exists - a policy row can show a status and appeal days left at most, with no plain-language denial reason and no appeal action (appeal_insurance_denial has no catalog card); results INS-03 verifies the appeal deadline is lossDay + 60 while findInsuranceClaimDenial only matches denials whose yearIndex is the current year, so a day-365 denial becomes unreachable once the year turns and a late denial can be born past its window',
     );
     await expect(office.getByText(/appeal/i)).toBeVisible();
     await expect(office.getByText(/denied|denial/i).first()).toBeVisible();
+    await expect(office.getByText(/60 days?|year boundary/i).first()).toBeVisible();
   });
 
   test('An open incident is a persistent card with a countdown, playbook actions and their costs - never only a toast.', async ({
@@ -87,10 +100,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Incidents')).toBeVisible();
     test.fail(
       true,
-      'gap: an open incident renders only in the Security desk with no home-surface card, so a player who never opens that tab never sees the countdown or the daily loss; playbook action costs are not shown',
+      'gap: an open incident renders only in the Security desk with no home-surface card, so a player who never opens that tab never sees the countdown or the daily loss; playbook action costs are not shown; results F16-02 verifies one loss is charged per deadline (up to MAX_UNMITIGATED_LOSSES = 4) and lossCount/lastLossDay/lossDeadlineKeys are persisted, but incidentAlerts reports only the original openedDay + deadlineDays and the remaining actions',
     );
     await expect(page.getByText(/days? left/i).first()).toBeVisible();
     await expect(page.getByText(/playbook/i)).toBeVisible();
+    await expect(page.getByText(/next loss|loss count/i).first()).toBeVisible();
   });
 
   test('Aid and indemnity receivables are separate from cash until posted.', async ({
@@ -183,11 +197,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/policy/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the claim wizard shows a policy picker and an engine-priced preview, but no coverage dates, claim readiness, missing evidence or adjuster hold beside the choice',
+      'gap: the claim wizard shows a policy picker and an engine-priced preview, but no coverage dates, claim readiness, missing evidence or adjuster hold beside the choice; results stage 2 verifies APH is state-derived from harvest history (>= 4 years) or the crop profile, with caller aph, projectedPriceCents, premiumRate and subsidyPct echoed as ignored, and the premium/subsidy read from the published RMA tables',
     );
     await expect(
       office.getByText(/coverage dates|readiness|adjuster hold/i),
     ).toBeVisible();
+    await expect(office.getByText(/APH|subsidy/i).first()).toBeVisible();
   });
 
   test('Enroll, incident and claim dialogs end in an in-dialog receipt, and the Finance desk is reachable at 360 px with no horizontal overflow and axe-clean.', async ({

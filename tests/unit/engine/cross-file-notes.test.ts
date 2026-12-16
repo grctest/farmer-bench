@@ -37,6 +37,7 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#cross-file-notes]]
 const catalog = await loadCatalogBundle();
 
 async function base(): Promise<FarmState> {

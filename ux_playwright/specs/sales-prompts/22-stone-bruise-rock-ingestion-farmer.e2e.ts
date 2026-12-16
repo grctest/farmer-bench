@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -19,6 +26,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * repair days and a repair quote - but the field card has no risk badge, the
  * harvest dialog previews neither dockage nor strike risk, no rock-trap
  * control exists, and the sale never attributes the bruise dockage.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/22-stone-bruise-rock-ingestion-farmer):
+ * works with gaps; findings 1 high, 3 medium, 3 low - the rock-trap mitigation
+ * is unreachable (H1), the combined stone loss is double-counted but not
+ * disclosed (M1), rock damage is billed without a bound machine (M2),
+ * downtime is not observable (M3), two rock bills can stack (L1), the stone
+ * load is a field scalar with no zone read (L2) and the harvest explain omits
+ * the quantity dock (L3).
  */
 const prompt = loadPrompt('sales-prompts/22-stone-bruise-rock-ingestion-farmer.md');
 
@@ -26,6 +41,11 @@ const prompt = loadPrompt('sales-prompts/22-stone-bruise-rock-ingestion-farmer.m
 async function desk(page: Page, tab: string): Promise<Locator> {
   await openOffice(page, tab);
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -45,9 +65,34 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/tolerance|No stone survey reported/).first(),
     ).toBeVisible();
+    // Engine authority (stage 1): stone load is a bounded 0-3 field scalar,
+    // and the trap state the harvest reads is never projected.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: {} },
+      ]);
+      expect(status.ok, `field status should read: ${status.code}`).toBe(true);
+      const fields = detailsOf(status)['fields'] as readonly Record<
+        string,
+        unknown
+      >[];
+      expect(fields.length, 'the farm has fields').toBeGreaterThan(0);
+      const load = Number(fields[0]?.['stoneLoad']);
+      expect(load, 'stone load is published').toBeGreaterThanOrEqual(0);
+      expect(load, 'stone load is bounded to three classes').toBeLessThanOrEqual(
+        3,
+      );
+      expect(
+        fields[0]?.['rockTrap'],
+        'the rock-trap state is projected',
+      ).toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the stone read lives only in the Field pass planner - the field card and selected-entity summary carry no risk badge, so a field\'s risk is invisible unless the player opens that tool',
+      "gap: the stone read lives only in the Field pass planner - the field card and selected-entity summary carry no risk badge, so a field's risk is invisible unless the player opens that tool; H1 leaves the rock-trap mitigation unreachable and M1 publishes only the value-side 18% while the quantity dock is also applied",
     );
     await expect(office.getByText(/stone risk/i).first()).toBeVisible();
   });
@@ -78,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no bruise dockage is previewed or settled as a named line, so the two can never be compared - the sale ladder never names bruise even though it caps the grade',
+      'gap: no bruise dockage is previewed or settled as a named line, so the two can never be compared - the sale ladder never names bruise even though it caps the grade; M1 applies the same stone load to quantity (18%) and value (18%) while the published risk says 18%',
     );
     await expect(office.getByText(/dockage range/i)).toBeVisible();
   });
@@ -96,7 +141,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a repair quote and downtime days are published per machine, but no banner names the work orders blocked by that downtime, and no rock-strike event connects the bill to the field that caused it',
+      'gap: a repair quote and downtime days are published per machine, but no banner names the work orders blocked by that downtime, and no rock-strike event connects the bill to the field that caused it; M3 leaves outOfService and readyTick out of observation, and M2 bills a contractor harvest 25,000 c with no downtime at all',
     );
     await expect(office.getByText(/blocked work orders/i)).toBeVisible();
   });
@@ -112,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stone-pass verb shows no cost or expected bruise reduction, there is no rock-trap control (the engine reads a trap the player cannot fit), and no harvest-speed choice exists',
+      'gap: the stone-pass verb shows no cost or expected bruise reduction, there is no rock-trap control (the engine reads a trap the player cannot fit), and no harvest-speed choice exists; H1 confirms no tool, handler or scenario ever sets rockTrap.engaged',
     );
     await expect(office.getByText(/expected reduction/i)).toBeVisible();
   });
@@ -155,7 +200,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no labelled estimate range is shown before harvest, and the sale attributes no difference between the estimated and final dockage',
+      'gap: no labelled estimate range is shown before harvest, and the sale attributes no difference between the estimated and final dockage; L3 leaves the quantity dock out of the harvest explain block',
     );
     await expect(office.getByText(/estimate range/i)).toBeVisible();
   });

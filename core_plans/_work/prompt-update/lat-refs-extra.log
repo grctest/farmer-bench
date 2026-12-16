@@ -1,0 +1,21 @@
+# lat.md reference uplift - prompts/extra-prompts
+
+Date: 2026-12-15
+Scope: all .md files under prompts/extra-prompts/ except README.md (105 files)
+Map: core_plans/_work/prompt-update/LAT_REF_UPLIFT_MAP.md
+
+Files changed: 0
+Files verified with no change needed: 104
+Files skipped: 1 (prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md - owned by another session; left untouched)
+
+No stale lat.md references were present: no references to agent-readiness.md,
+remediation-state.md, code-quality-improvements.md, navigation.md, plan-prompts.md,
+testing-readiness.md or entity-readiness-implementation.md, no "(absent from this
+checkout)" annotations, and no renamed-section refs from the map (every lat.md
+reference resolves to an existing current doc and heading).
+
+Remaining occurrences: 0
+The verify grep over prompts/extra-prompts returns no matches. The excluded
+contended file also contains no retired-doc references; its only lat.md refs are
+lat.md/enterprise-economics.md#Ancillary income and
+lat.md/community-welfare.md#Owner work capacity, both valid.

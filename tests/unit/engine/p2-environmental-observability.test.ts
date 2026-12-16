@@ -19,6 +19,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p2-environmental-observability]]
 const run = await createRun({ seed: 'p2-observability' });
 const state: FarmState = run.state;
 

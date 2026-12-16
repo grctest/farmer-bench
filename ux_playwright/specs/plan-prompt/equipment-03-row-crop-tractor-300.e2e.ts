@@ -17,6 +17,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * 21-day lead is not a calendar constraint anywhere, and the order confirm,
  * on-order card, cancel terms, milestone checklist and
  * repair-versus-replacement framing the prompt centres on do not exist.
+ *
+ * Results (prompt_results/entity-readiness/equipment/row-crop-tractor-300):
+ * overall Partially functional; technical support partial and economic
+ * viability not established; stages 1, 2, 4-7 and 9-11 fully functional, 3 and
+ * 8 partially functional and 12 not established; findings 0 critical, 0 high,
+ * 4 medium, 4 low - a used purchase posts a day-0 NAV far below its price
+ * (RT3-01), routine service raises NAV far beyond its cost (RT3-05), the
+ * cold-exposure cap is not enforced (RT3-03) and the 30 kph rating governs
+ * switch travel only (RT3-04).
  */
 const prompt = loadPrompt('plan-prompt/equipment-03-row-crop-tractor-300.md');
 
@@ -43,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText(/21 day lead/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the lead is a row footnote - there is no planting-window overlap and no "too late for spring planting" warning anywhere',
+      'gap: stage 1 source-verifies the 21-day lead delaying availability and a refusal when the order cannot clear the year (LEAD_TIME_EXCEEDS_HORIZON), but the lead is a row footnote - there is no planting-window overlap and no "too late for spring planting" warning anywhere',
     );
     await expect(
       page.getByText(/too late for spring|planting window/i).first(),
@@ -57,7 +66,7 @@ test.describe(prompt.title, () => {
     await openShop(page, 'Row-crop tractor (300 hp)');
     test.fail(
       true,
-      'gap: there is no on-order card and no delivery countdown - an ordered machine disappears into the fleet list until availableDay',
+      'gap: stage 1 source-verifies that the 21-day lead gates new-unit availability and cannot be bypassed in-year, but there is no on-order card and no delivery countdown - an ordered machine disappears into the fleet list until availableDay',
     );
     await expect(page.getByText(/on order|delivery countdown/i).first()).toBeVisible();
   });
@@ -68,7 +77,8 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    // Not owned at the start.
+    // Results: stage 1 - it is absent from starting_fleet and only appears
+    // after acquisition (the used unit is yard-immediate by design).
     await expect(office.getByText('Row-crop tractor (300 hp)')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(office).toBeHidden();
@@ -82,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Machine')).toBeVisible();
     test.fail(
       true,
-      'gap: the machine picker offers every tractor for every implement with no T3 pairing check and no explanation of the T3 ceiling',
+      'gap: RT3-08 (Low; stage 2 Fully functional) - an under-powered implement is refused with IMPLEMENT_INCOMPATIBLE before switch hours, but the picker offers every tractor for every implement with no T3 pairing check and no explanation of the T3 ceiling, and no advisory when a much smaller implement is paired',
     );
     await expect(
       action.getByText(/needs a T3 tractor|over-tier/i).first(),
@@ -103,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Condition, wear & ownership')).toBeVisible();
     test.fail(
       true,
-      'gap: hours and fuel are published, but no wear consequence, service interval consequence or breakdown is shown for a high-value asset - it reads like a 75-hp tractor',
+      'gap: RT3-02/RT3-03/RT3-05 (Low/Medium; stage 6 Fully functional) - hours and fuel are published, but no wear consequence, service interval consequence or breakdown is shown for a high-value asset - it reads like a 75-hp tractor; scheduled service can raise NAV far beyond its 180,000¢ cost, cold wear is 4 and the six-exposure cold cap is not enforced',
     );
     await expect(office.getByText(/wear .*x|service interval/i).first()).toBeVisible();
   });
@@ -115,7 +125,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: no breakdown state exists, and the 21-day replacement lead is never acknowledged with repair or contractor paths',
+      'gap: stage 11 Fully functional in the engine (breakdown pauses bound orders, repair/maintenance are named and a contractor is a priced fallback) but no breakdown state is shown in the UI, and the 21-day replacement lead is never acknowledged with repair or contractor paths',
     );
     await expect(page.getByText(/replacement takes 21 days/i).first()).toBeVisible();
   });
@@ -130,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resale value')).toBeVisible();
     test.fail(
       true,
-      'gap: resale value is shown, but there is no sale preview with net cash or a NAV delta',
+      'gap: RT3-01/RT3-05 (Medium; stages 6 and 10) - resale value is shown, but there is no sale preview with net cash or a NAV delta; the used NAV basis (3,480,000¢) is far below the 8,400,000¢ price and service can raise NAV beyond its cost',
     );
     await expect(office.getByText(/net proceeds|NAV delta/i).first()).toBeVisible();
   });
@@ -140,7 +150,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads a machine, so persistence across a save and a year cannot be shown in the UI',
+      'gap: stage 12 source-verifies that machine records persist across ticks and years with no year-boundary reset, but there is no year-boundary review in the UI that re-reads a machine, so persistence across a save and a year cannot be shown to the player',
     );
     await expect(page.getByText(/year-end (NAV )?review|season recap/i).first()).toBeVisible();
   });
@@ -153,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText(/21 day lead/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no order-date calendar and the acquisition rows carry no arrival date, only the row lead footnote',
+      'gap: RT3-01 (Medium; stage 1) - there is no order-date calendar and the acquisition rows carry no arrival date, only the row lead footnote; condition and the used NAV basis are hidden too',
     );
     await expect(
       shop.getByRole('columnheader', { name: /arrival|delivery date/i }),
@@ -170,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(refuel.getByText(/Whole number .* L/)).toBeVisible();
     test.fail(
       true,
-      'gap: the litres input has no maximum (empty max attribute, not the 500 L tank) and no default value',
+      'gap: RT3-04 (Medium; stage 5 Fully functional) - the engine has a 500 L tank, 26 L/h and a 5 L reserve, but the litres input has no maximum (empty max attribute, not the 500 L tank) and no default value; the 30 kph rating governs only switch travel',
     );
     await expect(litres).toHaveAttribute('max', /[1-9]/);
     await expect(litres).not.toHaveValue('');
@@ -183,7 +193,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no repair dialog with a 21-day replacement note and no contractor path for the tractor - repair is a generic form',
+      'gap: stage 7 Fully functional in the engine (quote and posted debit are one record, downtime includes parts, yard repair needs stock and skill) but there is no repair dialog with a 21-day replacement note and no contractor path for the tractor - repair is a generic form',
     );
     await expect(page.getByText(/replacement takes 21 days/i).first()).toBeVisible();
   });
@@ -198,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(order.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the order form has no cash or NAV delta receipt and no auction receipt exists',
+      'gap: RT3-01/RT3-05 (Medium; stages 1 and 10) - the order form has no cash or NAV delta receipt and no auction receipt exists; the used NAV basis and service NAV gain make the displayed economics untrustworthy',
     );
     await expect(order.getByText(/NAV delta/i)).toBeVisible();
   });

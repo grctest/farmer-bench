@@ -18,6 +18,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * on the card, no receipt, and the water system's freeze/failure status is
  * split between the herd row, the animals desk and the water desk rather than
  * shown as one utility.
+ *
+ * Results (prompt_results/entity-readiness/equipment/fuel-tank-and-water-system):
+ * partially functional - 1 high (FS-01), 3 medium (FS-02, FS-03, FS-04), 1 low
+ * (FS-05); pricing, tiers, the elevator premium, next-morning delivery, the
+ * 5 L reserve, freeze fraction, trough heat, storm/flood, repair and sale are
+ * live, but yard capacity and tank condition come from constants rather than
+ * the persisted fuel_tank structure (FS-01).
  */
 const prompt = loadPrompt('plan-prompt/equipment-37-fuel-tank-and-water-system.md');
 
@@ -65,9 +72,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delivery review')).toBeVisible();
     test.fail(
       true,
-      'gap: no diesel order quote exists, so base price, delivery fee and tier discount are never itemised as separate lines',
+      'gap: no diesel order quote exists, so base price, delivery fee and tier discount are never itemised as separate lines (results: FS-05 Low - the published quote omits the 15c/L fee and the 2%/5% tiers)',
     );
     await expect(office.getByText(/base price/i)).toBeVisible();
+    await expect(office.getByText(/delivery fee/i).first()).toBeVisible();
   });
 
   test('The 2% / 5% tiers and the elevator premium are visible and applied.', async ({
@@ -79,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/elevator pump costs/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the ladder and premium are named as sentences, but no fill-to-tier suggestion or side-by-side elevator comparison is rendered',
+      'gap: the ladder and premium are named as sentences, but no fill-to-tier suggestion or side-by-side elevator comparison is rendered (results stage 4: 500 L earns 2%, 1,000 L earns 5%, and the pump charges +20c/L)',
     );
     await expect(office.getByText(/fill to 1,000 L for 5%/i)).toBeVisible();
   });
@@ -92,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Delivery review')).toBeVisible();
     test.fail(
       true,
-      'gap: no delivery can be ordered, so neither the next-morning arrival nor the double-claim guard is shown - FuelDeskView has no delivery field',
+      'gap: no delivery can be ordered, so neither the next-morning arrival nor the double-claim guard is shown - FuelDeskView has no delivery field (results: FS-01 High - after the tank is sold a delivery can still mint a diesel lot referencing the missing structure)',
     );
     await expect(office.getByText(/arrives tomorrow morning/i)).toBeVisible();
   });
@@ -106,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the yard gauge has no reserve band and no "work stops" explanation; the 5 L floor appears only on machine rows and a footnote',
+      'gap: the yard gauge has no reserve band and no "work stops" explanation; the 5 L floor appears only on machine rows and a footnote (results stage 3: fuelBurnAgainstReserve never burns below 5 L)',
     );
     await expect(office.getByText(/5 L reserve/i)).toBeVisible();
   });
@@ -119,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: frost risk is a badge at most; there is no freeze fraction, no refusal report and no fix action on the water desk',
+      'gap: frost risk is a badge at most; there is no freeze fraction, no refusal report and no fix action on the water desk (results: FS-02 Medium - a water system at condition 1-20 still supplies stock water despite the shared failure threshold of 20)',
     );
     await expect(office.getByText(/freeze fraction/i)).toBeVisible();
   });
@@ -132,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Infrastructure watch')).toBeVisible();
     test.fail(
       true,
-      'gap: no repair, protection or disposal action for the utility assets settles once with a receipt - they are generic storage rows',
+      'gap: no repair, protection or disposal action for the utility assets settles once with a receipt - they are generic storage rows (results: FS-04 Medium - neither utility can be rebuilt after sale)',
     );
     await expect(
       office.getByRole('region', { name: 'Utility workshop' }),
@@ -175,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Max .* L · tank after/i)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no litres slider, so it cannot be bounded, defaulted to the next tier or show a live $/L - the form is a plain litres number',
+      'gap: there is no litres slider, so it cannot be bounded, defaulted to the next tier or show a live $/L - the form is a plain litres number (results: the 2,000 L gate is a constant, not the persisted tank capacity - FS-01)',
     );
     await expect(office.getByRole('slider', { name: /litres/i })).toBeVisible();
   });
@@ -216,7 +224,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: no trough heat can run and no failed water system is projected, so the two halves of the claim cannot be observed',
+      'gap: no trough heat can run and no failed water system is projected, so the two halves of the claim cannot be observed (results: a heated trough sets the freeze fraction to zero, and FS-02 delays the failure state)',
     );
     await expect(
       office.getByRole('region', { name: 'Trough heat receipt' }),

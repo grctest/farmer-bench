@@ -17,6 +17,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * switch-penalty clock and the mixer-calibration debit - but there is no Ration
  * Builder, balance meter, feed-inventory chips or milk-response card, and the
  * mixing verb exists only in the raw tool list.
+ *
+ * Results (prompt_results/entity-readiness/equipment/tmr-mixer): overall
+ * Partially functional; technical support partially supported and economic
+ * result not established; stages 1-4, 6-7 and 9-10 fully functional, 5, 8 and
+ * 11 partially functional and 12 not verifiable; findings 0 critical, 1 high,
+ * 0 medium, 4 low - the wagon fuel seam dead-ends because the catalog tank is
+ * null and refuel refuses the machine (TMR-F01), the TMR top-dress has no
+ * health/SCC effect (TMR-F02) and the cold wear multiplier is 4 not 2
+ * (TMR-F03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-11-tmr-mixer.md');
 
@@ -42,7 +51,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Ration card is read-only - mix_tmr is not a curated action, so no builder exists and a complete ration can never be composed in Guided Farm',
+      'gap: stage 9 Fully functional in the engine (mix consumes the four lots, persists the tmr-ration composition, stamps a 7-day top-dress and evaluateRation returns the completeness multiplier) but the Ration card is read-only - mix_tmr is not a curated action, so no builder exists and a complete ration can never be composed in Guided Farm',
     );
     await expect(ration.getByText(/Ration Builder|Feed the herd/i).first()).toBeVisible();
   });
@@ -54,7 +63,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: the missing components are named as text, but there is no balance meter and no expected milk/health effect is ever stated',
+      'gap: stage 4 Fully functional in the engine (RATION_INCOMPLETE with outputMultiplier 0.75 substitute / 0.5 empty from the persisted components) but the missing components are named only as text - there is no balance meter and no expected milk/health effect is stated; TMR-F02 notes the top-dress is a flat +10% milk with no health/SCC effect',
     );
     await expect(
       page.getByText(/Missing mineral-mix|3 of 4 components/i).first(),
@@ -68,7 +77,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: no mix preview exists - the generic action dialog previews nothing for mix_tmr, with no feed, diesel, hours, cost per cow or milk/health delta',
+      'gap: stages 4 and 6 Fully functional in the engine (calibration debit, feed consumption, fuel and wear posting) but no mix preview exists - the generic action dialog previews nothing for mix_tmr, with no feed, diesel, hours, cost per cow or milk/health delta',
     );
     await expect(page.getByText(/cost per cow|milk .* delta/i).first()).toBeVisible();
   });
@@ -80,7 +89,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: the TMR top-dress stamp is engine-side and never shown - there is no milk-response card, no actual-versus-forecast comparison and no mix log to link back to',
+      'gap: stage 9 Fully functional in the engine (fedTMRUntilDay stamp, 1.1 milk multiplier, dailyMilkKg) but the TMR top-dress is engine-side and never shown - there is no milk-response card, no actual-versus-forecast comparison and no mix log to link back to',
     );
     await expect(page.getByText(/milk response/i).first()).toBeVisible();
   });
@@ -92,7 +101,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: no ration job exists, so a short component can neither queue the job nor offer a restock step - the engine refusal is only shown as an error',
+      'gap: stage 5 Partially functional - the engine refuses a short component with INSUFFICIENT_INVENTORY and the missing list before charging fuel, but no ration job exists, so it can neither queue the job nor offer a restock step - the refusal is only shown as an error',
     );
     await expect(page.getByText(/Buy .* mineral|restock/i).first()).toBeVisible();
   });
@@ -104,7 +113,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: pad water, pad temperature and frozen silage are engine arguments no card reads - there is no condition warning, forced-mix choice or recorded penalty',
+      'gap: stage 3 Fully functional in the engine (muddy/frozen pad, frozen silage and soaked hay are refused unless trafficOverride, and the override is recorded on the ration lot) but no card reads pad water, pad temperature or frozen silage - there is no condition warning, forced-mix choice or recorded-penalty display',
     );
     await expect(page.getByText(/muddy|frozen pad/i).first()).toBeVisible();
     await expect(page.getByText(/mix anyway/i).first()).toBeVisible();
@@ -117,7 +126,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: no mix can run, so no feed, cash, hours or condition change can be reconciled once, and no mix log exists',
+      'gap: stage 6 Fully functional in the engine (wear charged in cash, hours and condition persisted, once-keyed ledger) but no mix can run from the UI, so no feed, cash, hours or condition change can be reconciled once, and no mix log exists',
     );
     await expect(page.getByText(/mix log|charged once/i).first()).toBeVisible();
   });
@@ -131,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Avg condition')).toBeVisible();
     test.fail(
       true,
-      'gap: the TMR mixer is not owned and no asset page offers its dairy role, service, repair, lay-up and resale states together - its catalog capabilities even read "construct".',
+      'gap: TMR-F01 (High; stage 5 Partially functional) - the TMR mixer is not owned and no asset page offers its dairy role, service, repair, lay-up and resale states together: its catalog capabilities read "construct", and its fuel tank is null so refuel refuses it with POWER_UNIT_REQUIRED while mix_tmr burns from a hardcoded 100 L fallback.',
     );
     await expect(page.getByText(/lay up|reactivate/i).first()).toBeVisible();
   });
@@ -143,7 +152,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: there is no builder to inspect - the only mixing path is the raw tool list, where feed lots appear as option labels with ids',
+      'gap: stage 4 persists components from the lots actually consumed, but there is no builder to inspect - the only mixing path is the raw tool list, where feed lots appear as option labels with ids',
     );
     await expect(page.getByText('Ration Builder').first()).toBeVisible();
   });
@@ -155,7 +164,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: there are no kg steppers for ration components, so none can be bounded, labelled or defaulted',
+      'gap: stage 5 source-verifies the 2,000 kg/h batch capacity and lot consumption, but there are no kg steppers for ration components, so none can be bounded, labelled or defaulted',
     );
     await expect(
       page.getByRole('spinbutton', { name: /kg per cow/i }),
@@ -169,7 +178,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: no per-cow cost, batch total or forecast-labelled milk/health delta is shown anywhere',
+      'gap: TMR-F02 (Low; stage 9) - no per-cow cost, batch total or forecast-labelled milk/health delta is shown anywhere; the top-dress is a flat +10% milk with no health/SCC effect',
     );
     await expect(page.getByText(/batch total/i).first()).toBeVisible();
   });
@@ -183,7 +192,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no component stock chip in a builder, so unknown stock can never read "stock unknown" instead of looking full',
+      'gap: stage 5 bounds component use by the lots actually consumed, but there is no component stock chip in a builder, so unknown stock can never read "stock unknown" instead of looking full',
     );
     await expect(page.getByText(/stock unknown/i).first()).toBeVisible();
   });
@@ -195,7 +204,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     test.fail(
       true,
-      'gap: there is no Mix control, so it can neither be disabled with a missing-component reason nor end in a receipt with a do-another action',
+      'gap: stage 4 source-verifies the missing-component refusal, but there is no Mix control, so it can neither be disabled with a missing-component reason nor end in a receipt with a do-another action',
     );
     await expect(
       page.getByRole('button', { name: /Mix another batch/ }),
@@ -210,7 +219,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: no ration builder exists, so the only surface to check at 360 px is the Animals desk',
+      'gap: TMR-F01 (High; stage 5 Partially functional) - no ration builder exists, so the only surface to check at 360 px is the Animals desk, and the wagon fuel recovery is a dead end',
     );
     await expect(
       page

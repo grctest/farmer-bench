@@ -19,6 +19,15 @@ import { noOverflow360 } from '../../support/probes.ts';
  * ruleset; but there is no configuration list with board keys, no mid-season
  * swap control or refusal receipt, no "can these two rank together?" verdict,
  * and Replay never shows the catalog it read.
+ *
+ * Results (prompt_results/testing-readiness/catalog-pin-and-config-provenance-probe):
+ * partially functional; findings 0 critical, 0 high, 2 medium, 3 low - the pin
+ * is recorded but not enforced on any real reopen seam (MED-1), run identity
+ * and the persisted opening are not bound to the behaviour-affecting
+ * configuration (MED-2), V1 does not compare the catalog hash (LOW-1), the
+ * manifest hardcodes realism_v1 (LOW-2) and verify-run checks today's catalog
+ * instead of the pin (LOW-3). The catalog is content-hashed and stored in
+ * run_meta, the manifest and result provenance; the in-memory bundle is frozen.
  */
 const prompt = loadPrompt('testing_prompts/56-catalog-pin-and-config-provenance-probe.md');
 
@@ -54,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.locator('dd.font-mono').first()).not.toBeEmpty();
     test.fail(
       true,
-      'gap: no open-time path can present a mismatched catalog hash and be refused - the pin is enforced on restore but there is no swap control or mismatch dialog to attempt it',
+      'gap: MED-1 - no open-time path can present a mismatched catalog hash and be refused: the recording is solid (run_meta, manifest, provenance), but restoreRun\'s guard has no caller and the real reopen seams load the on-disk catalog while echoing the pin. There is no swap control or mismatch dialog to attempt it',
     );
     await expect(
       office.getByText(/catalog hash differs from the pin/i),
@@ -69,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Catalog pin')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no "swap catalog" control and no refusal receipt, so a mid-season swap cannot be attempted or refused',
+      'gap: MED-1 - there is no "swap catalog" control and no refusal receipt, so a mid-season swap cannot be attempted or refused. Within one process the pin is sound (frozen bundle, catalog hash in the system cache key); after a restart the on-disk catalog is attached under the old recorded hash',
     );
     await expect(office.getByText(/swap catalog/i)).toBeVisible();
   });
@@ -85,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resumable')).toBeVisible();
     test.fail(
       true,
-      'gap: the manifest records only ruleset, difficulty, observability and perturbation - there is no configuration list of behaviour-affecting flags with manifest presence or board keys, and cell size and fairness knobs are absent',
+      'gap: MED-2/LOW-2 - the manifest records only ruleset, difficulty, observability and perturbation - there is no configuration list of behaviour-affecting flags with manifest presence or board keys, and cell size and fairness knobs are absent. Run identity hashes only driver+seed, and the manifest writes realism_v1 as a literal rather than the state\'s resolved ruleset',
     );
     await expect(office.getByText(/board key/i)).toBeVisible();
     await expect(office.getByText(/not recorded in the manifest/i)).toBeVisible();
@@ -99,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Catalog pin')).toBeVisible();
     test.fail(
       true,
-      'gap: requiresNewEntry is computed in core with no UI consumer - the Compare view shows each side catalog and ruleset but answers no "can rank together?" verdict',
+      'gap: LOW-1/MED-2 - detectAdapterDrift sets requiresNewEntry but has no dashboard consumer, and V1 pins five knobs plus rules/settings hashes but never the catalog hash; run identity is only driver+seed. The Compare view shows each side catalog and ruleset but answers no "can rank together?" verdict',
     );
     await expect(office.getByText(/can rank together/i)).toBeVisible();
   });
@@ -112,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Catalog pin')).toBeVisible();
     test.fail(
       true,
-      'gap: the dispatcher enforces the pin, but the Replay panel shows only index, tick, day, phase and state hash - never the catalog hash it read beside the pin',
+      'gap: MED-1/LOW-3 - replay loads the catalog from disk and only labels the session with the recorded hash, while verify-run checks the manifest against today\'s catalog instead of the pin. The Replay panel shows only index, tick, day, phase and state hash - never the catalog hash it read beside the pin',
     );
     await expect(office.getByText(/catalog hash read/i)).toBeVisible();
   });

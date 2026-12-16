@@ -11,7 +11,7 @@ import {
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Farm desk]]
+// @lat: [[web-client#Web client#Components#Farm desk]]
 /** Where one "Needs you" row came from, so the queue never blurs feeds. */
 export type NeedsYouSource = 'work order' | 'deadline' | 'alert' | 'notice';
 
@@ -65,7 +65,9 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
     if (overdueDays > 0) reasons.push(`overdue ${overdueDays}d`);
     if (pausedDays > 0) reasons.push(`paused ${pausedDays}d`);
     if (autoCancelDays !== undefined)
-      reasons.push(`auto-cancels in ${Math.max(0, autoCancelDays - pausedDays)}d`);
+      reasons.push(
+        `auto-cancels in ${Math.max(0, autoCancelDays - pausedDays)}d`,
+      );
     if (bumps > 0)
       reasons.push(
         `priority bumps ${bumps}${bumpCap === undefined ? '' : `/${bumpCap}`}`,
@@ -145,7 +147,11 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
     }
     const detail = text(entry['severity']) ?? 'severity not published';
     if (tool !== undefined) {
-      alertRowsByTool.set(tool, { index: rows.length, count: 1, baseDetail: detail });
+      alertRowsByTool.set(tool, {
+        index: rows.length,
+        count: 1,
+        baseDetail: detail,
+      });
     }
     rows.push({
       id: `alert:${id}`,
@@ -169,7 +175,8 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
     });
   });
   return rows.sort(
-    (left, right) => left.urgency - right.urgency || left.id.localeCompare(right.id),
+    (left, right) =>
+      left.urgency - right.urgency || left.id.localeCompare(right.id),
   );
 }
 
@@ -351,7 +358,9 @@ export function OpportunityBoard({
   const board = opportunityBoardState(context);
   if (board.cards.length === 0 && board.candidates === undefined) return null;
   const availableTools = new Set(
-    actions.filter((action) => action.available).map((action) => action.toolName),
+    actions
+      .filter((action) => action.available)
+      .map((action) => action.toolName),
   );
   return (
     <Card>
@@ -401,9 +410,9 @@ export function OpportunityBoard({
                             Why this card?
                           </summary>
                           <p>
-                            Trigger: {card.requires}. Engine tool: {tool}. Value,
-                            effort, distance and expiry are not reported by the
-                            observation, so no estimate is invented here.
+                            Trigger: {card.requires}. Engine tool: {tool}.
+                            Value, effort, distance and expiry are not reported
+                            by the observation, so no estimate is invented here.
                           </p>
                         </details>
                         {onOpenTool !== undefined &&
@@ -466,7 +475,9 @@ export function FarmDesk({
   const moreRows = allRows.slice(6);
   const cashRows = cashStripRows(context);
   const availableTools = new Set(
-    actions.filter((action) => action.available).map((action) => action.toolName),
+    actions
+      .filter((action) => action.available)
+      .map((action) => action.toolName),
   );
   const domains = context.domains ?? [];
   return (
@@ -582,7 +593,9 @@ export function FarmDesk({
                   {row.label}
                   {row.state === 'estimate' ? ' (estimate)' : ''}
                 </dt>
-                <dd className={`text-right tabular-nums ${cashClass(row.state)}`}>
+                <dd
+                  className={`text-right tabular-nums ${cashClass(row.state)}`}
+                >
                   {row.value ?? row.detail ?? 'not published'}
                 </dd>
               </div>

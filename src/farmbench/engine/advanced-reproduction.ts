@@ -31,6 +31,7 @@ import type {
 import type { FarmState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Advanced reproduction]]
 /** Genetics reference stamped on an embryo-transfer pregnancy. */
 export interface DonorGeneticsStamp {
   readonly herdId: string;
@@ -47,7 +48,6 @@ declare module './state/herd-state.ts' {
   }
 }
 
-// @lat: [[livestock-systems#Advanced reproduction]]
 /** Published synchronisation protocols with timed-AI intervals and efficacy. */
 export const SYNC_PROTOCOLS = {
   ovsynch: {
@@ -227,6 +227,7 @@ export function scheduleSyncProtocol(
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 /** Performs timed AI for protocols that have reached their insemination day. */
 export function advanceReproductionNight(
   state: FarmState,

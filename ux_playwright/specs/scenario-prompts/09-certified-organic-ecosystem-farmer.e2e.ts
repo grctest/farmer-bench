@@ -22,6 +22,13 @@ import {
  * ecosystem enrollment and verification have no UI, clawback is never shown to
  * the player, and no season reconciliation ties fees, premiums, credits and
  * clawbacks to NAV.
+ *
+ * Results (prompt_results/agent-readiness-v6/certified-organic-ecosystem-farmer):
+ * partially functional; findings 0 critical, 0 high, 1 medium, 2 low - the
+ * compliance loop is real, but F09-01 makes USDA Organic's 3-year transition
+ * unreachable in a 365-day run (only 0-year transitional at 9% is reachable),
+ * CEO-04 leaves allocateExtendedPrograms uncalled and CEO-05 disagrees with the
+ * premium gate. The audit Night pass and scheduler auto-log are resolved.
  */
 const prompt = loadPrompt('scenario-prompts/09-certified-organic-ecosystem-farmer.md');
 
@@ -40,7 +47,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the table shows transition in years but never "unreachable this run, N days left" - a student can pay a fee for a certificate that cannot finish',
+      'gap: the table shows transition in years but never "unreachable this run, N days left" - a student can pay a fee for a certificate that cannot finish; F09-01 confirms certificationUnreachableThisRun is true all season for the 3-year organic claim',
     );
     await expect(office.getByText(/unreachable/i)).toBeVisible();
     await expect(office.getByText(/days remaining|days left/i)).toBeVisible();
@@ -55,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: records are read through the generic record dialog - no source chip distinguishes a player-filed entry from a crew- or engine-filed one',
+      'gap: records are read through the generic record dialog - no source chip distinguishes a player-filed entry from a crew- or engine-filed one; completed work orders do auto-log now (recordCompletedWorkOrder is called from the scheduler), so only the display is missing',
     );
     await expect(
       office.getByText(/filed by you|recorded automatically/i),
@@ -71,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: the premium is only visible when a settlement preview happens to carry a premium key - there is no separate certified-premium line with the reason it applied or was withheld, and credentials is untyped',
+      'gap: the premium is only visible when a settlement preview happens to carry a premium key - there is no separate certified-premium line with the reason it applied or was withheld, and credentials is untyped; F09-01 notes the 18% organic premium is carryover-only while the 9% transitional claim is reachable, and CEO-05 shows the expected-record readout disagreeing with the premium gate',
     );
     await expect(office.getByText(/certified premium/i)).toBeVisible();
   });
@@ -85,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: clawbackPreviews are projected on LandEnterpriseDeskView but no desk renders them, so an enrollment can end without the player ever seeing the clawback',
+      'gap: clawbackPreviews are projected on LandEnterpriseDeskView but no desk renders them, so an enrollment can end without the player ever seeing the clawback; CEO-04 finds allocateExtendedPrograms has no live caller',
     );
     await expect(office.getByText(/clawback/i)).toBeVisible();
   });

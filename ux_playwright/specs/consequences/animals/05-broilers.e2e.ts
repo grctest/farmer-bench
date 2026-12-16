@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +26,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * but feed conversion, the mortality trend, the phase switch, brooder and
  * litter cards, the processor queue, the late-sale discount and disposal
  * charges are not surfaced.
+ *
+ * Results (prompt_results/consequences/animals/05-broilers): overall
+ * Partially functional; findings 0 critical, 2 high, 5 medium, 6 low -
+ * placeChicks resets the whole herd's age and weight (H1), the brooder chore
+ * sets a temperature the discipline grades as cold for days 4-20 (H2), and
+ * both FCR grade bands are unreachable from every live FCR producer
+ * (verification #4).
  */
 const prompt = loadPrompt('consequences/animals/05-broilers.md');
 
@@ -56,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(card.getByText(/Welfare parts: Space/)).toBeVisible();
     test.fail(
       true,
-      'gap: density is a farm-wide housing gauge, not per house against the broiler cap, and the welfare cost of crowding is not priced at placement',
+      'gap: verification #1-#2 prove the 2,500-head broiler cap refuses assignment, but the dashboard shows only a farm-wide housing gauge, not per house against the cap, and the welfare cost of crowding is not priced at placement',
     );
     await expect(office.getByText(/over capacity|head cap/i).first()).toBeVisible();
     await expect(office.getByText(/welfare cost|welfare penalty/i)).toBeVisible();
@@ -72,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No ration recorded yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: no phase card and no switch verb - phases are derived from age and the feed verb is the only pen action, so neither the penalty nor the FCR loss can be previewed',
+      'gap: no phase card and no switch verb - phases are derived from age (verification #3 records the 21/42 boundary off-by-one) and the feed verb is the only pen action, so neither the penalty nor the FCR loss can be previewed; the FCR readout is absent entirely',
     );
     await expect(office.getByText(/phase switch/i)).toBeVisible();
     await expect(office.getByText(/feed conversion/i)).toBeVisible();
@@ -90,7 +102,7 @@ test.describe(prompt.title, () => {
     ).toHaveAttribute('aria-valuetext', /0 d/);
     test.fail(
       true,
-      'gap: heat exposure has no card on the poultry page (the grazing tab is not offered), and intake and mortality are not shown against it',
+      'gap: heat exposure has no card on the poultry page (the grazing tab is not offered), and intake and mortality are not shown against it; M5 also leaves the batch birdCount unreconciled with herd head after mortality',
     );
     await expect(office.getByText(/heat stress|heat index/i).first()).toBeVisible();
     await expect(office.getByText(/mortality/i).first()).toBeVisible();
@@ -111,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no outlet list consumes the refusal, and the batch lifecycle shows no rejection or grade state to inspect',
+      'gap: no outlet list consumes the refusal, and the batch lifecycle shows no rejection or grade state to inspect; M6 leaves the hatchery cost off the herd value',
     );
     await expect(office.getByText(/rejected/i).first()).toBeVisible();
   });
@@ -124,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the minimum market age and the late-sale window are enforced by the gate but never shown - no late-window badge and no discount in the delivery preview',
+      'gap: the minimum market age and the late-sale window are enforced by the gate but never shown - no late-window badge and no discount in the delivery preview; L8 lets live, auction and cull outlets bypass the late-sale waste haircut',
     );
     await expect(office.getByText(/late/i).first()).toBeVisible();
     await expect(office.getByText(/discount/i).first()).toBeVisible();
@@ -138,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the mortality pickup chore shows no disposal charge or trend; compounding appears only as an engine slice in the Market desk',
+      'gap: M5 leaves the mortality pickup unreconciled with the batch count and the chore shows no disposal charge or trend; compounding appears only as an engine slice in the Market desk',
     );
     await expect(
       office.getByRole('region', { name: 'Disposal card' }),
@@ -192,7 +204,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Chore')).toBeVisible();
     test.fail(
       true,
-      'gap: the chore form has no bounded mortality count and there is no processor slot picker, so a booked slot cannot be shown or disabled',
+      'gap: the chore form has no bounded mortality count and there is no processor slot picker, so a booked slot cannot be shown or disabled; verification #11-#12 prove the processor capacity is a finite per-day ledger that refuses over-capacity before head removal',
     );
     await expect(action.getByRole('spinbutton').first()).toBeVisible();
     await expect(action.getByText(/already booked/i)).toBeVisible();
@@ -212,7 +224,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Code: /)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery receipt with weight, grade, deductions and cash after, and the refusal keeps no release path',
+      'gap: there is no delivery receipt with weight, grade, deductions and cash after, and the refusal keeps no release path; M6 means the hatchery cost never reaches the herd value the grade is priced from',
     );
     await expect(action.getByText(/weight/i)).toBeVisible();
     await expect(action.getByText(/deductions/i)).toBeVisible();
@@ -226,6 +238,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await housePage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority (verification #1-#2): the 2,500-head broiler cap is the
+    // same in the buy path and the tick, and an oversized placement is refused.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'broiler', head: 2_501 } },
+      ]);
+      expect(tooMany.ok, 'placing past the 2,500-head cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

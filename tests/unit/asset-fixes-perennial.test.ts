@@ -12,6 +12,7 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#asset-fixes-perennial]]
 const catalog = await loadCatalogBundle();
 const FIELD_ID = 'F-001';
 

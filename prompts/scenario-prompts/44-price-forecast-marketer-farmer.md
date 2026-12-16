@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Lifecycles and reports, Night settlement.
 - `lat.md/weather.md` — Forecasts, Daily weather.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — market, information, logistics, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit trust-boundary leads are historical only, not proof.
 
 ## 2. Adopt the persona
 
@@ -79,4 +79,4 @@ Write results to `prompt_results/agent-readiness-v6/price-forecast-marketer-farm
 New/relevant symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions`, `src/farmbench/engine/market-system.ts#depositFuturesMargin`.
 Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/info-advice.ts`.
 Resolved since audit: PFM-07 is fixed - `buildObservation` projects `forecastSubjects`/`forecastCount`/`forecastSpreadPct`; price-subject validation, plan alias parity and caller-price rejection fixed. The audit's old line cites are stale.
-Still open (High): PFM-08 - no fixed-seed lane compares accurate vs inaccurate forecasts sold on a report day; information price movement is a separate seam (`ADVICE_SALE_PRICE_CAP_BPS`).
+Still open (Critical/High): PFM-01 - forecast retention keeps 500 rows while the state invariant bounds 400, so the 401st submission crashes the next tick; PFM-08 - no fixed-seed lane compares accurate vs inaccurate forecasts sold on a report day; information price movement is a separate seam (`ADVICE_SALE_PRICE_CAP_BPS`).

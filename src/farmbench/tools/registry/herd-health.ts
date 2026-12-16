@@ -1,5 +1,4 @@
 /** Tools for preventive herd-health schedules and diagnostics. */
-// @lat: [[livestock-systems#Preventive herd health]]
 import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import {
   dueHealthTasks,
@@ -16,6 +15,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Preventive herd health]]
 /** Tool entries for the optional preventive-health surface. */
 export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
   {

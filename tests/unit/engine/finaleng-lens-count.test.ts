@@ -6,6 +6,7 @@ import {
   V6_PERSONA_LENSES,
 } from '../../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 const NEW_LENS_IDS = [
   'v6-paid-weather-service-farmer',
   'v6-veterinarian-farmer',

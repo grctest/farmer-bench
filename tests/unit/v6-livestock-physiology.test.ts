@@ -48,6 +48,7 @@ import type { HerdState } from '../../src/farmbench/engine/state/herd-state.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { poultryToolEntries } from '../../src/farmbench/tools/registry/poultry.ts';
 
+// @lat: [[unit#Unit test suite#v6-livestock-physiology]]
 const catalog = await loadCatalogBundle();
 
 function herd(overrides: Partial<HerdState> = {}): HerdState {

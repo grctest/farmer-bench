@@ -1,5 +1,6 @@
 /** Crop-specific quality mechanics for potato, sugar beet and alfalfa. */
 
+import type { Simplify } from 'type-fest';
 import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
@@ -59,6 +60,7 @@ function assertFinite(value: number, label: string): void {
   }
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /** Weather/history pressure for potato late blight (0..1). */
 export function potatoBlightPressure(input: {
   readonly tMinC: number;
@@ -102,6 +104,7 @@ export function potatoBlightPressure(input: {
 }
 
 // @lat: [[crop-operations#Crop operations#Quality grading]]
+// @lat: [[crops#Crops and soil#Crop quality and rotation memory]]
 /** Quality multiplier from potato late-blight pressure. */
 export function potatoBlightQuality(pressure: number): number {
   assertFinite(pressure, 'blight pressure');
@@ -843,6 +846,7 @@ export function produceHoldingLoss(input: {
   return { lossPct, grade, chilled, chillingPct };
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest grading and settlement]]
 /**
  * One-call harvest overlay for specialty crops: tare shrink, sugar grade,
  * potato curing/storability, produce fruit-water grade and holding state, and
@@ -850,19 +854,21 @@ export function produceHoldingLoss(input: {
  */
 export function harvestQualityOverlay(input: {
   readonly cropId: string;
-  readonly stand: Pick<CropStand, 'cumulativeQuality' | 'plantingYear'> &
-    Partial<
-      Pick<
-        CropStand,
-        | 'stage'
-        | 'gddAccrued'
-        | 'gddTarget'
-        | 'infectionPressure'
-        | 'hailDamagePct'
-        | 'frostDamagePct'
-        | 'etDeficitFactor'
+  readonly stand: Simplify<
+    Pick<CropStand, 'cumulativeQuality' | 'plantingYear'> &
+      Partial<
+        Pick<
+          CropStand,
+          | 'stage'
+          | 'gddAccrued'
+          | 'gddTarget'
+          | 'infectionPressure'
+          | 'hailDamagePct'
+          | 'frostDamagePct'
+          | 'etDeficitFactor'
+        >
       >
-    >;
+  >;
   readonly field: FieldState;
   readonly daysDelayed: number;
   readonly yearIndex: number;
@@ -1135,7 +1141,8 @@ export function harvestQualityOverlay(input: {
         : baseGrade;
     return {
       quantityFactor: 1 - frostInjury / 100,
-      valueFactor: Math.round((immature ? 0.85 : 1) * frostValueFactor * 1000) / 1000,
+      valueFactor:
+        Math.round((immature ? 0.85 : 1) * frostValueFactor * 1000) / 1000,
       grade,
       quality: {
         ...stored,
@@ -1214,7 +1221,11 @@ export function rootCellarConditionMultiplier(
     typeof cellarRotPct === 'number' && Number.isFinite(cellarRotPct)
       ? clamp(cellarRotPct / 100, 0, 0.6)
       : 0;
-  return clamp((1 + warm + cold + dry) * (1 + bruiseShare * 0.4 + rotShare), 1, 3);
+  return clamp(
+    (1 + warm + cold + dry) * (1 + bruiseShare * 0.4 + rotShare),
+    1,
+    3,
+  );
 }
 
 /**
@@ -1229,16 +1240,14 @@ export function potatoCellarRotSharePct(input: {
   readonly temperatureC?: number;
   readonly relativeHumidityPct?: number;
 }): number {
-  if (
-    !Number.isFinite(input.elapsedDays) ||
-    input.elapsedDays <= 0
-  ) {
+  if (!Number.isFinite(input.elapsedDays) || input.elapsedDays <= 0) {
     return 0;
   }
   const window = input.holdingWindowDays ?? rootHoldingDays('potato').days;
   const timeFactor = clamp(input.elapsedDays / Math.max(1, window), 0, 1.5);
   const temp =
-    typeof input.temperatureC === 'number' && Number.isFinite(input.temperatureC)
+    typeof input.temperatureC === 'number' &&
+    Number.isFinite(input.temperatureC)
       ? input.temperatureC
       : 7;
   const rh =
@@ -1422,11 +1431,7 @@ export function advanceStoredCropQuality(
         0.6,
         bruiseBase * (1 + Math.min(1, elapsed / 30) * 0.2) + chillingShare,
       );
-      const bruisedLoss = Math.max(
-        outcome.lossPct,
-        bruiseFloor,
-        priorChilling,
-      );
+      const bruisedLoss = Math.max(outcome.lossPct, bruiseFloor, priorChilling);
       const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
       if (bruisedLoss <= previousLoss + 1e-9) return lot;
       changed = true;
@@ -1636,6 +1641,7 @@ export function soilWaterFraction(field: FieldState): number {
   );
 }
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /**
  * Pathogen host groups: sorghum and the small grains share soilborne inoculum,
  * so a preceding wheat/barley/oat/rye crop raises pressure for the next
@@ -1898,6 +1904,7 @@ export const MALTING_PROTEIN_BAND_PCT = { min: 9, max: 12.5 } as const;
 /** DON risk index at or above which a barley lot cannot grade malting. */
 export const MALTING_DON_REJECT_RISK_PCT = 50;
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /**
  * Folds field-derived Fusarium/DON risk into a storage mycotoxin index.
  * Purpose: a head-blight risk stamped at harvest stays with the lot and raises
@@ -2121,7 +2128,9 @@ export function canolaShatterPct(input: {
   if (days <= 0) return 0;
   const wet = Math.max(0, input.wetNights ?? 0);
   const raw = days * 0.9 + wet * 0.4;
-  return Math.round(Math.max(0, Math.min(CANOLA_SHATTER_MAX_PCT, raw)) * 100) / 100;
+  return (
+    Math.round(Math.max(0, Math.min(CANOLA_SHATTER_MAX_PCT, raw)) * 100) / 100
+  );
 }
 
 /** Dry-bean harvest deadline: October 20 in run-day coordinates. */
@@ -2164,7 +2173,9 @@ export function pumpkinFrostInjuryPct(input: {
 }
 
 /** Named pumpkin frost-injury grade ceiling by injury share. */
-export function pumpkinFrostGradeCeiling(frostInjuryPct: number): string | null {
+export function pumpkinFrostGradeCeiling(
+  frostInjuryPct: number,
+): string | null {
   const injury = Math.max(0, Math.min(100, frostInjuryPct));
   if (injury >= 25) return 'C';
   if (injury >= 10) return 'B';
@@ -2214,8 +2225,11 @@ export const BARLEY_MOISTURE_DOCK_ROWS: Readonly<
 ];
 
 /** Barley moisture dock from the published rows (no caller price). */
-export function barleyMoistureDockCentsPerBu(moisturePct: number | null): number {
-  if (typeof moisturePct !== 'number' || !Number.isFinite(moisturePct)) return 0;
+export function barleyMoistureDockCentsPerBu(
+  moisturePct: number | null,
+): number {
+  if (typeof moisturePct !== 'number' || !Number.isFinite(moisturePct))
+    return 0;
   for (const row of BARLEY_MOISTURE_DOCK_ROWS) {
     if (moisturePct > row.abovePct) return row.centsPerBu;
   }
@@ -2256,7 +2270,11 @@ export function dryBeanDockCentsPerLb(input: {
         : moisture > 16
           ? 1
           : 0;
-  return moistureDock + Math.min(8, Math.round(splits * 2)) + Math.min(8, Math.round(fm * 2));
+  return (
+    moistureDock +
+    Math.min(8, Math.round(splits * 2)) +
+    Math.min(8, Math.round(fm * 2))
+  );
 }
 
 /** Published dry-bean refusal thresholds for split and foreign-material shares. */
@@ -2668,7 +2686,6 @@ export interface SettlementGradeCap {
   readonly suspect: boolean;
 }
 
-// @lat: [[crops#Engine-authoritative settlement]]
 export function settlementGradeCapForLot(
   lot: {
     readonly productId: string;

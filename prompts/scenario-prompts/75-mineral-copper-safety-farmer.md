@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Lifecycle and structure wear**.
 - `lat.md/scoring.md` — **NAV and outcomes** and **Single-authority valuation adjustments**.
 - `lat.md/tool-catalog.md` — **Observation and memory** and **Field and animals**; `lat.md/tool-plumbing.md` — **Livestock tools** and **Livestock action tables**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night mineral and herd passes, and the public tool surface are supposed to work, and what a mineral-balanced herd is supposed to be able to do.
 
@@ -85,4 +85,4 @@ Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/eng
 Resolved since audit: Prior 'caller-forged deficiency flags' is refuted (`setMineralDeficiencies` validates against a published set; `mineralStatus`/`mineralBalanceReport` derive from persisted flags); prior 'hazard helpers have no live tick caller' is refuted (`feedHazardTrigger`/`assessFeedHazard`/`feedHazardHealthFactor` are live).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) MN-01 - the 100-head attribution cap yields different sale-gate outcomes by detail tier; `applyCopperPoisoning` returns `capped` but the gate has no `attributionCapped` field.
+Still open: (Medium) MN-01 is partially resolved - `livestockSaleGate` now publishes `attributionCapped`/`attributionCapHead`, but the 100-head attribution cap still yields different sale-gate outcomes by detail tier, and the documented group withdrawal is not backed by state (`applyCopperPoisoning` stamps only the capped animals and appends no group treatment).

@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,8 +28,27 @@ import {
  * the prompt is about is never shown as hours, there is no fungicide window
  * for corn anywhere in the UI or the engine's window rules, and the
  * mode-rotation and harvest-grade consequences are absent.
+ *
+ * Results (prompt_results/entity-readiness/pests/gray-leaf-spot): partially
+ * functional; findings 0 critical, 0 high, 1 medium, 5 low - M1 harvest loss
+ * can be priced with the wrong profile (0.25 default instead of 0.18), L3 no
+ * corn fungicide window, L1 alert collapses guilds; the pressure model,
+ * resistance and failure paths are fully functional.
  */
 const prompt = loadPrompt('plan-prompt/pest-03-gray-leaf-spot.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Pests desk, where the disease drawer and fungicide pass live. */
 async function pests(page: Page) {
@@ -51,9 +75,28 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const pestsDesk = await pests(page);
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
+    // Results layer (stages 02 and 09): the engine really derives a bounded
+    // infection pressure from the 480 degree-day and 12-hour wetness inputs
+    // and publishes it, with the wetness hours, on every field status - only
+    // the Guided surface that would explain it is missing.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(
+        text,
+        'field status publishes leaf-wetness hours',
+      ).toContain('leafWetnessHours');
+      expect(
+        text,
+        'field status publishes the persisted infection pressure',
+      ).toContain('infectionPressure');
+    });
     test.fail(
       true,
-      'gap: the wetness that drives infection is described but never measured on screen - the UI shows only the 12-hour threshold sentence and a general 7-day outlook, so "9 wet hours yesterday" can never appear',
+      'gap: the wetness that drives infection is described but never measured on screen - the UI shows only the 12-hour threshold sentence and a general 7-day outlook, so "9 wet hours yesterday" can never appear; the store is also a one-day closed form (WLD-GLS-L5) and the alert collapses every guild to one scalar (WLD-GLS-L1)',
     );
     await expect(
       pestsDesk.getByText(/\d+ wet hours|wetness hours/i).first(),
@@ -69,7 +112,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: no fungicide preview exists without a standing crop - no "$30/acre x acres" line, and no corn spray window exists at all: CROP_SPRAY_WINDOWS has dry bean, barley and potato only (pests.ts:1340-1373), so the strip has no data source',
+      'gap: no fungicide preview exists without a standing crop - no "$30/acre x acres" line, and no corn spray window exists at all: CROP_SPRAY_WINDOWS has dry bean, barley and potato only (WLD-GLS-L3), so the strip has no data source; the 3,000c/acre profile cost is also advisory and does not reconcile to the spray ledger charge (WLD-GLS-L4)',
     );
     await expect(
       pestsDesk.getByText(/\$\d+\s*\/\s*acre\s*[x×]\s*\d+/i),
@@ -84,7 +127,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no spray can be made on the opening farm, the receipt carries no window verdict, and the "mistimed spray" chain stops before settlement because corn has no leaf-disease timing gate',
+      'gap: no spray can be made on the opening farm, the receipt carries no window verdict, and the "mistimed spray" chain stops before settlement because corn has no leaf-disease timing gate - there is no corn entry in CROP_SPRAY_WINDOWS (WLD-GLS-L3)',
     );
     await expect(page.getByText(/outside the infection window/i)).toBeVisible();
   });
@@ -110,7 +153,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no infection state exists on the opening farm, and no lot grade or outlet price carries an attributed gray-leaf-spot loss',
+      'gap: no infection state exists on the opening farm, and no lot grade or outlet price carries an attributed gray-leaf-spot loss - and when the loss is settled, WLD-GLS-M1 can price it with the 0.25 default instead of gray leaf spot\'s 0.18 max loss (a 39% over-price) because a persisted insect profile id suppresses the disease profile',
     );
     await expect(
       page.getByText(/gray leaf spot cost this lot \d+ bu/i),
@@ -132,7 +175,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no resistance delta is previewed before a spray, and no rotation option is offered - the compare lists one Spray card and the form lists products without a "different mode from last time" flag',
+      'gap: no resistance delta is previewed before a spray, and no rotation option is offered - the compare lists one Spray card and the form lists products without a "different mode from last time" flag; the resistance mechanism itself is live (stage 07), but projectResistanceTrajectory has no caller so the projection stays advisory-only',
     );
     await expect(
       pestsDesk.getByRole('meter', { name: /resistance/i }).first(),

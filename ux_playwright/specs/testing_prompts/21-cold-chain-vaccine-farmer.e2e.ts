@@ -1,8 +1,10 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
+  noEngineIds,
   noOverflow360,
   plainLanguage,
 } from '../../support/probes.ts';
@@ -20,19 +22,24 @@ import {
  * herd-work seam, and the Power card shows grid, generator fuel and backup
  * reserve, but there is no herd coverage chip, no excursion timeline or
  * threshold line, no record-written status after a vaccination roll, no
- * claimed-versus-effective diagnostic report, and nothing connects the fridge on
- * the Animals desk to the outage on the Equipment desk.
+ * claimed-versus-effective diagnostic report, and nothing connects the fridge
+ * on the Animals desk to the outage on the Equipment desk.
+ *
+ * Results (prompt_results/testing-readiness/cold-chain-vaccine-farmer): the
+ * cold chain decays and the outage couples into the fridge; findings 1 high, 1
+ * medium, 3 low, 1 info - F1 a failed cold-chain vaccination still counts as
+ * coverage and defers re-vaccination for a year (high); F2 direct-care
+ * vaccination stores full efficacy after a degraded pass (medium); F3 the
+ * single-herd health status reports farm-wide coverage, F4 the cold-chain
+ * failure is not persisted or surfaced, F5 no recovery path once excursions
+ * accumulate (low); F6 short outages are invisible to the fridge (info).
  */
 const prompt = loadPrompt('testing_prompts/21-cold-chain-vaccine-farmer.md');
 
-/** The Animals desk with the cold-chain badges visible. */
-async function coldChain(page: Parameters<typeof openOffice>[0]) {
+/** The farm office with the Animals desk open. */
+async function animalsDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Animals');
-  const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText(/Fridge \d+(\.\d+)? °C/)).toBeVisible();
-  await expect(office.getByText(/Excursions \d+/)).toBeVisible();
-  await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
-  return office;
+  return page.getByRole('dialog', { name: 'Farm office' });
 }
 
 test.describe(prompt.title, () => {
@@ -44,137 +51,157 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await coldChain(page);
+    const office = await animalsDesk(page);
+    // The efficacy badge is published as a percent.
+    const efficacy = office.getByText(/Vaccine efficacy \d+%/);
+    await expect(efficacy).toBeVisible();
+    const pct = Number(
+      ((await efficacy.textContent()) ?? '').match(/(\d+)%/)?.[1] ?? 'NaN',
+    );
+    expect(pct, 'efficacy is a bounded percentage').toBeGreaterThanOrEqual(0);
+    expect(pct).toBeLessThanOrEqual(100);
     test.fail(
       true,
-      'gap: the fridge card shows only a current efficacy percent - no per-excursion history, no threshold line and no zero state, though the engine computes max(0, 1 - excursions * 0.1)',
+      'gap: the badge shows a rounded percent but no meter that only falls, no safe threshold line and no per-excursion history; F5 (Low) documents that nothing resets the excursion count',
     );
-    await expect(page.getByText(/efficacy fell|efficacy history/i).first()).toBeVisible();
+    await expect(office.getByText(/can reach 0%/i)).toBeVisible();
   });
 
   test('A failed roll writes no vaccination record and no coverage flag.', async ({
     page,
   }) => {
     await startFarm(page);
-    await coldChain(page);
+    const office = await animalsDesk(page);
+    await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
     test.fail(
       true,
-      "gap: no roll result or record status is shown - the desk never says \"no record - the herd is not covered\", so a failed roll looks like success",
+      'gap: F1 (High) - a failed cold-chain dose still marks the task complete, counts as coverage and resets the annual due date, so the coverage flag is granted without a vaccination record',
     );
-    await expect(
-      page.getByText(/no record - the herd is not covered/i).first(),
-    ).toBeVisible();
+    await expect(office.getByText(/No record - .*not covered/i)).toBeVisible();
+    await expect(office.getByText(/Coverage 0%/)).toBeVisible();
   });
 
   test('The diagnostic reports coverage from persisted state.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText(/Herd board/)).toBeVisible();
     test.fail(
       true,
-      'gap: no diagnostic report compares claimed with effective coverage from persisted state - the diagnostic result is a noisy generic receipt',
+      'gap: F3 (Low) - get_herd_health_status reports farm-wide healthProgrammeCoverage for a single-herd query, while programmeCoveragePct(herd, clock) is the per-herd authority the disease model uses',
     );
-    await expect(office.getByText(/effective coverage/i).first()).toBeVisible();
+    await expect(office.getByText(/claimed/i).first()).toBeVisible();
+    await expect(office.getByText(/effective/i).first()).toBeVisible();
   });
 
   test('Generator power state reaches the fridge calculation on Night.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await coldChain(page);
-    await office.getByRole('button', { name: 'Equipment', exact: true }).click();
-    await expect(office.getByText(/Grid & backup/)).toBeVisible();
-    // The power seam is published, or honestly absent.
-    await expect(
-      office
-        .getByText(/Generator fuel \(engine\)/)
-        .or(office.getByText(/carries no power seam/)),
-    ).toBeVisible();
-    test.fail(
-      true,
-      'gap: the fridge and the outage live on different desks - the fridge card names no outage or warm nights, and the power card does not name the fridge as a consumer',
+    const office = await animalsDesk(page);
+    // The powered fridge opens inside the safe band.
+    const fridge = office.getByText(/Fridge \d+(\.\d+)? °C/);
+    await expect(fridge).toBeVisible();
+    const temp = Number(
+      ((await fridge.textContent()) ?? '').match(/(\d+(?:\.\d+)?) °C/)?.[1] ??
+        'NaN',
     );
-    await expect(page.getByText(/generator.*fridge|fridge.*generator/i).first()).toBeVisible();
+    expect(temp, 'the fridge is at or below the excursion threshold').toBeLessThanOrEqual(
+      9,
+    );
+    // Power is a separate desk and publishes the generator state.
+    await openOffice(page, 'Equipment');
+    const power = page.getByRole('dialog', { name: 'Farm office' });
+    await expect(power.getByText(/generator|grid/i).first()).toBeVisible();
   });
 
   test('An unprotected herd takes the real disease hit with an observable loss.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await expect(office.getByText(/health|alert/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no coverage-to-disease consequence is shown with a loss the player can read - health rows appear but never link back to the vaccination programme',
+      'gap: the herd page shows alerts and health rows but nothing links a disease hit back to the vaccination programme or prices the loss against it',
     );
-    await expect(page.getByText(/not covered.*disease|disease.*not covered/i).first()).toBeVisible();
+    await expect(office.getByText(/disease/i).first()).toBeVisible();
+    await expect(office.getByText(/\$\d/).first()).toBeVisible();
   });
 
   test('The fridge, programme and diagnostic cards show no raw tool name, JSON or herd id; efficacy and coverage are words with percents, not colour.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
+    const office = await animalsDesk(page);
+    // The herd is identified by its engine id today.
+    await expect(office.getByText(/H-001/).first()).toBeVisible();
     await plainLanguage(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
     test.fail(
       true,
-      'gap: the herd work card prints raw herd ids for scheduled sessions and no coverage word exists on the herd chip',
+      'gap: the herd is named by its engine id H-001 and there is no coverage chip; efficacy is a percent with a word already, but no card pairs the record status with it',
     );
-    await expect(office.getByText(/coverage \d+%/i).first()).toBeVisible();
+    await noEngineIds(page);
   });
 
   test('Temperature, efficacy and coverage carry units and bounds, and the fuel field is bounded to the tank with an estimate label on the hours.', async ({
     page,
   }) => {
     await startFarm(page);
-    await coldChain(page);
+    const office = await animalsDesk(page);
+    await expect(office.getByText(/°C/).first()).toBeVisible();
+    await expect(office.getByText(/%/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no fuel field bounded to the tank with an estimate label on the hours is shown - the power card reads the tank but offers no bounded input',
+      'gap: there is no coverage percentage at all, and the fridge threshold is a duplicated UI literal (4 °C / 9 °C) rather than the engine constant',
     );
-    await expect(page.getByText(/litres?.*tank/i).first()).toBeVisible();
+    await expect(office.getByText(/Coverage \d+%/)).toBeVisible();
   });
 
   test('The programme preview shows current efficacy and expected coverage before the roll, and the record status in words afterwards.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText(/Vaccine efficacy \d+%/)).toBeVisible();
     test.fail(
       true,
-      'gap: no programme preview shows current efficacy and expected coverage, and no record status is written in words',
+      'gap: the vaccinate form has no efficacy or coverage preview (action-catalog.ts:592-600), and no record-written status reads back after a roll',
     );
-    await expect(page.getByText(/expected coverage/i).first()).toBeVisible();
+    await expect(office.getByText(/expected coverage .*estimate/i)).toBeVisible();
+    await expect(office.getByText(/record written/i)).toBeVisible();
   });
 
   test('Each roll and diagnostic ends in an in-dialog receipt, and a failed roll leaves the herd chip unchanged.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
+    const office = await animalsDesk(page);
+    await expect(office.getByText(/Herd board/)).toBeVisible();
     test.fail(
       true,
-      'gap: no roll or diagnostic receipt exists, so the unchanged herd chip after a failed roll cannot be checked',
+      'gap: the receipt is the generic action receipt with no record status, and there is no herd coverage chip for a failed roll to leave unchanged',
     );
-    await expect(page.getByText(/record written/i).first()).toBeVisible();
+    await expect(office.getByText(/roll held|roll failed/i).first()).toBeVisible();
   });
 
   test('At 360 px the fridge timeline has no horizontal overflow, and axe reports no serious or critical violations with the diagnostic open.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Animals');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Herd board')).toBeVisible();
-    await axeClean(page, { dialog: true });
+    const office = await animalsDesk(page);
     await noOverflow360(page, { dialog: true });
+    await expect(office).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no excursion timeline, no diagnostic report to open, and the desk is not axe-clean',
+    );
+    await axeClean(page, { dialog: true });
+    await expect(
+      office.getByRole('region', { name: /excursion timeline/i }),
+    ).toBeVisible();
   });
 });

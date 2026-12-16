@@ -8,7 +8,7 @@ import {
   type Tone,
 } from './game-ui';
 
-// @lat: [[operator-dashboard#Web client#Components#Game Flow Widgets]]
+// @lat: [[web-client#Web client#Components#Game Flow Widgets]]
 const TONE_TEXT: Record<Tone, string> = {
   info: 'text-foreground',
   success: 'text-success',
@@ -309,12 +309,7 @@ export function ActionWizard({
           </Button>
         ) : null}
         {stage === 'preview' && onConfirm !== undefined ? (
-          <Button
-            size="sm"
-            onClick={onConfirm}
-            disabled={busy}
-            autoFocus
-          >
+          <Button size="sm" onClick={onConfirm} disabled={busy} autoFocus>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         ) : null}

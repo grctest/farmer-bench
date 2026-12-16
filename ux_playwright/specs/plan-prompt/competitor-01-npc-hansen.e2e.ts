@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -19,6 +24,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * slot "rotation holder" is not an attribution of booked units, the projected
  * NPC contractor demand is never drawn, the neighbour rows spread private
  * cash, and the Guided Farm has no "meet your neighbours" card.
+ *
+ * Results (prompt_results/entity-readiness/competitor/npc-hansen): partially
+ * functional; stages 1-2 fully functional, 3-5 partially functional; findings
+ * 3 high, 2 medium, 3 low - NH-01 NPC contractor capacity is display-only (the
+ * real booking pool never sees it), NH-02 shared-market clearing is display
+ * only, NH-03 the shared elevator is saturated every day (four NPC shares sum
+ * to 120% of the 5,000 bu band), NH-04 NPC NAV has no downside path, NH-05 two
+ * parallel arena models; NH-06 no refusal on the read-only tool, NH-07
+ * starting_parcel_ids unused, NH-08 a cancelled delivery leaves farmBookedUnits.
  */
 const prompt = loadPrompt('plan-prompt/competitor-01-npc-hansen.md');
 
@@ -44,6 +58,47 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Hansen Family Farm').first()).toBeVisible();
     await expect(office.getByText('Shared capacity')).toBeVisible();
     await expect(office.getByText('Tight-week tips')).toBeVisible();
+    // Engine authority (stage 1, fully functional): the catalog row is Hansen
+    // Family Farm, 640 acres, 35% contractor capacity and 1,750 elevator bu/day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(result.ok, `get_competitors should answer: ${result.code}`).toBe(
+        true,
+      );
+      const details = result.results[0]?.details as
+        | {
+            competitors?: readonly {
+              id: string;
+              name: string;
+              acres: number;
+              contractorCapacityPct?: number;
+            }[];
+            bookedUnitsByOwner?: readonly {
+              ownerId: string;
+              bookedUnits: number;
+            }[];
+            elevatorCapacityUnits?: number;
+          }
+        | undefined;
+      const hansen = details?.competitors?.find(
+        (row) => row.id === 'npc-hansen',
+      );
+      expect(hansen?.name).toBe('Hansen Family Farm');
+      expect(hansen?.acres).toBe(640);
+      expect(hansen?.contractorCapacityPct).toBe(35);
+      expect(
+        details?.bookedUnitsByOwner?.find(
+          (owner) => owner.ownerId === 'npc-hansen',
+        )?.bookedUnits,
+        'Hansen books 1,750 bu of the shared elevator',
+      ).toBe(1750);
+      expect(details?.elevatorCapacityUnits).toBe(7 * 5000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the table shows kind, standing, NAV and vs my NAV but no one-line description, operation-size band or enterprise list - NpcCompetitorState has no band and the Band cell falls back to "not reported"',
@@ -64,7 +119,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: booked-unit attribution is not real - every shared slot carries the same aggregate bookedUnits and the owner rotates by index (competitor-arena.ts:140-147), so "Rotation holder" is not an attribution of booked units',
+      'gap: booked-unit attribution is not real - every shared slot carries the same aggregate bookedUnits and the owner rotates by index (competitor-arena.ts:140-147), so "Rotation holder" is not an attribution of booked units (NH-03), and the NPC contractor share is display-only: hire_contractor books from a pool that never reads state.competitors (NH-01)',
     );
     await expect(
       office.getByRole('img', { name: /You .* Hansen .* Others .* Unbooked/ }),
@@ -108,6 +163,24 @@ test.describe(prompt.title, () => {
     );
     await expect(office.getByText(/\d+\s*[–-]\s*\d+ acres/)).toBeVisible();
     await expect(office.getByText(/never see your farm/i)).toBeVisible();
+    // Engine authority: publicCompetitorRows spreads the whole competitor row,
+    // so the read tool payload carries cashCents (NH-01 evidence, stage 1).
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      const rows = (result.results[0]?.details as {
+        competitors?: readonly Record<string, unknown>[];
+      })?.competitors;
+      const hansen = rows?.find((row) => row['id'] === 'npc-hansen');
+      expect(
+        hansen,
+        'a neighbour row must not carry private cash',
+      ).not.toHaveProperty('cashCents');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The same seed produces the same neighbour behaviour in a replay.', async ({

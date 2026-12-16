@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/pests.ts` (`projectResistanceTrajectory`, `pestTreatmentDecision`, `economicThresholdPressure`, `diseaseInfectionPressure`), `src/farmbench/engine/application-constraints.ts` (`resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `checkApplicationLabel`, `stageAllowed`, `bufferMet`, `reiUntilTickFromHours`).
 - `src/farmbench/engine/sprayer-hygiene.ts` (`PRODUCT_MODE`, `changeoverReason`, `cleanSprayer`, `disposeRinsate`, `recordContamination`, `notifyPollinators`, `storageEfficacyFactor`), `src/farmbench/tools/registry/sprayer-hygiene.ts#manage_sprayer`.
 - `src/farmbench/tools/work-order-label-checks.ts` (`applySprayLabelChecks`, `checkZoneSprayBlocks`, `BLOCKING_LABEL_REASONS`), `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`/`reiEntryOutcome`, `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`.
-- `src/farmbench/engine/community.ts` (`recordNeighbourComplaint`, `COMMUNITY_COMPLAINT_KINDS`), `src/farmbench/engine/safety.ts`/`safety-system.ts` (`buyPPE`, `ppeHazardFactor`, `certifiedRateMultiplier`, `heatInjuryFactor`), `src/farmbench/engine/labour-compliance.ts#buyPPE`.
+- `src/farmbench/engine/community.ts` (`recordNeighbourComplaint`, `COMMUNITY_COMPLAINT_KINDS`), `src/farmbench/engine/safety.ts#certifiedRateMultiplier`, `src/farmbench/engine/safety-system.ts#heatInjuryFactor`, `src/farmbench/engine/labour-compliance.ts#buyPPE`/`ppeHazardFactor`.
 - `src/farmbench/tools/registry/field-work.ts#spray_field`, `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/engine/observe.ts#buildObservation`.
 
 ## 5. Scope guardrails

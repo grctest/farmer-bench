@@ -28,6 +28,7 @@ import {
 } from '../../../src/farmbench/engine/wildlife.ts';
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
 
+// @lat: [[unit-engine#Engine unit tests#precision-p2-fixes]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 const SEED = 'precision-p2-fixes';

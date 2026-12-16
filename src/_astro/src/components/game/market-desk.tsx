@@ -44,7 +44,7 @@ import {
   TypedReadout,
 } from './market-depth';
 
-// @lat: [[operator-dashboard#Web client#Components#Market desk]]
+// @lat: [[web-client#Web client#Components#Market desk]]
 const MARKET_KIND =
   /contract|position|option|ticket|settlement|buyer|listing|market/i;
 const MARKET_TOOL =
@@ -436,8 +436,9 @@ function SeasonPositionCard({
                         Closes: latest {money(trend.latestCents)} (
                         {trend.changeCents >= 0 ? '+' : ''}
                         {money(trend.changeCents)} from{' '}
-                        {money(trend.firstCents)}) · range {money(trend.minCents)}
-                        –{money(trend.maxCents)} · {trend.points.length} points
+                        {money(trend.firstCents)}) · range{' '}
+                        {money(trend.minCents)}–{money(trend.maxCents)} ·{' '}
+                        {trend.points.length} points
                       </summary>
                       <div className="mt-1 flex items-center gap-2">
                         <CloseSparkline points={trend.points} />
@@ -656,7 +657,8 @@ export function MarketDesk({
   const saleableLots = sales?.saleableLots ?? [];
   const receivableByBuyer = receivablesByBuyer(sales?.contracts);
   const comparisonLot =
-    saleableLots.find((lot) => lot.lotId === comparisonLotId) ?? saleableLots[0];
+    saleableLots.find((lot) => lot.lotId === comparisonLotId) ??
+    saleableLots[0];
   const daysHeld = new Map<string, number>();
   const storageLots = new Map<
     string,
@@ -982,8 +984,8 @@ export function MarketDesk({
                 );
               })}
             </ul>
-            {new Set(prices.map((price) => price.unit).filter(Boolean))
-              .size > 1 ? (
+            {new Set(prices.map((price) => price.unit).filter(Boolean)).size >
+            1 ? (
               <p className={`text-[10px] ${MUTED}`}>
                 Quotes carry different units (for example per pound and per
                 bunch); only prices with the same unit can be compared.

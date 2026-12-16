@@ -9,6 +9,7 @@ import {
   sanitizeCanonicalInput,
 } from '../../../src/farmbench/runner/scripted.ts';
 
+// @lat: [[unit-runner#Runner unit tests#p0-driver-evidence]]
 describe('P7 canonicalization safety', () => {
   test('sanitization removes undefined values before canonical encoding', () => {
     const input = {

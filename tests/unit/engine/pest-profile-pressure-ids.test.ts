@@ -6,6 +6,7 @@ import { pestProfileIdsForPressure } from '../../../src/farmbench/engine/pests.t
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#pest-profile-pressure-ids]]
 const catalog = await loadCatalogBundle();
 const clock = { yearIndex: 0, day: 50, phase: 'morning' as const, ticks: 196 };
 

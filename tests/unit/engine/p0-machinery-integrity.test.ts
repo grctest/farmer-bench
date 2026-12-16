@@ -27,6 +27,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-machinery-integrity]]
 /** New dispatcher session. */
 async function newSession(seed: string) {
   return createSession(await createRun({ seed }));

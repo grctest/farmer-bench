@@ -5,7 +5,14 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  advanceSession,
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +28,17 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * computes freshness on the correct boundary and raises alerts that name the
  * refresh tool, but the dashboard has no imagery surface at all; only sensor
  * expiry rows on the field desk approximate the experience.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/stale-observation-farmer):
+ * FUNCTIONAL - freshness is live and correctly timed, with one Medium dead end;
+ * findings 0 high, 1 medium, 3 low, 1 info - the 365-day information algebra is
+ * shared, expiry is derived from the order date plus the revisit band and the
+ * alert fires before, at and after expiry, every alert carries
+ * `enablingTool: order_imagery`, but imagery orders are capped at 12 with no
+ * eviction (SO-01), stale/expiring severity is inverted (SO-02), a legacy
+ * order without a stored expiry year can expire early across a year boundary
+ * (SO-03), the prescription has no applied marker so a repeat charges again
+ * (SO-04) and the alert message text omits the tool name (SO-05).
  */
 const prompt = loadPrompt('extra-prompts/observability/09-stale-observation-farmer.md');
 
@@ -42,6 +60,23 @@ async function infoDesk(page: Page) {
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(office.getByText('Advice inbox').first()).toBeVisible();
   return office;
+}
+
+/** The first field id the served context publishes for a session. */
+async function firstFieldId(
+  page: Page,
+  sessionId: string,
+): Promise<string> {
+  const detail = await sessionDetail(page.request, sessionId);
+  const fields =
+    (detail.context as unknown as {
+      fields?: readonly Record<string, unknown>[];
+    })?.fields ?? [];
+  const id = fields.map((field) => field['id']).find(
+    (value): value is string => typeof value === 'string',
+  );
+  expect(id, 'the served context publishes a field').toBeDefined();
+  return id as string;
 }
 
 test.describe(prompt.title, () => {
@@ -75,11 +110,72 @@ test.describe(prompt.title, () => {
   test('A reading is flagged stale only after its valid-until day, never before or only on that day.', async ({
     page,
   }) => {
+    // Results (stages 2-4): the engine boundary is inclusive - a reading is
+    // fresh through its valid-until day (`infoNotExpired` uses <=) and the
+    // status counts it as expiring, not stale, until the day after.
+    const { sessionId } = await createSession(page.request, {
+      seed: 'ux-imagery-stale',
+    });
+    try {
+      const fieldId = await firstFieldId(page, sessionId);
+      const order = await submitTurn(page.request, sessionId, [
+        {
+          name: 'order_imagery',
+          args: { fieldId, productId: 'satellite_ndvi' },
+        },
+      ]);
+      expect(order.ok, 'the imagery order is accepted').toBe(true);
+      expect(
+        order.results[0]?.details?.['costCents'],
+        'the order publishes its cost',
+      ).toBe(90_000);
+      expect(
+        String(order.results[0]?.details?.['orderId'] ?? ''),
+        'the order is an IMG record',
+      ).toMatch(/^IMG-/);
+      const status = async (): Promise<Record<string, unknown>> => {
+        const read = await submitTurn(page.request, sessionId, [
+          { name: 'get_imagery_status', args: {} },
+        ]);
+        expect(read.ok, 'the imagery status reads').toBe(true);
+        return read.results[0]?.details ?? {};
+      };
+      const atOrder = await status();
+      expect(
+        atOrder['stale'],
+        'a 14-day reading is not stale on its order day',
+      ).toBe(0);
+      expect(atOrder['expiringSoon']).toBe(0);
+      expect(
+        atOrder['enablingTool'],
+        'the status names the refresh tool',
+      ).toBe('order_imagery');
+      for (let day = 0; day < 14; day += 1) {
+        await advanceSession(page.request, sessionId, 'day');
+      }
+      const onExpiry = await status();
+      expect(
+        onExpiry['stale'],
+        'the valid-until day is still fresh: stale starts only after it',
+      ).toBe(0);
+      expect(
+        onExpiry['expiringSoon'],
+        'the valid-until day is counted as expiring',
+      ).toBe(1);
+      await advanceSession(page.request, sessionId, 'day');
+      const afterExpiry = await status();
+      expect(
+        afterExpiry['stale'],
+        'the day after valid-until is stale',
+      ).toBe(1);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await startFarm(page);
     const office = await infoDesk(page);
     test.fail(
       true,
-      'gap: no valid-until day is published for any reading, so the boundary cannot be observed; staleness is a boolean badge on sensors and wildlife only, where freshness is <= the expiry day while the alert marks stale only at days < 0',
+      'gap: no valid-until day is published for any reading, so the boundary cannot be observed in the UI; staleness is a boolean badge on sensors and wildlife only, and results SO-02 says the alert severity is inverted - an expired reading is low while an expiring-but-fresh reading is medium',
     );
     await expect(office.getByText(/valid until day/i).first()).toBeVisible();
     await expect(
@@ -94,7 +190,7 @@ test.describe(prompt.title, () => {
     const office = await infoDesk(page);
     test.fail(
       true,
-      'gap: an expiring advice read is only badged with its age; no refresh or prescription action is offered anywhere in the desk, and the imagery tools (order_imagery, apply_imagery_prescription) are reachable only through the generic tool index',
+      'gap: an expiring advice read is only badged with its age; no refresh or prescription action is offered anywhere in the desk, and the imagery tools (order_imagery, apply_imagery_prescription) are reachable only through the generic tool index (results SO-05: the alert message text omits the tool name that the structured enablingTool field carries)',
     );
     await expect(
       office.getByRole('button', {
@@ -139,7 +235,7 @@ test.describe(prompt.title, () => {
     const office = await infoDesk(page);
     test.fail(
       true,
-      'gap: there is no prescription action and no low-confidence warning before applying one',
+      'gap: there is no prescription action and no low-confidence warning before applying one (results SO-04: the prescription has no applied marker, so applying the same order twice charges 45,000 cents twice)',
     );
     await expect(office.getByText(/low confidence/i).first()).toBeVisible();
     await expect(
@@ -167,13 +263,41 @@ test.describe(prompt.title, () => {
   test('After ordering, a receipt shows the new taken and valid-until days, the sensor, the confidence and the cost.', async ({
     page,
   }) => {
+    // Results (stage 7): ordering a scan is a real debit - the tool publishes
+    // the order id and cost, and the cash moves by exactly that cost once.
+    const { sessionId } = await createSession(page.request, {
+      seed: 'ux-imagery-receipt',
+    });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const fieldId = await firstFieldId(page, sessionId);
+      const order = await submitTurn(page.request, sessionId, [
+        {
+          name: 'order_imagery',
+          args: { fieldId, productId: 'drone_thermal' },
+        },
+      ]);
+      expect(order.ok, 'the scan order is accepted').toBe(true);
+      expect(
+        order.results[0]?.details?.['costCents'],
+        'the order publishes its cost',
+      ).toBe(180_000);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the scan is charged once at its published cost',
+      ).toBe(180_000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await startFarm(page);
     await openOffice(page, 'Fields');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('heading', { name: 'Grid telemetry' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no scan order action, so no receipt with taken/valid-until days, sensor, confidence and cost can be produced',
+      'gap: there is no scan order action, so no receipt with taken/valid-until days, sensor, confidence and cost can be produced (results SO-01: retained orders are capped at 12 with no eviction, so after 12 lifetime purchases order_imagery fails forever)',
     );
     await expect(office.getByText(/taken day \d+/i).first()).toBeVisible();
   });

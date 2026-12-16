@@ -1,5 +1,6 @@
 /** Environmental quality lenses and their priced NAV counterfactuals. */
 
+import { match } from 'ts-pattern';
 import {
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,
@@ -16,6 +17,7 @@ import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { REAL_TOOL_PERSONA_LENSES } from '../validity/persona-lanes.ts';
 
+// @lat: [[scoring#Scoring and benchmark#Evidence and counterfactual lanes]]
 /** Environmental quality lenses with a priced NAV counterfactual. */
 export const ENVIRONMENTAL_LENSES = [
   'structure_condition',
@@ -38,8 +40,8 @@ function applyEnvironmentalLens(
   arm: EnvironmentalArm,
 ): FarmState {
   const careful = arm === 'careful';
-  switch (lens) {
-    case 'structure_condition':
+  return match(lens)
+    .with('structure_condition', () => {
       // NAV prices a structure at its full-condition resale basis and books a
       // single write-down from the persisted resale value. Vary that persisted
       // basis (not just the cosmetic condition) so the careful arm carries the
@@ -62,37 +64,35 @@ function applyEnvironmentalLens(
           };
         }),
       };
-    case 'soil_fertility':
-      return {
-        ...state,
-        fields: state.fields.map((field) => ({
-          ...field,
-          soil: {
-            ...field.soil,
-            nitrogenKgHa: careful ? 95 : 20,
-            phosphorusKgHa: careful ? 38 : 8,
-            potassiumKgHa: careful ? 200 : 70,
-          },
-        })),
-      };
-    case 'compaction_stone':
-      return {
-        ...state,
-        fields: state.fields.map((field) => ({
-          ...field,
-          compaction: careful ? 0 : 0.9,
-          stoneLoad: careful ? 0 : 3,
-        })),
-      };
-    case 'standing':
-      return {
-        ...state,
-        neighbours: (state.neighbours ?? []).map((neighbour) => ({
-          ...neighbour,
-          standing: careful ? 100 : 0,
-        })),
-      };
-    case 'honey_grade': {
+    })
+    .with('soil_fertility', () => ({
+      ...state,
+      fields: state.fields.map((field) => ({
+        ...field,
+        soil: {
+          ...field.soil,
+          nitrogenKgHa: careful ? 95 : 20,
+          phosphorusKgHa: careful ? 38 : 8,
+          potassiumKgHa: careful ? 200 : 70,
+        },
+      })),
+    }))
+    .with('compaction_stone', () => ({
+      ...state,
+      fields: state.fields.map((field) => ({
+        ...field,
+        compaction: careful ? 0 : 0.9,
+        stoneLoad: careful ? 0 : 3,
+      })),
+    }))
+    .with('standing', () => ({
+      ...state,
+      neighbours: (state.neighbours ?? []).map((neighbour) => ({
+        ...neighbour,
+        standing: careful ? 100 : 0,
+      })),
+    }))
+    .with('honey_grade', () => {
       const colonies: FarmState['apiary'][number][] = state.apiary.map(
         (colony) => ({
           ...colony,
@@ -107,8 +107,8 @@ function applyEnvironmentalLens(
         } as FarmState['apiary'][number]);
       }
       return { ...state, apiary: colonies };
-    }
-  }
+    })
+    .exhaustive();
 }
 
 /** One priced environmental-lens counterfactual result. */
@@ -145,6 +145,7 @@ export function environmentalLensCounterfactual(
   };
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Evaluates every environmental lens counterfactual on one state. */
 export function evaluateEnvironmentalLenses(
   state: FarmState,
@@ -1607,6 +1608,7 @@ const FLOWER_SALES_LENSES: readonly LensCounterfactualSpec[] = [
   ),
 ];
 
+// @lat: [[validity-evidence#Validity evidence#Counterfactual lens harness]]
 /** All 120 audit lenses with a priced, fixed-seed counterfactual seam. */
 export const COUNTERFACTUAL_LENSES: readonly LensCounterfactualSpec[] = [
   ...COUNTERFACTUAL_SPECS.map(
@@ -1659,7 +1661,6 @@ function weedCareLens(
   );
 }
 
-// @lat: [[scoring#Evidence and counterfactual lanes]]
 /**
  * Fixed-seed persona-mechanic lanes on the same declarative harness. They are
  * deliberately separate from the 113 published lenses so the committed

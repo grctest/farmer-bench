@@ -23,6 +23,12 @@ import {
  * curve, no calving calendar or dystocia/colostrum moment, no tank-dump
  * explanation trail, and beef finishing is a generic herd page with a
  * market-ready chip.
+ *
+ * Results (prompt_results/agent-readiness-v6/cow-farmer): partially functional;
+ * findings 0 critical, 1 high, 2 medium, 1 low - the cattle loop is real and
+ * deep, but F-COW-01 prices milk at 2.27x the calibrated Class III base,
+ * F-COW-02 fires the dry-off alert 60 days late, F-COW-03 leaves synthetic-NMP
+ * thresholds unenforced and F-COW-04 leaves two dairy helpers dead.
  */
 const prompt = loadPrompt('scenario-prompts/02-cow-farmer.md');
 
@@ -80,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Milk room', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: lactation is one number (Lactation day) and the dry-off verb is a generic catalog action - no curve, peak or projected dry-off date is shown before confirming',
+      'gap: lactation is one number (Lactation day) and the dry-off verb is a generic catalog action - no curve, peak or projected dry-off date is shown before confirming; F-COW-02 fires the dry-off alert 60 days late and F-COW-04 leaves lactationCurveFraction dead',
     );
     await expect(office.getByText(/lactation curve/i)).toBeVisible();
   });
@@ -129,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Manure structures', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Manure desk renders structures and compliance records, but no per-application preview puts N/P/K units, storage level, setbacks and the winter ban in front of the player',
+      'gap: the Manure desk renders structures and compliance records, but no per-application preview puts N/P/K units, storage level, setbacks and the winter ban in front of the player; F-COW-03 leaves synthetic-NMP nutrient thresholds unenforced',
     );
     await expect(office.getByText(/N\/P\/K|nitrogen/i).first()).toBeVisible();
     await expect(office.getByText(/winter/i).first()).toBeVisible();
@@ -160,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap reports money and decision categories but has no herd-value or NAV reconciliation and no dairy or cattle line (milk sold, calves born, cull proceeds)',
+      'gap: the season recap reports money and decision categories but has no herd-value or NAV reconciliation and no dairy or cattle line (milk sold, calves born, cull proceeds); no fixed-seed dairy-only or beef-only margin exists (COW-01 remains open)',
     );
     await expect(office.getByText(/settled cash/i)).toBeVisible();
     await expect(office.getByText(/not available/i)).toBeVisible();
@@ -201,7 +207,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Cull quote' })).toBeVisible();
     test.fail(
       true,
-      'gap: milk gets no settlement ticket (grain has the price-ladder estimate) and the cull quote is a linked-record row - no components, SCC deduction, base quote or net preview with sources exists',
+      'gap: milk gets no settlement ticket (grain has the price-ladder estimate) and the cull quote is a linked-record row - no components, SCC deduction, base quote or net preview with sources exists; F-COW-01 prices the sale from the catalog 42c/lb while the calibrated Class III base is only a denominator',
     );
     await expect(office.getByText(/SCC deduction/i)).toBeVisible();
   });

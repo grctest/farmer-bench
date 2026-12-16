@@ -19,6 +19,11 @@ import { noEngineIds, plainLanguage } from '../../support/probes.ts';
  * with a ration switch warning and a sale gate, but the batch has no phase
  * stepper, no FCR or growth curve, no sale verb on its own tab, and a generic
  * empty state.
+ *
+ * Results (prompt_results/entity-readiness/animals/broiler): partially
+ * functional; 7 active findings - 2 high, 4 medium, 1 low - carcass outlets
+ * disagree on weight basis (B-F01) and overlapping batches share one herd
+ * age/weight clock (B-F02).
  */
 const prompt = loadPrompt('plan-prompt/animals-02-broiler.md');
 
@@ -46,7 +51,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Batch tab is a feedlot-only tab, so a broiler never sees BatchPanel even though avgWeightKg and readyForMarket are published for every herd - no phase strip or batch sale exists, and the readouts print tool names',
+      'gap: the Batch tab is a feedlot-only tab, so a broiler never sees BatchPanel even though avgWeightKg and readyForMarket are published for every herd - no phase strip or batch sale exists, and the readouts print tool names; B-F02 (High): placing a second batch resets the herd age/weight for all birds, and selling the heavy cohort leaves its weight behind for the young ones',
     );
     await plainLanguage(page);
     await expect(
@@ -83,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: the first open chore proves the shared preview/confirmation, but there is no broiler placement or batch sale dialog on the flock page',
+      'gap: the first open chore proves the shared preview/confirmation, but there is no broiler placement or batch sale dialog on the flock page; B-F06 (Low): SPECIES_RATIONS.broiler.required lists all three phase SKUs, so an age-less caller scores a correct starter bin incomplete',
     );
     await expect(
       office.getByRole('region', { name: 'Placement preview' }),
@@ -113,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the opening flock sale is blocked by a treatment withdrawal and the cull quote block is empty, so no sale payout exists to inspect',
+      'gap: the opening flock sale is blocked by a treatment withdrawal and the cull quote block is empty, so no sale payout exists to inspect; B-F01 (High): the two processing outlets settle the same bird at 722c (markets, 72% dressing) versus 1,003c (farm, full live weight) before grade',
     );
     await expect(
       office.getByRole('region', { name: 'Sale settlement' }),
@@ -160,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: ration.phase is parsed but RationCard renders no phase chip and no age boundary - the only feedback is the post-commit "production dips for N more day(s)" card',
+      'gap: ration.phase is parsed but RationCard renders no phase chip and no age boundary - the only feedback is the post-commit "production dips for N more day(s)" card; stage-03: BROILER_PHASES cuts at 21 and 42 days and a wrong-phase bin costs 0.6 gain; B-F06 (Low): the age-less requirement is a trap',
     );
     await expect(
       office.getByRole('region', { name: 'Phase stepper' }),
@@ -181,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration' })).toBeVisible();
     test.fail(
       true,
-      'gap: no ration-switch dialog previews the transition penalty before it is applied',
+      'gap: no ration-switch dialog previews the transition penalty before it is applied; stage-03: the 7-day switch penalty is a persisted health cost driven by feedLot.lastRationChange, not by a caller transitionDays label',
     );
     await expect(office.getByText(/transition penalty/i)).toBeVisible({
       timeout: 2_000,
@@ -204,11 +209,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no heat, water or bedding warning card with an enabling action is shown for the batch',
+      'gap: no heat, water or bedding warning card with an enabling action is shown for the batch; B-F05 (Medium): the thermal band authority is species-blind - 32 C onset and 35 C mortality apply to a broiler and a beef cow alike, so broiler heat sensitivity is not encoded',
     );
     await expect(
       office.getByRole('region', { name: 'Heat and water watch' }),
     ).toBeVisible({ timeout: 2_000 });
+    await expect(office.getByText(/32 °C/)).toBeVisible({ timeout: 2_000 });
+    await expect(office.getByText(/35 °C/)).toBeVisible({ timeout: 2_000 });
   });
 
   test('Withdrawal blocks the Sell action and gives the days remaining.', async ({
@@ -254,11 +261,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Sell tab has no Sell batch button and the cull quote block is empty - no grade, live weight or price per lb is shown, so nothing can prove the quote is not overridable',
+      'gap: the Sell tab has no Sell batch button and the cull quote block is empty - no grade, live weight or price per lb is shown, so nothing can prove the quote is not overridable; B-F01 (High): with 3.5 kg = 7.72 lb at 130c/lb the two outlets disagree by about 39%, and the farm outlet skips the weighed-pen gate',
     );
     await expect(
       office.getByRole('region', { name: 'Sale quote' }),
     ).toBeVisible({ timeout: 2_000 });
+    await expect(office.getByText(/130¢\/lb|130c\/lb/)).toBeVisible({
+      timeout: 2_000,
+    });
   });
 
   test('Manure from the batch is visible and usable by the farm.', async ({
@@ -275,11 +285,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the Manure desk is farm-wide; no holding row ties this batch's manure to an apply or sell action",
+      "gap: the Manure desk is farm-wide; no holding row ties this batch's manure to an apply or sell action; B-F07 (Medium): the catalog prices manure at 2c/kg but no herd-to-lot sale outlet exists - only land application and paid removal",
     );
     await expect(
       office.getByRole('region', { name: 'Batch manure' }),
     ).toBeVisible({ timeout: 2_000 });
+    await expect(office.getByText(/2¢\/kg|2c\/kg/)).toBeVisible({
+      timeout: 2_000,
+    });
   });
 
   test('After sale, the next batch can start from the empty state in two clicks.', async ({
@@ -298,7 +311,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the empty lifecycle state has no "start the next batch" action, let alone a two-click restart',
+      'gap: the empty lifecycle state has no "start the next batch" action, let alone a two-click restart; B-F02 (High): a second batch is accepted but corrupts the first batch\'s herd-level age and weight, so the cycle is not repeatable',
     );
     await expect(
       office.getByRole('button', { name: /Start the next batch/i }),
@@ -317,11 +330,13 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no FCR, daily gain or days-on-feed readout exists in the frontend even though the engine owns a broiler curve with 3.5 kg market weight, 63 days to market and 1.8 FCR; the placement form uses head min 1 default 1 instead of the species band, and no sale estimate is labelled estimate until graded',
+      'gap: no FCR, daily gain or days-on-feed readout exists in the frontend even though the engine owns a broiler curve with 3.5 kg market weight, 63 days to market and 1.8 FCR; the placement form uses head min 1 default 1 instead of the species band, and no sale estimate is labelled estimate until graded; stage-01: the buy path enforces a 300 minimum and 2,500 cap at 400c/head; B-F04 (Medium): weightAtAgeKg jumps from 3.5 kg to the 4.2 kg mature weight at day 64',
     );
     await expect(action.getByText(/estimate until graded/i)).toBeVisible({
       timeout: 2_000,
     });
+    await expect(action.getByText(/300/)).toBeVisible({ timeout: 2_000 });
+    await expect(action.getByText(/2,500|2500/)).toBeVisible({ timeout: 2_000 });
   });
 
   test('The sale dialog shows cash before -> after and the grade/weight it is based on before the player commits.', async ({
@@ -339,7 +354,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the review step shows no cash before -> after line and no grade/weight basis for a batch sale',
+      'gap: the review step shows no cash before -> after line and no grade/weight basis for a batch sale; B-F01 (High): the grade is state-derived, but the weight basis differs by outlet, so one quote cannot represent both',
     );
     await expect(action.getByText(/cash before\s*(->|→)\s*after/i)).toBeVisible({
       timeout: 2_000,
@@ -352,7 +367,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: the receipt is the generic action receipt with no batch settlement line (live weight, grade, price) and no "Start next batch" action',
+      'gap: the receipt is the generic action receipt with no batch settlement line (live weight, grade, price) and no "Start next batch" action; B-F01/B-F04: the settlement weight basis depends on the outlet and the advisory curve overstates weight after day 63',
     );
     const receipt = await runAction(page);
     expect(receipt.length, 'the receipt should say something').toBeGreaterThan(
@@ -378,7 +393,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the flock page prints the raw herd id and tool names, and pen/buyer choices are action buttons rather than labelled pickers',
+      'gap: the flock page prints the raw herd id and tool names, and pen/buyer choices are action buttons rather than labelled pickers; B-F02: one herd-level age stamp cannot represent two broiler cohorts, so no picker can show which batch it targets',
     );
     await noEngineIds(page);
     await expect(

@@ -29,6 +29,10 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the field an entrance serves, inspection and resume are not offered where
  * the block appears, no Guided Farm path creates a construct job, and no
  * receipt or NAV line closes the loop.
+ *
+ * Results (prompt_results/entity-readiness/infrastructure/field-entrance):
+ * ready - technical support Fully functional, economics not established;
+ * findings 0 critical, 0 high, 0 medium, 3 low (INF-01, INF-02, INF-03).
  */
 const prompt = loadPrompt('plan-prompt/infra-04-field-entrance.md');
 
@@ -96,9 +100,42 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/condition \d+%/).first()).toBeVisible();
     await expect(office.getByText(/due day \d+/).first()).toBeVisible();
+    // Stage 1: the due day is fixed at 180 by kind, the field it serves is
+    // stored on the asset, and the status tool publishes the countdown.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const registered = await submitTurn(request, sessionId, [
+        {
+          name: 'register_infrastructure_asset',
+          args: {
+            kind: 'field_entrance',
+            fieldId: 'F-001',
+            conditionPct: 5,
+            dueDay: 1,
+          },
+        },
+      ]);
+      expect(registered.ok).toBe(true);
+      const asset = registered.results[0]?.details ?? {};
+      expect(asset['fieldId']).toBe('F-001');
+      expect(asset['conditionPct']).toBe(100);
+      expect(asset['dueDay'], 'an entrance is inspected every 180 days').toBe(
+        180,
+      );
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_infrastructure_status', args: { assetId: asset['id'] } },
+      ]);
+      expect(status.ok).toBe(true);
+      const view = status.results[0]?.details ?? {};
+      expect(view['daysUntilDue']).toBe(180);
+      expect(view['enablingTool']).toBe('inspect_infrastructure_asset');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no field-entrance asset exists in the opening, the 180-day inspection clock is nowhere stated, and the client countdown subtracts a day-of-year from the session day so it can disagree with the year-aware engine after a rollover',
+      'gap: INF-01 - no field-entrance asset exists in the opening, the 180-day inspection clock is nowhere stated, and the client countdown subtracts a day-of-year from the session day so it can disagree with the year-aware engine after a rollover',
     );
     await expect(office.getByText(/180-day/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -138,11 +175,30 @@ test.describe(prompt.title, () => {
         JSON.stringify(result),
         'the refusal names the asset it could not find',
       ).toMatch(/UNKNOWN_ID|assetId/);
+      // Stage 5: a repair at full condition is refused with NO_REPAIR_NEEDED
+      // before any cash moves.
+      const registered = await submitTurn(request, sessionId, [
+        { name: 'register_infrastructure_asset', args: { kind: 'field_entrance' } },
+      ]);
+      expect(registered.ok).toBe(true);
+      const assetId = registered.results[0]?.details?.['id'];
+      const cashAfterRegister =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashAfterRegister,
+        'registration posts its published 100,000c cost once',
+      ).toBe(cashBefore - 100_000);
+      const noNeed = await submitTurn(request, sessionId, [
+        { name: 'repair_infrastructure_asset', args: { assetId } },
+      ]);
+      expect(noNeed.ok).toBe(false);
+      expect(noNeed.results[0]?.details?.['code']).toBe('NO_REPAIR_NEEDED');
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents ?? 0,
-        'the refused repair posts no cash',
-      ).toBe(cashBefore);
+        'the refused repairs post no cash',
+      ).toBe(cashAfterRegister);
     } finally {
       await stopSession(request, sessionId);
     }

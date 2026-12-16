@@ -44,6 +44,7 @@ import { finalPlantingDayForCrop } from '../../../src/farmbench/engine/timing-cu
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { outsideCatalogWindowWarning } from '../../../src/farmbench/tools/work-order-planning.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#crops-cover-mix]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

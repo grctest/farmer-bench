@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import {
   type FieldHistoryRow,
   type PlantingCalendarWindow,
@@ -12,7 +13,7 @@ import {
 import type { PlantBackGate } from './pest-plan';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Crop and animal plans]]
+// @lat: [[web-client#Web client#Game logic#Crop and animal plans]]
 export type PlanTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface PlanLine {
@@ -174,12 +175,11 @@ export function cropPlan(
             : `×${rotation.penaltyFactor.toFixed(2)}`,
           rotation.reasons[0],
         ]
-          .filter((part): part is string => part !== undefined)
+          .filter(isDefined)
           .join(' · '),
         tone: rotation.rejected
           ? 'danger'
-          : rotation.penaltyFactor !== undefined &&
-              rotation.penaltyFactor < 1
+          : rotation.penaltyFactor !== undefined && rotation.penaltyFactor < 1
             ? 'warning'
             : 'success',
       });

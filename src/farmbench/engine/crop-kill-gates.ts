@@ -11,7 +11,7 @@ import {
 } from './timing-curves.ts';
 import { frostHardinessForCrop } from './weather.ts';
 
-// @lat: [[crops#Crop development]]
+// @lat: [[crops#Crops and soil#Crop development]]
 /** Per-field intensity above which young stands are shredded by hail. */
 export const HAIL_KILL_THRESHOLD = 0.6;
 /**

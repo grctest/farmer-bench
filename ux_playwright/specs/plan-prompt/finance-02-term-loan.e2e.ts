@@ -23,6 +23,12 @@ import {
  * there is no offer dialog, no amortisation schedule anywhere in the product,
  * no payment-split receipt on screen, no "Finance this" option in the shop,
  * and no refinance comparison with break-even.
+ *
+ * Results (prompt_results/entity-readiness/finance/term-loan): partially
+ * functional - 2 medium (TL-1, TL-2), 1 low (TL-3), 0 high; issuance, nightly
+ * interest, due-day servicing, remembered default, standing-priced rates and
+ * NAV are live, but the loan is an interest-only balloon (TL-1) and a defaulted
+ * loan has no in-run cure (TL-2).
  */
 const prompt = loadPrompt('plan-prompt/finance-02-term-loan.md');
 
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No loan records reported.')).toBeVisible();
     test.fail(
       true,
-      'gap: no loan offer, amortisation schedule or payment sheet exists on the Money desk - the loan model is a balloon with no term or schedule',
+      'gap: no loan offer, amortisation schedule or payment sheet exists on the Money desk - the loan model is a balloon with no term or schedule (results: TL-1 Medium - TermLoanState carries only balance, rate and due date)',
     );
     await expect(
       office.getByRole('region', { name: 'Loan offer' }),
@@ -96,7 +102,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no covenant records or check-day countdown are shown before a breach - status is derived client-side and the caption admits it',
+      'gap: no covenant records or check-day countdown are shown before a breach - status is derived client-side and the caption admits it (results: the engine checks day 306)',
     );
     await expect(office.getByText(/day 306/)).toBeVisible();
   });
@@ -109,7 +115,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no amortisation table to reconcile against the ledger - no amortisation code exists anywhere in the product',
+      'gap: there is no amortisation table to reconcile against the ledger - no amortisation code exists anywhere in the product (results: TL-1 - the loan is interest-only with one balloon)',
     );
     await expect(
       office.getByRole('region', { name: 'Amortisation table' }),
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no late-payment or default state is shown with its fee, standing hit or memory - only generic loan codes exist',
+      'gap: no late-payment or default state is shown with its fee, standing hit or memory - only generic loan codes exist (results: TL-2 Medium - the default is remembered once but permanently quarantines the loan)',
     );
     await expect(office.getByText(/late fee/i)).toBeVisible();
   });
@@ -182,7 +188,7 @@ test.describe(prompt.title, () => {
     await money(page);
     test.fail(
       true,
-      'gap: no principal field, term picker or read-only rate exists to bound, label or default',
+      'gap: no principal field, term picker or read-only rate exists to bound, label or default (results: TL-3 Low - status lists terms but not the next installment or payoff amount)',
     );
     await unitsOnNumbers(page);
     await expect(

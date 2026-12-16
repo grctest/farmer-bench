@@ -19,6 +19,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * no eligibility meter, no payment-range calculator, no document checklist, no
  * day-30/137/215 rail before enrolment, and the ARC-vs-PLC election is never
  * explained in the UI.
+ *
+ * Results (prompt_results/entity-readiness/programs/fsa-arc-plc): partially
+ * functional; findings 0 critical, 2 high, 3 medium, 8 low - FA-01 the ARC
+ * benchmark price is caller-supplied, FA-02 the payment limit is per crop not
+ * per person, FA-03 pre-election eligibility/base acres/constants are hidden,
+ * FA-04 the document-closure marker is not year-scoped.
  */
 const prompt = loadPrompt('plan-prompt/program-01-fsa-arc-plc.md');
 
@@ -63,7 +69,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no eligibility panel exists - the $900,000 ceiling and $125,000 limit live only in the engine (programs.ts:294-296) and a missing value simply disappears instead of reading "not on file"',
+      'gap: no eligibility panel exists - the $900,000 ceiling and $125,000 limit live only in the engine (programs.ts:294-302) and a missing value simply disappears instead of reading "not on file"; FA-03 confirms get_programs publishes none of the constants and only post-election crops',
     );
     await expect(office.getByText(/\$900,000/)).toBeVisible();
     await expect(office.getByText(/\$125,000/)).toBeVisible();
@@ -78,7 +84,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: the FSA deadline rail only appears after an arc_plc application exists (observe-alerts.ts:984-998), so day 30, day 137 and day 215 have no countdown or consequence before enrolment',
+      'gap: the FSA deadline rail only appears after an arc_plc application exists (observe-alerts.ts:984-998), so day 30, day 137 and day 215 have no countdown or consequence before enrolment; FA-06 confirms buildObservation carries no FSA eligibility or deadline slice',
     );
     await expect(office.getByText(/day 30/)).toBeVisible();
     await expect(office.getByText(/day 137/)).toBeVisible();
@@ -104,7 +110,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no document checklist exists - the file lists no required documents and close_program_documents has no guided entry',
+      'gap: no document checklist exists - the file lists no required documents and close_program_documents has no guided entry; FA-04 shows the closure marker is not year-scoped, so after year one closure is permanently "ready" and stops being a precondition',
     );
     await expect(office.getByText(/document checklist/i)).toBeVisible();
   });
@@ -114,7 +120,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no payment is posted and no statement exists - the once-only guard is invisible, so "paid once" can only be trusted',
+      'gap: no payment is posted and no statement exists - the once-only guard is invisible, so "paid once" can only be trusted; FA-02 applies the 12,500,000c limit per crop (up to 37,500,000c/year), and FA-13 can report a payment notice when the ledger once key suppressed the posting',
     );
     await expect(office.getByText(/already paid this year/i)).toBeVisible();
     await expect(office.getByText(/payment statement/i)).toBeVisible();
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no rejection or missed deadline can occur, and no late-filing path or next valid action is offered',
+      'gap: no rejection or missed deadline can occur, and no late-filing path or next valid action is offered; FA-08 also returns a generic PROGRAM_CONFLICT for every ineligibility reason except conservation',
     );
     await expect(office.getByText(/late-filing path/i)).toBeVisible();
   });
@@ -170,7 +176,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no payment calculator exists - the readout is a non-payable tool and no desk panel invokes it, so no range, formula or "estimate - not guaranteed" label is shown',
+      'gap: no payment calculator exists - the readout is a non-payable tool and no desk panel invokes it, so no range, formula or "estimate - not guaranteed" label is shown; FA-01 lets a caller-set benchmark price drive the ARC guarantee and FA-09 turns a missing spot price into the maximum payment',
     );
     await expect(office.getByText(/estimate - not guaranteed/i)).toBeVisible();
   });
@@ -231,7 +237,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: the AGI, payment limit and base acres are not shown at all, so an unknown value is never labelled "not on file"',
+      'gap: the AGI, payment limit and base acres are not shown at all, so an unknown value is never labelled "not on file"; FA-07 falls back to the cash balance as the AGI proxy, so a value is silently invented instead of reported as unknown',
     );
     await expect(office.getByText(/not on file/i).first()).toBeVisible();
   });

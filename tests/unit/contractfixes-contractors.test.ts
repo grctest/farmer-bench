@@ -15,6 +15,7 @@ import type {
 import { manageApiaryContracts } from '../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractfixes-contractors]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractfixes-contractors';
 

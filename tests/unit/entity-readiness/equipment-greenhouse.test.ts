@@ -40,6 +40,7 @@ import { structuresToolEntries } from '../../../src/farmbench/tools/registry/str
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 import type { OrderedToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-greenhouse]]
 const SEED = 'equipment-greenhouse';
 
 async function base(): Promise<FarmState> {

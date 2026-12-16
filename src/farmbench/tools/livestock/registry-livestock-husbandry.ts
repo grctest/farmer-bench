@@ -72,6 +72,7 @@ import { handleParasiteActions } from './registry-livestock-parasites.ts';
 import { breedingSpeciesForHerd } from './registry-livestock-sales.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
+// @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]
 /** Handles breeding, health and husbandry actions for one herd. */
 export function manageLivestockHusbandry(
   state: FarmState,

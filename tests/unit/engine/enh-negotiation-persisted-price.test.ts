@@ -10,6 +10,7 @@ import {
   withdrawNegotiationSession,
 } from '../../../src/farmbench/engine/negotiation.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-negotiation-persisted-price]]
 /** Strips the fair price to simulate a session persisted before it existed. */
 function withoutPersistedFairPrice(
   session: PersistedNegotiationSession,

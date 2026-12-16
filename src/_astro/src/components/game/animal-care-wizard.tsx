@@ -1,14 +1,14 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { herdChoices, housingChoices } from '@/game/entity-choices';
 import { animalPlan } from '@/game/season-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Animal care wizard]]
+// @lat: [[web-client#Web client#Components#Animal care wizard]]
 export function AnimalCareWizard({
   context,
   actions,

@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-fuel-refuel]]
 describe('P1 fuel settlement', () => {
   test('a yard refuel reports the posted book cost, not zero', async () => {
     const run = await createRun({ seed: 'p1-fuel-yard' });

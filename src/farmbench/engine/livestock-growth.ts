@@ -235,6 +235,7 @@ export const WEAN_MIN_AGE_DAYS: Readonly<Record<string, number>> = {
 /** Share of market weight a calf must reach before weaning. */
 export const WEAN_MIN_WEIGHT_SHARE = 0.35;
 
+// @lat: [[livestock-systems#Livestock systems#Weaning and young-stock sale]]
 /** Catalog product used when a weaned young animal is processed for sale. */
 export function weanedSaleProductId(speciesId: string): string | null {
   switch (speciesId) {
@@ -409,6 +410,7 @@ export const REPRODUCTION_CURVES: Readonly<Record<string, ReproductionCurve>> =
     },
   };
 
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 /**
  * Advances one reproduction transition. Calving produces litter-size head at
  * term, reopens the female and starts lactation; early returns keep the stage.

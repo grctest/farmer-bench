@@ -24,6 +24,7 @@ import type { FarmState } from '../state/types.ts';
 import { isTruckOperation, truckDoubleBookingRefusal } from './capacity.ts';
 import type { WorkOrderState } from './work-orders.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Catalog view required by the shared capability/header binding gate. */
 export interface MachineCapabilityCatalog {
   readonly machines: readonly {
@@ -100,7 +101,7 @@ export function harvestImplementCoversCrop(
   );
 }
 
-// @lat: [[scheduler#Work orders]]
+// @lat: [[scheduler#Work scheduling#Work orders]]
 /**
  * The one gate used by both `activate_work_order` and scheduler auto-dispatch.
  *

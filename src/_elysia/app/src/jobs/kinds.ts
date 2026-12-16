@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { repositoryRoot } from '../paths.ts';
 import type { JobRequest } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job commands and environment]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job commands and environment]]
 export interface BuiltJobCommand {
   readonly kind: 'run' | 'season';
   readonly argv: readonly string[];

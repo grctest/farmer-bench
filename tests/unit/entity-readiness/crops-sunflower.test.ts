@@ -56,6 +56,7 @@ import {
 } from '../../../src/farmbench/engine/varieties.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#crops-sunflower]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 
 beforeAll(async () => {

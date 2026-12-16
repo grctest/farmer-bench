@@ -19,6 +19,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * the loan payment and total interest before commitment, no order tracker
  * against the work window and no purchase receipt, so the "separate good
  * advice from a good sales pitch" lesson is never staged.
+ *
+ * Results (prompt_results/entity-readiness/contractors/equipment-dealer):
+ * partially functional; findings 1 medium, 2 low - there is no agent-facing
+ * machine-specific purchase quote because `equipmentId` is ignored (EQD-01),
+ * prompt lead-time and financing figures drift from the catalog (EQD-02) and
+ * dealer interactions are standing-neutral (EQD-03).
  */
 const prompt = loadPrompt('plan-prompt/contractors-22-equipment-dealer.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no advice card and no quote builder - the dealer is rows in the generic shop, and the delivered advice read can never be consumed because recommendationId appears nowhere in the client',
+      'gap: there is no advice card and no quote builder - the dealer is rows in the generic shop, and the delivered advice read can never be consumed because recommendationId appears nowhere in the client. EQD-01: equipmentDealerQuote ignores its equipmentId and is no standalone purchase quote, so the quote authority is not the charge authority',
     );
     await expect(
       office.getByRole('region', { name: /dealer advice/i }),
@@ -79,7 +85,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no dealer advice card exists at the purchase decision, and the source table has no second-opinion link - the conflict is disclosed only on a different desk',
+      'gap: no dealer advice card exists at the purchase decision, and the source table has no second-opinion link - the conflict is disclosed only on a different desk. The published source is accuracy 0.65, bias 0.20, and the bias both lowers quality and raises the chance of recommending a new unit',
     );
     await expect(
       office.getByText(/accuracy: fair|usually right, sometimes optimistic/i),
@@ -99,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the buy form asks only a `financed` boolean; the rate, term, payment, total interest and due date the engine computes are never shown before the order',
+      'gap: the buy form asks only a `financed` boolean; the rate, term, payment, total interest and due date the engine computes are never shown before the order (dealer_financing is prime 8% plus an A 2.5 / B 4 / C 6 point spread over a 1,095-day term)',
     );
     await expect(office.getByText(/payment/i).first()).toBeVisible();
     await expect(office.getByText(/total interest/i)).toBeVisible();
@@ -119,7 +125,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: nothing overlays delivery on the work window - there is no "this delivery misses the window" warning and no contractor alternative on the tracker',
+      'gap: nothing overlays delivery on the work window - there is no "this delivery misses the window" warning and no contractor alternative on the tracker. The engine refuses an order past the horizon with LEAD_TIME_EXCEEDS_HORIZON and a future machine is not usable until machineDelivered',
     );
     await expect(office.getByText(/misses the window/i)).toBeVisible();
     await expect(
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Auction check' })).toBeVisible();
     test.fail(
       true,
-      'gap: no fee or net-proceeds preview is shown - relist and settle are raw tools, and the repair bay has no repair-versus-replace hint',
+      'gap: no fee or net-proceeds preview is shown - relist and settle are raw tools, and the repair bay has no repair-versus-replace hint. The engine charges a 7,500c relist fee once, a 3% auction commission plus 15,000c transport',
     );
     await expect(office.getByText(/net proceeds/i)).toBeVisible();
     await expect(office.getByText(/relist fee/i)).toBeVisible();
@@ -153,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Selected asset')).toBeVisible();
     test.fail(
       true,
-      'gap: the dealer has no purchase receipt tying the machine price, loan liability and NAV together, so a financed purchase is never reconciled in front of the player',
+      'gap: the dealer has no purchase receipt tying the machine price, loan liability and NAV together, so a financed purchase is never reconciled in front of the player; the engine already posts the purchase and loan through the ledger and scoring counts both the machine asset and the term-loan balance',
     );
     await expect(office.getByText(/^NAV/)).toBeVisible();
     await expect(office.getByText(/loan liability/i)).toBeVisible();
@@ -165,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: cancel_machine_order is not in the curated catalog, so the cancellation terms and refund preview cannot be reached from the guided surface',
+      'gap: cancel_machine_order is not in the curated catalog, so the cancellation terms and refund preview cannot be reached from the guided surface. Duplicate orders are idempotent through the order key (DUPLICATE_EQUIPMENT) and no path delivers a machine without payment',
     );
     await expect(
       office.getByRole('button', { name: /Cancel order/ }),
@@ -199,7 +205,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the buy summary shows only price, cash after and lead; there is no quote sheet, so total, payment and interest are not separate labelled lines',
+      'gap: the buy summary shows only price, cash after and lead; there is no quote sheet, so total, payment and interest are not separate labelled lines. EQD-01: the purchase charge recomputes catalog price plus options independently of the quote',
     );
     await expect(office.getByText(/^Quote total/)).toBeVisible();
     await expect(office.getByText(/^Loan payment/)).toBeVisible();
@@ -216,7 +222,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the receipt is the generic action-dialog stage - it is not shaped as machine, options, total, delivery date, loan payment and total interest and offers no "Track delivery"',
+      'gap: the receipt is the generic action-dialog stage - it is not shaped as machine, options, total, delivery date, loan payment and total interest and offers no "Track delivery"; the purchase result already carries machine, price, lead and financing',
     );
     await expect(
       office.getByRole('button', { name: 'Track delivery' }),

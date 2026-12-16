@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/game/field-ops-plan';
 import { asRecord } from '@/game/format.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#Field pass planner]]
+// @lat: [[web-client#Web client#Components#Field pass planner]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
@@ -219,9 +220,7 @@ export function FieldPassPlanner({
         plan.pressure !== undefined ||
         plan.rowCrop !== undefined,
     );
-  const cover = rows
-    .map(coverMixCredit)
-    .filter((credit): credit is CoverMixCredit => credit !== undefined);
+  const cover = rows.map(coverMixCredit).filter(isDefined);
   if (stones.length === 0 && weeds.length === 0 && cover.length === 0) {
     return (
       <p className={`py-2 text-center text-sm ${MUTED}`}>

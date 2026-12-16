@@ -57,6 +57,7 @@ export interface CertificationDefinition {
   readonly description: string;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
 /** A clock value reduced to a single ordinal for interval arithmetic. */
 export function certificationOrdinal(clock: SimClock): number {
   return clock.yearIndex * 365 + clock.day;
@@ -153,6 +154,7 @@ export function certificationDaysRemaining(
   return Math.max(0, transitionEnd - certificationOrdinal(clock));
 }
 
+// @lat: [[environmental-systems#Environmental systems#Fail-closed gates and recovery]]
 /** Published days remaining before a suspended application can be reinstated. */
 export function certificationDaysUntilReinstatement(
   application: CertificationApplicationState,
@@ -430,6 +432,7 @@ export function certificationHabitatWorkRecorded(
   });
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /**
  * State-derived practice gate for enrolment: refuses a claim whose category has no
  * backing husbandry, grazing, habitat or commodity record, whatever the caller
@@ -586,6 +589,7 @@ export function certificationOutletMatches(
   return true;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Perception schemas and observation]]
 /** Whether the application has dated work evidence covering each certified year. */
 export function certificationRecordsComplete(
   application: CertificationApplicationState,

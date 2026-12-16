@@ -30,6 +30,11 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Equipment office with no condition, due day or last inspected, no
  * prioritized load list or load shedding, no test run, no persistent outage
  * banner and no grid-return receipt.
+ *
+ * Results (prompt_results/entity-readiness/infrastructure/generator):
+ * partially ready; overall Partially functional, economics Not verifiable;
+ * findings 0 critical, 2 high (H-01, H-02), 3 medium (M-01, M-02, M-03),
+ * 5 low (L-01, L-02, L-03, L-04, L-05).
  */
 const prompt = loadPrompt('plan-prompt/infra-08-generator.md');
 
@@ -53,9 +58,35 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Not published - this observation carries no power seam/),
     ).toBeVisible();
+    // Stage 1: registering a generator installs the power asset with a
+    // 100-day due day and the published repair cost.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const registered = await submitTurn(request, sessionId, [
+        {
+          name: 'register_infrastructure_asset',
+          args: { kind: 'generator', conditionPct: 5, dueDay: 1 },
+        },
+      ]);
+      expect(registered.ok).toBe(true);
+      const asset = registered.results[0]?.details ?? {};
+      expect(asset['conditionPct']).toBe(100);
+      expect(asset['dueDay'], 'a generator is inspected every 100 days').toBe(
+        100,
+      );
+      expect(asset['repairCostCents']).toBe(15_000);
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_infrastructure_status', args: { assetId: asset['id'] } },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(status.results[0]?.details?.['daysUntilDue']).toBe(100);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the generator/transfer-switch explanatory copy only renders when a power seam exists, and the auto-transfer automation asset is never named - the glossary is the only place the two are defined',
+      'gap: L-05 - the generator/transfer-switch explanatory copy only renders when a power seam exists, and the auto-transfer automation asset is never named - the glossary is the only place the two are defined; the asset-watch row also claims no affected service',
     );
     await expect(office.getByText(/auto-transfer/i)).toBeVisible({
       timeout: 2_000,
@@ -98,9 +129,38 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const action = await openAction(page, 'refuel');
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    // Stage 6: a registered generator can be refuelled; the tool reports the
+    // new fuel level and the cash it charged.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const registered = await submitTurn(request, sessionId, [
+        { name: 'register_infrastructure_asset', args: { kind: 'generator' } },
+      ]);
+      expect(registered.ok).toBe(true);
+      const cashBefore = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      const refuelled = await submitTurn(request, sessionId, [
+        { name: 'refuel_generator', args: { litres: 10 } },
+      ]);
+      expect(refuelled.ok).toBe(true);
+      const details = refuelled.results[0]?.details ?? {};
+      expect(details['litres']).toBe(10);
+      expect(
+        Number(details['generatorFuelL']),
+        'ten litres are added to the tank',
+      ).toBeGreaterThan(100);
+      const cashAfter = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      expect((cashAfter ?? 0) - (cashBefore ?? 0)).toBe(
+        -Number(details['costCents']),
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the refuel form has no reserve-after or nights-added line, and no load-shedding control exists to compare',
+      'gap: the refuel form has no reserve-after or nights-added line, and no load-shedding control exists to compare; refuel_generator also has no tank-capacity bound, so the tank can be overfilled',
     );
     await expect(action.getByText(/reserve after/i)).toBeVisible({
       timeout: 2_000,
@@ -131,11 +191,30 @@ test.describe(prompt.title, () => {
         { name: 'refuel', args: {} },
       ]);
       expect(result.ok, 'a refuel without a machine is refused').toBe(false);
+      // Stage 5: a repair at full condition is refused with NO_REPAIR_NEEDED
+      // before any cash moves.
+      const registered = await submitTurn(request, sessionId, [
+        { name: 'register_infrastructure_asset', args: { kind: 'generator' } },
+      ]);
+      expect(registered.ok).toBe(true);
+      const assetId = registered.results[0]?.details?.['id'];
+      const cashAfterRegister =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashAfterRegister,
+        'registration posts its published 100,000c cost once',
+      ).toBe(cashBefore - 100_000);
+      const noNeed = await submitTurn(request, sessionId, [
+        { name: 'repair_infrastructure_asset', args: { assetId } },
+      ]);
+      expect(noNeed.ok).toBe(false);
+      expect(noNeed.results[0]?.details?.['code']).toBe('NO_REPAIR_NEEDED');
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents ?? 0,
-        'the refused refuel posts no cash',
-      ).toBe(cashBefore);
+        'the refused refuel and repair post no cash',
+      ).toBe(cashAfterRegister);
     } finally {
       await stopSession(request, sessionId);
     }
@@ -199,7 +278,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation paused by power')).toBeVisible();
     test.fail(
       true,
-      'gap: no outage-end receipt exists in the desk or journal, so the resumed automation is never listed',
+      'gap: H-02/L-02 - no outage-end receipt exists in the desk or journal, so the resumed automation is never listed; storm damage is also charged once per event family per run and its notice write-down excludes infrastructure-asset cents',
     );
     await expect(office.getByText(/outage (has )?ended/i)).toBeVisible({
       timeout: 2_000,

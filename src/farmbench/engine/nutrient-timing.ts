@@ -143,7 +143,6 @@ export function nitrateCreditDecay(
   return initialLbNPerAcre * 0.5 ** (daysElapsed / halfLifeDays);
 }
 
-// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 export function carryoverNitrateCredit(
   applications: readonly {
     readonly id: string;
@@ -401,7 +400,6 @@ export function spreaderUniformityOutcome(input: {
   };
 }
 
-// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 /** True when an engine-stamped fertilizer lot is past its shelf life. */
 export function isFertilizerProductExpired(input: {
   readonly expiredStock?: boolean;
@@ -422,7 +420,6 @@ export function isFertilizerProductExpired(input: {
   return { expired, blocked: expired };
 }
 
-// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
 export function fertilizerLotExpiryDay(
   lots: readonly {
     readonly expiryDay?: number;
@@ -475,7 +472,6 @@ export const FERTILIZER_MAX_RATE_LB_PER_ACRE = {
   },
 } as const;
 
-// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
 export function fertilizerMaxRateLbPerAcre(
   productId: string,
   cropId?: string,
@@ -565,6 +561,7 @@ export function mixingPadSpillRecordId(
   return `MIXSPILL-${clock.yearIndex}-${clock.day}-${fieldId ?? 'pad'}-${slot}`;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
 /**
  * Records a mixing-pad spill as a persisted release with containment state.
  * A replay of the same field/day/amount returns the state unchanged so the

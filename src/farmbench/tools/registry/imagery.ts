@@ -1,5 +1,4 @@
 /** Tools for purchased imagery readings and prescription advice. */
-// @lat: [[crops#Precision imagery and decision support]]
 
 import {
   applyImageryPrescription,
@@ -18,6 +17,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Precision imagery and decision support]]
 /** Tool entries for the imagery surface. */
 export const imageryToolEntries: readonly OrderedToolDefinition[] = [
   {

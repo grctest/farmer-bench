@@ -39,6 +39,7 @@ import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 import { EXTERNAL_LABOR_GATED_TOOLS } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-planting]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-custom-planting';
 

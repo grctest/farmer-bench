@@ -1,10 +1,13 @@
 /** Stores operator-managed provider API keys for the dashboard server. */
+
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isIncludedIn } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { FarmBenchSettings } from './benchmark.ts';
 import type { ProviderKeysView, ProviderKeyView } from './protocol.ts';
 
-// @lat: [[operator-dashboard#Provider configuration#Provider keys]]
+// @lat: [[operator-dashboard#Operator dashboard#Provider configuration#Provider keys]]
 /** Providers whose credentials can be managed from the dashboard. */
 export const PROVIDER_KEY_IDS = ['openrouter', 'opencode'] as const;
 
@@ -41,7 +44,7 @@ interface StoredProviderKey {
 
 /** True when the value names a provider whose key can be stored here. */
 export function isProviderKeyId(value: string): value is ProviderKeyId {
-  return (PROVIDER_KEY_IDS as readonly string[]).includes(value);
+  return isIncludedIn(value, PROVIDER_KEY_IDS);
 }
 
 /** Mask that keeps only the last four characters for recognition. */
@@ -82,7 +85,7 @@ function parsePersisted(
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw invalidKeyFile(filePath);
   }
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   if (record['version'] !== KEY_FILE_VERSION) throw invalidKeyFile(filePath);
   const rawKeys = record['keys'];
   if (

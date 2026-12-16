@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * reference year: the Integrity desk has no card for it, and the release
  * panel's V5 row is not-evaluated with its reference-year evidence explicitly
  * not published.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/reference-year-honesty):
+ * partially ready; findings 1 high, 4 medium, 4 low - the V5 gate is not fed by
+ * the reference-year recomputation (RY-01), artifact metadata is never
+ * validated (RY-02), published mechanic bands are never applied (RY-03), and
+ * the harvested-lot field is a constant zero (RY-04); the boolean-only seam is
+ * not present and there is deliberately no profitability floor.
  */
 const prompt = loadPrompt('extra-prompts/validity/03-reference-year-honesty-farmer.md');
 
@@ -46,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no reference-year field table exists - no finalHash, outcome, NAV, profit or harvested lots, recorded or recomputed',
+      'gap: RY-01 and RY-04 - no reference-year field table exists in the dashboard: the recomputation runs beside V5 but never feeds it, and the harvested-lot count is 0 in every committed attempt, so that comparison is 0 to 0',
     );
     await expect(office.getByRole('columnheader', { name: /recomputed/i })).toBeVisible();
   });
@@ -60,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Findings', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no drift check and no boolean-only probe - the finding ledger covers NAV residual, cash difference and duplicate ids only, so neither a failure nor a finding can be shown',
+      'gap: stage 6 finds the boolean-only seam is NOT present (numeric fields are compared), but there is no UI drift check and no boolean-only probe - the finding ledger covers NAV residual, cash difference and duplicate ids only - so neither a failure nor a finding can be shown',
     );
     await expect(drawer.getByText(/boolean-only|must fail/i).first()).toBeVisible();
   });
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no reference year or profitability floor notice is shown anywhere in the Guided Farm; the season recap still frames profitability as a gate ("Profit gate failed") where a player sees a score',
+      'gap: RY-01 and stage 7 - no reference year or profitability floor notice is shown anywhere in the Guided Farm even though all three committed seeds are unprofitable and accepted; the season recap still frames profitability as a gate ("Profit gate failed") where a player sees a score',
     );
     await expect(office.getByText(/does not require a profit|no profitability floor/i)).toBeVisible();
   });
@@ -84,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the release panel is not part of the Guided Farm office, and no drift verdict exists to show a gate status',
+      'gap: RY-01 and stage 8 - the release panel is not part of the Guided Farm office, the reference-year verdict is a separate release step rather than part of the V-gate report, and V5 trusts a caller-supplied viable boolean',
     );
     await expect(office.getByText(/gating at release|console output only/)).toBeVisible();
   });
@@ -96,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Not published - the dispatcher/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no artifact field table, so a missing field cannot render as "not recorded"',
+      'gap: RY-07 and RY-02 - there is no artifact field table, so a missing field cannot render as "not recorded"; the reader also performs no shape validation and the artifact metadata is never compared',
     );
     await expect(office.getByText(/not recorded in artifact/)).toBeVisible();
   });
@@ -108,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no reference-year comparison table exists, so recorded and recomputed values with units cannot be read',
+      'gap: RY-04 - no reference-year comparison table exists, so recorded and recomputed values with units cannot be read, and the harvested-lots row would be vacuous at 0 anyway',
     );
     await expect(office.getByRole('columnheader', { name: /recorded/i })).toBeVisible();
   });
@@ -120,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no profitability boolean is displayed, let alone separated from the field comparison',
+      'gap: stage 6 - no profitability boolean is displayed, let alone separated from the field comparison; the checker compares it in its own block but no surface shows it',
     );
     await expect(office.getByText(/not the comparison/)).toBeVisible();
   });
@@ -132,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no reference-year result is rendered at all, so its neutral styling cannot be checked',
+      'gap: RY-01 - no reference-year result is rendered at all, so its neutral styling cannot be checked; the unprofitable committed year is accepted engine-side with no floor',
     );
     await expect(office.getByText(/valid evidence/i)).toBeVisible();
   });
@@ -145,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no gate status row exists for the reference-year verdict',
+      'gap: RY-01 - no gate status row exists for the reference-year verdict: the check is a separate release step and V5 is not fed by it',
     );
     await expect(office.getByText(/gating at release|console output only/)).toBeVisible();
   });

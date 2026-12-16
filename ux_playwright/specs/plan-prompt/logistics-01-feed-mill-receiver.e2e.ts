@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { plainLanguage } from '../../support/probes.ts';
 
@@ -17,6 +22,13 @@ import { plainLanguage } from '../../support/probes.ts';
  * receiving bands, the feed mill is never a pinned row, the ranked net matrix
  * lives only inside `get_elevator_matrix` and never returns to the board, and
  * there is no reroute flow or in-dialog receipt for a booking.
+ *
+ * Results (prompt_results/entity-readiness/logistics/feed-mill-receiver):
+ * partially functional; seed 42, realism_v1, 365 days, runtime not re-probed;
+ * findings 2 medium, 2 low - the feed mill has a band and distance but no
+ * market channel, so the matrix can neither rank nor quote it (FM-01), and
+ * remaining capacity omits competitor occupancy that the booking gate
+ * enforces (FM-02).
  */
 const prompt = loadPrompt('plan-prompt/logistics-01-feed-mill-receiver.md');
 
@@ -56,6 +68,28 @@ test.describe(prompt.title, () => {
     const office = await settlementDesk(page);
     // One shared gauge is published, but only for the pooled elevator.
     await expect(office.getByRole('heading', { name: 'Destinations' })).toBeVisible();
+    // Engine authority (stage 1): the matrix lists feed_mill among the
+    // receiving destinations with its own band, yet cannot quote it directly.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const matrix = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_matrix', args: {} },
+      ]);
+      expect(matrix.ok, `get_elevator_matrix answers: ${matrix.code}`).toBe(true);
+      expect(JSON.stringify(matrix), 'the feed mill is a receiving row').toMatch(
+        /feed_mill|feed mill/i,
+      );
+      const direct = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_matrix', args: { dest: 'feed_mill' } },
+      ]);
+      test.fail(
+        true,
+        'gap: FM-01 - feed_mill has a receiving band (6,000 bu/day) and a 24 km distance but no market-channel row, so get_elevator_matrix dest=feed_mill is refused with VALIDATION_ERROR while schedule_delivery dest=feed_mill works',
+      );
+      expect(direct.ok, 'the feed mill is rankable and quotable').toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the board is one elevator\'s shared day slots, not one row per buyer - per-buyer receiving bands are declared not published (haul-plan.ts:136-139)',
@@ -72,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Destinations' })).toBeVisible();
     test.fail(
       true,
-      'gap: a full slot only carries a Full today badge - no reroute action names an alternative receiver, distance and net difference (language.ts:218-219)',
+      'gap: a full slot only carries a Full today badge - no reroute action names an alternative receiver, distance and net difference (language.ts:218-219); FM-02 also means the matrix can advertise room that the booking gate refuses once rival occupancy counts',
     );
     await expect(office.getByRole('button', { name: /reroute/i })).toBeVisible({
       timeout: 2_000,
@@ -103,6 +137,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Settlement recap' }),
     ).toBeVisible();
+    // Engine authority (stage 5): the matrix previews the same pure
+    // settlement ticket the haul settles, line by line.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const matrix = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_matrix', args: {} },
+      ]);
+      expect(matrix.ok, `get_elevator_matrix answers: ${matrix.code}`).toBe(true);
+      const published = JSON.stringify(matrix);
+      expect(published, 'the ticket carries the gross').toMatch(/gross/i);
+      expect(published, 'the ticket carries the freight').toMatch(/freight/i);
+      expect(published, 'the ticket carries the net').toMatch(/net/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the ticket panel exists, but a posted ticket is not linked from the inbox or reconciled against a ledger line - the estimate rows carry quantity, net quote, gross and handling only (haul-plan.ts:47-63)',

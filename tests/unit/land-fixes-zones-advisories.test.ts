@@ -14,6 +14,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#land-fixes-zones-advisories]]
 /** Reads the first lease row from a get_lease_status result. */
 function firstLeaseRow(data: unknown): Record<string, unknown> {
   const leases = (data as { leases: readonly Record<string, unknown>[] })

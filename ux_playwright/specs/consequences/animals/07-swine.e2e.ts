@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,6 +27,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * real Manure desk with MMP compliance, but pen density, sow and farrowing
  * state, carcass grade before the sale, the processor queue and a pen picker
  * with disease state are not surfaced.
+ *
+ * Results (prompt_results/consequences/animals/07-swine): overall Partially
+ * functional; gates 2-3, 5, 7 and 9 pass (1, 6, 8 and 10 pass with caveats; 4
+ * partial for pen-to-pen workers); findings 2 medium, 3 low - swine has no
+ * species-detail mapping so the universal mortality_pickup chore is rejected
+ * (F-SW-01), pen-cleaning due tracking is feedlot-only (F-SW-05) and the pork
+ * grade ignores withdrawal, clinical sickness and welfare (F-SW-02).
  */
 const prompt = loadPrompt('consequences/animals/07-swine.md');
 
@@ -56,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(card.getByText(/Welfare parts: Space/)).toBeVisible();
     test.fail(
       true,
-      'gap: density is only the farm-wide housing gauge - no pen-level used/cap, no one-word band and no welfare price before the refusal',
+      'gap: the 100-head swine cap is enforced in the engine (verification: HERD_HOUSING_CAPS.swine === 100), but density is only the farm-wide housing gauge - no pen-level used/cap, no one-word band and no welfare price before the refusal',
     );
     await expect(office.getByText(/over cap|roomy|full/i).first()).toBeVisible();
   });
@@ -74,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Ration', exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no clamp or debt readout is published for the water and ration gap; the status readout names neither the clamp nor its bound',
+      'gap: Gate 3 (pass) runs the swine degradation through the clamped settlement, but no clamp or debt readout is published for the water and ration gap; the status readout names neither the clamp nor its bound',
     );
     await expect(office.getByText(/clamp/i).first()).toBeVisible();
   });
@@ -90,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Quarantine', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the pen-to-pen contact chain (shared workers, water) has no panel, and a quarantined herd cannot be shown blocking the sale because the opening herd is not quarantined',
+      'gap: Gate 4 (pass within herd and to neighbours/manure; partial for pen-to-pen workers) - the pen-to-pen contact chain through shared workers and water has no panel, and a quarantined herd cannot be shown blocking the sale because the opening herd is not quarantined',
     );
     await expect(office.getByText(/pen-to-pen/i)).toBeVisible();
   });
@@ -103,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: cold-wet and crushing have no cause card and no mortality attribution; the newborn and bedding rows are bare values',
+      'gap: Gate 6 (pass with the species-chore gap) - cold-wet and crushing have no cause card and no mortality attribution; the newborn and bedding rows are bare values, and F-SW-01 means no swine chore alerts exist at all',
     );
     await expect(office.getByText(/cold-wet/i).first()).toBeVisible();
     await expect(office.getByText(/crush/i).first()).toBeVisible();
@@ -121,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText(/blocks this sale/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet list, so "condemned or refused at every outlet" is not shown; only the herd-level withdrawal block exists',
+      'gap: F-SW-02 and Gate 8 (pass at the outlets, partial in the grade helper) - there is no outlet list, so "condemned or refused at every outlet" is not shown; only the herd-level withdrawal block exists, and the pork grade ignores the withdrawal and clinical state the gate enforces',
     );
     await expect(office.getByRole('region', { name: /outlets/i })).toBeVisible();
   });
@@ -151,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: swineCarcassGradeForHerd is never shown and no grade record survives a relabel or retry in the UI',
+      'gap: F-SW-02/F-SW-03 - swineCarcassGradeForHerd is never shown, processor acceptance still echoes a caller-supplied grade, and no grade record survives a relabel or retry in the UI',
     );
     await expect(office.getByText(/grade/i).first()).toBeVisible();
     await expect(office.getByText(/relabel/i)).toBeVisible();
@@ -167,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(card.getByText('Care', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the pen picker carries no health or quarantine chip, and the manure spread form is not linked to the pen or bounded by storage on this surface',
+      'gap: F-SW-05 - the pen picker carries no health or quarantine chip, pen-cleaning due tracking is feedlot-only, and the manure spread form is not linked to the pen or bounded by storage on this surface',
     );
     await expect(
       office.getByRole('combobox', { name: /pen/i }),
@@ -187,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('combobox', { name: /sow id/i })).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Litter tab prints that the herd observation carries no sow calendar, so gestation and the farrowing window are not published even though the sow interval exists in the engine',
+      'gap: the Litter tab prints that the herd observation carries no sow calendar, so gestation and the farrowing window are not published even though the sow interval exists in REPRODUCTION_CURVES.sow and MAX_SOW_HEAD is 8',
     );
     await expect(office.getByText(/gestation/i)).toBeVisible();
     await expect(office.getByText(/farrowing/i)).toBeVisible();
@@ -207,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Code: /)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery receipt with kg, grade, welfare floor and cash after, and no capacity overflow message in words',
+      'gap: F-SW-03/F-SW-04 - there is no delivery receipt with kg, grade, welfare floor and cash after, and no capacity overflow message in words; the underweight demerit depends on a present market-weight entry',
     );
     await expect(action.getByText(/welfare floor/i)).toBeVisible();
     await expect(action.getByText(/cash after/i)).toBeVisible();
@@ -220,6 +232,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await herdPage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority: HERD_HOUSING_CAPS.swine is 100, so a 101-head purchase
+    // is refused before any cash or head moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'swine', head: 101 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 100-head swine cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

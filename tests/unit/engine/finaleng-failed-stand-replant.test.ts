@@ -5,6 +5,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 const catalog = await loadCatalogBundle();
 
 describe('finaleng failed-stand replant', () => {

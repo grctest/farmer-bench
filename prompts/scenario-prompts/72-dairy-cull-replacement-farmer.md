@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md` — Ledger; Credit and debt.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — current purchase, cull, processing, auction, and sale owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/scoring.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night herd passes, and the public tool surface are supposed to work, and what a well-turned herd is supposed to be able to do.
 
@@ -27,7 +27,7 @@ From these documents first, understand how the world, the four-phase/365-day pha
 
 Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this fully-stocked herd and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent culls on value signals, sources replacements without inventing performance, respects housing caps and arrival standstills, and routes culls to the best-paying outlet. It does not select matings, score welfare, or process dairy — turnover is the whole edge, and unlike the breeding farmer it tests the buy-cull-replace loop rather than genetic gain.
 
-Record the exact seed, ruleset, opening scenario, livestock-detail level, and 365-day horizon for every run or artifact; distinguish `standard` herd detail from `realism_v1` cohort/individual detail where relevant. Do not assume seed 1 profitability or generic reference profitability proves this persona. Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**.
+Record the exact seed, ruleset, opening scenario, livestock-detail level, and 365-day horizon for every run or artifact; distinguish `herd` detail from `cohort`/`individual` detail where relevant. Do not assume seed 1 profitability or generic reference profitability proves this persona. Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**.
 
 ## 3. Trace the entire end-to-end operational loop
 
@@ -81,4 +81,4 @@ Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine
 Resolved since audit: Prior DC-02 'no live caller' is resolved - `replacementTargetForHerd` is called by `registry-livestock-depth.ts:719` and `foundation.ts:324`; the residual advisory concern is downgraded to Low.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) DC-01 - `buyLivestock` accepts caller `lactating:true`/`lactationDay` at the fixed catalog heifer price, so a mid-lactation milker can be bought cheaply.
+Still open: DC-01 is not reproducible at the public facade - a first dairy herd strips caller `lactating`/`lactationDay`, and the lactation premium is priced from persisted herd state via `dairyReplacementValuation`. Remaining: Low F1 - the premium prices the first dairy herd rather than the receiving herd; Medium F2 - the `DEADSTOCK_NOT_SALEABLE` rejection names `manage_livestock action:depopulate`, which usually cannot clear the block (the disposal remedy is `husbandry_task task=dispose`); Low F3 - no pre-trade quote for `cull_livestock`; Low F4 - replacement pressure is advisory only.

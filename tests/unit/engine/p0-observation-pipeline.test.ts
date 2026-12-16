@@ -14,6 +14,7 @@ import {
   observationWithSessionContext,
 } from '../../../src/farmbench/runner/dispatcher-transcript.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-observation-pipeline]]
 const notices = (count: number): NoticeState[] =>
   Array.from({ length: count }, (_, index) => ({
     id: `N-${String(index).padStart(4, '0')}`,

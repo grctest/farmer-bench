@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Domain barrels]]
 /** Generated public API facet: providers. */
+// @lat: [[api-barrels#API barrels#Domain barrels#Persistence and providers]]
 export type { ProviderModelsReport } from '../providers/cli.ts';
 export { collectProviderModels, runModelsCli } from '../providers/cli.ts';
 export { MockProvider } from '../providers/mock.ts';

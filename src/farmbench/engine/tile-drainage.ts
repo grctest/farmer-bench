@@ -220,6 +220,7 @@ export function dailyTileDrainageMm(
   return Math.min(excessWaterMm, capacityMm);
 }
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /**
  * Live-path seam: daily tile drainage for the current soil-water surplus.
  * Uses the design coefficient after condition, blowout, blocked-outlet and
@@ -678,6 +679,7 @@ export interface YardRunoffRouting {
   readonly warnings: readonly string[];
 }
 
+// @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
 /**
  * Yard-runoff routing: silage effluent, slurry splash and fuel-pad runoff
  * draining toward the ditch writes the contamination event itself. Contained

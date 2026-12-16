@@ -25,6 +25,13 @@ import {
  * empty, has no week/season split, no margin bridge, no demand meter, no cut
  * preview, no weekly report and no asset/NAV panel, and none of the flower
  * tools appear as guided actions.
+ *
+ * Results (prompt_results/entity-readiness/finance/flower-enterprise-budget):
+ * partially functional - 3 high (FBE-07, FBE-08, FBE-09), 2 medium (FBE-10,
+ * FBE-11); the budget, demand ledger, once-keyed florist settlement, cull
+ * refusal and cooler NAV are live, but the cost stack omits seed, fertility and
+ * cutter hire (FBE-07), the demand cap is bypassed at other outlets (FBE-08)
+ * and the florist settlement skips the lien guard (FBE-09).
  */
 const prompt = loadPrompt('plan-prompt/finance-08-flower-enterprise-budget.md');
 
@@ -68,7 +75,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no cost stack is rendered, so no cost can be traced to a ledger line or a lost-revenue explanation',
+      'gap: no cost stack is rendered, so no cost can be traced to a ledger line or a lost-revenue explanation (results: FBE-07 High - the budget stack has only labour, cooler, packing and cull loss)',
     );
     await expect(office.getByText(/cost stack/i)).toBeVisible();
   });
@@ -83,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no demand meter or headroom figure is shown before a cut - headroom is text on the bench and a cut has no planner',
+      'gap: no demand meter or headroom figure is shown before a cut - headroom is text on the bench and a cut has no planner (results: FBE-08 High - the cap is enforced only at the florist outlet, seeded 120-480 bunches per crop/year)',
     );
     await expect(office.getByText(/demand headroom/i)).toBeVisible();
   });
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no grade board or unsold-bunch cost line exists, so cull is neither shown nor excluded from first-grade revenue',
+      'gap: no grade board or unsold-bunch cost line exists, so cull is neither shown nor excluded from first-grade revenue (results: FBE-10 Medium - a partial settlement silently re-grades leftovers to cull with no ledger write-down)',
     );
     await expect(office.getByText(/cull share/i)).toBeVisible();
   });
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no asset panel labels the cooler or grading line as counting once in NAV',
+      'gap: no asset panel labels the cooler or grading line as counting once in NAV (results: the cooler is a registered infrastructure asset counted once by computeNav - FBE-05 resolved)',
     );
     await expect(office.getByText(/Counts in NAV/)).toBeVisible();
   });
@@ -168,7 +175,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no cost stack or margin bridge is rendered, so neither can reconcile to the ledger or NAV',
+      'gap: no cost stack or margin bridge is rendered, so neither can reconcile to the ledger or NAV (results: FBE-11 Medium - revenue is memo-matched and cooler capital is not year-scoped)',
     );
     await expect(
       office.getByRole('region', { name: 'Margin bridge' }),
@@ -218,7 +225,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no cull rule and no demand-cap fallback are surfaced on the card',
+      'gap: no cull rule and no demand-cap fallback are surfaced on the card (results: cull is QUALITY_REFUSED at the florist; CAPACITY_EXCEEDED with hold_flowers is the fallback at that one outlet)',
     );
     await expect(office.getByText(/Demand cap reached/)).toBeVisible();
   });

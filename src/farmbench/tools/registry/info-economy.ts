@@ -265,6 +265,7 @@ function parseForecastVariable(value: string): ForecastVariable | null {
   return null;
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Information economy]]
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
 /** Shared info economy tool entries constant used across info economy calculations. */
 export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [

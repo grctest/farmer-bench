@@ -7,6 +7,7 @@ import {
   sessionDetail,
   stopSession,
   submitTurn,
+  turnContext,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -25,6 +26,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * catalog, the parcel's flood-risk identity never reaches the map or a brief,
  * and there is no storm-damage card, wet-year history flag or purchase/sale
  * quote for the wet-year trade-off.
+ *
+ * Results (prompt_results/entity-readiness/land/river-bottom-80): partially
+ * ready; stages 1-12 audited, 8 functional, 3 partially functional (2, 5, 9)
+ * and 1 not verifiable (12); findings 3 medium, 2 low - acquired fields drop
+ * the `flood_risk` feature (RB-01), the rent lot publishes 28,000¢/ac while the
+ * gate is the ~17,805¢/ac engine reserve (RB-02), and `flood_risk` itself is a
+ * label plus setback, not a hydrology or yield mechanic (RB-03).
  */
 const prompt = loadPrompt('plan-prompt/land-02-river-bottom-80.md');
 
@@ -80,6 +88,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Traffic' }),
     ).toBeVisible();
+    // Engine authority (stages 1 and 10): the auction row for this parcel
+    // publishes its A soil class and its flood-risk feature.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const lots = await submitTurn(page.request, sessionId, [
+        { name: 'get_land_auctions', args: {} },
+      ]);
+      expect(lots.ok, `get_land_auctions answers: ${lots.code}`).toBe(true);
+      const published = JSON.stringify(lots);
+      expect(published, 'the river bottom is listed').toMatch(/river.?bottom/i);
+      expect(published, 'its flood risk is disclosed').toMatch(/flood/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no flood brief joins the pieces the engine already publishes - there is no flood-risk chip, last flood day or storm outlook beside the drainage capacity and outlet condition',
@@ -109,6 +131,18 @@ test.describe(prompt.title, () => {
     const office = await waterDesk(page);
     // Effective drainage is published in mm/day per field.
     await expect(office.getByText(/mm\/day/).first()).toBeVisible();
+    // Engine authority (stage 8): tile install and blowout repair exist as
+    // registry tools with the 95,000¢/ac default system, even without a
+    // catalog action.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the tile install tool exists').toContain('install_tile');
+      expect(names, 'the blowout repair tool exists').toContain('repair_tile');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: install_tile and repair_tile have no catalog action and no confirm preview, so no capacity before -> after is ever shown',
@@ -130,6 +164,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: /Field conditions/ }),
     ).toBeVisible();
+    // Engine authority (stage 6): field status publishes the bounded
+    // four-season history the History tab would render.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: {} },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      expect(
+        JSON.stringify(status.results[0]?.details),
+        'the last four seasons are on the field record',
+      ).toMatch(/fieldHistory/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: history has yields but no wet-year flag, there is no History tab in the field drawer, and the zone data lives on the Field desk away from the flood brief',
@@ -152,6 +201,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Reserve' }),
     ).toBeVisible();
+    // Engine authority (stage 9): the lot publishes 28,000¢/ac catalog rent
+    // while the bid gate for this priced parcel is the engine reserve.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const lots = await submitTurn(page.request, sessionId, [
+        { name: 'get_land_auctions', args: {} },
+      ]);
+      expect(lots.ok, `get_land_auctions answers: ${lots.code}`).toBe(true);
+      expect(
+        JSON.stringify(lots),
+        'the catalog rent is published on the lot',
+      ).toMatch(/28[,.]?000|280\.00/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await page.keyboard.press('Escape');
     const buy = await openAction(page, 'Buy a parcel');
     await expect(buy.getByRole('button', { name: 'Review' })).toBeVisible();
@@ -162,6 +226,17 @@ test.describe(prompt.title, () => {
     await expect(buy.getByText(/capital gain/i)).toBeVisible({
       timeout: 2_000,
     });
+    // Ideal (RB-02): the lot states which reserve is authoritative instead of
+    // publishing a rent the bid gate does not enforce.
+    const remaining = await createSession(page.request);
+    try {
+      const lots = await submitTurn(page.request, remaining.sessionId, [
+        { name: 'get_land_auctions', args: {} },
+      ]);
+      expect(JSON.stringify(lots)).toMatch(/authoritativeReserveCentsPerAcre/);
+    } finally {
+      await stopSession(page.request, remaining.sessionId);
+    }
   });
 
   test('Rejections are specific and non-destructive.', async ({ page }) => {
@@ -190,6 +265,15 @@ test.describe(prompt.title, () => {
         after.context?.session.phase,
         'the phase did not advance on a refused batch',
       ).toBe(before.context?.session.phase);
+      // Engine authority (stage 11): a parcel that is not held cannot be sold
+      // twice, and the refusal is specific.
+      const sell = await submitTurn(request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'river_bottom_80' } },
+      ]);
+      expect(sell.ok, 'selling a parcel that is not held is refused').toBe(false);
+      expect(JSON.stringify(sell), 'the refusal names the unknown parcel').toMatch(
+        /UNKNOWN_PARCEL/,
+      );
     } finally {
       await stopSession(request, sessionId);
     }

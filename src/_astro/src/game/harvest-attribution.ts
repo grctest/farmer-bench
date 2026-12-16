@@ -1,7 +1,8 @@
+import { unique, uniqueBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Harvest loss attribution]]
+// @lat: [[web-client#Web client#Game logic#Harvest loss attribution]]
 const FIELD_KEY = /field|paddock|zone/i;
 const HARVEST_KIND = /lot|harvest|product|output/i;
 const HARVEST_FIELD =
@@ -183,7 +184,6 @@ export function lossFactors(
   const id = fieldId.trim();
   if (id === '') return [];
   const factors: LossFactor[] = [];
-  const seen = new Set<string>();
   records.forEach((raw, index) => {
     const row = asRecord(raw);
     const kind =
@@ -199,9 +199,6 @@ export function lossFactors(
       if (!FACTOR_KEY.test(key)) continue;
       if (typeof value !== 'number' && typeof value !== 'string') continue;
       if (typeof value === 'string' && value.length === 0) continue;
-      const key2 = `${recordId}:${key}`;
-      if (seen.has(key2)) continue;
-      seen.add(key2);
       const unit = textIn(fields, [`${key}Unit`, `${key}_unit`, 'unit']);
       factors.push({
         id: recordId,
@@ -213,7 +210,7 @@ export function lossFactors(
       });
     }
   });
-  return factors;
+  return uniqueBy(factors, (factor) => `${factor.id}:${factor.factor}`);
 }
 
 export interface FieldAttribution {
@@ -286,7 +283,7 @@ export function attributeLosses(
       lotIds,
       factors,
       ...(lossTotal === undefined ? {} : { reportedLossPct: round(lossTotal) }),
-      sources: [...new Set(sourceIds)],
+      sources: unique(sourceIds),
     };
   });
 }
@@ -300,7 +297,7 @@ export function attributionSummary(
       row.lotIds.length === 0
         ? 'no lots'
         : `${row.lotIds.length} lot${row.lotIds.length === 1 ? '' : 's'}`;
-    const names = [...new Set(row.factors.map((factor) => factor.factor))];
+    const names = unique(row.factors.map((factor) => factor.factor));
     const factorText =
       names.length === 0 ? 'no factors' : `factors ${names.join(', ')}`;
     const lossText =

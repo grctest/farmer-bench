@@ -16,6 +16,7 @@ import { marketsToolEntries } from '../../../src/farmbench/tools/registry/market
 import { quotesToolEntries } from '../../../src/farmbench/tools/registry/quotes.ts';
 import type { OrderedToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-futures-settlement-integrity]]
 const SEED = 'enh-futures-settlement-integrity';
 
 /** Finds one ordered tool entry by name. */

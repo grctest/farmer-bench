@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { match } from 'ts-pattern';
 import type { CatalogProvenanceView, RunReportView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Run Evidence Card]]
+// @lat: [[web-client#Web client#Components#Run Evidence Card]]
 export const GATE_STATES = [
   'pass',
   'fail',
@@ -44,9 +45,10 @@ export function gateStateLabel(state: ValidityRow['state']): GateState {
 function stateVariant(
   state: ValidityRow['state'],
 ): 'secondary' | 'destructive' | 'outline' {
-  if (state === 'pass') return 'secondary';
-  if (state === 'fail') return 'destructive';
-  return 'outline';
+  return match(state)
+    .with('pass', () => 'secondary' as const)
+    .with('fail', () => 'destructive' as const)
+    .otherwise(() => 'outline' as const);
 }
 
 const SECURITY_STATE_LABELS: Record<SecurityRow['state'], string> = {
@@ -60,9 +62,10 @@ const SECURITY_STATE_LABELS: Record<SecurityRow['state'], string> = {
 function securityStateVariant(
   state: SecurityRow['state'],
 ): 'secondary' | 'destructive' | 'outline' {
-  if (state === 'pass') return 'secondary';
-  if (state === 'fail') return 'destructive';
-  return 'outline';
+  return match(state)
+    .with('pass', () => 'secondary' as const)
+    .with('fail', () => 'destructive' as const)
+    .otherwise(() => 'outline' as const);
 }
 
 /**
@@ -420,9 +423,7 @@ export function CatalogProvenanceSection({
   );
 }
 
-type BaselineState =
-  | BaselineEvidence['state']
-  | BaselineFieldView['state'];
+type BaselineState = BaselineEvidence['state'] | BaselineFieldView['state'];
 
 const BASELINE_STATE_LABELS: Record<BaselineState, string> = {
   verified: 'verified',
@@ -434,9 +435,11 @@ const BASELINE_STATE_LABELS: Record<BaselineState, string> = {
 function baselineStateVariant(
   state: BaselineState,
 ): 'secondary' | 'destructive' | 'outline' {
-  if (state === 'verified' || state === 'match') return 'secondary';
-  if (state === 'mismatch') return 'destructive';
-  return 'outline';
+  return match(state)
+    .with('verified', () => 'secondary' as const)
+    .with('match', () => 'secondary' as const)
+    .with('mismatch', () => 'destructive' as const)
+    .otherwise(() => 'outline' as const);
 }
 
 function fieldValue(field: BaselineFieldView): {
@@ -461,7 +464,11 @@ function fieldValue(field: BaselineFieldView): {
  * and finalHash are claims; without a rerun artifact both rows read
  * `not recomputed`, never a match, and the seed appears only as a digest.
  */
-export function BaselineSection({ baselines }: { baselines: BaselineEvidence }) {
+export function BaselineSection({
+  baselines,
+}: {
+  baselines: BaselineEvidence;
+}) {
   return (
     <section className="space-y-2" aria-label="Baselines">
       <div className="flex flex-wrap items-center gap-2">
@@ -589,9 +596,11 @@ const COMPLETENESS_STATE_LABELS: Record<CompletenessRow['state'], string> = {
 function completenessStateVariant(
   state: CompletenessRow['state'],
 ): 'secondary' | 'destructive' | 'outline' {
-  if (state === 'pass') return 'secondary';
-  if (state === 'fail' || state === 'missing') return 'destructive';
-  return 'outline';
+  return match(state)
+    .with('pass', () => 'secondary' as const)
+    .with('fail', () => 'destructive' as const)
+    .with('missing', () => 'destructive' as const)
+    .otherwise(() => 'outline' as const);
 }
 
 /**
@@ -612,7 +621,9 @@ export function EvidenceCompletenessSection({
           {completeness.complete ? 'complete' : 'incomplete'}
         </Badge>
         <Badge
-          variant={completeness.wiring.releaseConsults ? 'secondary' : 'outline'}
+          variant={
+            completeness.wiring.releaseConsults ? 'secondary' : 'outline'
+          }
         >
           {completeness.wiring.releaseConsults
             ? 'Release consults completeness'
@@ -651,8 +662,8 @@ export function EvidenceCompletenessSection({
       <div className="overflow-auto">
         <table className="w-full text-xs">
           <caption className="sr-only">
-            Evidence sections with gate id, plain name, present, passing,
-            source and state
+            Evidence sections with gate id, plain name, present, passing, source
+            and state
           </caption>
           <thead>
             <tr className="text-left text-muted-foreground">
@@ -699,7 +710,9 @@ export function EvidenceCompletenessSection({
                 <td className="py-1 pr-2 tabular-nums">
                   {row.passing ? 'yes' : 'no'}
                 </td>
-                <td className="py-1 pr-2 text-muted-foreground">{row.source}</td>
+                <td className="py-1 pr-2 text-muted-foreground">
+                  {row.source}
+                </td>
                 <td className="py-1">
                   <Badge
                     variant={completenessStateVariant(row.state)}

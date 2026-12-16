@@ -66,6 +66,7 @@ import {
 import { assertIrrigationOrderGates } from './field-work.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Crop and animal expansion]]
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Expansion tool entries. */
 export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
   [

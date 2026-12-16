@@ -12,6 +12,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { AmendmentRecord, FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 declare module './state/field-state.ts' {
   interface AmendmentRecord {
     /** True (full authored duration) rather than the capped expiry-day stamp. */
@@ -23,7 +24,6 @@ declare module './state/field-state.ts' {
   }
 }
 
-// @lat: [[crops#Soil amendments and biologicals]]
 /** Published amendment profiles with provisional efficacy bands. */
 export const AMENDMENT_PROFILES = {
   compost: {
@@ -217,6 +217,7 @@ export const AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900;
 /** Maximum count of simultaneously active records of one amendment id. */
 export const MAX_ACTIVE_AMENDMENTS_PER_ID = 2;
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /** Buys and records one soil amendment on a field. */
 export function applySoilAmendment(
   state: FarmState,

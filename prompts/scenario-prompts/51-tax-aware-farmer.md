@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/land-water.md` — Parcels and ownership.
 - `lat.md/scoring.md` — NAV and outcomes.
 - `lat.md/invariants.md` — Invariant hub; Sensing, water, waste, manure.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night finance order, and the public tool surface are supposed to work, and what a tax-planned operation is supposed to be able to do.
 
@@ -79,5 +79,6 @@ Write results to `prompt_results/agent-readiness-v6/tax-aware-farmer/`, never to
 
 New/relevant symbols: `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/tax.ts#TAX_ELECTION_PREFIX`, `src/farmbench/engine/tax.ts#recordedTaxElectionAssetClass`.
 Changed files: `src/farmbench/engine/tax.ts`, `src/farmbench/engine/finance/tax-audit-night.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/finance-tax.ts`.
-Resolved since audit: TAX-03 - `close_period`, `get_balance_sheet`, `get_cash_flow_statement` are registered with engine callers; TAX-04 `applyPendingAssetSaleGains` posts machine/structure and land gains; basis recording is live via `recordPurchaseBasis` and `postTaxDepreciationNight`.
-Still open (High): TAX-01 - no public election mutation; caller expensing/deduction aliases are validated then echoed as ignored.
+Resolved since audit: TAX-03 - `close_period`, `get_balance_sheet`, `get_cash_flow_statement` are registered with engine callers; TAX-04 `applyPendingAssetSaleGains` posts machine/structure and land gains; basis recording is live via `recordPurchaseBasis` and `postTaxDepreciationNight`; TAX-01 (in part) - `set_tax_election` is public and records one asset-class election per crop year through `applyTaxElection`.
+Still open (High): TAX-01 remainder - the agent still cannot choose expense-versus-depreciate or an asset cost; caller `expensingLimitCents`/`assetCostCents` are validated against recorded basis and then echoed as `ignoredArgs`.
+Matching audit re-read: `prompt_results/agent-readiness-v6/tax-aware-farmer/findings-and-fixes.md`.

@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/runner-internals.md#Concurrency and commit helpers` — provider semaphores, FIFO acquisition and commit interleaving.
 - `lat.md/runner-internals.md#Session snapshots and perturbation` — which mutable seams a session snapshot must capture.
 - `lat.md/runner-internals.md#Observation and result caching` — cached views and their invalidation after a concurrent commit.
-- `lat.md/code-quality-improvements.md#Determinism and canonical shape` — the fixed-seed byte-identical contract.
+- `lat.md/provenance-integrity.md#Determinism and canonical shape` — the fixed-seed byte-identical contract.
 
 From these documents first, understand which state is shared, which is session-local, and where a scheduling decision could leak into a hash or a transcript before proposing any change.
 

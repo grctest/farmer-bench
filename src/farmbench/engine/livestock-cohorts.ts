@@ -52,6 +52,7 @@ import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Cohort and animal limits]]
+// @lat: [[livestock#Livestock and apiary#Detail levels]]
 /** Full per-head table up to this many head; above it use sentinels. */
 export const FULL_INDIVIDUAL_TABLE_CAP = 2_500;
 /** Sentinel sample size for flocks above the full-table cap. */
@@ -604,6 +605,7 @@ export function advanceAnimalsSeir(
 /** Per-night ceiling on aggregate within-herd incidence, in percentage points. */
 export const WITHIN_HERD_INCIDENCE_CAP_PCT = 2;
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health#Within-herd prevalence spread]]
 /**
  * Pure aggregate-path (`standard`) incidence for one Night: the clamped share
  * of healthy head newly exposed from current prevalence and the (bounded)
@@ -642,6 +644,7 @@ export function withinHerdIncidencePct(input: {
   );
 }
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /**
  * Per-head growth step: curve-evaluated gain capped by feed share.
  * Each call is one tick (0.25 day): age advances 0.25 d and weight gains up
@@ -778,6 +781,7 @@ export function moveAnimals(
   );
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Grid observability tool#get_grid_status entry]]
 /** Paginated slice helper for animals/movements/genetics observations. */
 export function paginate<T>(
   rows: readonly T[],
@@ -796,6 +800,7 @@ export function paginate<T>(
   return { rows: pagedRows, nextCursor: next, total: rows.length };
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]
 /**
  * Parses batch-vs-individual scope args shared by all herd tools. Explicit
  * `scope: "all"` addresses the whole herd (Batch 7 first-class scope).
@@ -983,6 +988,7 @@ export function appendGeneticsRecord(
   return { ...state, records: rows };
 }
 
+// @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 /** Returns the next numeric suffix for a genetics id prefix, even after pruning. */
 export function nextGeneticsRecordSequence(
   state: GeneticsState | undefined,
@@ -1470,6 +1476,7 @@ export interface CullClassAssessment {
   readonly reason: string;
 }
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 /**
  * Derives cull class and lateness from herd state only: open cows from breeding
  * status and days-open, spent hens from layer age/condition, lame ewes from
@@ -1695,6 +1702,7 @@ export function cullClassForHerd(
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 export function saleGateForHerd(
   herd: HerdState,
   groupRecords: readonly {

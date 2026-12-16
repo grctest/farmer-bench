@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `inp
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -81,7 +81,7 @@ Write results to `prompt_results/entity-readiness/workers/input-supplier/` under
 New/renamed symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
 Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/community.ts`.
 Resolved in current source (do not re-report as open):
-- Audit resolved items hold: `inputAvailability` consumes persisted standing, quotes apply `reputationServiceFeeMultiplier`, and settlement writes standing once.
+- Audit resolved items hold: `inputAvailability` consumes persisted standing and quotes apply `reputationServiceFeeMultiplier`; supplier standing is credited at order placement (not settlement) and docked only a flat -1 on cancel (NEW-01 open).
 - `PESTICIDE_STORAGE_CENTS_PER_L`/`STORAGE_EFFICACY_HALF_LIFE_DAYS` are the exported storage-cost/efficacy authorities.
 - `recordInputSupplierStanding` is the single-writer authority.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveat: NEW-01 (High: place-then-cancel mints supplier standing), INS-01 (no supplier-specific standing view), INS-02 (dual-key write double-counts supplier activity), INS-03 remain open in the matching audit; re-verify before closing. No runtime probe was performed.

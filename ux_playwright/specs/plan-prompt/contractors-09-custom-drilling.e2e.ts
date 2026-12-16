@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the dashboard explains drilling versus planting, the small pool is buried
  * in an all-service table, and there is no drill hand-off, seeding-rate bound
  * or stand report.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-drilling):
+ * partially functional; findings 2 high, 5 medium, 5 low - DRL-01 a drill
+ * booking does not substitute for an owned drill or operator (the enabling
+ * order still needs machine and operator, so the crew-day charge and the farm
+ * operator are both paid), DRL-02 cancelling after drilling completed costs only
+ * 25% and keeps the stand; DRL-03 a used booking can be forfeited at 25%,
+ * DRL-06 a smaller acres request is silently charged as the whole field.
  */
 const prompt = loadPrompt('plan-prompt/contractors-09-custom-drilling.md');
 
@@ -74,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor services')).toBeVisible();
     test.fail(
       true,
-      'gap: no drill hand-off card persists after booking; the plant action is never linked',
+      'gap: no drill hand-off card persists after booking; the plant action is never linked - DRL-01: the booking does not even substitute for an owned drill or operator, so the enabling order still needs a machine and operator',
     );
     await expect(office.getByText('Drill field')).toBeVisible();
   });
@@ -86,6 +99,30 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Next 8 quoted weeks per service/)).toBeVisible();
     await expect(office.getByRole('columnheader', { name: 'Left' })).toBeVisible();
     await expect(office.getByRole('columnheader', { name: 'Pool' })).toBeVisible();
+    // Engine authority: the drill service publishes the 2,800c/acre base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      const drill = details?.quotes?.find((quote) => quote.service === 'drill');
+      expect(drill?.weeks[0]?.baseRateCents).toBe(2800);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Seed and soil temperature gate the drilling action with plain-language messages.', async ({
@@ -121,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Pick a crew week/)).toBeVisible();
     test.fail(
       true,
-      'gap: week rows are never disabled and the full 9-week scan with the next available week is not offered',
+      'gap: week rows are never disabled and the full 9-week scan with the next available week is not offered - DRL-08: the tool scans only currentWeek..currentWeek+7 (8 weeks)',
     );
     await expect(wizard.getByText(/No crew-days left/)).toBeVisible();
   });
@@ -133,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings')).toBeVisible();
     test.fail(
       true,
-      'gap: no cancel control, penalty/standing preview or seed-untouched receipt exists',
+      'gap: no cancel control, penalty/standing preview or seed-untouched receipt exists - DRL-02: cancelling after the drilling completed costs only the 25% penalty and keeps the stand',
     );
     await expect(office.getByText(/seed is untouched/i)).toBeVisible();
   });

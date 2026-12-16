@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,8 +27,26 @@ import {
  * no dashboard surface carries an Estimate badge, the lot card has no Sell,
  * the Shop has no fast-bearing profile or ribbon, and the $6,000-per-acre
  * establishment with its NAV is invisible until the structure list.
+ *
+ * Results (prompt_results/entity-readiness/perennial/strawberry-planting):
+ * partially functional; the in-year cycle is source-wired, findings 1 high,
+ * 5 medium, 11 low (H-01 field_id omitted from four block tools, M-03 thinning
+ * at target is cost-only, M-05 structures NAV bucket vs worn removal salvage).
  */
 const prompt = loadPrompt('plan-prompt/perennial-05-strawberry-planting.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Perennials desk, where the strawberry block and fruit lots live. */
 async function perennials(page: Page) {
@@ -75,9 +98,27 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Fruit lots' }),
     ).toBeVisible();
     await expect(office.getByText('No fruit lots in the records.')).toBeVisible();
+    // Results layer (stage 01): the profile really carries the provisional
+    // disclosure - 14,000 lb/acre at 110c/lb, 600,000c/acre establishment -
+    // through get_perennial_profiles; it just never reaches a card.
+    await engineSession(page, async (sessionId) => {
+      const profiles = await submitTurn(page.request, sessionId, [
+        { name: 'get_perennial_profiles' },
+      ]);
+      expect(profiles.ok).toBe(true);
+      const text = JSON.stringify(profiles);
+      expect(text, 'strawberry is profiled').toContain('strawberry');
+      expect(
+        text,
+        'the provisional disclosure is published with the profile',
+      ).toContain('provisional');
+      expect(text, '14,000 lb/acre').toContain('14000');
+      expect(text, '110c/lb').toContain('110');
+      expect(text, '600,000c/acre').toContain('600000');
+    });
     test.fail(
       true,
-      'gap: the provisional flag stops at the engine boundary - the lot card reads only product, quantity and value (perennial-plan.ts:428-455; perennial-desk.tsx:496-530) while `provisional`, `provisionalHaircutPct` and the pre-haircut value stay engine-side, so no Estimate chip marks a yield or price',
+      'gap: the provisional flag stops at the engine boundary - the lot card reads only product, quantity and value (perennial-plan.ts:428-455; perennial-desk.tsx:496-530) while `provisional`, `provisionalHaircutPct` and the pre-haircut value stay engine-side, so no Estimate chip marks a yield or price (ST-01 is disclosed in the profile but carried nowhere in the UI)',
     );
     await expect(office.getByText(/Estimate/).first()).toBeVisible();
   });
@@ -112,7 +153,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: window alerts are read-only text with days left or late; the Prune and Thin buttons check availability only, not the window (perennial-desk.tsx:555-560, 631-632), and no once-per-year state is shown',
+      'gap: window alerts are read-only text with days left or late; the Prune and Thin buttons check availability only, not the window (perennial-desk.tsx:555-560, 631-632), no once-per-year state is shown, and the alert metadata is wrong - M-01 reports a false late count before a window opens, M-02 lets nextTool name an out-of-window action, and L-01 keeps nextOpenDay stale while the window is open',
     );
     await expect(
       office.getByText(/once per year|already (pruned|thinned) this year/i),
@@ -129,9 +170,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the fruit-lot panel only lists existing lots - there is no harvest card, no Sell verb on a lot, and no once-only proceeds line',
+      'gap: the fruit-lot panel only lists existing lots - there is no harvest card, no Sell verb on a lot, and no once-only proceeds line; H-01 also leaves harvest_perennial_block without field_id in its provider schema, and a lien-held sale refuses with SALE_REQUIRES_LIEN_RELEASE but drops the enabling tool (L-09)',
     );
     await expect(office.getByText(/proceeds posted once/i)).toBeVisible();
+    await expect(
+      office.getByText(/Release the lien/i).first(),
+    ).toBeVisible();
   });
 
   test('Alerts are actionable and history persists.', async ({ page }) => {
@@ -158,9 +202,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the block hub has no Remove action, so no salvage credit and no NAV clearing is shown - salvage exists only in the get_perennial_status payload and the structure list',
+      'gap: the block hub has no Remove action, so no salvage credit and no NAV clearing is shown - salvage exists only in the get_perennial_status payload and the structure list; M-05 also prices the structures NAV bucket at full basis while removal credits worn resale',
     );
     await expect(office.getByText(/salvage/i).first()).toBeVisible();
+    await expect(office.getByText(/book value/i).first()).toBeVisible();
   });
 
   test('No raw tool name, block id or lot id appears on the cards or dialogs; entities are pickers with labels.', async ({

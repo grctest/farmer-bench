@@ -35,6 +35,7 @@ import {
 } from './snapshot-storage.ts';
 import { closeStatementCache, statementsFor } from './statement-cache.ts';
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 export interface EventEvidenceWithSeq {
   readonly seq: number;
   readonly event: EventState;
@@ -275,9 +276,10 @@ export interface RunStoreOptions {
   readonly snapshotRetention?: number;
 }
 
+// @lat: [[architecture#Architecture#Run lifecycle#Run persistence and archival]]
 // @lat: [[architecture#Architecture#Run lifecycle]]
-// @lat: [[persistence#Run store]]
 export function openRunStore(path: string): RunStore;
+// @lat: [[persistence-formats#Persistence formats#Migrations module]]
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,
@@ -287,6 +289,7 @@ export function openRunStore(
     readonly snapshotRetention?: number;
   },
 ): RunStoreReader;
+// @lat: [[public-api#Public API and runtime#Versioning]]
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(
   path: string,

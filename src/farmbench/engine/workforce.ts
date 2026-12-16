@@ -5,7 +5,6 @@
  * The seam is optional: absent rosters leave care ledgers, delegation and
  * settlement exactly as before, so standard golden hashes stay unchanged.
  */
-// @lat: [[machinery-labor#Worker skill, authority, and standing rosters]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli } from '../core/rng.ts';
 import {
@@ -35,6 +34,7 @@ import {
 } from './task-assignments.ts';
 import { observedWorkWindow, workWindowGate } from './work-windows.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 /** Closed vocabulary of production specialties. */
 export const WORKER_SPECIALTIES = {
   milker: { label: 'Milking and parlor care', minSkill: 0.5 },
@@ -943,6 +943,7 @@ export function dutyHoursReservedForState(state: FarmState): number {
   return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /** Hours one worker actually completed on standing duties on a given day. */
 export function dutyHoursForWorkerOnDay(
   state: FarmState,
@@ -1230,6 +1231,7 @@ export interface CrewPoolStatus {
   readonly services: readonly CrewPoolServiceStatus[];
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Contractor capacity]]
 /**
  * Reads the crew pool configuration for the current market week from the engine's
  * per-service pool table and seeded weekly quote, never a UI assumption.

@@ -32,7 +32,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/marketing-contracts.ts#signForwardContract`, `src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT` — that terms and default are state-derived.
 - `src/farmbench/engine/calibrated-finance.ts#FORWARD_TERM_BANDS` — that the band is the single authority.
-- `src/farmbench/engine/reputation.ts#buyerStanding` — that the default changes future terms.
+- `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` — that the default changes future terms.
 - `src/farmbench/runner/dispatcher.ts#invokeTool` — that ignored forged arguments are recorded.
 
 ## 5. Scope guardrails

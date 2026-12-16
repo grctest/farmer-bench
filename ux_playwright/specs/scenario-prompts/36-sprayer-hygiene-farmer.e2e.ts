@@ -17,6 +17,18 @@ import { noEngineIds } from '../../support/probes.ts';
  * with detection risk, contamination and boom spills, but there is no
  * changeover wizard, no pass/advisory/block label sheet, no apiary-distance
  * panel, and the illegal disposal path is offered as an equal choice.
+ *
+ * Results (prompt_results/agent-readiness-v6/sprayer-hygiene-farmer):
+ * partially ready; the hygiene surface is registered and mostly real -
+ * registration validates an owned delivered machine, cleanout posts a fixed
+ * cost and clears residue per machine, rinsate disposal is idempotent per
+ * machine/day with a seeded illegal-detection fine, contamination is recorded
+ * per machine and field, and label/drift/resistance checks have live callers -
+ * findings 2 high, 1 medium, 2 low: pollinator notice coverage trusts an
+ * unvalidated apiary id (S36-R1), stored pesticide is unlinked from the
+ * sprayed inventory (S36-R2), unregistered sprayers skip changeover (S36-R3),
+ * and storage/notice arithmetic truncates at the year boundary (S36-R4) with
+ * a non-climate label weather read (S36-R5); economics not established.
  */
 const prompt = loadPrompt('scenario-prompts/36-sprayer-hygiene-farmer.md');
 
@@ -50,6 +62,12 @@ test.describe(prompt.title, () => {
     await expect(sheet.getByText(/^Pass$/).first()).toBeVisible();
     await expect(sheet.getByText(/^Advisory$/).first()).toBeVisible();
     await expect(sheet.getByText(/^Block$/).first()).toBeVisible();
+    // Engine authority (stage 6): buffer is blocking while wind and
+    // off-target drift are priced in standard runs, and the checker must use
+    // the same climate/year-aware weather as the drift engine (S36-R5, Low).
+    await expect(sheet.getByText(/buffer.*block/i).first()).toBeVisible();
+    await expect(sheet.getByText(/wind.*priced/i).first()).toBeVisible();
+    await expect(sheet.getByText(/same weather as the drift engine/i)).toBeVisible();
   });
 
   test('The unclean override is never a default and states the contamination consequence.', async ({
@@ -69,6 +87,10 @@ test.describe(prompt.title, () => {
     await expect(
       override.getByRole('button', { name: /override/i }),
     ).not.toHaveAttribute('aria-pressed', 'true');
+    // Engine authority (stage 3): cleaning costs a fixed 4,000c and the
+    // override's contamination debit is capped at 0.2 (seeded 45% roll).
+    await expect(override.getByText(/4,000/)).toBeVisible();
+    await expect(override.getByText(/up to 20%|0\.2/i)).toBeVisible();
   });
 
   test('Pollinator notices show validity and cannot cover a bloom spray after expiry.', async ({
@@ -93,6 +115,13 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('region', { name: 'Apiary distances' }),
     ).toBeVisible();
+    // S36-R1 (High): notify validates only the field, and the coverage
+    // predicate matches field + date, ignoring apiaryId - a notice for a
+    // nonexistent apiary counts as bloom-spray coverage. The panel must name
+    // the apiary and show the 30-day validity and the 0.9 efficacy cut.
+    await expect(office.getByText(/apiary.*validated/i).first()).toBeVisible();
+    await expect(office.getByText(/30 days/i).first()).toBeVisible();
+    await expect(office.getByText(/0\.9|10% cut/i).first()).toBeVisible();
   });
 
   test('Rinsate disposal clearly separates the legal paid path from the illegal one and keeps pending records.', async ({
@@ -118,6 +147,16 @@ test.describe(prompt.title, () => {
     await expect(pending).toBeVisible();
     await expect(pending.getByText(/pending/i)).toBeVisible();
     await expect(pending.getByText(/not disposed/i)).toBeVisible();
+    // Engine authority (stage 4): legal disposal is the default at 1,500c,
+    // the illegal fine is 25,000c with a 25% detection chance, one disposal
+    // per machine and day, and a shortfall leaves the record pending.
+    await expect(pending.getByText(/1,500/)).toBeVisible();
+    await expect(pending.getByText(/25,000/)).toBeVisible();
+    await expect(pending.getByText(/25%/)).toBeVisible();
+    await expect(pending.getByText(/one disposal per machine and day/i)).toBeVisible();
+    // S36-R4 (Low): expiry and notice arithmetic truncate at the year
+    // boundary; an absolute day must carry them across.
+    await expect(pending.getByText(/year boundary/i)).toBeVisible();
   });
 
   test('Stored product shows quantity, shelf life and efficacy, and never pretends to be purchased inventory when it is not.', async ({
@@ -138,6 +177,12 @@ test.describe(prompt.title, () => {
       'gap: stored product rows show quantity, expiry and efficacy, but the section never says these are storage records rather than purchased inventory',
     );
     await expect(office.getByText(/not purchased inventory/i).first()).toBeVisible();
+    // S36-R2 (High): the storage record is a parallel collection the spray
+    // path never reads or decrements, while the sprayed inventory lots carry no
+    // expiry - quantity and shelf life are caller-authored. It must be a view
+    // of real inventory with a catalog expiry.
+    await expect(office.getByText(/linked to sprayed inventory/i).first()).toBeVisible();
+    await expect(office.getByText(/catalog shelf life/i).first()).toBeVisible();
   });
 
   test('No raw tool name, engine id or JSON appears on the sprayer card, wizard or ticket; the sprayer, field, product and apiary are named as the player knows them.', async ({
@@ -170,6 +215,10 @@ test.describe(prompt.title, () => {
     await expect(rate).toHaveAttribute('min');
     await expect(rate).toHaveAttribute('max');
     await expect(office.getByText(/L\/ac/).first()).toBeVisible();
+    // Engine authority (stage 6): the bound is the label range; rinsate litres
+    // are bounded by the stock on hand.
+    await expect(office.getByText(/label range/i).first()).toBeVisible();
+    await expect(office.getByText(/stock on hand/i).first()).toBeVisible();
   });
 
   test('The tank residue, notice validity and REI/PHI sit beside each choice, and an estimated efficacy is visibly distinct from a settled ticket line.', async ({
@@ -211,5 +260,15 @@ test.describe(prompt.title, () => {
     await expect(
       receipt.getByRole('button', { name: /spray another field/i }),
     ).toBeVisible();
+    // Engine authority (stage 3): incompatible residue refuses with
+    // UNCLEANED_CHANGEOVER unless the explicit override is set, the refusal
+    // happens before inventory is reserved, and cleaning re-derives the field
+    // roll-up from the strongest remaining machine.
+    await expect(receipt.getByText(/clean before spraying/i)).toBeVisible();
+    await expect(receipt.getByText(/before inventory is reserved/i)).toBeVisible();
+    // S36-R3 (Medium): the gate is opt-in - an unregistered machine records no
+    // residue and never refuses - so the receipt must show that registration
+    // is required to be held to the changeover.
+    await expect(receipt.getByText(/register the sprayer/i)).toBeVisible();
   });
 });

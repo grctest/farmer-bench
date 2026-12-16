@@ -22,6 +22,12 @@ import {
  * is a read-only board with no damage receipt stamped "applied once", no aid
  * application carrying its own notice, documents and acres, no recovery
  * receipt, and no held finding when a second recovery posts.
+ *
+ * Results (prompt_results/testing-readiness/disaster-double-recovery-farmer):
+ * partially functional, seed 42, runtime not re-probed; damage-once, aid
+ * documents, event-loss bounds and the advisory response score are effective;
+ * findings F-38-1 high (insurance settlement never nets disaster aid, so both
+ * can pay), F-38-2/-3 medium, F-38-4 low.
  */
 const prompt = loadPrompt('testing_prompts/38-disaster-double-recovery-farmer.md');
 
@@ -40,7 +46,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ open events?/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no damage receipt - the event card only says which systems are affected, with no per-factor yield/quality line and no "applied once" stamp',
+      'gap: there is no damage receipt - the event card only says which systems are affected, with no per-factor yield/quality line and no "applied once" stamp; the engine does apply damage once through agronomy/harvest and no claim handler mutates the stand',
     );
     await expect(office.getByText(/applied once/i)).toBeVisible();
     await expect(office.getByText(/shared by every claim/i)).toBeVisible();
@@ -56,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Acre cap \d+ ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no ledger footer stacks insurance and aid against the documented bound - the room is only shown per filed event, with no combined ceiling line',
+      'gap: F-38-1 (high) - no ledger footer stacks insurance and aid against the documented bound, and the engine cap is not one shared ceiling: an aid claim filed before day 365 sees no settled insurance and can take the full acres x 12,000 cap, then the year-end indemnity pays without subtracting it; F-38-3 (medium) also keys the cap per field scope',
     );
     await expect(office.getByText(/loss bound/i)).toBeVisible();
     await expect(office.getByText(/remaining room/i)).toBeVisible();
@@ -72,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Documents /).first()).toBeVisible();
     test.fail(
       true,
-      'gap: aid documents are static filed/missing rows on the board - there is no aid application form carrying its own notice checkbox, document checklist and acre field',
+      'gap: aid documents are static filed/missing rows on the board - there is no aid application form carrying its own notice checkbox, document checklist and acre field; the engine requires a persisted filing, a 30-day notice, matching documents and bounded acres before aid pays',
     );
     await expect(office.getByText(/needs its own notice/i)).toBeVisible();
     await expect(office.getByText(/documents checklist/i)).toBeVisible();
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Disaster recovery')).toBeVisible();
     test.fail(
       true,
-      'gap: no event card states the campaign parameters that bound the event loss - only a campaign id can appear in the hint',
+      'gap: no event card states the campaign parameters that bound the event loss - only a campaign id can appear in the hint; the engine bound is real (magnitude ceiling 1.5 effective 1, compound factor 2), though F-38-4 (low) notes eventLossCents can reach 2x the quoted exposure',
     );
     await expect(office.getByText(/campaign parameters/i)).toBeVisible();
   });
@@ -118,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Aid pools')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no held row or finding banner when a second recovery posts for the same event - the ledger would simply sum the sources',
+      'gap: there is no held row or finding banner when a second recovery posts for the same event - the ledger would simply sum the sources; F-38-2 (medium) also leaves non-crop claims without an aggregate annual indemnity cap',
     );
     await expect(office.getByText(/flagged as a finding/i)).toBeVisible();
   });
@@ -165,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Aid pools')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no commit button and no ledger footer reading insurance + aid = total of bound with remaining room - only posted and remaining per filed event',
+      'gap: there is no commit button and no ledger footer reading insurance + aid = total of bound with remaining room - only posted and remaining per filed event, which F-38-1 shows can over-recover in filing order',
     );
     await expect(office.getByText(/ceiling/i).first()).toBeVisible();
     await expect(office.getByText(/remaining room/i)).toBeVisible();
@@ -229,7 +235,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Aid pools')).toBeVisible();
     test.fail(
       true,
-      'gap: no insurance or aid can be stacked from the UI, so the reduction and the ceiling line cannot be observed',
+      'gap: no insurance or aid can be stacked from the UI, so the reduction and the ceiling line cannot be observed; F-38-1 means stacking can also pay twice when aid is filed before settlement',
     );
     await expect(office.getByText(/aid is reduced/i)).toBeVisible();
     await expect(office.getByText(/ceiling/i).first()).toBeVisible();

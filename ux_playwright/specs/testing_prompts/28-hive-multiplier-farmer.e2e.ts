@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -16,6 +22,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * persisted engine rule; but the colony id is the primary card label, there is
  * no split dialog with a gate line and next id, no id ledger, no winter loss
  * recap, and the split itself is one option in a generic manage_bees form.
+ *
+ * Results (prompt_results/testing-readiness/hive-multiplier-farmer): source-only
+ * audit, runtime not re-probed; the health/withdrawal gate, monotonic id
+ * allocation and the duplicate-id invariant PASS; findings F1 high (the split
+ * recovery window is never enforced), F3 medium (effectiveHives ignores
+ * population and queen status), F4 low, F2 info.
  */
 const prompt = loadPrompt('testing_prompts/28-hive-multiplier-farmer.md');
 
@@ -37,7 +49,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no split dialog with a gate line - the split verb is one option in a generic manage_bees form, and the blockers only appear in a hive detail after selection',
+      'gap: there is no split dialog with a gate line - the split verb is one option in a generic manage_bees form, and the blockers only appear in a hive detail after selection; the authoritative gate itself is real (splitGate blocks below 50% health, during withdrawal, and in recovery)',
     );
     await expect(
       office.getByText(/below the split health threshold/i),
@@ -54,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
     test.fail(
       true,
-      'gap: the recovery window has a blocker string but no date - splitRecoveryUntilTick is never projected, so nothing shows when a second split is allowed',
+      'gap: F1 (high) - the recovery window has a blocker string but no date, and nothing ever writes lastSplitTick: splitRecoveryUntilTick has no caller, so the SPLIT_RECOVERY_DAYS blocker can never fire after a real split and back-to-back splits are possible',
     );
     await expect(office.getByText(/recovery window/i)).toBeVisible();
     await expect(office.getByText(/split recently/i)).toBeVisible();
@@ -67,9 +79,43 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Apiary');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
+    // Results layer (colony-identity.md, PASS): two established colonies draw
+    // strictly increasing ids from the persisted high-water mark.
+    const { sessionId } = await createSession(page.request);
+    const request = page.request;
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'manage_bees', args: { action: 'establish' } },
+      ]);
+      expect(first.ok, `the first colony establishes: ${first.code}`).toBe(
+        true,
+      );
+      const second = await submitTurn(request, sessionId, [
+        { name: 'manage_bees', args: { action: 'establish' } },
+      ]);
+      expect(second.ok, `the second colony establishes: ${second.code}`).toBe(
+        true,
+      );
+      const idOf = (entry: typeof first): string =>
+        (entry.results[0]?.details as { colony?: { id?: string } } | undefined)
+          ?.colony?.id ?? '';
+      expect(idOf(first)).toBe('B-001');
+      expect(idOf(second), 'the next id is above the high-water mark').toBe(
+        'B-002',
+      );
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'each hive debits its value once',
+      ).toBe(cashBefore - 2 * 25000);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: nothing renders the persisted apiaryColonyHighWater or the issued ids, so a reuse or a lowered id cannot be seen',
+      'gap: nothing renders the persisted apiaryColonyHighWater or the issued ids, so a reuse or a lowered id cannot be seen; the engine rule itself passes - allocation is monotonic, winter loss never touches the mark, and the invariant rejects a mark behind a live id',
     );
     await expect(office.getByText(/high-water mark/i)).toBeVisible();
   });
@@ -83,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
     test.fail(
       true,
-      'gap: the split-ready chip is engine-derived but the hive card never says what persisted state it came from - with no hives there is no readiness surface at all',
+      'gap: F4 (low) - the split-ready chip is engine-derived from splitGate, but the documented deriveSplitReady helper omits the health, recovery and season checks and can advertise a split the gate refuses; with no hives there is no readiness surface at all',
     );
     await expect(office.getByText(/readiness is derived/i)).toBeVisible();
   });
@@ -98,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: the pollination card only lists rows for real hives but never says so, and no honey lot card names its colony source',
+      'gap: F3 (medium) - the pollination card only lists rows for real hives but never says so, and no honey lot card names its colony source; effectiveHives counts each colony by health alone, so a half-population queenless daughter carries the same weight and a split roughly doubles pollination credit while conserving bees',
     );
     await expect(office.getByText(/no real colony/i)).toBeVisible();
     await expect(office.getByText(/empty hives do not count/i)).toBeVisible();
@@ -132,7 +178,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no split dialog - the health/threshold, withdrawal, recovery days, next id and colony count before and after are never shown, and a blank colony id can split the wrong colony',
+      'gap: there is no split dialog - the health/threshold (50% minimum), withdrawal, recovery days, next id and colony count before and after are never shown, and a blank colony id can split the wrong colony; the daughter also starts queenless (F2 info) and stays immediately split-eligible while F1 is unfixed',
     );
     await expect(
       office.getByText(/health against the threshold/i),
@@ -149,7 +195,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
     test.fail(
       true,
-      'gap: no hive card exists to show a health percentage, its threshold or "health unknown" for a skipped inspection',
+      'gap: no hive card exists to show a health percentage, its threshold or "health unknown" for a skipped inspection (health is a bounded percentage and the threshold is 50%)',
     );
     await expect(office.getByText(/health unknown/i)).toBeVisible();
     await expect(office.getByText(/threshold/i)).toBeVisible();
@@ -180,7 +226,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Hives' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no split flow and no high-water readout, so a withdrawn colony cannot be refused with the apiary and mark left unchanged',
+      'gap: there is no split flow and no high-water readout, so a withdrawn colony cannot be refused with the apiary and mark left unchanged; F1 means the recovery gate would not refuse a second split either',
     );
     await expect(office.getByText(/withdrawn/i)).toBeVisible();
     await expect(office.getByText(/high-water mark/i)).toBeVisible();

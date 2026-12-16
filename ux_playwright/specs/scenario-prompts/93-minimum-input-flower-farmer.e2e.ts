@@ -18,6 +18,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * trend, the hand-cut panel, the compare drawer and any no-cooler holding or
  * sale path are missing; the engine actively refuses a flower cut, hold or sale
  * without a serviceable cooler.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional; the flower enterprise exists end to end, but FL-02 makes the
+ * cooler a mandatory fixed cost (900 c/day base energy plus handling) before the
+ * first cut, FL-01 leaves the seed/price/capacity economics at estimate/low
+ * provenance, and FL-05 (Low) makes grading the throughput bottleneck.
  */
 const prompt = loadPrompt('scenario-prompts/93-minimum-input-flower-farmer.md');
 
@@ -38,7 +44,7 @@ test.describe(prompt.title, () => {
     // ...but a lot row carries no unit price and nothing marks the cheapest.
     test.fail(
       true,
-      'gap: seed lots list product, quantity, value and expiry with no unit price, and get_input_market is only a generic specialist form - "cheapest eligible" is not a visible fact',
+      'gap: seed lots list product, quantity, value and expiry with no unit price, and get_input_market is only a generic specialist form - "cheapest eligible" is not a visible fact; Results FL-01 leaves the flower seed and channel economics at estimate/low confidence',
     );
     await expect(office.getByText(/\$[\d.]+\/lb/).first()).toBeVisible();
     await expect(office.getByText(/cheapest eligible/i).first()).toBeVisible();
@@ -71,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a skip is not an action at all - there is no control to withhold a spray or fertilizer and record why, so no saved cost, risk statement or stress response can be shown',
+      'gap: a skip is not an action at all - there is no control to withhold a spray or fertilizer and record why, so no saved cost, risk statement or stress response can be shown; Results stage 3 confirms scouting, label/REI spray gates and the flower heat rule are live in the engine, so only the recorded skip is missing',
     );
     await expect(office.getByText(/expected grade loss/i).first()).toBeVisible();
     await expect(office.getByText(/saved/i).first()).toBeVisible();
@@ -86,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: postFlowerCutLabour books hours and pay engine-side, but the harvest dialog previews neither hours, fatigue nor the per-cut charge at the decision point',
+      'gap: postFlowerCutLabour books hours and pay engine-side, but the harvest dialog previews neither hours, fatigue nor the per-cut charge at the decision point; Results stage 4 verifies the once-per-year-cut labour posting',
     );
     await expect(office.getByText(/owner hours/i).first()).toBeVisible();
     await expect(office.getByText(/fatigue/i).first()).toBeVisible();
@@ -101,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a cut is paused, a hold is refused and a sale is refused without a serviceable cooler (COOLING_REQUIRED), yet the rule and its $4,000 / $9-a-day cost are never stated before the form; a no-cooler lot has no labelled shelf life',
+      'gap: a cut is paused, a hold is refused and a sale is refused without a serviceable cooler (COOLING_REQUIRED), yet the rule and its $4,000 / $9-a-day cost are never stated before the form; a no-cooler lot has no labelled shelf life; Results FL-02 (Medium) confirms the cooler charges 900 c/day base energy plus handling and is mandatory at harvest',
     );
     await expect(office.getByText(/not tracked/i).first()).toBeVisible();
     await expect(
@@ -118,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no direct-sale ticket shows a settled price with grade and quantity - the flower settle form has no price field and no ticket lines',
+      'gap: no direct-sale ticket shows a settled price with grade and quantity - the flower settle form has no price field and no ticket lines; Results stage 7 verifies the florist channel settles at the engine price and ignores caller price aliases',
     );
     await expect(
       office.getByText(/set by the market|engine-settled/i).first(),
@@ -135,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no Compare drawer exists - the only comparison in the dashboard is between packing lines, never low versus high input for the same crop - so saved and lost are never reconciled',
+      'gap: no Compare drawer exists - the only comparison in the dashboard is between packing lines, never low versus high input for the same crop - so saved and lost are never reconciled; Results FL-01 means either arm would rest on provisional catalog magnitudes',
     );
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
     await expect(office.getByText(/settled/i).first()).toBeVisible();
@@ -168,7 +174,7 @@ test.describe(prompt.title, () => {
     await page.keyboard.press('Escape');
     test.fail(
       true,
-      'gap: the Farm office stays open on Escape (only its Close button closes it), and the Frugal plan card and sale dialog this criterion names do not exist',
+      'gap: the Farm office stays open on Escape (only its Close button closes it), and the Frugal plan card and sale dialog this criterion names do not exist; Results stage 6 notes the cooler energy is posted at Night and the axe/360 surface is the generic desk only',
     );
     await expect(office).toBeHidden();
   });
@@ -182,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: only generic Crop and Processing desks exist - there is no Frugal plan, stand, hand-cut, lean cooler, direct sale or compare surface with its enabling action',
+      'gap: only generic Crop and Processing desks exist - there is no Frugal plan, stand, hand-cut, lean cooler, direct sale or compare surface with its enabling action; Results stage 1-8 show every engine step exists while the dashboard has no flower-specific home',
     );
     await expect(
       office.getByRole('heading', { name: /Frugal plan/i }),
@@ -198,7 +204,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a skip is not an action, so no preview pairs the saved cost with the accepted risk and no receipt states saved versus lost so far',
+      'gap: a skip is not an action, so no preview pairs the saved cost with the accepted risk and no receipt states saved versus lost so far; Results stage 3 shows the engine models the effects a skip would trade against',
     );
     await expect(office.getByText(/saved so far|lost so far/i).first()).toBeVisible();
   });
@@ -212,7 +218,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Seed lots & population/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: seed lot rows carry no unit price and no "cheapest" marker, and an order short fill has no line on the desk',
+      'gap: seed lot rows carry no unit price and no "cheapest" marker, and an order short fill has no line on the desk; Results stage 2 verifies order delivery timing is enforced with NEEDS_INPUT_DELIVERY',
     );
     await expect(office.getByText(/cheapest/i).first()).toBeVisible();
     await expect(office.getByText(/short fill/i).first()).toBeVisible();
@@ -227,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: an uncooled lot has no labelled shelf-life value, and sell_direct still refuses a flower lot without a serviceable cooler - the rule is only discovered in the form',
+      'gap: an uncooled lot has no labelled shelf-life value, and sell_direct still refuses a flower lot without a serviceable cooler - the rule is only discovered in the form; Results FL-02 prices the mandatory cooler at 900 c/day base plus handling',
     );
     await expect(office.getByText(/not tracked/i).first()).toBeVisible();
     await expect(office.getByText(/serviceable cooler/i).first()).toBeVisible();

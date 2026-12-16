@@ -348,6 +348,7 @@ export interface FallNitrogenPlan {
   readonly springPrecipMm: number;
 }
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Fall nitrogen and split-N staging]]
 /** Fall-N gating + wet-spring retention for a planned fall application. */
 export function fallNitrogenAssessment(plan: FallNitrogenPlan): {
   readonly allowed: boolean;

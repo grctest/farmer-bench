@@ -9,6 +9,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#w1-routine-skill]]
 async function cattleHerdId(session: ReturnType<typeof createSession>) {
   const bought = await invokeTool(session, 'buy_livestock', {
     speciesId: 'dairy_cow',

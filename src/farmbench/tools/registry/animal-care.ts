@@ -333,7 +333,7 @@ function recordHerdMovementInState(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Field and animals]]
+// @lat: [[tool-catalog#Tool catalog#Field and animals#Facilities and animal care]]
 /** Shared animal care tool entries constant used across animal care calculations. */
 const animalCareEntries: readonly OrderedToolDefinition[] = [
   {
@@ -2343,6 +2343,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
 const PREREQUISITE_NOTE =
   ' Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.';
 
+// @lat: [[livestock#Livestock and apiary#Lifecycle verbs and recovery]]
 /** Shared animal care tool entries constant used across animal care calculations. */
 export const animalCareToolEntries: readonly OrderedToolDefinition[] =
   animalCareEntries.map((entry) => ({

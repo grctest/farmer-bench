@@ -11,7 +11,7 @@ import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Security desk]]
+// @lat: [[web-client#Web client#Components#Security desk]]
 const SECURITY_RECORD = /control|alarm|patrol|security|camera|theft|incident/i;
 const SECURITY_TOOL =
   /security|patrol|alarm|control|camera|lock|lighting|infrastructure|gate/i;
@@ -549,7 +549,10 @@ function FloodWatchCard({
           ) : (
             <ul className="space-y-1 text-xs">
               {emergencyActions.map((action) => (
-                <li key={action.id} className="flex flex-wrap items-center gap-2">
+                <li
+                  key={action.id}
+                  className="flex flex-wrap items-center gap-2"
+                >
                   <Button
                     size="xs"
                     variant="outline"

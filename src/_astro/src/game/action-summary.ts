@@ -1,18 +1,20 @@
+import { isDefined } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { argFamily } from './action-fields';
 import type { GameActionView, GameChoice } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Action estimate summary]]
+// @lat: [[web-client#Web client#Game logic#Action estimate summary]]
 export interface ActionSummaryLine {
   readonly label: string;
   readonly value: string;
   readonly tone?: 'muted' | 'warning' | 'danger' | 'success';
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -187,7 +189,7 @@ function orderLines(
           ? undefined
           : `price ×${shock.priceMultiplier}`,
       ]
-        .filter((entry): entry is string => entry !== undefined)
+        .filter(isDefined)
         .join(' · '),
       tone: 'warning',
     });
@@ -252,7 +254,8 @@ function buyLivestockLines(
     },
     {
       label: `Cost for ${head} head`,
-      value: total === undefined ? 'unknown until priced' : `${money(total)} est.`,
+      value:
+        total === undefined ? 'unknown until priced' : `${money(total)} est.`,
       tone: 'muted',
     },
     ...(cash === undefined || total === undefined
@@ -261,9 +264,7 @@ function buyLivestockLines(
           {
             label: 'Cash after',
             value: `${money(cash - total)} est.`,
-            tone: (cash - total < 0 ? 'danger' : 'muted') as
-              | 'danger'
-              | 'muted',
+            tone: (cash - total < 0 ? 'danger' : 'muted') as 'danger' | 'muted',
           },
         ]),
     ...(species.housing === undefined
@@ -279,9 +280,7 @@ function buyMachineLines(
   const equipmentId = chosen(choice, 'equipment');
   const dealer = context.desks?.equipment?.dealerMachines ?? [];
   if (typeof equipmentId !== 'string' || equipmentId.length === 0) {
-    return [
-      { label: 'Equipment', value: 'Choose a machine.', tone: 'muted' },
-    ];
+    return [{ label: 'Equipment', value: 'Choose a machine.', tone: 'muted' }];
   }
   const machine = dealer.find((entry) => entry.id === equipmentId);
   if (machine === undefined) {
@@ -304,9 +303,7 @@ function buyMachineLines(
           {
             label: 'Cash after',
             value: `${money(cash - price)} est.`,
-            tone: (cash - price < 0 ? 'danger' : 'muted') as
-              | 'danger'
-              | 'muted',
+            tone: (cash - price < 0 ? 'danger' : 'muted') as 'danger' | 'muted',
           },
         ]),
     {
@@ -335,8 +332,7 @@ function sellLines(
   const held = context.inventory
     .map(asRecord)
     .filter(
-      (entry) =>
-        pickString(entry, ['productId', 'product_id']) === productId,
+      (entry) => pickString(entry, ['productId', 'product_id']) === productId,
     )
     .reduce(
       (total, entry) => total + (pickNumber(entry, ['quantity']) ?? 0),
@@ -394,9 +390,7 @@ function refuelLines(
               machine.fuelCapacityL === undefined
                 ? ' L'
                 : ` of ${machine.fuelCapacityL} L`
-            }${
-              machine.fuelPct === undefined ? '' : ` (${machine.fuelPct}%)`
-            }`,
+            }${machine.fuelPct === undefined ? '' : ` (${machine.fuelPct}%)`}`,
             tone: 'muted' as const,
           },
         ]),
@@ -421,8 +415,7 @@ function irrigateLines(
   const field = context.fields
     .map(asRecord)
     .find(
-      (entry) =>
-        pickString(entry, ['fieldId', 'field_id', 'id']) === fieldId,
+      (entry) => pickString(entry, ['fieldId', 'field_id', 'id']) === fieldId,
     );
   if (field === undefined) return [];
   const acres = pickNumber(field, ['acres']);
@@ -430,7 +423,9 @@ function irrigateLines(
   return [
     ...(acres === undefined
       ? []
-      : [{ label: 'Field size', value: `${acres} ac`, tone: 'muted' as const }]),
+      : [
+          { label: 'Field size', value: `${acres} ac`, tone: 'muted' as const },
+        ]),
     ...(mm === undefined || acres === undefined
       ? []
       : [

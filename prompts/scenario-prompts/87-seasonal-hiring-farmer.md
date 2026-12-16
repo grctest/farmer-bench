@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Insurance and payroll, Obligations, tax, and bankruptcy.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Invariant hub, Foundation and extra.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Schema fallbacks, Argument normalization, Machinery and operations tools.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — Current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night labour passes, and the public tool surface are supposed to work, and what a well-staffed peak season is supposed to be able to do.
 
@@ -80,7 +80,7 @@ Write results to `prompt_results/agent-readiness-v6/seasonal-hiring-farmer/`, ne
 
 New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
 Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labour-compliance.ts`.
-Resolved since audit: H-03 (ramp readout) is RESOLVED - `onboardingRampDaysRemaining` is published as `rampDaysRemaining` by the hire tool and consumed by observation and task planning.
+Resolved since audit: H-01 (Night emergency) is RESOLVED - `resolvePersistedNightEmergencies` in `labor-system.ts` now calls `resolveNightEmergency` at Night for burst pipes and cooler failures; H-03 (ramp readout) is RESOLVED - `onboardingRampDaysRemaining` is published as `rampDaysRemaining` by the hire tool and consumed by observation and task planning.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) H-01 - `resolveNightEmergency` has no Night caller (only the public tool); H-02 declared reliability/no-show are caller-authored without a market ceiling.
+Still open: (High) H-02 - a hire with no market candidate index still accepts caller-authored reliability/no-show values inside the published bands (a named candidate now caps reliability and floors no-show odds).

@@ -34,6 +34,7 @@ import {
   supplyShockSubstitutes,
 } from '../../engine/supply-shocks.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
 function scheduledInputEta(
   item: ScheduledItemState,
   yearIndex: number,
@@ -60,7 +61,6 @@ function scheduledInputEta(
   };
 }
 
-// @lat: [[marketing-channels#Input market quote derivation#Product quote]]
 /** One product quote derived from catalog policies, live stock and shocks. */
 export function inputMarketQuote(
   state: FarmState,

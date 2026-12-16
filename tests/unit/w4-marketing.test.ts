@@ -25,6 +25,7 @@ import { assertStateInvariants } from '../../src/farmbench/engine/state/invarian
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { advancedSystemsToolEntries } from '../../src/farmbench/tools/registry/advanced-systems.ts';
 
+// @lat: [[unit#Unit test suite#w4-marketing]]
 const seed = 'w4-marketing';
 
 /** Finds one tool by name or fails loudly. */

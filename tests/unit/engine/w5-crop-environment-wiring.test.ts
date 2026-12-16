@@ -12,6 +12,7 @@ import {
   floweringHeatYieldFactor,
 } from '../../../src/farmbench/engine/timing-curves.ts';
 
+// @lat: [[unit-engine#Engine unit tests#w5-crop-environment-wiring]]
 function cropField(input: {
   readonly cropId: string;
   readonly texture: string;

@@ -1,5 +1,4 @@
 /** Tools for advanced reproduction protocols and embryo transfer. */
-// @lat: [[livestock-systems#Advanced reproduction]]
 import {
   advancedReproductionAlerts,
   isSyncProtocolId,
@@ -12,6 +11,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Advanced reproduction]]
 /** Tool entries for the advanced-reproduction surface. */
 export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
   [

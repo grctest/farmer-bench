@@ -10,6 +10,7 @@ import type {
   ToolInvocationResult,
 } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#asset-fixes-machinery]]
 const catalog = await loadCatalogBundle();
 const context: ToolInvocationContext = { catalog } as ToolInvocationContext;
 

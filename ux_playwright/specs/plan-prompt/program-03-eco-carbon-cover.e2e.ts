@@ -16,6 +16,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * exit, but the dashboard exposes only the generic Programs desk and a
  * three-step application wizard, so a student never sees a carbon rate, an
  * evidence checklist, a stacking block or a carbon receipt.
+ *
+ * Results (prompt_results/entity-readiness/programs/eco-carbon-cover):
+ * partially functional; findings 0 critical, 1 high, 4 medium, 4 low - EC-01
+ * the same acre-year can be paid twice through two records on one field, EC-02
+ * verification has no record-status gate, EC-04 measurement uncertainty is
+ * caller-declared, EC-05 no tool enumerates programs or their terms; 40 acres
+ * yields 14 credits = 25,200c against a 14,000c registry fee.
  */
 const prompt = loadPrompt('plan-prompt/program-03-eco-carbon-cover.md');
 
@@ -42,7 +49,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no Ecosystem income card exists and the credit rate, unit, term and fees are never rendered - the catalog terms stay server-side',
+      'gap: no Ecosystem income card exists and the credit rate, unit, term and fees are never rendered - the catalog terms stay server-side; EC-05 confirms get_ecosystem_markets does not enumerate programs or their terms, so the exact id eco-carbon-cover must be known from outside the tool surface',
     );
     await expect(office.getByText(/Ecosystem income/i).first()).toBeVisible();
     await expect(office.getByText(/tCO2e/i).first()).toBeVisible();
@@ -69,7 +76,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no carbon contract exists, so neither the evidence requirement nor the once-per-acre-year payment is shown; the checklist is fabricated from a generic template when no evidence keys exist',
+      'gap: no carbon contract exists, so neither the evidence requirement nor the once-per-acre-year payment is shown; the checklist is fabricated from a generic template when no evidence keys exist; EC-01 shows two same-field records can both be paid for one acre-year once the run crosses into year 1, and EC-02 lets a cancelled or expired record verify again',
     );
     await expect(office.getByText(/acre-year/i).first()).toBeVisible();
     await expect(office.getByText(/practice recorded/i).first()).toBeVisible();
@@ -82,7 +89,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: the generic receipt prints raw cents keys only - no acre-years, no uncertainty adjustment, no credit unit and no "added to NAV" line',
+      'gap: the generic receipt prints raw cents keys only - no acre-years, no uncertainty adjustment, no credit unit and no "added to NAV" line; EC-08 subtracts the already-expensed registry fee from NAV and does not net the pending clawback, and EC-09 stamps a free-text note instead of settled fields',
     );
     await expect(office.getByText(/net cash/i).first()).toBeVisible();
     await expect(office.getByText(/added to NAV/i)).toBeVisible();
@@ -95,7 +102,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: a conflict is a one-line warning keyed on shared raw field ids or a code - no stacking panel shows the other contract',
+      'gap: a conflict is a one-line warning keyed on shared raw field ids or a code - no stacking panel shows the other contract; EC-01 keys the conflict to the current clock year rather than the verified acre-year, so a later-year double payment is possible',
     );
     await expect(office.getByText(/stacking/i).first()).toBeVisible();
     await expect(office.getByText(/View the other contract/i)).toBeVisible();
@@ -120,7 +127,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no contract exists, so there is no permanence timeline carrying status, evidence deadlines and payments across a year boundary',
+      'gap: no contract exists, so there is no permanence timeline carrying status, evidence deadlines and payments across a year boundary; EC-02 has no record-status gate and EC-06 shows the Night auto-settlement cannot fire inside a 365-day horizon, so in-year payment depends on the manual tool',
     );
     await expect(office.getByText(/permanence/i).first()).toBeVisible();
     await expect(office.getByText(/years? remaining/i).first()).toBeVisible();
@@ -149,7 +156,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the generic application wizard previews only echoed plan lines - no uncertainty-adjusted rate, fees, net, term or clawback rule',
+      'gap: the generic application wizard previews only echoed plan lines - no uncertainty-adjusted rate, fees, net, term or clawback rule; EC-04 makes measurement uncertainty a caller argument defaulting to zero, not a state-derived evidence value',
     );
     await expect(office.getByText(/uncertainty/i).first()).toBeVisible();
   });

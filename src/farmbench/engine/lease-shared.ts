@@ -1,3 +1,4 @@
+// @lat: [[land-water#Land, leases, and water#Leases]]
 /** Shared lease primitives with no engine dependencies, kept cycle-free. */
 
 /**
@@ -33,7 +34,6 @@ export interface LeaseTerms {
   readonly installmentDays: readonly [number, number];
 }
 
-// @lat: [[land-water#Leases]]
 /** Builds the dated payment schedule for a lease. */
 export function leaseInstallments(
   terms: LeaseTerms,

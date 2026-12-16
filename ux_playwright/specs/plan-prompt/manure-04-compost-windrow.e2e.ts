@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   noEngineIds,
@@ -22,6 +28,12 @@ import {
  * twelve-windrow cap; but there is no yard header, no build-from-mass control,
  * no stop, no finished-mass estimate before curing, no progress ring, and the
  * apply step drops into a generic form with no gates or receipt.
+ *
+ * Results (prompt_results/entity-readiness/inputs/compost): partially
+ * functional; source-only, 4 stages pass and 4 are partial; findings 1 high,
+ * 2 medium, 5 low - the out-of-window refusal is an unregistered code that
+ * becomes a HARNESS_ERROR (C-1), expired amendment records are never pruned
+ * (C-2) and economics are not evidenced (C-7).
  */
 const prompt = loadPrompt('plan-prompt/manure-04-compost-windrow.md');
 
@@ -79,6 +91,22 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await manureDesk(page);
     await office.getByRole('tab', { name: 'Compost' }).click();
+    // Engine authority (stages 1 and 5): the amendment status publishes the
+    // uptake, water and nitrogen credit the finished compost will earn.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_amendment_status', args: {} },
+      ]);
+      expect(status.ok, `get_amendment_status answers: ${status.code}`).toBe(
+        true,
+      );
+      const published = JSON.stringify(status);
+      expect(published, 'the uptake factor is published').toMatch(/uptake/i);
+      expect(published, 'the nitrogen credit is published').toMatch(/nitrogen|N credit/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the payoff is hidden on purpose - finishedKg is known at build (manure-storage.ts:920-921) but replaced by "not published until cured" (manure-desk.tsx:552-557), and no nutrient-credit receipt exists',
@@ -109,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/setback/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the apply step drops into the generic form - setbacks and winter status are not shown together before the player confirms (manure-desk.tsx:589-606)',
+      'gap: the apply step drops into the generic form - setbacks and winter status are not shown together before the player confirms (manure-desk.tsx:589-606), and C-1 shows an out-of-window application is misclassified as a HARNESS_ERROR instead of a domain refusal',
     );
     await expect(action.getByText(/setback.*(pass|fail)/i)).toBeVisible({
       timeout: 2_000,

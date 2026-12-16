@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * sets the answer day against a decision deadline, no brief that separates
  * evidence from recommendation, and no planning-ahead reminder, so "slow but
  * solid" is a fact in a table rather than a lesson.
+ *
+ * Results (prompt_results/entity-readiness/contractors/extension-bulletin):
+ * partially functional; findings 2 high, 5 medium, 2 low - the owner-hour
+ * counter never resets so the 16 h/day guard becomes a lifetime cap (EB-04),
+ * realized directional correctness is 100% rather than the published 78%
+ * (EB-05), weather topics skip the 3-day lag (EB-06) and a full pending queue
+ * silently evicts a charged request (EB-07).
  */
 const prompt = loadPrompt('plan-prompt/contractors-26-extension-bulletin.md');
 
@@ -37,7 +44,7 @@ test.describe(prompt.title, () => {
     await expect(row).toContainText('3 d');
     test.fail(
       true,
-      'gap: the ask dialog is the generic get_advice form - the three-day lag is not stated where the request is made',
+      'gap: the ask dialog is the generic get_advice form - the three-day lag is not stated where the request is made (the engine stages market-topic requests with dueAt = D + 3)',
     );
     await expect(office.getByText(/answer in 3 days/)).toBeVisible();
   });
@@ -51,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Town board')).toBeVisible();
     test.fail(
       true,
-      'gap: deadlines and pending due days exist separately, but nothing joins them or warns that the answer lands after the decision',
+      'gap: deadlines and pending due days exist separately, but nothing joins them or warns that the answer lands after the decision; EB-06 also leaves weather-topic reads with no due day at all',
     );
     await expect(office.getByText(/arrives after the deadline|too late/i)).toBeVisible();
   });
@@ -80,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(row).toContainText('free');
     test.fail(
       true,
-      'gap: the row shows the zero cash cost but not the 0.25 owner-hours; the ask control shows neither',
+      'gap: the row shows the zero cash cost but not the 0.25 owner-hours; the ask control shows neither. EB-04: the owner-hour seam never resets, so after 64 reads the 16 h/day guard returns NO_OPERATOR for the rest of the run',
     );
     await expect(office.getByText('0.25 owner-hours')).toBeVisible();
   });
@@ -96,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Lag' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no compare tray - only a static source table with no same-question comparison and no "what you get" line per source',
+      'gap: there is no compare tray - only a static source table with no same-question comparison and no "what you get" line per source (extension 0.78 accuracy / 3-day lag versus paid weather 0.82 / 0-day and neighbour coffee 0.55 / 1-day)',
     );
     await expect(
       office.getByRole('region', { name: /Compare sources/ }),
@@ -110,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: dedupe exists server-side but DUPLICATE_ADVICE_REQUEST is never presented as a card, so the no-second-charge behaviour is only discovered',
+      'gap: dedupe exists server-side but DUPLICATE_ADVICE_REQUEST is never presented as a card, so the no-second-charge behaviour is only discovered; EB-07 lets a full 24-request queue silently evict a charged request and its request key',
     );
     await expect(office.getByText(/Already asked|existing request/i)).toBeVisible();
   });

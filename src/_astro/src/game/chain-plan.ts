@@ -1,3 +1,5 @@
+import { uniqueBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 
 /**
@@ -10,7 +12,7 @@ import type { EntityRecordView } from '@/api/types.ts';
  * a value is absent the inspector says so instead of guessing.
  */
 
-// @lat: [[operator-dashboard#Web client#Game logic#Chain reaction map]]
+// @lat: [[web-client#Web client#Game logic#Chain reaction map]]
 const DEFAULT_MAX_HOPS = 40;
 const DEFAULT_CHAIN_LIMIT = 24;
 
@@ -129,13 +131,9 @@ interface Edge {
 
 function edgesOf(records: readonly EntityRecordView[]): readonly Edge[] {
   const edges: Edge[] = [];
-  const seen = new Set<string>();
   for (const record of records) {
     for (const carrier of record.carriers ?? []) {
       if (carrier.targetId === record.id) continue;
-      const key = `${record.id}\u0000${carrier.field}\u0000${carrier.targetId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
       edges.push({
         fromId: record.id,
         toId: carrier.targetId,
@@ -143,7 +141,10 @@ function edgesOf(records: readonly EntityRecordView[]): readonly Edge[] {
       });
     }
   }
-  return edges;
+  return uniqueBy(
+    edges,
+    (edge) => `${edge.fromId}\u0000${edge.carrierField}\u0000${edge.toId}`,
+  );
 }
 
 function nodeFor(
@@ -486,9 +487,9 @@ const COMPLAINT_ORIGIN: Readonly<Record<string, string>> = {
   event: 'weather event',
 };
 
-function recordOf(value: unknown): Record<string, unknown> {
+function recordOf(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

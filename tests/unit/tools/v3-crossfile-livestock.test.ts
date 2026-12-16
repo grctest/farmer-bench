@@ -22,6 +22,7 @@ import {
 } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#v3-crossfile-livestock]]
 const catalog = await loadCatalogBundle();
 
 function invoke(name: string, state: FarmState, args: Record<string, unknown>) {

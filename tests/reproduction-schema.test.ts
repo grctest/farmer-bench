@@ -11,6 +11,7 @@ import {
   findTool,
 } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#reproduction-schema]]
 const REPRODUCTION_TOOLS = [
   'schedule_sync_protocol',
   'transfer_embryo',

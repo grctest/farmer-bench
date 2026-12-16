@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +26,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * card with withdrawal and sale-gate rows, but shearing, wool sale, predation,
  * lameness, parasite score and the copper dry run have no complete player
  * flow.
+ *
+ * Results (prompt_results/consequences/animals/06-sheep): overall Partially
+ * functional; gates 1-2 and 6-7 pass (3, 5, 8 and 10 pass with caveats; 4 and
+ * 9 partial); findings 2 medium, 3 low - copper deaths remove head and value
+ * without a livestock write-off (F-01) and wool lots have no storage quality,
+ * post-shear re-grade or wool-store incident (F-02).
  */
 const prompt = loadPrompt('consequences/animals/06-sheep.md');
 
@@ -58,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(minerals.getByText(/mg\/kg/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the panel is read-only with one generic mineral projection - it offers no sheep-mineral choice, no cattle mineral-mix warning and no price or block for the wrong feed',
+      'gap: F-05 and Gate 6 (pass with a pre-dose caveat) - the panel is read-only with one generic mineral projection: no sheep-mineral choice, no cattle mineral-mix warning and no price or block for the wrong feed, and the nightly copper dose uses the whole mineral reserve rather than the copper lot quantity',
     );
     await expect(minerals.getByText(/sheep mineral/i)).toBeVisible();
     await expect(minerals.getByText(/copper.risky|blocks? the feed/i)).toBeVisible();
@@ -80,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Blocked').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no copper dose stamp count ("3 of 5") or cap remaining reaches the gate; the copper sale-gate row is a separate read-only panel, not part of the ordered gate',
+      'gap: F-01 - no copper dose stamp count ("3 of 5") or cap remaining reaches the gate; the copper sale-gate row is a separate read-only panel, not part of the ordered gate, and a tool-path copper death removes head/value without a livestock write-off',
     );
     await expect(gate.getByText(/dose|stamp/i).first()).toBeVisible();
   });
@@ -97,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No paddocks yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: the flock page has no parasite score row and the rotation board has no paddock to show grazing gain or rest recovery',
+      'gap: Gate 3 (pass with one bounded-attribution caveat) couples grazing and parasite load in the engine, but the flock page has no parasite score row and the rotation board has no paddock to show grazing gain or rest recovery',
     );
     await expect(office.getByText(/parasite load/i)).toBeVisible();
   });
@@ -113,7 +124,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: lameness is computed by the engine (lamenessScoreForHerd) but has no row in the desk, so no grade reaches a cull or discount path',
+      'gap: Gate 6 (pass with a pre-dose caveat) - lameness is computed by the engine (lamenessScoreForHerd) but has no row in the desk, so no grade reaches a cull or discount path',
     );
     await expect(office.getByText(/lameness/i)).toBeVisible();
   });
@@ -126,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no wool outlet list and no relabel guard; the fleece grade is shown without its health and fleece-age factors',
+      'gap: Gate 8 (partial for wool) and F-02 - there is no wool outlet list and no relabel guard; the fleece grade is shown without its health and fleece-age factors, and wool lots carry no storage quality or post-shear re-grade',
     );
     await expect(office.getByText(/wool outlet/i)).toBeVisible();
     await expect(office.getByText(/grade/i).first()).toBeVisible();
@@ -140,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Protection panel is not in the sheep tab set and no catalog verb assigns a guardian or installs predator control, so neither the loss nor the assignment is visible',
+      'gap: Gate 4 (partially pass) keeps guardian protection in the engine, but the Protection panel is not in the sheep tab set and no catalog verb assigns a guardian or installs predator control, so neither the loss nor the assignment is visible',
     );
     await expect(
       office.getByRole('region', { name: /protection|predation/i }),
@@ -157,7 +168,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: History lists current-session records only; unshorn years, copper stamps, disease and wool lot grade are not carried across the year boundary',
+      'gap: Gate 5 (pass for health, care, copper, quarantine, shear and debt; partial for wool grade history) - History lists current-session records only; unshorn years, copper stamps, disease and wool lot grade are not carried across the year boundary in the UI',
     );
     await expect(
       office.getByRole('region', { name: 'Year boundary' }),
@@ -178,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toContainText('H-001');
     test.fail(
       true,
-      'gap: the copper risk check is a generic tool form with no sheep-versus-cattle mineral choice and no dose-against-cap result before commit',
+      'gap: Gate 6 (pass with a pre-dose caveat) - the copper risk check is a generic tool form with no sheep-versus-cattle mineral choice and no dose-against-cap result before commit',
     );
     await expect(action.getByText(/dose/i)).toBeVisible();
     await expect(action.getByText(/cap/i)).toBeVisible();
@@ -209,7 +220,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Wool tab is read-only - no Shear button, no wool lot picker and no clip receipt with the clip id, grade and kg, and no wool sale receipt',
+      'gap: F-02 and Gate 9 (partial) - the Wool tab is read-only: no Shear button, no wool lot picker and no clip receipt with the clip id, grade and kg, and no wool sale receipt',
     );
     await expect(office.getByText(/clip id/i)).toBeVisible();
     await expect(office.getByText(/settled price/i)).toBeVisible();
@@ -221,6 +232,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await herdPage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority: HERD_HOUSING_CAPS.sheep is 80, so an 81-head purchase
+    // is refused before any cash or head moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'sheep', head: 81 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 80-head sheep cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

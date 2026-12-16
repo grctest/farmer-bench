@@ -39,6 +39,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-guardian-dog]]
 const catalog = await loadCatalogBundle();
 const SEED = 'animals-guardian-dog';
 

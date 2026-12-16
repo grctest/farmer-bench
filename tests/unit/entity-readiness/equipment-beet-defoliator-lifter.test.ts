@@ -13,6 +13,7 @@ import type { InventoryLotState } from '../../../src/farmbench/engine/state/type
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { bindRunnableCropWorkOrder } from '../../../src/farmbench/tools/registry-work-order-zones.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-beet-defoliator-lifter]]
 const catalog = await loadCatalogBundle();
 type State = ReturnType<typeof buildStartingState>;
 type ToolResult = {

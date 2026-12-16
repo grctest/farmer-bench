@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#id-allocator-high-water]]
 describe('shared id allocators', () => {
   test('machine ids clear live machines and embedded loan references', () => {
     expect(nextMachineId({ machinery: { machines: [] } })).toBe('M-1');

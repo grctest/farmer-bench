@@ -20,6 +20,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#p0-specialty-gates-integrity]]
 async function eveningSession(seed: string): Promise<ToolSession> {
   const run = await createRun({ seed });
   return createSession({

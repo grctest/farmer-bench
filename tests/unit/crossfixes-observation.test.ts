@@ -11,6 +11,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit#Unit test suite#crossfixes-observation]]
 const catalog = await loadCatalogBundle();
 const seed = 'crossfix-observation-seed';
 

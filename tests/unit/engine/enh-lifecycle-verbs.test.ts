@@ -9,6 +9,7 @@ import {
 import { LIFECYCLE_VERB_GUIDE } from '../../../src/farmbench/tools/livestock/lifecycle-verbs.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-lifecycle-verbs]]
 describe('guided lifecycle verbs (P-04-3)', () => {
   test('each available verb maps to a registered tool', () => {
     const available = LIFECYCLE_VERB_GUIDE.filter((entry) => entry.available);

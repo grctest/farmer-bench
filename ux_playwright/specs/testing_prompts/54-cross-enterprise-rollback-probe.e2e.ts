@@ -26,6 +26,15 @@ import { noOverflow360 } from '../../support/probes.ts';
  * would touch, but there is no two-enterprise batch ticket, no mint/consume
  * stage pair, no retry card and no witness footer, and the UI itself states
  * that a shared-farm batch rollback does not exist to show.
+ *
+ * Results (prompt_results/testing-readiness/cross-enterprise-rollback-probe):
+ * rollback is strong for farm state and the store, with one real evidence leak;
+ * findings 0 critical, 0 high, 1 medium, 3 low - harnessErrors survives the
+ * batch rollback and enters the scored attempt evidence (F-54-1), normalized
+ * ledger/event rows are retained (F-54-2), gridWorld.lastStats is not restored
+ * (F-54-3) and the reference restore cannot detect an in-place mutation
+ * (F-54-4). invokeBatch restores state, ledger-in-state, transcript,
+ * idempotency keys and grid rasters, then charges one round.
  */
 const prompt = loadPrompt('testing_prompts/54-cross-enterprise-rollback-probe.md');
 
@@ -88,10 +97,11 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: there is no two-stage Batch ticket that shows the mint stage output before the injected failure - processing runs one line and one lot with no Mint/Consume pair',
+      'gap: there is no two-stage Batch ticket that shows the mint stage output before the injected failure - processing runs one line and one lot with no Mint/Consume pair. The engine does mint before failing: a successful first call is later rewritten to VALIDATION_ERROR with reason ROLLED_BACK',
     );
     await expect(page.getByText(/Mint stage/i)).toBeVisible();
     await expect(page.getByText(/Consume stage/i)).toBeVisible();
+    await expect(page.getByText(/minted/i).first()).toBeVisible();
   });
 
   test('State, ledger, transcript, idempotency keys and grid seams all roll back together. - state, cash and grid hash', async ({
@@ -109,10 +119,19 @@ test.describe(prompt.title, () => {
         { name: 'not_a_real_tool', args: {} },
       ]);
       expect(result.ok, 'a batch with one bad call is not ok').toBe(false);
+      const rolledBack = result.results.find((entry) => entry.rolledBack === true);
       expect(
-        result.results.some((entry) => entry.rolledBack === true),
+        rolledBack,
         'the receipt says the earlier calls were rolled back',
-      ).toBe(true);
+      ).toBeDefined();
+      expect(
+        rolledBack?.code,
+        'the earlier successful call is rewritten to a rejection',
+      ).toBe('VALIDATION_ERROR');
+      expect(
+        JSON.stringify(rolledBack),
+        'the envelope names the rollback reason',
+      ).toMatch(/ROLLED_BACK/);
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents,
@@ -143,10 +162,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Grid:/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Rollback tab states that no seam publishes a before and after pair, and the Guided Farm exposes no batch receipt itemizing transcript or idempotency-key restoration',
+      'gap: F-54-1/F-54-2/F-54-3 - the Rollback tab states that no seam publishes a before and after pair, and the Guided Farm exposes no batch receipt itemizing transcript or idempotency-key restoration. harnessErrors is neither captured nor restored, normalized ledger rows are deliberately retained and gridWorld.lastStats survives the restore',
     );
     await expect(office.getByText(/idempotency key.*retired/i)).toBeVisible();
     await expect(office.getByText(/transcript.*restored/i)).toBeVisible();
+    await expect(office.getByText(/harness errors?.*restored/i)).toBeVisible();
   });
 
   test('No unbacked lot, dangling work order or half-written payable survives.', async ({
@@ -243,9 +263,10 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: no batch preview exists with mint, seams and round cost, and no rollback receipt stays in a ticket - the processing wizard previews a line and lot compare only',
+      'gap: no batch preview exists with mint, seams and round cost, and no rollback receipt stays in a ticket - the processing wizard previews a line and lot compare only, while a failed batch still charges the round it started',
     );
     await expect(page.getByText(/round cost/i)).toBeVisible();
+    await expect(page.getByText(/failed batch still spends/i)).toBeVisible();
   });
 
   test('A seam row that was not restored stays visible with its name and value; no summary line may say "all restored" over it.', async ({
@@ -260,7 +281,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the seam checklist lists live values only - no seam row carries a restored/not-restored outcome with its value, so a partial restore cannot be shown',
+      'gap: F-54-1/F-54-2 - the seam checklist lists live values only: no seam row carries a restored/not-restored outcome with its value, so a partial restore cannot be shown; harnessErrors and retained ledger rows are exactly such partial restores',
     );
     await expect(office.getByText(/all seams restored/i)).toBeVisible();
   });
@@ -275,9 +296,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no witness footer with before/after pairs for NAV, cash, lot count and hash - NAV and hash appear only inside a call outcome banner',
+      'gap: F-54-4 - there is no witness footer with before/after pairs for NAV, cash, lot count and hash - NAV and hash appear only inside a call outcome banner, and the batch restores by reference without comparing a pre/post canonical hash',
     );
     await expect(page.getByText(/witness: before/).first()).toBeVisible();
+    await expect(page.getByText(/lot count/i).first()).toBeVisible();
   });
 
   test('The retry control is disabled only with its reason in text, and a fresh key is one action away.', async ({

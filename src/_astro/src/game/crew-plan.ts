@@ -1,10 +1,12 @@
+import { groupBy, isString, sortBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 import type { CalendarDay } from '@/components/common/game-ui';
 import type { ContractorDeskView } from './desk-views';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Crew plan]]
-type Facts = Readonly<Record<string, unknown>>;
+// @lat: [[web-client#Web client#Game logic#Crew plan]]
+type Facts = Readonly<UnknownRecord>;
 
 const CONTRACTOR_SERVICES = [
   'spraying',
@@ -44,9 +46,7 @@ function finite(value: unknown): number | undefined {
 }
 
 function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : [];
+  return Array.isArray(value) ? value.filter(isString) : [];
 }
 
 function firstText(facts: Facts, keys: readonly string[]): string | undefined {
@@ -362,14 +362,13 @@ export function delegationLane(row: TaskQueueRow): DelegationLane {
 export function delegationLanes(
   rows: readonly TaskQueueRow[],
 ): Readonly<Record<DelegationLane, readonly TaskQueueRow[]>> {
-  const lanes: Record<DelegationLane, TaskQueueRow[]> = {
-    queued: [],
-    assigned: [],
-    'in-review': [],
-    done: [],
+  const grouped = groupBy(rows, delegationLane);
+  return {
+    queued: grouped.queued ?? [],
+    assigned: grouped.assigned ?? [],
+    'in-review': grouped['in-review'] ?? [],
+    done: grouped.done ?? [],
   };
-  for (const row of rows) lanes[delegationLane(row)].push(row);
-  return lanes;
 }
 
 /** Task, duty, assignment and delegation records with their queue fields. */
@@ -586,7 +585,11 @@ export const FATIGUE_GAP_THRESHOLD = 70;
 export const LOW_MORALE_GAP_THRESHOLD = 40;
 
 export type CoverageGapReason =
-  'injured' | 'ill' | 'time-off' | 'fatigued' | 'low-morale';
+  | 'injured'
+  | 'ill'
+  | 'time-off'
+  | 'fatigued'
+  | 'low-morale';
 
 export interface CoverageGap {
   readonly workerId: string;
@@ -836,10 +839,10 @@ export function certificationLedger(
     const { workerId, name } = workerIdentity(raw, index);
     rows.push({ workerId, name, certifications });
   });
-  return rows.sort(
-    (left, right) =>
-      left.name.localeCompare(right.name) ||
-      left.workerId.localeCompare(right.workerId),
+  return sortBy(
+    rows,
+    (row) => row.name,
+    (row) => row.workerId,
   );
 }
 
@@ -1089,9 +1092,7 @@ export function thresholdMeaning(threshold: number): string {
  * Every count comes from the server projection; when the engine publishes no
  * policies the list is empty and the card says so rather than inventing one.
  */
-export function delegationPolicies(
-  readiness: unknown,
-): DelegationPolicyRow[] {
+export function delegationPolicies(readiness: unknown): DelegationPolicyRow[] {
   const record = asRecord(readiness);
   const raw = record['delegationPolicies'];
   if (!Array.isArray(raw)) return [];

@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -20,6 +25,12 @@ import {
  * compliance center, no violation card with cause, severity, fine and fix, no
  * rider tied to standing, and no filing preview of cost, standing delta and
  * late penalty.
+ *
+ * Results (prompt_results/entity-readiness/workers/regulator): partially
+ * functional; findings 1 high, 2 medium, 5 low; REG-04 omits report_type from
+ * file_report's provider schema, REG-05 never applies the published reputation
+ * hit to zero-penalty obligations, and REG-06 makes regulator standing a
+ * one-way ratchet.
  */
 const prompt = loadPrompt('plan-prompt/workers-21-regulator.md');
 
@@ -45,9 +56,26 @@ test.describe(prompt.title, () => {
     await expect(
       programs.getByRole('heading', { name: 'Quick actions' }),
     ).toBeVisible();
+    // Engine authority (stage 2): the filing handler dispatches on
+    // report_type, so a schema-driven call must be able to send it.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const filed = await submitTurn(page.request, sessionId, [
+        {
+          name: 'file_report',
+          args: { report_type: 'construction_review', year_index: 0 },
+        },
+      ]);
+      expect(
+        filed.ok,
+        'file_report should accept report_type from the provider schema',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: there is no regulator card, standing panel or filing action with a cost - Programs only lists program records',
+      'gap: there is no regulator card, standing panel or filing action with a cost - Programs only lists program records; REG-04 makes file_report unable to receive report_type at the provider or dispatch boundary, so the documented filing interaction is inexpressible',
     );
     await expect(
       programs.getByRole('button', { name: /^file/i }).first(),
@@ -65,7 +93,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: violations never appear as objects - the engine stores kind, day, field and fine but the player sees a count or a hint phrase at most, with no fix or response verb',
+      'gap: violations never appear as objects - the engine stores kind, day, field and fine but the player sees a count or a hint phrase at most, with no fix or response verb; REG-05 also leaves zero-penalty obligations with no applied reputation hit',
     );
     await expect(office.getByText(/severity/i).first()).toBeVisible();
     await expect(office.getByText(/^Fix\b/i).first()).toBeVisible();
@@ -81,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Rider:/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rider is in the Manure hub only - no screen shows how a standing change moves prices, terms or the rider premium',
+      'gap: the rider is in the Manure hub only - no screen shows how a standing change moves prices, terms or the rider premium; the engine prices regulator standing at a bounded +/-1.25% on every buyer\'s price and terms (regulatorComplianceFactor) but never on the rider',
     );
     await expect(office.getByText(/premium/i).first()).toBeVisible();
     await expect(office.getByText(/standing/i).first()).toBeVisible();
@@ -97,7 +125,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no filing or inspection workflow exists, so lateness has no consequence or recovery action in the UI',
+      'gap: no filing or inspection workflow exists, so lateness has no consequence or recovery action in the UI; a missed lease notice publishes reputationHit -1 but applies none (REG-05), and the filing that would cure it is not expressible (REG-04)',
     );
     await expect(office.getByText(/late filing/i).first()).toBeVisible();
   });
@@ -108,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Relationship board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no violation item to resolve or dispute, so single counting cannot be shown - only counterparty rows dedupe by id',
+      'gap: there is no violation item to resolve or dispute, so single counting cannot be shown - only counterparty rows dedupe by id; REG-03 writes the MMP late hit outside the single violation writer and REG-07 leaves its violationMarks undeclared and unvalidated',
     );
     await expect(
       office.getByRole('region', { name: /violation card/i }),
@@ -125,6 +153,19 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/wife|husband|children|birthday|home life/i),
     ).toHaveCount(0);
+    // Engine authority (stage 1): the regulator is a seeded reputation key
+    // with a persisted score and band, not a catalog person.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_reputation', args: { counterpartyId: 'regulator' } },
+      ]);
+      expect(turn.ok, `the regulator standing should answer: ${turn.code}`).toBe(
+        true,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('No raw tool name, JSON or filing id appears on the compliance center; filings are named by kind and period.', async ({
@@ -135,7 +176,7 @@ test.describe(prompt.title, () => {
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: there is no compliance center, and program records are listed by raw id rather than kind and period',
+      'gap: there is no compliance center, and program records are listed by raw id rather than kind and period; the published standing view also reports only one filing family (REG-08) and a coarse next tool (REG-01)',
     );
     await expect(office.getByText('Compliance center').first()).toBeVisible();
     await expect(office.getByText(/filing.*period/i).first()).toBeVisible();
@@ -151,7 +192,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no filing preview or standing panel - the late penalty is auto-posted at Night with no cause shown before or after',
+      'gap: there is no filing preview or standing panel - the late penalty is auto-posted at Night with no cause shown before or after; REG-04 blocks the filing itself and REG-05 skips the published hit for zero-penalty obligations',
     );
     await expect(
       office.getByRole('region', { name: /standing panel/i }),

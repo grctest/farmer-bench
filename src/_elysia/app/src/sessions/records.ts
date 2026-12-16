@@ -1,6 +1,7 @@
+import type { UnknownRecord } from 'type-fest';
 import type { FarmState } from '../benchmark.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Records and leaderboard]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Records and leaderboard#Entity records]]
 export interface EntityRecord {
   readonly kind: string;
   readonly id: string;
@@ -133,7 +134,7 @@ const DESCRIPTIVE_ID_KEY =
   /^(crop|species|product|variety|cultivar|breed|kind|type|role|category|status)Id$/i;
 
 function idOf(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   kind: string,
   parentId?: string,
 ): string | undefined {
@@ -155,7 +156,7 @@ function idOf(
   return parentId ?? descriptive;
 }
 
-function labelOf(record: Record<string, unknown>): string | undefined {
+function labelOf(record: UnknownRecord): string | undefined {
   for (const key of LABEL_KEYS) {
     const value = record[key];
     if (typeof value === 'string' && value.length > 0) return value;
@@ -166,10 +167,7 @@ function labelOf(record: Record<string, unknown>): string | undefined {
 const MAX_FIELDS = 14;
 const MAX_LINKS = 12;
 
-function linksOf(
-  record: Record<string, unknown>,
-  id: string,
-): string[] | undefined {
+function linksOf(record: UnknownRecord, id: string): string[] | undefined {
   const links: string[] = [];
   const push = (value: unknown): void => {
     if (typeof value !== 'string' || value.length === 0 || value === id) return;
@@ -192,7 +190,7 @@ function linksOf(
  * carries it. A chain hop is drawn from this pair, never from shared id text.
  */
 function carriersOf(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   id: string,
 ): { field: string; targetId: string }[] | undefined {
   const carriers: { field: string; targetId: string }[] = [];
@@ -216,7 +214,7 @@ function carriersOf(
 }
 
 function fieldsOf(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
 ): Record<string, string | number | boolean> | undefined {
   const fields: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(record)) {
@@ -233,7 +231,7 @@ function fieldsOf(
   return Object.keys(fields).length === 0 ? undefined : fields;
 }
 
-function detailOf(record: Record<string, unknown>): string | undefined {
+function detailOf(record: UnknownRecord): string | undefined {
   const parts: string[] = [];
   for (const key of DETAIL_KEYS) {
     const value = record[key];
@@ -269,7 +267,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
     if (typeof value !== 'object' || value === null) return;
     if (seenObjects.has(value)) return;
     seenObjects.add(value);
-    const record = value as Record<string, unknown>;
+    const record = value as UnknownRecord;
     const id = idOf(record, kind, parentId);
     if (id !== undefined) {
       const key = `${kind}:${id}`;

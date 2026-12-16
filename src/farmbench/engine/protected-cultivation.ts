@@ -12,7 +12,7 @@ import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published protected structure profiles (provisional bands). */
-// @lat: [[crops#Crops and soil#Crop development]]
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 export const PROTECTED_STRUCTURES = {
   greenhouse: {
     id: 'greenhouse',

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,12 @@ import {
  * consequences, but the action dialog shows none of that, the below-ceiling
  * "plan anyway" path is refused by the engine, and no pass is traceable
  * afterwards.
+ *
+ * Results (prompt_results/entity-readiness/equipment/stone-picker): partially
+ * functional; the pick loop is source-verified end to end and economics are not
+ * established; findings 3 medium (COLD-EXPOSURE-CAP, USED-BASIS, STONE-01 stone
+ * load does not reach potatoBlightQuality) and 4 low (COLD-WEAR-VALUE,
+ * LAYUP-DEAD-BRANCH, STONE-02-CAVEAT, HARVEST-STONE-STATE-UNWIRED).
  */
 const prompt = loadPrompt('plan-prompt/equipment-23-stone-picker.md');
 
@@ -120,7 +132,7 @@ test.describe(prompt.title, () => {
     await crops(page);
     test.fail(
       true,
-      'gap: harvest dockage from stones is priced in the engine but no UI links a pick to the dockage forecast',
+      'gap: harvest dockage from stones is priced in the engine (stoneBruiseDockagePct x stoneDockageSensitivityForCrop) but no UI links a pick to the dockage forecast, and STONE-01 means the stone load never reaches potatoBlightQuality - dockage is the only consequence modeled',
     );
     await expect(
       page.getByRole('region', { name: 'Dockage forecast' }),
@@ -131,6 +143,38 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await crops(page);
+    // Engine authority (stage 2): the picker is 1,500,000 c with a zero-day
+    // lead, and a second purchase is refused without a cash move.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'stone_picker' } },
+      ]);
+      expect(
+        first.ok,
+        `the stone picker should be orderable: ${first.code}`,
+      ).toBe(true);
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(1_500_000);
+      expect(first.results[0]?.details?.['delivered']).toBe(true);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(1_500_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'stone_picker' } },
+      ]);
+      expect(second.ok, 'a second picker is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no stone-pick receipt shows fuel, hours, condition and cash settling exactly once',

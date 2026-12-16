@@ -43,6 +43,7 @@ export interface HerdHousingSeams {
   readonly shelterKind: 'open' | 'windbreak' | 'shelter' | 'barn';
 }
 
+// @lat: [[community-welfare#Community and welfare#Housing and pasture]]
 /**
  * One reconciled view of the three previously disconnected housing seams:
  * moving stock into a barn now changes ration heating, wind/cold relief and
@@ -659,6 +660,7 @@ export function housingOccupancy(
   return occupancy;
 }
 
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 /**
  * Capacity gate used by housing tools: moving `incomingHead` into `housing`
  * fails with HOUSING_FULL when assigned + incoming exceeds capacity.

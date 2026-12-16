@@ -22,6 +22,9 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * disposal decision, no unsound-lot card, no donation counter and no liability
  * card that links an obligation to its source, and the disposal projection is
  * still a generic engine slice.
+ *
+ * Results (prompt_results/consequences/cross-system/08-unsellable-output-disposal-and-liability):
+ * gates 10/10 pass; findings 2 medium (F08-01, F08-02), 2 low (F08-03, F08-04).
  */
 const prompt = loadPrompt('consequences/cross-system/08-unsellable-output-disposal-and-liability.md');
 
@@ -56,7 +59,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: there is no Disposal desk and no unsound-lot card, so no outlet list shows the same unsound refusal at donation, neighbour sale, feed and processing',
+      'gap: there is no Disposal desk and no unsound-lot card, so no outlet list shows the same unsound refusal at donation, neighbour sale, feed and processing - gate 8 confirms the engine refuses a condemned animal and a contaminated egg lot at every outlet, and donation disposes a refused lot at cost',
     );
     await expect(desk.getByText(/unsound/i)).toBeVisible();
   });
@@ -67,9 +70,10 @@ test.describe(prompt.title, () => {
     const desk = await manure(page);
     test.fail(
       true,
-      'gap: no disposal action or receipt exists to show a once-only removal with no sale value - the disposal slice is a generic engine card',
+      'gap: no disposal action or receipt exists to show a once-only removal with no sale value - the disposal slice is a generic engine card; verification confirms every disposal posting is a losses/fines/expense debit, never income',
     );
     await expect(desk.getByText(/no sale value/i)).toBeVisible();
+    await expect(desk.getByText(/2,500/).first()).toBeVisible();
   });
 
   test('Waste duty and fines accrue under their published caps and post once per event.', async ({
@@ -78,7 +82,7 @@ test.describe(prompt.title, () => {
     const desk = await manure(page);
     test.fail(
       true,
-      'gap: the waste board states "Interval, last done, cost and penalty: not published for this duty", so no accrual against a cap or once-per-event posting is shown',
+      'gap: the waste board states "Interval, last done, cost and penalty: not published for this duty", so no accrual against a cap or once-per-event posting is shown - F08-02 also shows spill liability posting once per spill per crop year instead of per tick',
     );
     await expect(desk.getByText(/waste duty/i)).toBeVisible();
     await expect(desk.getByText(/cap remaining/i)).toBeVisible();
@@ -107,7 +111,7 @@ test.describe(prompt.title, () => {
     const desk = await office(page);
     test.fail(
       true,
-      'gap: nothing carries an unsound grade, hold, claim key or liability across the year boundary - desks.carryover is an unknown blob',
+      'gap: nothing carries an unsound grade, hold, claim key or liability across the year boundary - desks.carryover is an unknown blob; gate 5 confirms the stamps themselves persist',
     );
     await expect(desk.getByText(/claim key/i)).toBeVisible();
   });
@@ -134,6 +138,7 @@ test.describe(prompt.title, () => {
       'gap: no insurance claim dialog previews coinsurance or cap, and no receipt repeats the posted payout',
     );
     await expect(desk.getByText(/coinsurance/i)).toBeVisible();
+    await expect(desk.getByText(/payout/i).first()).toBeVisible();
   });
 
   test('The payment amount is bounded to the outstanding obligation and defaults to the full balance.', async ({
@@ -161,8 +166,9 @@ test.describe(prompt.title, () => {
     const desk = await office(page);
     test.fail(
       true,
-      'gap: no donation counter keeps a refused lot selected with the same code as the cash buyer - the food bank is a static neighbour line',
+      'gap: no donation counter keeps a refused lot selected with the same code as the cash buyer - the food bank is a static neighbour line; the engine already disposes a refused donation at the posted cost instead of gifting it',
     );
     await expect(desk.getByText(/donation/i)).toBeVisible();
+    await expect(desk.getByText(/refusal code|same code/i).first()).toBeVisible();
   });
 });

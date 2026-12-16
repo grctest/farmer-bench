@@ -57,6 +57,7 @@ declare module './state/types.ts' {
 
 import { weatherForRunDay } from './weather.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 /** A herd is under active management when any husbandry seam is present. */
 export function herdUnderManagement(herd: {
   readonly care?: unknown;
@@ -82,6 +83,7 @@ export function herdUnderManagement(herd: {
   );
 }
 
+// @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
 /** Per-tick discipline outcome folded into the existing livestock tick. */
 export interface HerdDiscipline {
   /** Skip the fox raid (stock-proofed). */
@@ -134,7 +136,6 @@ export function footbathOrdinalFor(herd: HerdState): number | null {
   );
 }
 
-// @lat: [[livestock-systems#Welfare and husbandry]]
 /** Newborn cohort head from tracked seams; the optional fallback is the litter proxy. */
 function newbornHeadFor(herd: HerdState, untrackedFallbackHead = 1): number {
   const tracked = herd.newbornHead;
@@ -769,7 +770,6 @@ function ruminantSpecies(speciesId: string): boolean {
   );
 }
 
-// @lat: [[livestock-systems#Welfare and husbandry]]
 /** True when the recorded bedding refresh is inside the shared dry window. */
 export function beddingDryFor(
   herd: Pick<HerdState, 'care'>,
@@ -927,6 +927,7 @@ export interface DrenchEfficacy {
   readonly note: string;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Herd-work days]]
 /**
  * Drench efficacy from FEC targeting and product rotation. Drenching on a
  * fresh FEC with a rotated product clears the burden; blind repeats of the
@@ -1514,6 +1515,7 @@ export function disposalClock(input: {
 export const DISPOSAL_COMPOUND_BASE_CENTS = 1_500;
 /** Shared disposal compound growth per late day constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY = 1.5;
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry#Disposal compounding and pen recovery actions]]
 /** Shared disposal compound cap cents constant used across livestock husbandry calculations. */
 export const DISPOSAL_COMPOUND_CAP_CENTS = 30_000;
 /** Shared disposal compound outbreak per late day constant used across livestock husbandry calculations. */
@@ -1818,10 +1820,8 @@ export function shearingYield(head: number): {
   };
 }
 
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 export type PenConditionBand = 'clean' | 'wet' | 'muddy' | 'frozen';
 
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 export const PEN_CONDITION_GAIN_BANDS: Readonly<
   Record<PenConditionBand, { readonly minPct: number; readonly factor: number }>
 > = {
@@ -1836,7 +1836,6 @@ function penConditionPct(herd: Pick<HerdState, 'predation'>): number {
   return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 90;
 }
 
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 export function penConditionBand(
   herd: Pick<HerdState, 'predation'>,
   tMinC?: number,
@@ -1850,7 +1849,6 @@ export function penConditionBand(
   return 'muddy';
 }
 
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 export function penConditionGainFactor(
   herd: Pick<HerdState, 'predation'>,
   tMinC?: number,
@@ -1859,7 +1857,7 @@ export function penConditionGainFactor(
   return Math.round(Math.max(0.5, Math.min(1, factor)) * 1000) / 1000;
 }
 
-// @lat: [[livestock-systems#Nutrition and growth]]
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 export function stockWaterOutage(
   state: FarmState,
   herd: Pick<

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -17,6 +23,12 @@ import { noEngineIds } from '../../support/probes.ts';
  * root-storage capacity preflight, no grade/cure panel and no bruise or damage
  * feedback, so storage stays an invisible bottleneck rather than the drama the
  * prompt wants.
+ *
+ * Results (prompt_results/entity-readiness/crops/potato): partially functional;
+ * the crop-scoped harvester is enforced at harvest, root storage and cellar
+ * decay are source-live, economics are not established; findings 1 high
+ * (POT-01 a zoned lift mints a bu lot root storage refuses), 5 medium
+ * (POT-02..POT-06) and 4 low (POT-07..POT-10).
  */
 const prompt = loadPrompt('plan-prompt/equipment-29-potato-harvester-2row.md');
 
@@ -72,6 +84,29 @@ test.describe(prompt.title, () => {
     await expect(table.getByRole('rowheader', { name: 'Buy new' })).toBeVisible();
     await expect(table.getByRole('rowheader', { name: 'Buy used' })).toBeVisible();
     await expect(table.getByRole('rowheader', { name: 'Lease' })).toBeVisible();
+    // Engine authority (stage 1): the harvester is T2 and an unqualified
+    // operator is refused with the training path, no cash moved.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'potato_harvester_2row' } },
+      ]);
+      expect(result.ok, 'an unqualified operator cannot buy T2 kit').toBe(
+        false,
+      );
+      expect(result.code).toBe('TIER_NOT_QUALIFIED');
+      expect(JSON.stringify(result)).toMatch(/equipment_training/);
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'a refused T2 purchase posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no residual value figure is shown anywhere on the card or compare sheet',
@@ -104,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: root lots get no capacity preflight - the structure picker is a bare id label with no free capacity, and a full cellar surfaces late or not at all',
+      'gap: root lots get no capacity preflight - the structure picker is a bare id label with no free capacity, and a full cellar surfaces late or not at all; POT-01 (High) makes the zoned path worse: a zoned potato lift mints a bu-unit lot that store_root_crop refuses with INVALID_ROOT_UNIT',
     );
     await expect(
       office.getByText(/Sell, move or expand storage/),
@@ -149,7 +184,7 @@ test.describe(prompt.title, () => {
     await desk(page);
     test.fail(
       true,
-      'gap: grade and damage reasons are engine-only, so a bad lift is never priced into a sale estimate the player can see',
+      'gap: grade and damage reasons are engine-only, so a bad lift is never priced into a sale estimate the player can see; POT-05 also refuses cwt potato lots at the co-op with a generic VALIDATION_ERROR instead of ROOT_LOT_USE_SELL_DIRECT',
     );
     await expect(
       page.getByRole('region', { name: 'Sale estimate by grade' }),

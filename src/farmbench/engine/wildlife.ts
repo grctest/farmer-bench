@@ -16,13 +16,14 @@ import type {
 } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[precision-agronomy#Precision agronomy#Vertebrate pests#Seeded pressure]]
 declare module './state/field-state.ts' {
   interface WildlifeFieldState {
     readonly strictDamageGate?: boolean;
   }
 }
 
-// @lat: [[precision-agronomy#Vertebrate pests]]
+// @lat: [[precision-agronomy#Precision agronomy#Vertebrate pests]]
 /** Published vertebrate pest profiles with provisional damage and season bands.
  * Purpose: run-day windows contain each species' advertised seasonal peak, so
  * scouting advice and settlement agree on when damage can occur. Owner: this
@@ -196,7 +197,7 @@ export function daysPlantedFor(field: FieldState, clock: SimClock): number {
   );
 }
 
-// @lat: [[precision-agronomy#Vertebrate pests#Seeded pressure]]
+// @lat: [[environmental-systems#Environmental systems#Predation and wildlife environment reads]]
 /** Seeded 0..1 pressure by species for one field and day. */
 export function wildlifePressure(
   seed: string,
@@ -437,6 +438,7 @@ export const BIRD_DAMAGE_MAX_PCT = 30;
 /** Per-day bird-exposure accrual on an unprotected mature stand, percent. */
 export const BIRD_DAMAGE_PCT_PER_DAY = 0.8;
 
+// @lat: [[crop-operations#Crop operations#Quality grading]]
 /**
  * Bounded exposure-driven bird damage for a sunflower stand left standing past
  * maturity. Purpose: an unnetted field past the harvest window loses quantity
@@ -481,7 +483,6 @@ function cheapestControlForSpecies(
  * Purpose: one run-day coordinate for seasonal peak and damage gating, so a
  * late planting cannot push the advertised peak outside the vulnerable band.
  * Owner: this module; Sync: uses `WILDLIFE_PROFILES` windows verbatim. */
-// @lat: [[precision-agronomy#Vertebrate pests#Seeded pressure]]
 export function wildlifeVulnerableOnDay(
   speciesId: string,
   field: FieldState,

@@ -17,6 +17,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * used-machine condition disclosure, implement matching by horsepower,
  * wear-multiplier job preview and auction net preview the prompt asks for are
  * missing or one layer too deep.
+ *
+ * Results (prompt_results/entity-readiness/equipment/utility-tractor-75):
+ * overall Partially functional; technical support partial and economic
+ * viability not established; stages 1, 2, 4-7 and 9-11 fully functional, 3 and
+ * 8 partially functional and 12 not established; findings 0 critical, 0 high,
+ * 4 medium, 3 low - a used purchase posts a day-0 NAV far below its price
+ * (UT-01), routine service raises NAV far beyond its cost (UT-05), the
+ * cold-exposure cap is not enforced (UT-03) and the 30 kph rating governs
+ * switch travel only (UT-04).
  */
 const prompt = loadPrompt('plan-prompt/equipment-01-utility-tractor-75.md');
 
@@ -53,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('75 hp').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no attach-implement control exists on the machine card, and the purchase is only a shop row with no receipt',
+      'gap: stage 2 Fully functional in the engine (checkMachineConfigure enforces the 75 hp ceiling at configure and activation, attach switch 0.5 h) but no attach-implement control exists on the machine card, and the purchase is only a shop row with no receipt',
     );
     await expect(
       page.getByRole('button', { name: /Attach implement/ }),
@@ -75,7 +84,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the compare table has no condition column - the used unit arrives at 58% condition and unknown hours, and the sheet never says so',
+      'gap: UT-01 (Medium; stage 1 Fully functional with an economic note) - the compare table has no condition column: the used unit arrives at 58% condition and 2,000 h, and its day-0 NAV basis (~609,000¢) posts 861,000¢ below the 1,470,000¢ asking price',
     );
     await expect(
       table.getByRole('columnheader', { name: /condition/i }),
@@ -95,7 +104,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the card prints the 75 hp figure but there is no "pulls up to 75 hp" ceiling line, no matching explanation and no enforcement in the implement picker',
+      'gap: stage 2 Fully functional in the engine (an implement above 75 required hp is refused with IMPLEMENT_INCOMPATIBLE at configure and activation) but the card prints only the 75 hp figure - there is no "pulls up to 75 hp" ceiling line, no matching explanation and no grouping in the implement picker',
     );
     await expect(
       office.getByText(/power ceiling|needs more horsepower/i).first(),
@@ -108,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the job form shows no trafficability, mud or frost warning, and no wear multiplier, before the work order starts',
+      'gap: UT-02/UT-03 (Low/Medium; stage 3 Partially functional) - the engine prices mud x2.5 wear (water >= 0.85), frozen x1.6 (below 2 °C) and forced x1.5, with fuel +15% mud and +5% frozen, but the job form shows no trafficability, mud or frost warning and no wear multiplier before the work order starts; the cold wear factor is 4, not the brief\'s 2, and the 6-exposure cold cap is not enforced',
     );
     await expect(action.getByText(/wear multiplier|wear ×|wear x/i).first()).toBeVisible();
   });
@@ -123,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Avg condition')).toBeVisible();
     test.fail(
       true,
-      'gap: no breakdown state or recovery path is published - only a service queue with due days, and no out-of-service banner with readiness days',
+      'gap: stage 6 Fully functional in the engine (a breakdown sets outOfService with 2-day readiness, 5 if condition < 20, pauses bound orders and schedule_maintenance is the recovery) but no breakdown state or recovery path is published in the UI - only a service queue with due days, and no out-of-service banner with readiness days',
     );
     await expect(
       office.getByText(/readiness \d+ days|breakdown recovery/i).first(),
@@ -139,7 +148,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Resale value')).toBeVisible();
     test.fail(
       true,
-      'gap: resale value is shown, but there is no repair quote and no auction preview with net cash, commission, transport, lien or a NAV delta',
+      'gap: UT-01/UT-05 (Medium; stages 6 and 10) - resale value is shown, but there is no repair quote and no auction preview with net cash, commission, transport, lien or a NAV delta; routine service can raise NAV far beyond its 41,400¢ cost and the used NAV basis disagrees with the price',
     );
     await expect(office.getByText(/net proceeds|NAV delta/i).first()).toBeVisible();
   });
@@ -151,7 +160,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads a machine, so persistence across a save and a year cannot be shown in the UI',
+      'gap: stage 12 source-verifies that machine records persist across ticks and years with no year-boundary reset, but there is no year-boundary review in the UI that re-reads a machine, so persistence across a save and a year cannot be shown to the player',
     );
     await expect(
       page.getByText(/year-end (NAV )?review|season recap/i).first(),
@@ -170,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(table.locator('input, select')).toHaveCount(0);
     test.fail(
       true,
-      'gap: the rows carry price and delivery, but no condition is shown on any of the three options',
+      'gap: UT-01 (Medium; stage 1) - the rows carry price and delivery, but no condition is shown on any of the three options (the used unit mints at 58% / 2,000 h)',
     );
     await expect(table.getByText(/condition/i)).toBeVisible();
   });
@@ -185,7 +194,7 @@ test.describe(prompt.title, () => {
     await expect(refuel.getByText(/Whole number .* L/)).toBeVisible();
     test.fail(
       true,
-      'gap: the litres input has no maximum (the 70 L tank is only learned from the clamp message) and no full-tank default, and there is no lease-term control at all',
+      'gap: UT-04/UT-05 (Medium; stage 5 Fully functional) - the engine has a 70 L tank, 7 L/h, a 5 L reserve, a 2,000 L yard tank and 120¢/L + 15¢ delivery with bulk tiers, but the litres input has no maximum and no full-tank default, there is no lease-term control, and the 30 kph catalog rating governs only switch travel',
     );
     await expect(litres).toHaveAttribute('max', /[1-9]/);
     await expect(litres).not.toHaveValue('');
@@ -198,7 +207,7 @@ test.describe(prompt.title, () => {
     const office = await selectTractor(page);
     test.fail(
       true,
-      'gap: no auction preview exists on the machine card - hammer, 3% commission, $150 transport, $75 relist and the lien are never shown before listing',
+      'gap: stage 10 Fully functional in the engine (3% commission, 15,000¢ transport, 7,500¢ relist, ±10% noise, 4%/yr age depreciation to a 0.4 floor, lien gate) but no auction preview exists on the machine card - hammer, deductions and lien are never shown before listing',
     );
     await expect(office.getByText(/hammer/i).first()).toBeVisible();
   });
@@ -214,7 +223,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the compare sheet previews cash after and defers NAV to the engine preview, and no receipt stays in a dialog after a purchase or repair',
+      'gap: UT-01 (Medium; stage 1) - the compare sheet previews cash after and defers NAV to the engine preview, and no receipt stays in a dialog after a purchase or repair; the used NAV basis (~609,000¢) is far below the 1,470,000¢ price',
     );
     await expect(table.getByText(/NAV delta/i)).toBeVisible();
   });

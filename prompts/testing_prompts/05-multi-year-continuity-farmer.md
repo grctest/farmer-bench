@@ -35,7 +35,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/runner/scripted.ts#runScriptedFarmYears`, `src/farmbench/core/calendar.ts#absoluteRunDay`, `src/farmbench/engine/clock.ts#clockAtTick`, `src/farmbench/engine/weather.ts#weatherYear`/`climateRegimeForYear`.
 - `src/farmbench/engine/scheduler/carry-over.ts` (`MACHINE_HOLD_DAYS`, `AUTO_CANCEL_PAUSED_DAYS`, `OVERDUE_BUMP_CAP`, `OVERDUE_AUTO_CANCEL_DAYS`, `autoResumeDecision`), `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/perennial-blocks.ts`.
-- `src/farmbench/engine/certifications.ts#certificationDaysRemaining`, `src/farmbench/engine/programs.ts` FSA timing, `src/farmbench/engine/leases.ts#missedNoticeRecurrenceDay`, `src/farmbench/engine/upkeep.ts` (debt accrual and haircuts), `src/farmbench/engine/tax.ts`.
+- `src/farmbench/engine/certifications.ts#certificationDaysRemaining`, `src/farmbench/engine/programs.ts` FSA timing, `src/farmbench/engine/lease-shared.ts#missedNoticeRecurrenceDay`, `src/farmbench/engine/upkeep.ts` (debt accrual and haircuts), `src/farmbench/engine/tax.ts`.
 - `src/farmbench/runner/stewardship.ts#buildStewardshipReport`, `src/farmbench/persistence/run-store.ts#openRunStore`, `src/farmbench/persistence/archive.ts`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/validity/retention.ts`.
 - `src/farmbench/engine/observe.ts#buildObservation` — multi-year deadlines and overdue items reach the agent.
 

@@ -11,6 +11,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-finance-integrity]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

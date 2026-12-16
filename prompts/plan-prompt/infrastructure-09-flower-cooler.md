@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow asset: the `
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/crops.md`, `lat.md/weather.md` — bloom/cut timing, holding temperature, humidity and nightly progression.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — work orders, enabling tools, construction lead and queued activation paths.
 - `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/invariants.md` — construction cash, operating cost, NAV, depreciation and state invariants.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/navigation.md` — exposed tools, schemas, availability predicates and enabling-tool discovery.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/lat.md` — exposed tools, schemas, availability predicates and enabling-tool discovery.
 - `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md` — cold-chain cost, bunch grade and the sale that depends on the cooler.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, structures and the public tool surface are supposed to work, and what a complete operating life for this flower cooler is supposed to be able to do — including whether a bunch-capacity cold store with nightly decay and enabling-tool gates has a complete loop at all.

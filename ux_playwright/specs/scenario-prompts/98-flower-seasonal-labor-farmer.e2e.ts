@@ -18,6 +18,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * task wizard, but there is no peak calendar, hire market, candidate card,
  * peak-premium or ramp preview, per-cutter PPE or resignation-risk state,
  * florist delivery-commitments panel, or cost-per-cut surface.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional for the flower enterprise; the ramp is a real elapsed-day clock
+ * consumed by planning and capacity (prior H-03 resolved), while FL-01 leaves
+ * flower economics at estimate/low provenance and FL-02 makes the cooler a
+ * mandatory 900 c/day cost.
  */
 const prompt = loadPrompt('scenario-prompts/98-flower-seasonal-labor-farmer.md');
 
@@ -35,7 +41,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no peak surface exists - isPeakHirePhase is engine-only, bloom stage is explicitly unpublished, and nothing projects a delivery date',
+      'gap: no peak surface exists - isPeakHirePhase is engine-only, bloom stage is explicitly unpublished, and nothing projects a delivery date; Results from the seasonal-hiring audit (SH-01) add that a caller-declared season phase prices hiring instead of the clock',
     );
     await expect(
       office.getByRole('heading', { name: /Peak calendar/i }),
@@ -52,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the hire form asks for a bare candidate slot number and the surge/urgency premium appears only in Review details - there is no candidate card, no first-week total and no cash-after line',
+      'gap: the hire form asks for a bare candidate slot number and the surge/urgency premium appears only in Review details - there is no candidate card, no first-week total and no cash-after line; Results SH-02 (High) leaves no-show odds caller-authored without a market ceiling',
     );
     await expect(office.getByText(/peak premium/i).first()).toBeVisible();
     await expect(office.getByText(/first-week cost/i).first()).toBeVisible();
@@ -82,7 +88,7 @@ test.describe(prompt.title, () => {
     // Fatigue is already a labelled band with a day ring...
     test.fail(
       true,
-      'gap: only fatigue is shown - there is no PPE allocation, no resignation-risk band (never projected to the desk) and no action beside each state',
+      'gap: only fatigue is shown - there is no PPE allocation, no resignation-risk band (never projected to the desk) and no action beside each state; Results SH-06/SH-07/SH-08 show housing is a free morale lever, omitted timeOffDays clears leave, and quit odds are floored at 5%',
     );
     await expect(office.getByText(/PPE/).first()).toBeVisible();
     await expect(office.getByText(/quit risk|resignation risk/i).first()).toBeVisible();
@@ -115,7 +121,7 @@ test.describe(prompt.title, () => {
     // ...but not the comp split or a partial-payment remainder.
     test.fail(
       true,
-      'gap: the board shows one "Wages due" figure - the 6% comp premium appears only in a preview detail and there is no partial-payment remainder field',
+      'gap: the board shows one "Wages due" figure - the 6% comp premium appears only in a preview detail and there is no partial-payment remainder field; Results stage 5 verifies pay_payroll already posts wages and the 6% premium as separate ledger lines and preserves a partial payment\'s due state',
     );
     await expect(office.getByText(/comp premium/i).first()).toBeVisible();
   });
@@ -129,7 +135,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the flower enterprise budget joins cut count to labour, but the People desk never reads it and the payroll card says no weekly cost is derived - there is no cost-per-cut figure or breakdown',
+      'gap: the flower enterprise budget joins cut count to labour, but the People desk never reads it and the payroll card says no weekly cost is derived - there is no cost-per-cut figure or breakdown; Results FL-01 leaves the underlying flower economics estimate/low',
     );
     await expect(office.getByText(/cost per cut/i).first()).toBeVisible();
   });
@@ -207,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the ramp is a "Ramping Nd" chip with no completion date or reduced-output note, and no cut planner exists to show the expected hours of a ramped hand',
+      'gap: the ramp is a "Ramping Nd" chip with no completion date or reduced-output note, and no cut planner exists to show the expected hours of a ramped hand; Results stage 3 verifies the 14-day ramp (plus 2 in peak) and the 1.25x hours factor consumed by planChore and capacity, so only the desk readout is missing',
     );
     await expect(office.getByText(/reduced capacity until/i).first()).toBeVisible();
   });

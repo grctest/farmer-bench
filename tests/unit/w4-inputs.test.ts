@@ -30,6 +30,7 @@ import {
 import { cropSaleRedirectFor } from '../../src/farmbench/tools/registry/market-sale-redirect.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w4-inputs]]
 const catalog = await loadCatalogBundle();
 
 function invoke(

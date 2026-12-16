@@ -8,6 +8,7 @@ import {
 import { poultryNextActions } from '../../src/farmbench/engine/poultry.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#observation-completeness]]
 const base = await createRun({ seed: 'observation-completeness-field' });
 
 function fieldState(fieldPatch: Record<string, unknown>): FarmState {

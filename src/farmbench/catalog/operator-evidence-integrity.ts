@@ -5,7 +5,7 @@ import {
   type SourceRecord,
 } from './source-register.ts';
 
-// @lat: [[catalog-domains#Registers and realism data#Operator evidence content hash]]
+// @lat: [[catalog-domains#Catalog domains#Registers and realism data#Operator evidence content hash]]
 export const OPERATOR_EVIDENCE_DEFAULT_FILE =
   'scripts/data/calibration-evidence.json';
 

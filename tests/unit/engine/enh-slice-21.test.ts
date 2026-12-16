@@ -20,6 +20,7 @@ import {
   selectWaterSource,
 } from '../../../src/farmbench/catalog/water.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-21]]
 describe('water source selection uses the drought-deliverable annual volume', () => {
   test('under drought the surface right is dropped when its cut volume is short', async () => {
     const catalog = await loadWaterCatalog();

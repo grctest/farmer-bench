@@ -16,6 +16,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * sensors, scouting or trials, no way to tag a decision with the purchase that
  * informed it, and no season ledger that reads spend against a settled delta or
  * a baseline run.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/information-roi-farmer):
+ * 8 stages audited, 4 work, 3 partial, 1 not re-probed;
+ * findings 2 medium (IR-01 the paid scout visit is dominated by the free
+ * scout_field walk for the same spray gate, IR-02 the settled strip-trial
+ * variety decision has no consumer), 2 low (IR-03 duplicate trial stores,
+ * IR-04 the value readout prices only existing trials). A subscription can be
+ * cash-positive after one covered visit (market_news 24,000 vs analyst 50,000).
  */
 const prompt = loadPrompt('extra-prompts/information/09-information-roi-farmer.md');
 
@@ -52,7 +60,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: information purchases have no receipt card carrying both the price and the output summary',
+      'gap: information purchases have no receipt card carrying both the price and the output summary; IR-04 shows the value readout prices only existing trials, not a new trial design',
     );
     await expect(office.getByText(/purchase receipt/i).first()).toBeVisible();
   });
@@ -66,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: no purchase is linked to a decision or to a settled delta - advice reads carry no "used in" line',
+      'gap: no purchase is linked to a decision or to a settled delta - advice reads carry no "used in" line; the engine does have one real chain (paid scouting writes the spray-gate record) but IR-01 shows the free scout_field walk satisfies the same gate and IR-02 shows the trial decision has no consumer',
     );
     await expect(office.getByText(/settled delta/i).first()).toBeVisible();
   });

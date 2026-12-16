@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,13 @@ import {
  * desk with a Settle export verb, but there is no outage incident card, no
  * critical-load list, no refuel or shed verbs in Guided Farm, no lien on the
  * export asset, and no settlement receipt.
+ *
+ * Results (prompt_results/agent-readiness-v6/metered-export-outage-lien-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 0 medium, 3 low
+ * (MEX-01..MEX-03); meter truth, the outage cash gate, the shared lien gate on
+ * both export names and the once-keyed settlement are present and reachable,
+ * while transfer-switch authority, outage-time meter accrual and the dead
+ * `power_export` collateral branch remain open.
  */
 const prompt = loadPrompt('scenario-prompts/104-metered-export-outage-lien-farmer.md');
 
@@ -54,6 +67,29 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('spinbutton', { name: /price|quantity|kwh/i }),
     ).toHaveCount(0);
+    // Engine authority (stage 1, fully functional): a caller price and kWh are
+    // ignored, and with an empty meter the settlement refuses NO_POWER_EXPORT
+    // instead of paying what the caller asked.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sell_power_export',
+          args: { priceCents: 999, exportKwh: 999 },
+        },
+      ]);
+      expect(refused.ok, 'an empty meter cannot settle').toBe(false);
+      expect(JSON.stringify(refused)).toMatch(/NO_POWER_EXPORT/);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused settlement moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The outage card shows cause, expected days, covered load and the next enabling action.', async ({
@@ -71,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Reserve at this load')).toBeVisible();
     test.fail(
       true,
-      'gap: the outage is a line of text - there is no incident card that stays until resolution with cause, expected days, affected systems, covered load and the next enabling action',
+      'gap: the outage is a line of text - there is no incident card that stays until resolution with cause, expected days, affected systems, covered load and the next enabling action (stage 2: the cash gate and the incident handoff are functional; MEX-02 leaves the meter accruing during the outage)',
     );
     await expect(office.getByText(/covered load/i)).toBeVisible();
     await expect(office.getByText(/next action|next enabling action/i)).toBeVisible();
@@ -85,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Export meter', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the export asset carries no lien chip and settlement is not blocked by a pledge - no release path is named beside the meter',
+      'gap: the export asset carries no lien chip and settlement is not blocked by a pledge - no release path is named beside the meter (stage 4: the shared lien guard is functional on both export names, but MEX-03 makes the `power_export` branch unreachable - only converted energy-site ids are pledgeable)',
     );
     await expect(office.getByText(/blocked by lien/i)).toBeVisible();
     await expect(
@@ -105,7 +141,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: reserve hours are shown, but there is no critical-load list with kW, covered state and what stops if a load is shed - pausedAutomation only lists automation assets',
+      'gap: reserve hours are shown, but there is no critical-load list with kW, covered state and what stops if a load is shed - pausedAutomation only lists automation assets (MEX-01: the transfer switch is optional for generator carry)',
     );
     await expect(office.getByText(/critical load/i)).toBeVisible();
     await expect(office.getByText(/\d+ kW/).first()).toBeVisible();
@@ -123,7 +159,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: settlement runs through the generic action receipt; no meter-period identity or retained receipt (meter start and end, rate, fee, net, reset) is shown on the desk',
+      'gap: settlement runs through the generic action receipt; no meter-period identity or retained receipt (meter start and end, rate, fee, net, reset) is shown on the desk - the once-key `power-export-settlement:<year>:<sequence>` exists only engine-side',
     );
     await expect(office.getByText(/meter period|meter start/i)).toBeVisible();
   });
@@ -140,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV total')).toBeVisible();
     test.fail(
       true,
-      'gap: the forced-liquidation basis is not published anywhere in the farm UI (navBasis exists only on the run summary), so the same asset cannot be compared across the two bases',
+      'gap: the forced-liquidation basis is not published anywhere in the farm UI (navBasis exists only on the run summary), so the same asset cannot be compared across the two bases (stage 5: the energy structure is counted once in NAV and once under the 0.5 structures haircut)',
     );
     await expect(office.getByText(/forced liquidation/i)).toBeVisible();
   });

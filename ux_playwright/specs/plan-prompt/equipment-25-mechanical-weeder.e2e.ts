@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +27,12 @@ import {
  * timing model, but unsurveyed fields are hidden rather than shown, the injury
  * warning ignores the operator's skill, the weeder's partial efficacy at medium
  * stage is never stated, and a pass is not logged against the seedbank trend.
+ *
+ * Results (prompt_results/entity-readiness/equipment/mechanical-weeder):
+ * partially functional; the weed loop is source-verified end to end and
+ * economics are not established; findings 3 medium (WEED-01 cultivation does
+ * not move herbicide-resistance state, COLD-EXPOSURE-CAP, USED-BASIS) and 2 low
+ * (COLD-WEAR-VALUE, LAYUP-DEAD-BRANCH).
  */
 const prompt = loadPrompt('plan-prompt/equipment-25-mechanical-weeder.md');
 
@@ -83,7 +95,7 @@ test.describe(prompt.title, () => {
     const office = await crops(page);
     test.fail(
       true,
-      'gap: a field with no weed reading gets no row at all, so none of the three refusal sentences or their next steps can be read',
+      'gap: a field with no weed reading gets no row at all, so none of the three refusal sentences or their next steps can be read; the engine codes are WEED_PRESSURE_BELOW_THRESHOLD (scout_field), WEED_TOO_LARGE_FOR_MECHANICAL (spray_field) and HOE_NON_ROW_CROP for the row hoe',
     );
     await expect(office.getByText(/broadcast crop/)).toBeVisible();
     await expect(office.getByText(/next step/i)).toBeVisible();
@@ -95,7 +107,7 @@ test.describe(prompt.title, () => {
     const office = await crops(page);
     test.fail(
       true,
-      'gap: the injury warning ignores the chosen operator skill - observe-views computes it from stage and spacing only, while the engine multiplies by a low-skill penalty at settlement',
+      'gap: the injury warning ignores the chosen operator skill - observe-views computes it from stage and spacing only, while weedPassTimingOutcome applies late canopy 0.75 and low skill 0.85 and books injury up to 0.15 as sprayDamage; the weeder is also only 55% effective on medium weeds versus 100% for small',
     );
     await expect(office.getByText(/injury risk/i)).toBeVisible();
   });
@@ -104,6 +116,37 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await crops(page);
+    // Engine authority (stage 2): the weeder is 900,000 c with a zero-day lead,
+    // and a second purchase is refused without a cash move.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'mechanical_weeder' } },
+      ]);
+      expect(first.ok, `the weeder should be orderable: ${first.code}`).toBe(
+        true,
+      );
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(900_000);
+      expect(first.results[0]?.details?.['delivered']).toBe(true);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(900_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'mechanical_weeder' } },
+      ]);
+      expect(second.ok, 'a second weeder is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no weeding receipt shows fuel, hours, condition and cash settling exactly once',

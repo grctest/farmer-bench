@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
 - `lat.md/marketing-channels.md#Ecosystem markets` — credit verification and permanence.
-- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` (absent from this checkout) — the ecosystem-services production lens.
+- `lat.md/marketing-channels.md#Ecosystem markets` — the ecosystem-services production lens.
 - `lat.md/compliance-trade.md#Finance, certification and program authority` — program authority fixes to re-verify.
 - `lat.md/enterprise-economics.md#Ancillary income` — how credits reach income and NAV.
-- `lat.md/agent-readiness.md#Counterfactual lens coverage` (absent from this checkout) — the counterfactual evidence for credit lenses.
+- `lat.md/lat.md` — the counterfactual evidence for credit lenses.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 

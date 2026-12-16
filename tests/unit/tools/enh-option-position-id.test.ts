@@ -6,6 +6,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-option-position-id]]
 function openOption(
   state: FarmState,
   args: Record<string, unknown>,

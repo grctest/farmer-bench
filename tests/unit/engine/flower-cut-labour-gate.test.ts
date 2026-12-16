@@ -20,6 +20,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#flower-cut-labour-gate]]
 const catalog = await loadCatalogBundle();
 const cutDay = runDayFromCalendarDate(6, 10);
 const workerId = 'W-CUT-GATE';

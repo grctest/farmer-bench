@@ -28,6 +28,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { squadIdForOperator } from '../../../src/farmbench/engine/workforce.ts';
 
+// @lat: [[unit-engine#Engine unit tests#squad-slot-preemption]]
 const catalog = await loadCatalogBundle();
 const plan = planOperation(
   { acres: 40, widthM: 200, lengthM: 809 },

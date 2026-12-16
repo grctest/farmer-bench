@@ -23,6 +23,7 @@ import type {
 } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-milker]]
 const SEED = 'workers-milker';
 const catalog = await loadCatalogBundle();
 const context: ToolInvocationContext = { catalog, seed: SEED };

@@ -1,9 +1,10 @@
+import { unique } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Program plan]]
+// @lat: [[web-client#Web client#Game logic#Program plan]]
 export type ProgramScalar = string | number | boolean;
 
 export interface ProgramChoice {
@@ -194,7 +195,7 @@ export function programPlan(input: ProgramPlanInput): ProgramPlan {
 
   return {
     lines,
-    warnings: [...new Set(warnings)],
+    warnings: unique(warnings),
     checklist,
   };
 }

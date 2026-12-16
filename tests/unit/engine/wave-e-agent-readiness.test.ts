@@ -23,6 +23,7 @@ import type { FieldState } from '../../../src/farmbench/engine/state/field-state
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#wave-e-agent-readiness]]
 const SEED = 'wave-e-regression';
 
 async function base(): Promise<FarmState> {

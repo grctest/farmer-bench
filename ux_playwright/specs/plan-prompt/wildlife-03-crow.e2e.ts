@@ -25,6 +25,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * its own, no season wheel or vulnerable-stage banner, no scare device or
  * habituation story, no stand or lot damage estimate for corn and soybean, and
  * the cap is counted farm-wide.
+ *
+ * Results (prompt_results/entity-readiness/wildlife/crow): overall partially
+ * functional; findings 0 critical, 2 high, 3 medium, 5 low - the charged no-op
+ * scout (WLD-crow-H1) and the payback overstatement (WLD-crow-H2), while the
+ * sunflower harvest bird path is decoupled from crow pressure (WLD-crow-M3).
  */
 const prompt = loadPrompt('plan-prompt/wildlife-03-crow.md');
 
@@ -74,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip',
+      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip; results: WLD-crow-H1 - scouting can charge its fee and report seamActive true while the engine records nothing, and WLD-crow-M2 gives 39 days of pressure past the damage window',
     );
     await expect(
       office.getByRole('button', { name: /Scout crows/i }),
@@ -89,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/vulnerable day \d+-\d+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no vulnerable-stage banner - vulnerability is only a run-day window plus a planted stand, so a seedling and a mature stand read the same and no days of risk can be shown',
+      'gap: there is no vulnerable-stage banner - vulnerability is only a run-day window plus a planted stand, so a seedling and a mature stand read the same and no days of risk can be shown; results: the profile is peak day 200, spread 100, vulnerable days 40-260, with the pressure band positive on days 101-299 (WLD-crow-M2)',
     );
     await expect(
       office.getByText(/Seedlings - crows can pull the stand/i),
@@ -106,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: both numbers appear only inside one summary sentence - there is no season wheel and no note explaining a peak that falls outside the active window',
+      'gap: both numbers appear only inside one summary sentence - there is no season wheel and no note explaining a peak that falls outside the active window; results: peak 200 sits inside 40-260 today (nothing should be invented), but the band/window mismatch is real on days 261-299 (WLD-crow-M2)',
     );
     await expect(
       office.getByText(/peak day falls outside its active window/i),
@@ -120,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Damage capped at/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: corn and soybean crow damage only moves a hidden yield factor - no stand count, lot-quality path or per-species damage estimate reaches the UI, and the only crow-adjacent number is sunflower bird exposure tied to netting',
+      'gap: corn and soybean crow damage only moves a hidden yield factor - no stand count, lot-quality path or per-species damage estimate reaches the UI, and the only crow-adjacent number is sunflower bird exposure tied to netting; results: WLD-crow-M3 - harvest bird loss reads only crop, days past maturity and netting, never seeded crow pressure, and WLD-crow-H2 prices 12,600¢/acre preventable against a ~505¢/acre quality-path maximum',
     );
     await expect(office.getByText(/stand loss/i)).toBeVisible();
   });
@@ -162,7 +167,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of \d+ controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the badge counts a species across every field while the engine caps per field; the cap reason is only a title tooltip, the refusal is the generic RECORD_CAP_EXCEEDED, and the stale gate only fires when every scouted field is stale',
+      'gap: the badge counts a species across every field while the engine caps per field; the cap reason is only a title tooltip, the refusal is the generic RECORD_CAP_EXCEEDED, and the stale gate only fires when every scouted field is stale; results: a stale sighting still drives status and install from hidden un-noised pressure (WLD-crow-M1)',
     );
     await expect(office.getByText(/Control cap reached/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /Scout again/i })).toBeVisible();
@@ -189,6 +194,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused scouting visit spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -203,7 +212,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an unscouted field is simply absent from the wildlife list, so the meter never says Not scouted; the cap shown is the engine\'s 18%, not the prompt\'s 40%',
+      'gap: an unscouted field is simply absent from the wildlife list, so the meter never says Not scouted; the cap shown is the engine\'s 18%, not the prompt\'s 40%; results: crow is peak day 200, spread 100, vulnerable 40-260, 0.025 damage per animal-day (stage-1)',
     );
     await expect(office.getByText('Not scouted')).toBeVisible();
   });

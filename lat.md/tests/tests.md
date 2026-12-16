@@ -20,4 +20,6 @@ Enforced test specs grouped by suite; every leaf section requires a matching `@l
 - [[unit-validity]] — gates, calibration, evidence, and errata.
 - [[unit-dashboard-server]] — Elysia operator-API tests.
 - [[unit-dashboard-web]] — Astro web-client tests.
+- [[unit-entity-readiness]] — entity readiness suites.
+- [[unit-root]] — top-level cross-cutting tests.
 - [[unit]] — top-level architecture and cross-cutting tests.

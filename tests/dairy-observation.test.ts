@@ -13,6 +13,7 @@ import type {
 } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#dairy-observation]]
 const catalog = await loadCatalogBundle();
 const SEED = 'dairy-observation';
 const context = { catalog, seed: SEED };

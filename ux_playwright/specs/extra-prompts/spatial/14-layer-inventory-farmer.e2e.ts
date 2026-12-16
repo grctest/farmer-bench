@@ -22,6 +22,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * ranges plus the six channel weights, but the toggle only underlines the list
  * row because the Farm board has no cell map, no row shows a last change or an
  * unavailable state, and the snapshot inventory and restore report are absent.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/14-layer-inventory-farmer):
+ * partially ready; findings 2 high, 1 medium, 2 low - no tool exposes layer or
+ * channel values and the advertised cell paging does not exist (HIGH-1), eight
+ * raster layers are never advanced by default (HIGH-2), gddAccum advances at
+ * three quarters of the daily GDD slice (MEDIUM-1), resampleFieldGridToCellM
+ * has no caller (LOW-1) and a legacy v1 checksum omits weights, channels and
+ * qDay (LOW-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/14-layer-inventory-farmer.md');
 
@@ -88,7 +96,7 @@ test.describe(prompt.title, () => {
       .locator('..');
     test.fail(
       true,
-      'gap: an advanced layer carries no status word - only a seed-only row is marked, so a player cannot tell an advanced layer from an untouched one, and no "unavailable" status exists (the union is advanced | seed only)',
+      'gap: HIGH-1 and stage 1 - an advanced layer carries no status word - only a seed-only row is marked, so a player cannot tell an advanced layer from an untouched one, no "unavailable" status exists (the union is advanced | seed only), and no tool returns layer or channel values',
     );
     await expect(moisture.getByText('advanced')).toBeVisible();
   });
@@ -133,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/committed snapshot/)).toBeVisible();
     test.fail(
       true,
-      'gap: a snapshot is listed as a state hash only - no layer-by-layer restore report exists anywhere',
+      'gap: LOW-2 and stage 5 - a snapshot is listed as a state hash only, no layer-by-layer restore report exists anywhere, and restore accepts a v1-only record whose checksum omits weights, channels and qDay',
     );
     await expect(snapshots.getByText(/layers restored/)).toBeVisible();
   });
@@ -152,7 +160,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: "unavailable" is not a state - the status union is advanced | seed only, so an unallocated or unreadable layer is indistinguishable from a live one',
+      'gap: HIGH-2 - "unavailable" is not a state (the union is advanced | seed only), and eight raster layers (emergence01, weedSeedbank01, the six q*) stay at seed values by default, so an inert layer is indistinguishable from a live one',
     );
     await expect(office.getByText(/unavailable - not in this season/)).toBeVisible();
   });
@@ -163,6 +171,8 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/counts \d+ arrays for \d+ named layers and channels/),
     ).toBeVisible();
+    // Stage 6 reconciles the count exactly: 18 layers + 6 channels + 3 weight
+    // and quality arrays + 2 entry-local thermal arrays = 29.
   });
 
   test('Evidence rows are pass, fail or unavailable.', async ({ page }) => {
@@ -211,7 +221,7 @@ test.describe(prompt.title, () => {
       .locator('..');
     test.fail(
       true,
-      'gap: the six quality-channel rows still read "not reported" with no unit or range, because no Night close has published their means',
+      'gap: MEDIUM-1 and stage 3 - the six quality-channel rows still read "not reported" with no unit or range, because no Night close has published their means; gddAccum also advances on three of four phases',
     );
     await expect(water).toContainText(/0-1/);
   });
@@ -251,7 +261,7 @@ test.describe(prompt.title, () => {
     expect(checksum).toMatch(/Live checksum [0-9a-f]+/);
     test.fail(
       true,
-      'gap: no Guided Farm action changes the nutrient layer alone, so the checksum cannot be shown to move for it while moisture stays',
+      'gap: stage 4 hashes all 18 layers engine-side (PASS), but no Guided Farm action changes the nutrient layer alone and no per-layer value is readable, so the checksum cannot be shown to move for it while moisture stays',
     );
     await expect(office.getByText(/checksum .* → /)).toBeVisible();
   });

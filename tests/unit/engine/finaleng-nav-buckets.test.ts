@@ -14,6 +14,7 @@ import {
 } from '../../../src/farmbench/engine/scoring-nav-helpers.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 const catalog = await loadCatalogBundle();
 
 function seamState(): FarmState {

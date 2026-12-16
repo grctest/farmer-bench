@@ -199,6 +199,7 @@ export const VAGUE_HOURS_MULTIPLIER = 1.5;
 export const MIN_INSTRUCTION_WORDS = 4;
 /** Minimum instruction wording: shorter text is always vague. */
 export const MIN_INSTRUCTION_CHARS = 16;
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 /** Default reliability when a worker seam records none (provisional). */
 export const DEFAULT_RELIABILITY_SCORE = 0.85;
 /** Late-arrival probability once a worker has shown up (provisional). */
@@ -260,6 +261,7 @@ export function unattendedLossCoverFactor(
   return factor;
 }
 
+// @lat: [[crop-operations#Crop operations#Interventions]]
 /** Drift-complaint odds factor from same-day spray-guard cover (≤1). */
 export function sprayGuardCoverFactor(
   state: Pick<FarmState, 'taskAssignments'>,
@@ -628,6 +630,7 @@ export function contractorSpecPenaltyCents(lockedCostCents: number): number {
   return Math.round(lockedCostCents * CONTRACTOR_SPEC_CANCELLATION_PCT);
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 /**
  * Effective chore hours persisted for one worker on one absolute day.
  * Purpose: `planChore` hours are a real daily capacity claim even when the
@@ -856,6 +859,7 @@ export interface PlannedChore {
   readonly rampDaysRemaining?: number;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /** Plans one chore binding: validates skill, scores wording, rolls attendance. */
 export function planChore(input: {
   readonly state: FarmState;

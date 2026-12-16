@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#root-storage-tools]]
 describe('root storage', () => {
   test('builds a ventilated root cellar and stores a potato lot', async () => {
     const run = await createRun({ seed: 'root-storage' });

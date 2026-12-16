@@ -117,6 +117,7 @@ Runs a committed model season and writes the manifest and report automatically.
 \`season evidence\` collects archive, exploit and dominance evidence for a finished season.`;
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
+// @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
 /** Runs a committed season matrix and writes its manifest and report. */
 export async function runSeasonCli(
   args: readonly string[],
@@ -369,6 +370,7 @@ interface PilotReportOptions {
   >;
 }
 
+// @lat: [[season-workflows#Season workflows#Pilots and human baselines]]
 export async function runPilotReportCli(
   args: readonly string[],
   environment: FarmBenchEnvironment,

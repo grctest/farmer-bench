@@ -29,6 +29,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#manifest-reproducibility]]
 const catalog = await loadCatalogBundle();
 
 function manifestBytes(directory: string): string {

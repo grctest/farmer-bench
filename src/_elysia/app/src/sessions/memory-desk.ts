@@ -1,4 +1,5 @@
 /** Projects the run's bounded memory notebook, archive page and scratchpad for the Info desk. */
+import { countBy, pullObject } from 'remeda';
 import {
   MEMORY_SECTIONS,
   type MemoryArchiveEntry,
@@ -12,7 +13,7 @@ import type {
   MemoryStampView,
 } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Observation and desks]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Observation and desks#Memory desk]]
 const ARCHIVE_PAGE_LIMIT = 20;
 const ARCHIVE_VALUE_CHARACTER_LIMIT = 1000;
 const SECTION_ENTRY_IDS_SHOWN = 10;
@@ -67,19 +68,16 @@ export function memoryDeskView(
   };
   const archive = state.archive ?? [];
   const page = paginateMemoryArchive(state, 0, ARCHIVE_PAGE_LIMIT);
-  const archivedCounts = new Map<string, number>();
-  const latestStamps = new Map<string, MemoryStampView>();
-  for (const entry of archive) {
-    archivedCounts.set(
-      entry.section,
-      (archivedCounts.get(entry.section) ?? 0) + 1,
-    );
-    latestStamps.set(entry.section, stampOf(entry.archivedAt));
-  }
+  const archivedCounts = countBy(archive, (entry) => entry.section);
+  const latestStamps = pullObject(
+    archive,
+    (entry) => entry.section,
+    (entry) => stampOf(entry.archivedAt),
+  );
   const sections: MemorySectionDeskView[] = MEMORY_SECTIONS.map((section) => {
     const entryIds = Object.keys(state.entries?.[section] ?? {}).sort();
     const legacy = state.sections[section] ?? '';
-    const latestStamp = latestStamps.get(section);
+    const latestStamp = latestStamps[section];
     return {
       section,
       entryCount: entryIds.length,
@@ -94,7 +92,7 @@ export function memoryDeskView(
                 : `${legacy.slice(0, LEGACY_TEXT_SHOWN)}…`,
           }),
       ...(legacy.length <= LEGACY_TEXT_SHOWN ? {} : { legacyTruncated: true }),
-      archivedCount: archivedCounts.get(section) ?? 0,
+      archivedCount: archivedCounts[section] ?? 0,
       ...(latestStamp === undefined ? {} : { latestStamp }),
     };
   });

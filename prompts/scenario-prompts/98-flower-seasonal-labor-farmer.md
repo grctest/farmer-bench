@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -15,10 +15,11 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — Labor, hiring/ramp, fatigue, payroll, certifications, and owner capacity.
 - `lat.md/scheduler.md` — Work orders, capacity, and carry-over for hand cutting.
 - `lat.md/crop-operations.md` and `lat.md/crops.md` — Harvest work and the `flowering` stage that sets the cutting peak.
+- `lat.md/flowers.md` — Repeat-cut lifecycle and zoned cut labour; bunch units and florist settlement.
 - `lat.md/marketing-channels.md` — Direct channels, standing, and delivery windows.
 - `lat.md/compliance-trade.md` — Labor filings, PPE, and safety evidence; `lat.md/finance.md` — Payroll and ledger.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/scoring.md` — current ownership and NAV.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/flowers.md`, `lat.md/validity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, crew capacity, and the public tool surface are supposed to work, and what a seasonal-crew flower enterprise is supposed to be able to do.
 
@@ -57,7 +58,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-Labor systems are implemented generally, but there is no flower-specific cutting task, no per-stem or per-bunch labor rate, and no florist delivery commitment tied to a cutting crew. **Do not cite invented symbols** such as `flowerCuttingCrew`, `stemCutLaborRate`, `floristDeliveryCommitment`, or `fatiguedFlowerCutter`. Cite only the nearest-owner symbols below, and record every missing flower-labor capability — cutting task, per-cut cost basis, fatigue effect, delivery gate, and NAV line — as a **finding** with the exact file/symbol where it belongs. A generic labor path that has never been bound to a cut is evidence of absence, not proof of a flower labor loop.
+Labor systems are implemented generally, and a flower cut now has its own labour posting (`postFlowerCutLabour`) with a PPE gate and a daily shift cap, but there is no per-stem or per-bunch labor rate and no florist delivery commitment tied to a cutting crew. **Do not cite invented symbols** such as `flowerCuttingCrew`, `stemCutLaborRate`, `floristDeliveryCommitment`, or `fatiguedFlowerCutter`. Cite only the nearest-owner symbols below, and record every remaining missing flower-labor capability - per-stem cost basis, crew-linked delivery gate, and NAV line - as a **finding** with the exact file/symbol where it belongs. A generic labor path without a flower cut posting is evidence of absence, not proof of a flower labor loop.
 
 Specifically verify:
 
@@ -82,7 +83,7 @@ Write results to `prompt_results/agent-readiness-v6/flower-seasonal-labor-farmer
 
 New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`.
 Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/finance-system.ts`.
-Resolved since audit: SL-04 resolved - `applyFlowerHarvestCompletion` posts a `Flower cut labour` `labor`/`cash` line sized by `handHarvestLabourRequirementForCrop` and divided by `workerSkillFactor`; also SL-06 (`flower_cull`) and AUD-03.
+Resolved since audit: SL-04 resolved - `applyFlowerHarvestCompletion` posts a `Flower cut labour` `labor`/`cash` line sized by `handHarvestLabourRequirementForCrop` and scaled by `flowerCutHoursValueFactor`; also SL-06 (`flower_cull`) and AUD-03.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
 Still open: (Medium) SL-05 half-resolved - florist delivery slots and priced shortfall exist, but `setStandingDuty` accepts only generic care/spray duties, so no crew-linked delivery miss; AUD-02 no flower heat branch.

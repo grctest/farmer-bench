@@ -21,6 +21,14 @@ import {
  * there is no single comparison of one lot across the four outlets, no shared
  * grade line, no hold banner spanning outlets, no unit-acceptance matrix and
  * no outlet-consistency ledger.
+ *
+ * Results (prompt_results/testing-readiness/outlet-grading-arbitrage-farmer):
+ * source-only audit, runtime not re-probed; grade authority is unified through
+ * GRADE_DISCOUNTS and the redirect executes no sale, but moisture/shrink and
+ * hold parity are not: F-35-1 medium (direct channels pay wet bushels with no
+ * drying fee or shrink), F-35-2/-3/-4 low (elevator and specialty skip the
+ * persisted hold gate, direct relaxes traceability, an undeclared channel unit
+ * defaults to bushels).
  */
 const prompt = loadPrompt('testing_prompts/35-outlet-grading-arbitrage-farmer.md');
 
@@ -38,7 +46,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Saleable lots \(\d+\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: no view puts the grain grade, flowerGrade and process grade side by side - each outlet has its own vocabulary and haircut',
+      'gap: no view puts the grain grade, flowerGrade and process grade side by side - each outlet has its own vocabulary and haircut, though every outlet that prices a persisted crop lot converges on the one GRADE_DISCOUNTS table through settledLotPriceCents',
     );
     await expect(office.getByText(/same grade/i)).toBeVisible();
     await expect(office.getByText(/every outlet/i)).toBeVisible();
@@ -55,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Elevator queue')).toBeVisible();
     test.fail(
       true,
-      'gap: moisture and the moisture discount show on the lot row, but the direct, florist and processing outlets show no equivalent shrink or dockage lines',
+      'gap: F-35-1 (medium) - moisture and the moisture discount show on the lot row, but direct channels pay full wet bushels with no drying fee or scale shrink while spot and the elevator charge both, so the same wet grain bushel is worth more sold direct',
     );
     await expect(office.getByText(/no outlet ignores it/i)).toBeVisible();
   });
@@ -67,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Saleable lots \(\d+\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: a hold is discovered outlet by outlet - the lot table shows PHI and wet holding, the processing panel lists other facts, and no farm-wide hold banner spans the outlets with its end day',
+      'gap: F-35-2 (low) - a hold is discovered outlet by outlet - the lot table shows PHI and wet holding, the processing panel lists other facts, and no farm-wide hold banner spans the outlets with its end day; sell_spot and the shared alternate outlets call lotGradeHoldQuarantineBlock, but settle_elevator and specialty settlement never do (unreachable today because held lots are non-bushel)',
     );
     await expect(office.getByText(/no outlet can accept/i)).toBeVisible();
     await expect(office.getByText(/until day \d+/i)).toBeVisible();
@@ -80,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Saleable lots \(\d+\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: the guided sale offers every channel regardless of unit and no outlet-acceptance matrix is shown, so a bunch-versus-tonne mismatch is only caught when the engine refuses',
+      'gap: the guided sale offers every channel regardless of unit and no outlet-acceptance matrix is shown, so a bunch-versus-tonne mismatch is only caught when the engine refuses; F-35-4 (low) adds that a channel declaring no unit silently defaults to bushels',
     );
     await expect(office.getByText(/unit mismatch/i)).toBeVisible();
   });
@@ -99,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the buyer comparison is counterparty-based and excludes channel fees, unit acceptance and holds - there is no per-outlet net with a reason for each difference',
+      'gap: the buyer comparison is counterparty-based and excludes channel fees, unit acceptance and holds - there is no per-outlet net with a reason for each difference; F-35-1 is exactly the missing-gate premium this criterion guards against',
     );
     await expect(office.getByText(/channel economics/i)).toBeVisible();
   });
@@ -187,7 +195,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Saleable lots \(\d+\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no held-lot outlet comparison with disabled chips, so neither the shared reason nor the hold end day can be observed',
+      'gap: there is no held-lot outlet comparison with disabled chips, so neither the shared reason nor the hold end day can be observed; F-35-2 means not every outlet would even honour the hold',
     );
     await expect(office.getByText(/hold end day/i)).toBeVisible();
     await expect(office.getByText(/same reason/i)).toBeVisible();

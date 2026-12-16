@@ -22,6 +22,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * sheep poisoning, but there is no trough dialog that stops the wrong bucket,
  * no explained copper warning before feeding, no recovery card, and the expert
  * form's only override is a raw boolean.
+ *
+ * Results (prompt_results/entity-readiness/input/mineral-mix-species-safety):
+ * partially ready; overall Partially functional, economics Not evidenced;
+ * findings 0 critical, 0 high, 2 medium (MIN-01, MIN-02), 1 low (MIN-03).
  */
 const prompt = loadPrompt('plan-prompt/input-11-mineral-mix-species-safety.md');
 
@@ -69,7 +73,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: the panel is read-only, so no species mismatch is ever refused or warned; and the two engine paths disagree - `feed` refuses COPPER_TOXICITY while `minerals` books the poisoning',
+      'gap: MIN-01 - the panel is read-only, so no species mismatch is ever refused or warned; and the two engine paths disagree - `feed` refuses COPPER_TOXICITY while `minerals` books the poisoning, and the minerals action re-applies the same-day copper dose because it never checks or writes the dose stamp',
     );
     await expect(office.getByText(/species mismatch/i)).toBeVisible({
       timeout: 2_000,
@@ -85,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No withdrawal clocks reported.')).toBeVisible();
     test.fail(
       true,
-      'gap: no toxicity can be produced from the UI, so no visible health effect is tied to a copper overdose and no withdrawal starts',
+      'gap: MIN-02 - no toxicity can be produced from the UI, so no visible health effect is tied to a copper overdose and no withdrawal starts; copper deaths drop herd head and value without the shared livestock write-off entry, leaving the ledger overstated',
     );
     await expect(office.getByText(/health effect/i)).toBeVisible({
       timeout: 2_000,
@@ -119,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no mineral can be fed, so neither deficiency recovery nor a single toxicity charge can be observed - the recommended product prints as a raw id',
+      'gap: MIN-01 - no mineral can be fed, so neither deficiency recovery nor a single toxicity charge can be observed - the recommended product prints as a raw id, and a repeated minerals call re-applies the dose and vet bill',
     );
     await expect(office.getByText(/deficiency cleared/i)).toBeVisible({
       timeout: 2_000,
@@ -144,7 +148,7 @@ test.describe(prompt.title, () => {
     await mineralSafety(page);
     test.fail(
       true,
-      'gap: the mineral surface is a read-only line table with no product or group chooser naming species and copper content, and the Use-instead product prints as an id',
+      'gap: MIN-03 - the mineral surface is a read-only line table with no product or group chooser naming species and copper content, and the Use-instead product prints as an id; copper composition and species scope live only in the engine catalog',
     );
     await expect(
       page.getByRole('combobox', { name: /Mineral/ }),
@@ -187,7 +191,7 @@ test.describe(prompt.title, () => {
     await mineralSafety(page);
     test.fail(
       true,
-      'gap: no feed form exists, so there is no default refusal, safe primary choice or reasoned override - only a raw allowHazard boolean',
+      'gap: MIN-01 - no feed form exists, so there is no default refusal, safe primary choice or reasoned override - only a raw allowHazard boolean, and the minerals path bypasses the once-per-day dose stamp',
     );
     await expect(
       page.getByRole('button', { name: /Use sheep mineral|safe (choice|mineral)/i }),

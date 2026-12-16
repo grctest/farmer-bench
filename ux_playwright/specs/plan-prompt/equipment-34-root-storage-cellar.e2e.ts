@@ -16,6 +16,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * lots, but the guided flow has no unit conversion or cure/hold stage, the
  * clamp and climate verbs sit outside the guided action list, and loading with
  * no structure chosen silently builds and charges a cellar.
+ *
+ * Results (prompt_results/entity-readiness/equipment/root-storage-cellar):
+ * partially functional - 1 high (RC-05), 4 medium (RC-01, RC-03, RC-04,
+ * RC-06), 2 low (RC-07, RC-08); cwt/t/short-ton accounting, capacity refusal,
+ * grain refusal, frost exposure and clamp multipliers are live, but caller-
+ * reported cellar temperature/humidity drive decay (RC-05) and there is no
+ * staged cure phase (RC-03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-34-root-storage-cellar.md');
 
@@ -54,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no guided build, load, cure, hold or sell flow for root storage - build_root_storage, store_root_crop and configure_root_store are specialist tools with no curated action',
+      'gap: there is no guided build, load, cure, hold or sell flow for root storage - build_root_storage, store_root_crop and configure_root_store are specialist tools with no curated action (results: RC-01 Medium - build_root_storage is registered in the operations domain, not storage)',
     );
     await expect(
       office.getByRole('region', { name: 'Root cellar workflow' }),
@@ -69,11 +76,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Capacity', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no root-weight structure exists, and no unit converter between cwt, tonnes and short tons is rendered in one field',
+      'gap: no root-weight structure exists, and no unit converter between cwt, tonnes and short tons is rendered in one field (results: the engine converts at 22.046226 cwt/t and 20 cwt/short ton, and RC-07 Low notes a float edge at the exact-capacity boundary)',
     );
     await expect(
       office.getByRole('combobox', { name: /unit/i }),
     ).toBeVisible();
+    await expect(office.getByText(/cwt/i).first()).toBeVisible();
   });
 
   test('Capacity is enforced before loading.', async ({ page }) => {
@@ -82,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/free$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: free capacity is shown, but there is no load action that enforces it or refuses an overfill - the refusal only arrives from the engine, explained as a labour problem',
+      'gap: free capacity is shown, but there is no load action that enforces it or refuses an overfill - the refusal only arrives from the engine, explained as a labour problem (results stage 5: CAPACITY_EXCEEDED carries the cwt shortfall and a bushel-equivalent overflow)',
     );
     await expect(office.getByText(/cellar full/i)).toBeVisible();
   });
@@ -95,9 +103,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no cure/hold band, day counter or loss outcome is rendered - the lot view carries only holdingWindowDays, not curing days or stage',
+      'gap: no cure/hold band, day counter or loss outcome is rendered - the lot view carries only holdingWindowDays, not curing days or stage (results: RC-03 Medium - the 13-16 °C cure band is priced as a warm-storage penalty, and RC-05 High - caller-reported temperature/RH drive decay)',
     );
     await expect(office.getByText(/13-16 °C/)).toBeVisible();
+    await expect(office.getByText(/4-10 °C/)).toBeVisible();
   });
 
   test('Beet clamp days and frost protection are real and consequential.', async ({
@@ -108,9 +117,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no beet clamp panel with a 10-30 day window, frost forecast or protection toggle exists - clampHoldDays is engine-only and protect_clamp is buried in manage_storage',
+      'gap: no beet clamp panel with a 10-30 day window, frost forecast or protection toggle exists - clampHoldDays is engine-only and protect_clamp is buried in manage_storage (results stage 8: clamp multipliers are 1 / 1.8 / 2.4 / 3 for protected/warm/wet/frozen)',
     );
     await expect(office.getByText(/Beet clamp/i)).toBeVisible();
+    await expect(office.getByText(/10-30 days/i)).toBeVisible();
   });
 
   test('Loss per 30 days is shown in weight and dollars.', async ({ page }) => {
@@ -119,9 +129,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no per-30-day loss line in weight and dollars is rendered - StorageLotView has no lossToDate or lot value',
+      'gap: no per-30-day loss line in weight and dollars is rendered - StorageLotView has no lossToDate or lot value (results stage 3: the engine applies the published 1-12% monthly band from storability)',
     );
     await expect(office.getByText(/this 30 days/i)).toBeVisible();
+    await expect(office.getByText(/1-12%/)).toBeVisible();
   });
 
   test('Frost, storm and flood are observable with a recovery action.', async ({
@@ -148,9 +159,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Condition', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no failed-root-cellar spoilage multiplier or repair flow is rendered; the desk only shows a condition read-out',
+      'gap: no failed-root-cellar spoilage multiplier or repair flow is rendered; the desk only shows a condition read-out (results: RC-04 Medium - the failed-asset +0.25 step never reaches root lots; only numeric condition scales loss)',
     );
     await expect(office.getByText(/spoilage increasing/i)).toBeVisible();
+    await expect(office.getByText(/repair/i).first()).toBeVisible();
   });
 
   test('Grade reaches the sale price at every outlet.', async ({ page }) => {
@@ -159,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: no stored lot shows a grade-to-sale-price line, and the desk has no sale outlet to compare - cwt lots are even titled "Sell livestock"',
+      'gap: no stored lot shows a grade-to-sale-price line, and the desk has no sale outlet to compare - cwt lots are even titled "Sell livestock" (results stage 9: the persisted lot grade is read at every outlet)',
     );
     await expect(office.getByText(/projected sale value/i)).toBeVisible();
   });
@@ -190,7 +202,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: structure rows print the generated id as the primary label; no player-chosen cellar name exists and the id is not confined to a disclosure',
+      'gap: structure rows print the generated id as the primary label; no player-chosen cellar name exists and the id is not confined to a disclosure (results: RC-08 Low - an explicit structure id is unconstrained and may collide with infrastructure asset ids)',
     );
     await expect(
       office.getByRole('button', { name: /Name this storage/ }),
@@ -205,11 +217,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/free$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no weight input field at all, so it cannot be bounded, unit-labelled or converted between cwt, tonnes and short tons',
+      'gap: there is no weight input field at all, so it cannot be bounded, unit-labelled or converted between cwt, tonnes and short tons (results stage 2: the engine refuses a lot whose unit differs from the structure unit with INVALID_ROOT_UNIT)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /weight/i }),
     ).toBeVisible();
+    await expect(office.getByText(/short ton/i).first()).toBeVisible();
   });
 
   test('Cure and hold bands and day counters carry a next-step hint, and the stage changes the loss.', async ({
@@ -220,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no cure or hold stage, day counter, next-step hint or stage-driven loss exists on the desk',
+      'gap: no cure or hold stage, day counter, next-step hint or stage-driven loss exists on the desk (results: RC-03 Medium - curingDays is persisted but never staged)',
     );
     await expect(office.getByText(/cool to 4-10 °C/i)).toBeVisible();
   });

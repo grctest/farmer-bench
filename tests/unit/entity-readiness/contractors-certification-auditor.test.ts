@@ -32,6 +32,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-certification-auditor]]
 const SEED = 'contractors-certification-auditor';
 
 function clockAt(

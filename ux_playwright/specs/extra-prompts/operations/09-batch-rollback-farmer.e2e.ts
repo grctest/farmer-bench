@@ -15,6 +15,14 @@ import { batchRollsBack } from '../../../support/probes.ts';
  * several calls, but the runner applies them independently with no restore on
  * failure, and the tray has no preflight, failure receipt or before/after
  * comparison.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/batch-rollback-farmer):
+ * the transactional batch path is live, snapshot-first, restore-on-first-failure
+ * and grid-safe for the seams it captures (work-order and grid rollback are
+ * observable); findings 1 medium, 5 low - harnessErrors escapes the snapshot
+ * (F1), the transcript restore is length-only (F2), spatial diagnostics are not
+ * restored (F3), capacityResources is uncaptured (F4), get_grid_status reads
+ * process-global tick stats (F5) and run is held by reference (F6).
  */
 const prompt = loadPrompt('extra-prompts/operations/09-batch-rollback-farmer.md');
 
@@ -43,10 +51,11 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await planTray(page);
-    test.fail(
-      true,
-      "gap: invokeBatch takes a snapshot but applies every call independently - \"one rejection never discards the others' effects\" (dispatcher.ts:1811-1813) - and never calls restoreSessionMutable; the rolledBack/failedIndex receipt fields are never produced",
-    );
+    // Results: the transactional batch path is live - snapshot before the
+    // batch, restore on the first failure, later calls skipped - and the
+    // rolledBack/failedIndex receipt fields are produced. The probe proves it
+    // end to end: a valid call followed by a bad one leaves cash and phase
+    // unchanged. F1's residual is that harnessErrors is outside the snapshot.
     await batchRollsBack(page);
   });
 
@@ -56,7 +65,7 @@ test.describe(prompt.title, () => {
     await planTray(page);
     test.fail(
       true,
-      'gap: the Plan tray keeps no receipt stage - results go to the journal as one line per result, with no stopped step, restored list or kept list',
+      'gap: the Plan tray keeps no receipt stage - results go to the journal as one line per result, with no stopped step, restored list or kept list. The engine restores the captured seams (stage 5-7) but F1 (Medium) keeps harnessErrors outside SessionMutableSnapshot, F2 cannot undo a >5 000-entry transcript splice and F6 relies on run immutability, so a "kept" row is real',
     );
     await expect(page.getByText(/Restored:/)).toBeVisible();
     await expect(page.getByText(/Kept:/)).toBeVisible();
@@ -68,7 +77,7 @@ test.describe(prompt.title, () => {
     await planTray(page);
     test.fail(
       true,
-      'gap: no receipt states the snapshot coverage, so the UI cannot distinguish a full rollback from kept work-order settings',
+      'gap: no receipt states the snapshot coverage, so the UI cannot distinguish a full rollback from kept work-order settings; F1 (Medium) shows harnessErrors survives rollback and F2 shows a >5 000-entry transcript splice cannot be reconstructed from a length',
     );
     await expect(
       page.getByText(/not covered by undo|kept - not restored/i),
@@ -94,7 +103,7 @@ test.describe(prompt.title, () => {
     await planTray(page);
     test.fail(
       true,
-      'gap: there is no compare panel and no failed-batch receipt to reconcile the grid and work-order state against',
+      'gap: there is no compare panel and no failed-batch receipt to reconcile the grid and work-order state against; the grid raster itself is deep-cloned and restored (stage 6), but F5 (Low) leaves get_grid_status reading process-global tick stats and F3 leaves rollup-cache counters unrestored',
     );
     await expect(page.getByRole('region', { name: /Compare/ })).toBeVisible();
   });
@@ -138,7 +147,7 @@ test.describe(prompt.title, () => {
     await planTray(page);
     test.fail(
       true,
-      'gap: no kept item can be produced or listed - the receipt stage and the snapshot-coverage note are missing from the tray',
+      'gap: no kept item can be produced or listed - the receipt stage and the snapshot-coverage note are missing from the tray, even though F1 (harnessErrors), F2 (transcript splice) and F4 (capacityResources) name seams the snapshot does not capture',
     );
     await expect(page.getByText(/kept - not restored/i)).toBeVisible();
     await expect(page.getByText(/fully rolled back/i)).toHaveCount(0);

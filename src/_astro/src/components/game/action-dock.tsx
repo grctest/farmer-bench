@@ -1,4 +1,13 @@
 import { useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import type { GameActionGroup } from '@/game/action-catalog';
 import {
   ACTION_INTENTS,
@@ -10,17 +19,8 @@ import {
   verbTag,
 } from '@/game/action-intents';
 import type { GameActionView } from '@/game/types';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 
-// @lat: [[operator-dashboard#Web client#Components#Action dock]]
+// @lat: [[web-client#Web client#Components#Action dock]]
 export interface DockRecommendation {
   readonly action: GameActionView;
   readonly reason: string;
@@ -123,10 +123,7 @@ export function ActionDock({
   const [query, setQuery] = useState('');
   const [intent, setIntent] = useState<ActionIntentId | undefined>();
   const [expandedFor, setExpandedFor] = useState<string | undefined>();
-  const intentGroups = useMemo(
-    () => groupActionsByIntent(groups),
-    [groups],
-  );
+  const intentGroups = useMemo(() => groupActionsByIntent(groups), [groups]);
   const timeActions = advanceActions;
   const searching = query.trim().length > 0;
   const activeIntent =
@@ -152,8 +149,9 @@ export function ActionDock({
   const countFor = (id: ActionIntentId): number =>
     id === 'time'
       ? timeActions.filter((action) => action.available).length
-      : (intentGroups.find((group) => group.intent.id === id)?.actions ?? [])
-          .filter((action) => action.available).length;
+      : (
+          intentGroups.find((group) => group.intent.id === id)?.actions ?? []
+        ).filter((action) => action.available).length;
   const intents =
     timeActions.length === 0
       ? ACTION_INTENTS.filter((entry) => entry.id !== 'time')
@@ -238,9 +236,7 @@ export function ActionDock({
                   setIntent(entry.id);
                 }}
                 className={`fb-focus fb-press rounded-full border px-2.5 py-1 text-sm ${
-                  selected
-                    ? 'bg-foreground text-background'
-                    : 'hover:bg-muted'
+                  selected ? 'bg-foreground text-background' : 'hover:bg-muted'
                 }`}
               >
                 {entry.label}
@@ -288,8 +284,8 @@ export function ActionDock({
           <>
             {openActions.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                Nothing here is available right now; the locked chores below
-                say why.
+                Nothing here is available right now; the locked chores below say
+                why.
               </p>
             ) : (
               <div className="space-y-1.5">

@@ -1,5 +1,4 @@
 /** Tools for species-specific husbandry chores. */
-// @lat: [[livestock-systems#Species-specific husbandry]]
 import {
   contaminatedEggLots,
   disposeContaminatedEggs,
@@ -17,6 +16,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Species-specific husbandry]]
 /** Tool entries for the species-husbandry surface. */
 export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
   {

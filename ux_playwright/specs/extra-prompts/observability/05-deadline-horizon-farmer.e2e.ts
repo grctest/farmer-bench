@@ -33,6 +33,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * days-remaining and enabling tools; but there is no urgency-grouped rail, no
  * separated long horizon, no last-actionable-day label, no reminder or window
  * control, and named deadlines more than a week late are dropped.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/deadline-horizon-farmer):
+ * PASS WITH FINDINGS; findings 3 medium, 4 low - the two-horizon design is
+ * real (3-day payables, 60-day named deadlines, the RMA Dec 10 cutoff always
+ * present), but overdue payables are dropped from the payable wall so
+ * `overdueCents` is structurally zero (D-02), one obligation can be overdue in
+ * `deadlines` and upcoming in `cashFlow` near year end (D-03), and several
+ * actionable deadlines carry no enabling tool (D-01).
  */
 const prompt = loadPrompt('extra-prompts/observability/05-deadline-horizon-farmer.md');
 
@@ -103,9 +111,30 @@ test.describe(prompt.title, () => {
     await expect(
       panel.getByText(/in \d+d|\d+d late|date not published/).first(),
     ).toBeVisible();
+    // Results (stage 5): the merged slice is sorted by days remaining and the
+    // RMA cutoff is always included, however far out it falls.
+    const daysLeft = published
+      .map((row) => row['daysUntil'])
+      .filter((value): value is number => typeof value === 'number');
+    expect(daysLeft, 'the merged deadline slice is sorted').toEqual(
+      [...daysLeft].sort((left, right) => left - right),
+    );
+    expect(
+      published.find((row) => row['id'] === 'insurance:rma:dec10_cutoff'),
+      'the long-horizon RMA cutoff is never dropped',
+    ).toBeDefined();
+    // Results (stage 3): cash flow keeps its own 14-day horizon beside the
+    // 3-day payable window.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const context = await turnContext(page.request, sessionId);
+    expect(
+      (context as unknown as { cashFlow?: { horizonDays?: number } }).cashFlow
+        ?.horizonDays,
+      'cash flow keeps its own 14-day horizon',
+    ).toBe(14);
     test.fail(
       true,
-      'gap: deadlines are one flat capped list with no Due now / This week / Next 60 days groups and no short/long/both window selector; named deadlines are filtered to daysUntil >= -7 so a long-horizon item past the 60-day cap, or a missed notice older than a week, never reaches the player',
+      'gap: deadlines are one flat capped list with no Due now / This week / Next 60 days groups and no short/long/both window selector; named deadlines are filtered to daysUntil >= -7 so a long-horizon item past the 60-day cap, or a missed notice older than a week, never reaches the player (results D-04: the merge has no lower bound or cap)',
     );
     await expect(page.getByRole('heading', { name: 'Due now' })).toBeVisible();
     await expect(
@@ -142,6 +171,12 @@ test.describe(prompt.title, () => {
     await expect(cutoff).toContainText(/\d+d/);
     await expect(cutoff).not.toContainText(/late/);
     await expect(cutoff).toContainText(/report_crop_loss|Report/i);
+    // Results (stage 6): the cutoff names `report_crop_loss` as its enabling
+    // action, so the far-out item is actionable, not just visible.
+    expect(
+      cutoffRow?.['enablingTool'],
+      'the cutoff names its enabling action',
+    ).toBe('report_crop_loss');
   });
 
   test('A lease notice and the RMA cutoff appear well before their action deadline in a seeded run. - lease notice', async ({
@@ -192,11 +227,22 @@ test.describe(prompt.title, () => {
     await expect(cutoff).toContainText(/report_crop_loss|Report/i);
     test.fail(
       true,
-      'gap: a row names its enabling tool only as a raw mono id or a bare button, deadlines whose engine row has no enabling tool render nothing at all (the premium due row), and there is no per-deadline detail naming the step and its consequence',
+      'gap: a row names its enabling tool only as a raw mono id or a bare button, deadlines whose engine row has no enabling tool render nothing at all (the premium due row), and there is no per-deadline detail naming the step and its consequence (results D-01: insurance premium deadlines and certification expiry are pushed without a tool argument)',
     );
     await expect(
       obligations.getByText(/no action/i).first(),
     ).toBeVisible();
+    // Results (stage 6): every actionable deadline names a tool - premium and
+    // certification rows currently arrive with an enablingTool of undefined.
+    const premium = (await engineDeadlines(page)).find((row) =>
+      /insurance:.*premium_due|certification:.*:expiry/.test(
+        String(row['id']),
+      ),
+    );
+    expect(
+      premium?.['enablingTool'],
+      'a premium or certification deadline names the step that discharges it',
+    ).toBeTruthy();
   });
 
   test('Discharging an obligation updates the rail and the cash figure.', async ({
@@ -211,7 +257,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/\$[\d,]+ cash/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: deadline rows are read-only - no pay, renew, renegotiate or dismiss verb is wired to a deadline, so nothing can discharge one and neither the rail nor the cash figure can update from it',
+      'gap: deadline rows are read-only - no pay, renew, renegotiate or dismiss verb is wired to a deadline, so nothing can discharge one and neither the rail nor the cash figure can update from it (results D-07: a named lease-rent deadline does not even clear on early payment)',
     );
     await expect(
       page.getByRole('button', {
@@ -245,7 +291,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no missed-deadline state - negative days are only styled "Nd late" in the list, with no penalty text, consequence, or recovery action, and named deadlines older than seven days late are dropped entirely',
+      'gap: there is no missed-deadline state - negative days are only styled "Nd late" in the list, with no penalty text, consequence, or recovery action, and named deadlines older than seven days late are dropped entirely (results D-02: overdue payables are excluded from the payable wall, so overdueCents is structurally zero; results D-04: the named group stops at -7 while the near-term group has no lower bound)',
     );
     await expect(panel.getByText(/missed/i).first()).toBeVisible();
     await expect(panel.getByText(/recover/i).first()).toBeVisible();
@@ -286,7 +332,7 @@ test.describe(prompt.title, () => {
     expect(rowText).toMatch(/\$\d|\d+d|late|undated/);
     test.fail(
       true,
-      'gap: no deadline payment form exists, so the amount bound, its default to the outstanding balance and its unit label cannot be exercised; only the read-only obligation list is rendered',
+      'gap: no deadline payment form exists, so the amount bound, its default to the outstanding balance and its unit label cannot be exercised; only the read-only obligation list is rendered (results D-03: the same obligation is pinned to the current year in deadlines but rolled forward in cashFlow, so its due day can contradict itself near year end)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /amount/i }),

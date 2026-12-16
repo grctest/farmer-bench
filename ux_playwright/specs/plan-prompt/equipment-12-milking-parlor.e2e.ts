@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +30,13 @@ import {
  * calibration; but there is no milking session, no cadence choice, no per-cow
  * view, no summary receipt and no tank headroom, and the actual milking economy
  * settles in the Night tick.
+ *
+ * Results (prompt_results/entity-readiness/equipment/milking-parlor):
+ * partially functional; stages 1-7 and 9-11 pass, stage 8 is partial (no hard
+ * six-night cap, dead lay-up request branch), stage 12 not verifiable; findings
+ * 1 medium (MK-F01 no consolidated parlour-crew view) and 4 low (MK-F02 liner
+ * hours never consumed, MK-F03 cold wear multiplier 4, MK-F04 no annual
+ * six-night cap, MK-F05 unreachable lay-up request).
  */
 const prompt = loadPrompt('plan-prompt/equipment-12-milking-parlor.md');
 
@@ -81,7 +95,7 @@ test.describe(prompt.title, () => {
     const office = await dairy(page);
     test.fail(
       true,
-      'gap: setMilkingLivestock exists in the engine (including its 3x note) but no tool or UI exposes the 2x/3x cadence, and milkingsPerDay is not in the herd view',
+      'gap: setMilkingLivestock exists in the engine (including its 3x note) but no tool or UI exposes the 2x/3x cadence, and milkingsPerDay is not in the herd view - the cadence mastitis rates (.004 at 2x, .008 at 3x, advanceDairyCows) are never shown beside the time cost',
     );
     await expect(
       office.getByRole('radiogroup', { name: /cadence/i }),
@@ -158,9 +172,50 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Engine authority (stage 1): the catalog row is real and one order posts
+    // its cash exactly once. The parlor is 9,000,000 c new, 28-day lead, 6 stalls.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'milking_parlor' } },
+      ]);
+      expect(
+        bought.ok,
+        `the 6-stall parlor should be orderable: ${bought.code}`,
+      ).toBe(true);
+      const details = bought.results[0]?.details ?? {};
+      expect(details['equipmentId']).toBe('milking_parlor');
+      expect(details['purchasePriceCents']).toBe(9_000_000);
+      expect(details['leadTimeDays']).toBe(28);
+      expect(details['delivered'], 'a new order waits out its lead').toBe(false);
+      expect(details['parlorStalls']).toBe(6);
+      const afterFirst = await sessionDetail(request, sessionId);
+      expect(
+        cashBefore - (afterFirst.context?.finance?.cashCents ?? 0),
+        'one order debits the catalog price once',
+      ).toBe(9_000_000);
+      const again = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'milking_parlor' } },
+      ]);
+      const afterSecond = await sessionDetail(request, sessionId);
+      expect(
+        afterSecond.context?.finance?.cashCents,
+        'a repeated order re-posts nothing',
+      ).toBe(afterFirst.context?.finance?.cashCents);
+      expect(
+        again.ok === false ||
+          again.results[0]?.details?.['idempotentReplay'] === true,
+        'a repeated order is refused or replayed, never re-posted',
+      ).toBe(true);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: a failed batch is not rolled back for the player - no receipt carries the rolledBack flag, so a retry cannot be shown to avoid a double post',
+      'gap: the milking batch itself has no player-facing rollback receipt - no receipt carries the rolledBack flag, so a retried milking cannot be shown to avoid a double post',
     );
     await batchRollsBack(page);
   });

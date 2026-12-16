@@ -27,6 +27,7 @@ import {
   weatherForRunDay,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-heat-thresholds]]
 const catalog = await loadCatalogBundle();
 
 describe('heat-dome arming requires the calibrated multi-day spell', () => {

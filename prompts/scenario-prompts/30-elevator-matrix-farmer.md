@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/events-markets.md` — Markets and prices, Contracts and futures, Supply shocks and competitors.
 - `lat.md/community-welfare.md` — Counterparty reputation; `lat.md/finance.md` — Ledger, Night settlement, Lender covenants and collateral.
 - `lat.md/tool-catalog.md` — Markets and logistics, Money and risk; `lat.md/tool-plumbing.md` — Machinery and operations tools; `lat.md/tool-domains.md` — Registry groups, Schema fallbacks, Result codes.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation map and prior-audit leads only; re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what an elevator-matrix operation is supposed to be able to do.
 
@@ -75,5 +75,5 @@ Write results to `prompt_results/agent-readiness-v6/elevator-matrix-farmer/`, ne
 
 New/relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`.
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/markets.ts`.
-Resolved since audit: V30-01 - reputation-priced settlement is live; market outlets settle through the state-derived reputation accessor.
-Still open (Low): V30-02 - no public ranking/summary tool exposes the elevator matrix.
+Resolved since audit: V30-01 - reputation-priced settlement is live; market outlets settle through the state-derived reputation accessor. V30-02 - `get_elevator_matrix` now exposes the ranked destination matrix.
+Still open: no High items; the current audit's remaining concerns are receiving-capacity truth split across surfaces (Medium) and booking/queue edge cases (Low).

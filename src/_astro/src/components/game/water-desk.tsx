@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -30,7 +31,7 @@ import type { DeskProps } from './desk-types';
 import { FieldConditionCard } from './field-stand-card';
 import { IrrigationPassWizard } from './irrigation-pass-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Water desk]]
+// @lat: [[web-client#Web client#Components#Water desk]]
 const WATER_KIND =
   /water|right|well|pond|ditch|culvert|lane|fence|gate|pump|generator|solar|wind|digester|energy|tile|drainage/i;
 const WATER_TOOL =
@@ -346,7 +347,7 @@ function sourceFacts(row: WaterSourceRow): Labelled[] {
       ? undefined
       : { label: 'Expires year', value: row.expiryYear },
   ];
-  return entries.filter((entry): entry is Labelled => entry !== undefined);
+  return entries.filter(isDefined);
 }
 
 function drainageFacts(record: EntityRecordView): Labelled[] {

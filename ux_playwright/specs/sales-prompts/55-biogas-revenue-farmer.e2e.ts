@@ -1,5 +1,12 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
 
@@ -14,6 +21,14 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
  * requirement gates and a buried annual-revenue readout exist, but there is no
  * digester card, feedstock gauge, digestate planner or revenue ticket, and the
  * digester credit is invisible unless the farm also exports power.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/55-biogas-revenue-farmer):
+ * works with findings; findings 0 high, 2 medium, 4 low - the digester does not
+ * consume manure and digestate double-counts the nutrient stream (F1), the
+ * settlement reports flat cash the ledger does not support (F2), the herd and
+ * power gates apply only at construction (F3), caller price args are silently
+ * ignored (F4), observation exposes only a digester count (F5) and the export
+ * hint is offered to a digester-only farm (F6); the loop itself is real.
  */
 const prompt = loadPrompt('sales-prompts/55-biogas-revenue-farmer.md');
 
@@ -34,6 +49,33 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
     // The refusal headline is the raw-code fallback, not a sentence with the numbers.
     await expect(action.getByText(/Scale not met/i)).toBeVisible();
+    // Engine authority (results stage 2): the 100-head gate is refused with
+    // the current and required head, and nothing is built or charged.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const cashBefore =
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+        0;
+      const refused = await submitTurn(request, sessionId, [
+        { name: 'build_digester', args: {} },
+      ]);
+      expect(refused.ok, 'a herd below the gate cannot build').toBe(false);
+      expect(refused.code).toBe('SCALE_NOT_MET');
+      const details = (refused.results[0]?.details ?? {}) as {
+        readonly requiredHead?: number;
+        readonly currentHead?: number;
+      };
+      expect(details.requiredHead, 'the gate is 100 head').toBe(100);
+      expect(details.currentHead, 'the starting herd is 60 head').toBe(60);
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'a refused build charges no capital',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: SCALE_NOT_MET has no player sentence and the useful numbers (herd versus the 100-head gate, power state, capital) live only in detail rows - there is no locked checklist with a fix link',

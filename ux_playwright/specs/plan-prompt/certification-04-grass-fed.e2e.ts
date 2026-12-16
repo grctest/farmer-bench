@@ -18,6 +18,16 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * paddock map link with grazing shading, no season summary of grazing days, no
  * per-paddock "no grazing recorded" state, no grazing record form with derived
  * days, and the premium is only reported inside a sale result.
+ *
+ * Results (prompt_results/entity-readiness/certification/grass-fed): partially
+ * functional; findings 0 critical, 1 high, 3 medium, 4 low - livestock product
+ * sales pass `productId` as `cropId`, so beef/lamb/milk can never earn the
+ * grass-fed premium while plain corn/alfalfa sales can (GF-01); the premium is
+ * prorated by acres over sale units (GF-02), the field-history corroboration
+ * branch is dead (GF-03) and the record duty is not grazing-specific (GF-04);
+ * `expiresAt` has no writer (GF-05), acres can exceed eligible-crop acres
+ * (GF-06), the sales view under-reports expected records (GF-07) and NAV
+ * counts the fee back as an asset (GF-08).
  */
 const prompt = loadPrompt('plan-prompt/certification-04-grass-fed.md');
 
@@ -68,7 +78,7 @@ test.describe(prompt.title, () => {
     ).toContainText('Grass-Fed');
     test.fail(
       true,
-      'gap: no surface frames the claim as pasture and grazing evidence on the guided side - the eligibility line and grazing log live one desk deep in a card the opening farm may not show',
+      'gap: no surface frames the claim as pasture and grazing evidence on the guided side - the eligibility line and grazing log live one desk deep in a card the opening farm may not show; GF-04 also lets any corroborated spray record satisfy the record duty',
     );
     await expect(action.getByText(/grazing evidence/i)).toBeVisible();
   });
@@ -81,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no grazing record form and no season summary of grazing days - the card counts records by kind only',
+      'gap: there is no grazing record form and no season summary of grazing days - the card counts records by kind only; GF-03 makes the field-history corroboration branch structurally dead because FieldHistoryEntry has no day',
     );
     await expect(office.getByText(/Season grazing/)).toBeVisible();
   });
@@ -94,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: the premium is resolved inside the sale and reported only in a result - no pre-sale eligibility line or no-premium reason exists',
+      'gap: the premium is resolved inside the sale and reported only in a result - no pre-sale eligibility line or no-premium reason exists; GF-01 (High): livestock products never match the six-crop list, so the premium is dead where the claim applies and live on unrelated corn/alfalfa sales',
     );
     await expect(office.getByText(/No grass-fed premium/)).toBeVisible();
   });
@@ -108,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: no audit window, result or suspension banner with recovery is rendered - the seeded schedule is never read by the desk',
+      'gap: no audit window, result or suspension banner with recovery is rendered - the seeded schedule is never read by the desk; the audit suspends for 365 days, fines 50,000 c when it catches an incomplete claim, and reinstate_certification is the paid recovery. GF-05 leaves the expiry alert unreachable',
     );
     await expect(office.getByText(/Suspension/)).toBeVisible();
   });
@@ -121,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale preview block with base price, grass-fed premium and outlet rule - the premium is only inside the settlement result',
+      'gap: there is no sale preview block with base price, grass-fed premium and outlet rule - the premium is only inside the settlement result; when rendered, GF-02 means it is 10% x min(1, acres/saleUnits)',
     );
     await expect(office.getByText(/Outlet rule/)).toBeVisible();
   });
@@ -132,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard does not disable Apply for an existing application and the refusal points at the Programs desk rather than the existing certification',
+      'gap: the wizard does not disable Apply for an existing application and the refusal points at the Programs desk rather than the existing certification; ALREADY_ENROLLED names the existing application and charges nothing',
     );
     await expect(office.getByText(/already in transition/)).toBeVisible();
   });
@@ -146,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(acres).toBeVisible();
     test.fail(
       true,
-      'gap: the apply form has a bare acres number (min 0, no max, no step, no default) and no paddock picker - grazing days are never derived from dates because there is no record form',
+      'gap: the apply form has a bare acres number (min 0, no max, no step, no default) and no paddock picker - grazing days are never derived from dates because there is no record form; GF-06 lets acres go up to total farm acres (and the fee scales with them) although only six crops are covered',
     );
     await expect(
       action.getByRole('combobox', { name: /paddock/i }),
@@ -162,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: the paddock table prints rest days and residual cover only - a paddock with no record is indistinguishable from a rested one.',
+      'gap: the paddock table prints rest days and residual cover only - a paddock with no record is indistinguishable from a rested one, so silence reads as zero days.',
     );
     await expect(office.getByText(/no grazing recorded/)).toBeVisible();
   });
@@ -175,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the generic receipt carries neither the season total nor the missing records, and there is no grazing record form to receipt',
+      'gap: the generic receipt carries neither the season total nor the missing records, and there is no grazing record form to receipt; GF-07 also under-reports expected records in the sales view',
     );
     await expect(action.getByText(/season total/i)).toBeVisible();
   });
@@ -202,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: no dated activation line or carryover sentence is rendered on the hub for grass-fed - the honest note lives only inside a card the opening farm may not show',
+      'gap: no dated activation line or carryover sentence is rendered on the hub for grass-fed - the honest note lives only inside a card the opening farm may not show; with 0 transition years the application is certified at enrolment, so the honest line is about outlet coverage, not years',
     );
     await expect(office.getByText(/carryover|next season/i).first()).toBeVisible();
   });
@@ -215,7 +225,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sale preview with separate base price, premium and outlet-rule lines, so an ineligible outlet has no explicit no-premium reason',
+      'gap: there is no sale preview with separate base price, premium and outlet-rule lines, so an ineligible outlet has no explicit no-premium reason; outlet eligibility is enforced only for local_csa',
     );
     await expect(office.getByText(/No grass-fed premium/)).toBeVisible();
     await expect(office.getByText(/Base price/)).toBeVisible();

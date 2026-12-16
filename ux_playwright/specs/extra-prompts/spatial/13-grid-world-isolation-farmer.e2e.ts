@@ -28,6 +28,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * two-season checksum compare and no isolation evidence; only a Run-details
  * badge that names the cache scope as "world" and world rows in the Field desk
  * grid card.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/13-grid-world-isolation-farmer):
+ * mostly ready with observability leaks; findings 2 medium, 3 low -
+ * get_grid_status mixes sessions' tick stats (MEDIUM-1), a zone commit
+ * invalidates every live world's cache (MEDIUM-2), cache scopes are
+ * process-ordered (LOW-1), disposing a world clears the global stats (LOW-2)
+ * and the status payload lists every live cache scope (LOW-3).
  */
 const prompt = loadPrompt('extra-prompts/spatial/13-grid-world-isolation-farmer.md');
 
@@ -79,7 +86,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the header collapses the two into one badge ("world <scope> · cache vN") and there is no stable world id - GridWorld carries no id, so the UI prints "Not published - GridWorld carries no id" in the grid card; a second open season has no header surface at all',
+      'gap: stage 1 and LOW-1 - the header collapses the two into one badge ("world <scope> · cache vN"), the scope is a process-ordered cache name rather than a stable world id, and LOW-3 lists every live cache scope in each session status; a second open season has no header surface at all',
     );
     await expect(page.getByText(/^w-[0-9a-f]{4}$/)).toBeVisible();
   });
@@ -172,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: liveRollupCacheStats() has no consumer, so a shared-cache warning can never fire, and no cross-season checksum change is shown - Compare has no checksum column and the journal records no isolation receipt',
+      'gap: MEDIUM-2 and LOW-3 - liveRollupCacheStats() has no consumer, so a shared-cache warning can never fire; zone commits in one season invalidate every live world cache, and no cross-season checksum change is shown - Compare has no checksum column and the journal records no isolation receipt',
     );
     await expect(page.getByText(/shared cache/i).first()).toBeVisible();
   });
@@ -202,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(details.getByText(/world world-\d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no session chip and no compare column - the world id sits in Run details but nothing leads with the season name, and Compare takes pasted run references instead of season columns',
+      'gap: LOW-1 - there is no session chip and no compare column; the world label is a process-ordered cache scope in Run details, nothing leads with the season name, and Compare takes pasted run references instead of season columns',
     );
     await expect(page.getByText(/Compare seasons/i).first()).toBeVisible();
   });

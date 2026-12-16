@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * chip exists, but the potato field card, cure forecast, cellar 30-day loss
  * projection, machine binding and processor/food-hub/CSA gate are missing, and
  * the harvest gauge talks about drying tubers like grain.
+ *
+ * Results (prompt_results/consequences/crops/12-potato): overall Partially
+ * functional; gates 2, 6 and 9 supported (1, 3, 4, 5, 7, 8 and 10 partial);
+ * findings 1 high, 3 medium, 1 low - the mandatory post-potato plow is
+ * bypassable through the default zoned planting path (PT-1), the cellar rot
+ * clock uses the 7-14 day temporary-holding window (PT-2) and the
+ * processor/food-hub/CSA grade matrix is advisory only (PT-4).
  */
 const prompt = loadPrompt('consequences/crops/12-potato.md');
 
@@ -50,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: blight is only a pest-pressure chip and frost risk has no field row - neither is tied to the tuber loss or a spray window.',
+      'gap: PT-5 - blight is only a pest-pressure chip and frost risk has no field row - neither is tied to the tuber loss or a spray window, and blight pressure has two different history authorities.',
     );
     await expect(office.getByText(/blight/i).first()).toBeVisible();
     await expect(office.getByText(/frost/i).first()).toBeVisible();
@@ -65,9 +72,11 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: the cellar board has no forward view - cumulative storage loss exists but no 30-day projection, rot share or mixed-bin risk is shown.',
+      'gap: PT-2 - the cellar board has no forward view: cumulative storage loss exists but no 30-day projection, rot share or mixed-bin risk is shown, and the rot clock is driven by the 7-14 day temporary-holding window instead of the storage window.',
     );
     await expect(storage.getByText(/30-day loss/i)).toBeVisible();
+    // Storability falls 1-12% per 30 days, so the projection names its band.
+    await expect(storage.getByText(/1-12%/).first()).toBeVisible();
   });
 
   test('A sample or bruised lot earns less at processor, food hub and CSA alike.', async ({
@@ -78,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: the grade matrix that decides pay/discount/refuse at processor, food hub and CSA is engine-side and never displayed.',
+      'gap: PT-4 - the grade matrix that decides pay/discount/refuse at processor, food hub and CSA is engine-side and never displayed; it is advisory only.',
     );
     await expect(
       storage.getByRole('region', { name: /grade matrix|outlets/i }),
@@ -93,7 +102,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: no cure/sort/cool recovery record reconciles a single charge against residual rot or bruise damage.',
+      'gap: Gate 7 (supported for clamp protection, sorting, feed diversion and plow; partial for the rest) - no cure/sort/cool recovery record reconciles a single charge against residual rot or bruise damage.',
     );
     await expect(storage.getByText(/residual damage/i)).toBeVisible();
   });
@@ -106,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: no plow-obligation or cellar-state carry line exists across the year boundary; rotation history is current-run only.',
+      'gap: PT-1 - no plow-obligation or cellar-state carry line exists across the year boundary; rotation history is current-run only, and the mandatory plow is bypassable through the default zoned planting path.',
     );
     await expect(office.getByText(/plow obligation/i)).toBeVisible();
   });
@@ -119,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: the cure forecast is projected but untyped and unread, and there is no cure-days control with the 13-16 °C band or a default.',
+      'gap: the cure forecast is projected (observe-views.ts) but untyped and unread, and there is no cure-days control with the 13-16 °C band or a default.',
     );
     await expect(office.getByText(/13-16 °C/)).toBeVisible();
     const cureDays = office.getByRole('spinbutton', { name: /cure days/i });
@@ -158,7 +167,7 @@ test.describe(prompt.title, () => {
     await expect(machine).toBeVisible();
     test.fail(
       true,
-      'gap: every machine is selectable regardless of crop scope - a planter or corn header for potatoes is neither disabled nor explained.',
+      'gap: the engine scopes machines to the crop, but every machine is selectable regardless of crop scope in the form - a planter or corn header for potatoes is neither disabled nor explained.',
     );
     await expect(
       action.getByRole('option', { name: /planter/i }),
@@ -173,7 +182,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no 30-day loss projection to label, and no potato sale ticket with a settled grade.',
+      'gap: PT-2/PT-3 - there is no 30-day loss projection to label, and no potato sale ticket with a settled grade; harvest reports a spot fallback that the sale path then refuses.',
     );
     await expect(storage.getByText(/estimate/i).first()).toBeVisible();
     await expect(storage.getByText(/settled grade/i)).toBeVisible();

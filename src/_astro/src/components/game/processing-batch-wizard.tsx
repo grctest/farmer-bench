@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Input } from '@/components/ui/input';
 import { valueAddedDesk } from '@/game/desk-views';
@@ -13,9 +14,8 @@ import {
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Processing batch wizard]]
+// @lat: [[web-client#Web client#Components#Processing batch wizard]]
 const PROCESS_ACTION = /process|batch|packag|milk|slaughter|value|postharvest/i;
 
 export function ProcessingBatchWizard({
@@ -36,9 +36,7 @@ export function ProcessingBatchWizard({
   const firstLots =
     firstLine === undefined
       ? allLots
-      : allLots.filter((entry) =>
-          lineAccepts(firstLine, entry.productId),
-        );
+      : allLots.filter((entry) => lineAccepts(firstLine, entry.productId));
   const firstLot = firstLots[0];
   const firstMax =
     firstLot?.unit === 'kg' && firstLine !== undefined
@@ -354,7 +352,8 @@ export function ProcessingBatchWizard({
           )}
           {quantityValid ? null : (
             <p className="text-[11px] text-destructive">
-              Enter a quantity between 1 and {maxQuantity ?? 'the lot quantity'}.
+              Enter a quantity between 1 and {maxQuantity ?? 'the lot quantity'}
+              .
             </p>
           )}
         </div>

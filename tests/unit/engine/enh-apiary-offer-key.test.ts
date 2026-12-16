@@ -11,6 +11,7 @@ import {
   pollinationSettlementOnceKey,
 } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-apiary-offer-key]]
 describe('apiary offer identity', () => {
   test('fielded offer ids strip the weather-derived window days', () => {
     expect(pollinationOfferKey('POLL-1-F001-60-240')).toBe('POLL-1-F001');

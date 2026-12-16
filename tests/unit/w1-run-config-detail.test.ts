@@ -12,6 +12,7 @@ import {
   SPATIAL_DEFAULTS,
 } from '../../src/farmbench/engine/run-config.ts';
 
+// @lat: [[unit#Unit test suite#w1-run-config-detail]]
 const catalog = await loadCatalogBundle();
 
 describe('single mode run config', () => {

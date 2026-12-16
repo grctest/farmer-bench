@@ -5,7 +5,14 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { advancePhase, openTray, sessionDetail } from '../../../support/flows.ts';
+import {
+  advancePhase,
+  createSession,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -23,6 +30,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * cap; but the UI adds its own 10-row cap with no path to the rest, and there
  * is no older-notices summary, no action-only or entity filter, no notice
  * detail, no burst signal and nothing in the AI job view.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/notice-cap):
+ * PASS WITH FINDINGS - the engine cap is exactly 100, the slice is id-sorted
+ * and noticeCount is the full merged total, but the priority protection is
+ * pond-only and the provider prompt re-trims to the last 25 without updating
+ * the drop counts; findings 1 high, 2 medium, 4 low (N-01..N-07).
  */
 const prompt = loadPrompt('extra-prompts/observability/02-notice-cap-farmer.md');
 
@@ -31,6 +44,21 @@ async function openNotices(page: Page): Promise<void> {
   await startFarm(page);
   await openTray(page, 'Journal');
   await page.getByRole('button', { name: /^notices/ }).click();
+}
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-notice-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
 }
 
 test.describe(prompt.title, () => {
@@ -85,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/sorted by id/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the header can report dropped and actionable counts, but there is no older-notices summary row and no entity card to find a dropped action',
+      'gap: the header can report dropped and actionable counts, but there is no older-notices summary row and no entity card to find a dropped action; N-02 (medium) - priority protection is pond-only and unbounded, so a pond burst can drop a withdrawal notice',
     );
     await expect(page.getByText(/includes actions/i)).toBeVisible();
   });
@@ -97,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/sorted by id/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: notices are single rows with no merged-duplicate detail and no event identity to reconcile',
+      'gap: notices are single rows with no merged-duplicate detail and no event identity to reconcile; N-04 (low) - synthetic cold-exposure notices are concatenated without an id set',
     );
     await expect(page.getByText(/one event, reported twice/i)).toBeVisible();
   });
@@ -133,6 +161,20 @@ test.describe(prompt.title, () => {
       .innerText();
     const shownTotal = Number(header.match(/(\d+)/)?.[1]);
     expect(shownTotal, 'the header total is the engine count').toBe(engineTotal);
+    // Results layer (stages 3-5): get_notices pages the retained history and
+    // reports its own total, so the count is engine state, not the UI slice.
+    await engineSession(page, async (apiSession) => {
+      const paged = await submitTurn(page.request, apiSession, [
+        { name: 'get_notices', args: { cursor: 0, limit: 200 } },
+      ]);
+      expect(paged.ok, `get_notices answers: ${paged.code}`).toBe(true);
+      const text = JSON.stringify(paged);
+      expect(text, 'the page reports a total').toContain('"total"');
+      expect(text, 'the page reports its rows').toContain('"items"');
+      expect(text, 'the page size is bounded and reported').toContain(
+        '"limit"',
+      );
+    });
   });
 
   test('Resolving a notice leaves a visible done row with its id and a journal link - a receipt, not a disappearance.', async ({
@@ -154,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/sorted by id/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the notices tab has no id-range or page-size controls, and enabling actions are shown as raw tool names in mono chips',
+      'gap: the notices tab has no id-range or page-size controls, and enabling actions are shown as raw tool names in mono chips; the get_notices schema accepts cursor/limit only (limit maximum 200)',
     );
     await expect(page.getByLabel(/page size/i)).toBeVisible();
   });
@@ -180,7 +222,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/sorted by id/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no seeded notice burst can push the feed past the cap on demand, so the capped case cannot be exercised',
+      'gap: no seeded notice burst can push the feed past the cap on demand, so the capped case cannot be exercised; N-01 (high) - the prompt layer re-trims the id-sorted list to the last 25 without recomputing the drop counts',
     );
     await expect(page.getByText(/showing the latest/)).toBeVisible();
   });

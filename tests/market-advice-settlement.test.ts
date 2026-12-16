@@ -18,6 +18,7 @@ import { findTool } from '../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-root#Top-level tests#market-advice-settlement]]
 const SEED = 'market-advice-settlement';
 const catalog = await loadCatalogBundle();
 

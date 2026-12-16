@@ -21,6 +21,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * cost, go/wait refusals and a crop-injury warning, but it shows neither the
  * weed bank behind the stage nor the compaction cost of a wet pass, and depth
  * calibration, implement wear and harvest dockage are not connected to it.
+ *
+ * Results (prompt_results/consequences/equipment/13-weeding-and-stone-removal):
+ * overall Partially functional; whole-field passes price tool decisions, timing
+ * injury, resistance and wet/frozen compaction; findings 0 high, 3 medium (F1
+ * species seed return helper-only, F2 zoned commits bypass the consequences, F3
+ * no implement calibration), 1 low (F4 fallow defaults to corn).
  */
 const prompt = loadPrompt('consequences/equipment/13-weeding-and-stone-removal.md');
 
@@ -42,7 +48,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ \/ \d+ tolerance/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the stone load is shown against tolerance, but the weed card shows only a bounded stage band - the raw seedbank is deliberately withheld and no projection stands in for it',
+      'gap: the stone load is shown against tolerance, but the weed card shows only a bounded stage band - the raw seedbank is deliberately withheld and no projection stands in for it (report; weedManagementAlerts does publish seedbank and resistance alerts engine-side)',
     );
     await expect(office.getByText(/seedbank/i).first()).toBeVisible();
   });
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the weed window can warn about stage injury, but compaction is never read into the pass decision even though the field publishes it - no wet-ground consequence is shown before commit',
+      'gap: the weed window can warn about stage injury, but compaction is never read into the pass decision even though the field publishes it - no wet-ground consequence is shown before commit (report; the whole-field path prices saturation/frozen compaction with STONE_PICK_POOR_CONDITION, but F2: zoned commits bypass it)',
     );
     await expect(office.getByText(/compaction risk/i).first()).toBeVisible();
   });
@@ -75,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Weed window')).toBeVisible();
     test.fail(
       true,
-      'gap: only a bounded stage band is shown - no seed-return projection or multi-season history exists anywhere',
+      'gap: only a bounded stage band is shown - no seed-return projection or multi-season history exists anywhere (report; gate 5 proves weedSeedbank persists and is bounded 0..1, but F1: species-level seed return is helper-only and the scalar banks a thistle like a cosmetic weed)',
     );
     await expect(
       office.getByText(/persists into the next season/i).first(),
@@ -95,7 +101,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: post-pass bruise risk is shown, but nothing reads it at harvest or links the settled dockage back to the stone load',
+      'gap: post-pass bruise risk is shown, but nothing reads it at harvest or links the settled dockage back to the stone load (report; gate 4 proves stone load feeds harvest stone dockage and seeded harvester repair engine-side)',
     );
     await expect(office.getByText(/bruise dockage/i).first()).toBeVisible();
   });
@@ -110,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no implement-wear, repair or crop-sale lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no implement-wear, repair or crop-sale lines settle once where the player can read them (report; gate 9 finds resistance stamps idempotent per order and stone zone commits idempotent on replay)',
     );
     await expect(office.getByText(/implement/i).first()).toBeVisible();
   });
@@ -141,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Stone survey')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner has no depth or acres controls at all, so nothing is bounded, unit-labelled or defaulted',
+      'gap: the planner has no depth or acres controls at all, so nothing is bounded, unit-labelled or defaulted (report; F3: none of the three implements has a calibration routine - calibrate_equipment refuses CALIBRATION_NOT_APPLICABLE)',
     );
     await expect(office.getByText(/unit-labelled/i).first()).toBeVisible();
   });
@@ -181,7 +187,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: the meter carries a text reading on the planner, but the pass dialog repeats neither stage nor stone load, and a pass below tolerance stays enabled as "Plan pass anyway"',
+      'gap: the meter carries a text reading on the planner, but the pass dialog repeats neither stage nor stone load, and a pass below tolerance stays enabled as "Plan pass anyway" (report; BELOW_STONE_CEILING refuses engine-side)',
     );
     await expect(pass.getByText(/tolerance/i).first()).toBeVisible();
   });

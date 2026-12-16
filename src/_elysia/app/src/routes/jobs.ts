@@ -1,5 +1,6 @@
 import { Value } from '@sinclair/typebox/value';
 import { Elysia } from 'elysia';
+import { match } from 'ts-pattern';
 import type { ServerContext } from '../context.ts';
 import { badRequest, notFound, ok } from '../errors.ts';
 import type { HandleContext, RequestContext, RouteContext } from '../http.ts';
@@ -12,7 +13,7 @@ import {
 import { queryString, readJsonBody } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
-// @lat: [[operator-dashboard#Jobs and live events#Job routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Jobs and live events#Job routes]]
 const JOB_STATUSES: readonly JobStatus[] = [
   'queued',
   'running',
@@ -20,6 +21,11 @@ const JOB_STATUSES: readonly JobStatus[] = [
   'failed',
   'canceled',
 ];
+const TERMINAL_JOB_STATUSES: ReadonlySet<JobStatus> = new Set([
+  'completed',
+  'failed',
+  'canceled',
+]);
 
 function statusFilter(value: string | undefined): JobStatus | undefined {
   if (value === undefined) return undefined;
@@ -53,19 +59,20 @@ export function createJobRoutes(context: ServerContext) {
         });
       }
       const jobRequest = body as JobRequest;
-      if (
-        jobRequest.kind === 'run' &&
-        jobRequest.driver === 'ai' &&
-        (jobRequest.provider === undefined || jobRequest.model === undefined)
-      ) {
-        throw badRequest('The ai driver requires provider and model');
-      }
-      if (jobRequest.kind === 'run' && jobRequest.driver === 'ai') {
-        requireProviderKey(context, jobRequest.provider);
-      }
-      if (jobRequest.kind === 'season') {
-        requireProviderKey(context, jobRequest.provider);
-      }
+      match(jobRequest)
+        .with({ kind: 'run', driver: 'ai' }, (submitted) => {
+          if (
+            submitted.provider === undefined ||
+            submitted.model === undefined
+          ) {
+            throw badRequest('The ai driver requires provider and model');
+          }
+          requireProviderKey(context, submitted.provider);
+        })
+        .with({ kind: 'season' }, (submitted) => {
+          requireProviderKey(context, submitted.provider);
+        })
+        .otherwise(() => undefined);
       const job = context.jobs.start(jobRequest);
       set.status = 202;
       return ok(request, { job });
@@ -116,11 +123,7 @@ export function createJobRoutes(context: ServerContext) {
       )) {
         stream.send(entry.event.kind, entry.event, entry.id);
       }
-      if (
-        record.status === 'completed' ||
-        record.status === 'failed' ||
-        record.status === 'canceled'
-      ) {
+      if (TERMINAL_JOB_STATUSES.has(record.status)) {
         stream.close();
       } else {
         unsubscribe = context.jobs.jobs.subscribe(

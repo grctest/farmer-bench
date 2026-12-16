@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -24,6 +30,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * refund and unsupported-deduction assessment; but there is no election sheet
  * with what-if values, no basis ledger, no filing checklist with a window
  * countdown, no property-tax card, no year-end close sheet and no tax recap.
+ *
+ * Results (prompt_results/agent-readiness-v6/tax-aware-farmer): partially
+ * functional; findings 3 high, 1 medium, 2 low - the same cumulative purchase
+ * basis is expensed and depreciated every year and each purchase is recorded
+ * twice (TAX-05), a pre-filing close erases the income the return measures
+ * (TAX-06), and the prepaid-input cap is deducted as if it were an expense
+ * (TAX-07).
  */
 const prompt = loadPrompt('scenario-prompts/51-tax-aware-farmer.md');
 
@@ -90,7 +103,7 @@ test.describe(prompt.title, () => {
     // its purchase."
     test.fail(
       true,
-      "gap: no basis ledger - an asset's cost, acquisition year, remaining basis, this year's depreciation and the election applied are never shown, and a purchase never states the basis it records before confirm",
+      "gap: no basis ledger - an asset's cost, acquisition year, remaining basis, this year's depreciation and the election applied are never shown, and a purchase never states the basis it records before confirm; TAX-05 (High): the same cumulative purchase basis is deducted every year and each machine purchase is recorded under both its equipment id and its machine id, doubling the basis",
     );
     await expect(office.getByText(/basis ledger/i)).toBeVisible();
   });
@@ -102,6 +115,18 @@ test.describe(prompt.title, () => {
     const office = await taxDesk(page);
     // The filed state is a badge only; the window lives inside the tool.
     await expect(office.getByText('Return not filed')).toBeVisible();
+    // Engine authority (stage 4, window): before day 300 the return is refused
+    // with OUTSIDE_FILING_WINDOW.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const early = await submitTurn(page.request, sessionId, [
+        { name: 'file_tax_return', args: {} },
+      ]);
+      expect(early.ok, 'a return before day 300 is refused').toBe(false);
+      expect(early.code).toBe('OUTSIDE_FILING_WINDOW');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // The report: "The day-300 window, the once-per-year guard, the assessed
     // tax, prepayments applied and any penalty are only discovered inside the
     // form or in its error."
@@ -135,12 +160,31 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Engine figures for the year to date/),
     ).toBeVisible();
+    // Engine authority (stage 6, once per year): a second close is refused.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'close_period', args: {} },
+      ]);
+      expect(first.ok, `the first close should post: ${first.code}`).toBe(true);
+      const second = await submitTurn(page.request, sessionId, [
+        { name: 'close_period', args: {} },
+      ]);
+      expect(second.ok, 'a second close in the same year is refused').toBe(
+        false,
+      );
+      expect(second.code).toBe('ALREADY_CLOSED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // No close sheet exists. The report: "No close sheet: the trial balance,
     // P&L, balance sheet and cash flow are not surfaced, so 'does it
     // reconcile?' cannot be answered in play."
+    // TAX-06: closePeriod zeroes every income and expense account, so a close
+    // before filing erases the income the return measures.
     test.fail(
       true,
-      'gap: no close sheet - the trial balance, P&L, balance sheet and cash flow are not surfaced and labelled, so the reconciliation cannot be checked in play',
+      'gap: no close sheet - the trial balance, P&L, balance sheet and cash flow are not surfaced and labelled, so the reconciliation cannot be checked in play; TAX-06 (High): closePeriod zeroes every income and expense account into retained earnings, and the return measures income from exactly those accounts, so a pre-filing close makes income read as zero',
     );
     await expect(office.getByText(/trial balance/i)).toBeVisible();
   });
@@ -184,6 +228,35 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await taxDesk(page);
     await expect(office.getByText('Prepaid', { exact: true })).toBeVisible();
+    // Engine authority (stage 4): a non-positive amount is a validation error,
+    // an amount above cash is refused for funds, and an accepted payment moves
+    // cash exactly once.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cash = before.context?.finance?.cashCents ?? 0;
+      const zero = await submitTurn(page.request, sessionId, [
+        { name: 'pay_estimated_tax', args: { amountCents: 0 } },
+      ]);
+      expect(zero.ok, 'a zero estimate is refused').toBe(false);
+      expect(zero.code).toBe('VALIDATION_ERROR');
+      const tooMuch = await submitTurn(page.request, sessionId, [
+        { name: 'pay_estimated_tax', args: { amountCents: cash + 100 } },
+      ]);
+      expect(tooMuch.ok, 'an estimate above cash is refused').toBe(false);
+      expect(tooMuch.code).toBe('INSUFFICIENT_FUNDS');
+      const paid = await submitTurn(page.request, sessionId, [
+        { name: 'pay_estimated_tax', args: { amountCents: 10_000 } },
+      ]);
+      expect(paid.ok, `the payment should post: ${paid.code}`).toBe(true);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'cash falls by exactly the payment',
+      ).toBe(cash - 10_000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // The report: "The payment amount is an unbounded-feeling cents field; it
     // is not defaulted to the safe-harbour shortfall and cash after is not
     // shown beside it."
@@ -218,7 +291,7 @@ test.describe(prompt.title, () => {
     // The report: "the receipt is the generic action receipt".
     test.fail(
       true,
-      'gap: the file-return action has no preview of assessed tax, applied prepayments or refund/penalty, and its receipt is the generic action receipt that repeats none of them',
+      'gap: the file-return action has no preview of assessed tax, applied prepayments or refund/penalty, and its receipt is the generic action receipt that repeats none of them; TAX-07 (High): stateDerivedTaxPosition deducts prepaidInputCapCents, the 50%-of-income ceiling itself, as if it were a prepaid expense, so every return gets a free deduction of half its ordinary income',
     );
     await expect(office.getByText(/assessed tax/i)).toBeVisible();
   });

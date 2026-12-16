@@ -1,5 +1,6 @@
 import { access, readdir, readFile, realpath } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import type { JsonValue } from 'type-fest';
 import { runDirectoryPath } from './benchmark.ts';
 import {
   assertContained,
@@ -11,7 +12,7 @@ import {
   type RunRefIdentity,
 } from './run-ref.ts';
 
-// @lat: [[operator-dashboard#Path safety and redaction#Path containment]]
+// @lat: [[operator-dashboard#Operator dashboard#Path safety and redaction#Path containment]]
 export {
   assertContained,
   assertRunIdentity,
@@ -51,7 +52,9 @@ export async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-export async function readJsonFile(path: string): Promise<unknown | undefined> {
+export async function readJsonFile(
+  path: string,
+): Promise<JsonValue | undefined> {
   let raw: string;
   try {
     raw = await readFile(path, 'utf8');

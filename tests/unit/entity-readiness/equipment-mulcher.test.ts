@@ -16,6 +16,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-mulcher]]
 const catalog = await loadCatalogBundle();
 const SEED = 'mulcher-fixes';
 const catalogView = { machines: catalog.equipment.machines };

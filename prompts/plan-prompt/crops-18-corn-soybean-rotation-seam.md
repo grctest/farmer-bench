@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow seam: a corn
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` and `navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Crop entities` (absent from this checkout) — crop entity audit contract.
+- `lat.md/crops.md` — crop entity audit contract.
 - `lat.md/crops.md#Crop quality and rotation memory` — quality, rotation memory and carry-over.
 - `lat.md/land-water.md#Crop history and rotation` — field history and rotation rules.
 - `lat.md/nutrient-herd-detail.md#Timing and retention` — nutrient timing and retention across seasons.
-- `lat.md/entity-readiness-implementation.md#Scope of the changes` (absent from this checkout) — what cross-cutting entity fixes were implemented.
+- `lat.md/lat.md` — what cross-cutting entity fixes were implemented.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.
 

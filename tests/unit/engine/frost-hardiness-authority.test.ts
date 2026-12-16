@@ -23,6 +23,7 @@ import {
   frostHarvestGate,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#frost-hardiness-authority]]
 const LISTED_CROP_IDS = Object.keys(FROST_CROP_HARDINESS_C);
 const UNLISTED_CROP_ID = 'corn';
 

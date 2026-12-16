@@ -10,6 +10,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { marketsToolEntries } from '../../../src/farmbench/tools/registry/markets.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-futures-mark]]
 const SEED = 'enh-futures-mark';
 
 /** Finds one markets tool by name or fails loudly. */

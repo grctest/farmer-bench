@@ -28,8 +28,25 @@ import { loadPrompt } from '../../support/prompts.ts';
  * is four numbers in the Money desk read from records, with no call card, no
  * deferral count, no three-way comparison, no default receipt and no
  * year-boundary warning.
+ *
+ * Results (prompt_results/entity-readiness/finance/coop-capital-call):
+ * partially ready; overall Partially functional for technical support and not
+ * established for economics; findings 0 high, 3 medium (COOP-06, COOP-07,
+ * COOP-08), 0 low.
  */
 const prompt = loadPrompt('plan-prompt/finance-13-coop-capital-call-and-default.md');
+
+/** Join the co-op in a fresh API session, returning the session id. */
+async function memberSession(
+  request: Parameters<typeof createSession>[0],
+): Promise<{ sessionId: string }> {
+  const { sessionId } = await createSession(request);
+  const join = await submitTurn(request, sessionId, [
+    { name: 'join_coop', args: { shares: 1 } },
+  ]);
+  expect(join.ok, `joining the co-op should succeed: ${join.code}`).toBe(true);
+  return { sessionId };
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -67,6 +84,38 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Co-op capital', { exact: true }).first(),
     ).toBeVisible();
+    // Stage 2 (Fully functional): the call is 10% of persisted equity, with a
+    // 14-day notice and a year-carrying due date.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const join = await submitTurn(request, sessionId, [
+        { name: 'join_coop', args: { shares: 1 } },
+      ]);
+      expect(join.ok).toBe(true);
+      const equity = Number(join.results[0]?.details?.['equityCents']);
+      const scheduled = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: { callPct: 0.5 } },
+      ]);
+      expect(scheduled.ok).toBe(true);
+      const details = scheduled.results[0]?.details ?? {};
+      expect(details['callPct']).toBe(0.1);
+      expect(
+        details['callCents'],
+        'the call is 10% of the member equity',
+      ).toBe(Math.round(equity * 0.1));
+      expect(typeof details['dueDay']).toBe('number');
+      expect(
+        details['dueYearIndex'],
+        'the due date carries its crop year',
+      ).toBe(0);
+      expect(
+        details['ignoredArgs'],
+        'a caller cannot set the call percentage',
+      ).toContain('callPct');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the scheduled call is engine state and the panel figure is cumulative paid, not the outstanding call; the due-day row never fills and the remaining deferral count is never published',
@@ -85,6 +134,45 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Co-op capital', { exact: true }).first(),
     ).toBeVisible();
+    // Stage 3 (Fully functional): three deferrals shift the due date seven
+    // absolute days each; a fourth is refused non-destructively.
+    const request = page.request;
+    const { sessionId } = await memberSession(request);
+    try {
+      const scheduled = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: {} },
+      ]);
+      expect(scheduled.ok).toBe(true);
+      const firstDueDay = Number(
+        scheduled.results[0]?.details?.['dueDay'],
+      );
+      let dueDay = firstDueDay;
+      for (let count = 1; count <= 3; count += 1) {
+        const deferred = await submitTurn(request, sessionId, [
+          { name: 'coop_capital_call', args: { defer: true } },
+        ]);
+        expect(deferred.ok).toBe(true);
+        const details = deferred.results[0]?.details ?? {};
+        expect(details['deferrals']).toBe(count);
+        expect(details['cap']).toBe(3);
+        dueDay = Number(details['dueDay']);
+        expect(
+          dueDay,
+          'each deferral moves the due day seven days',
+        ).toBe(((firstDueDay - 1 + 7 * count) % 365) + 1);
+      }
+      const fourth = await submitTurn(request, sessionId, [
+        { name: 'coop_capital_call', args: { defer: true } },
+      ]);
+      expect(fourth.ok, 'a fourth deferral is refused').toBe(false);
+      const capped = fourth.results[0]?.details ?? {};
+      expect(capped['code']).toBe('DEFERRAL_CAP_REACHED');
+      expect(capped['deferrals']).toBe(3);
+      expect(capped['cap']).toBe(3);
+      expect(capped['enablingTool']).toBe('coop_capital_call');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: defer is a boolean hidden under More arguments - no Defer action, no deferral count and no new due day appear anywhere on the Money desk',
@@ -105,7 +193,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the default is applied at Night with a notice only - the Money desk shows none of the equity write-down, standing hit or debt marker, and no receipt combines them',
+      'gap: COOP-07 - the default is applied at Night with a notice only; the defaulted debt is a funds memo outside the ledger and NAV, and the Money desk shows none of the 5% equity write-down, the 10-point standing hit or the debt marker, so no receipt combines them',
     );
     await expect(office.getByText(/write-down/i)).toBeVisible({
       timeout: 2_000,
@@ -115,42 +203,70 @@ test.describe(prompt.title, () => {
   test('Only one call exists per year and a call cannot be paid or deferred twice.', async ({
     page,
   }) => {
-    // Engine guard: with no membership (or no outstanding call) a settle or a
-    // defer is refused and posts nothing.
     const request = page.request;
-    const { sessionId } = await createSession(request);
+    const { sessionId } = await memberSession(request);
     try {
-      const before = await sessionDetail(request, sessionId);
-      const cashBefore = before.context?.finance?.cashCents ?? 0;
-      const settle = await submitTurn(request, sessionId, [
+      const scheduled = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: {} },
+      ]);
+      expect(scheduled.ok).toBe(true);
+      const callId = scheduled.results[0]?.details?.['id'];
+      const again = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: {} },
+      ]);
+      expect(again.ok, 'a second call for the year is refused').toBe(false);
+      expect(again.results[0]?.details?.['code']).toBe('CALL_ALREADY_SCHEDULED');
+      expect(again.results[0]?.details?.['existingId']).toBe(callId);
+      const cashBefore = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      const paid = await submitTurn(request, sessionId, [
         { name: 'coop_capital_call', args: {} },
       ]);
-      expect(settle.ok, 'there is no outstanding call to settle').toBe(false);
-      const defer = await submitTurn(request, sessionId, [
+      expect(paid.ok).toBe(true);
+      expect(paid.results[0]?.details?.['callId']).toBe(callId);
+      const callCents = Number(paid.results[0]?.details?.['callCents']);
+      const cashAfter = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      expect(
+        (cashAfter ?? 0) - (cashBefore ?? 0),
+        'payment leaves cash exactly once',
+      ).toBe(-callCents);
+      const secondPayment = await submitTurn(request, sessionId, [
+        { name: 'coop_capital_call', args: {} },
+      ]);
+      expect(secondPayment.ok, 'a paid call cannot be paid twice').toBe(false);
+      expect(secondPayment.results[0]?.details?.['code']).toBe(
+        'NO_OUTSTANDING_CALL',
+      );
+      const secondDefer = await submitTurn(request, sessionId, [
         { name: 'coop_capital_call', args: { defer: true } },
       ]);
-      expect(defer.ok, 'there is no outstanding call to defer').toBe(false);
-      const after = await sessionDetail(request, sessionId);
+      expect(secondDefer.ok, 'a paid call cannot be deferred either').toBe(
+        false,
+      );
+      const cashFinal = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      expect(cashFinal, 'the refused actions change no cash').toBe(cashAfter);
+      test.fail(
+        true,
+        'gap: COOP-06 - after the call is paid, schedule_coop_capital_call can stack a second call in the same year because the manual producer never writes coop_call_scheduled:<year>; the UI also shows no call id and no read-only receipt',
+      );
+      const restacked = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: {} },
+      ]);
       expect(
-        after.context?.finance?.cashCents ?? 0,
-        'a refused call action posts no cash',
-      ).toBe(cashBefore);
+        restacked.ok,
+        'one call per year holds after the first is paid',
+      ).toBe(false);
+      await startFarm(page);
+      await openOffice(page, 'Money');
+      const office = page.getByRole('dialog', { name: 'Farm office' });
+      await expect(office.getByText(/already paid/i)).toBeVisible({
+        timeout: 2_000,
+      });
     } finally {
       await stopSession(request, sessionId);
     }
-    await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(
-      office.getByText('Co-op capital', { exact: true }).first(),
-    ).toBeVisible();
-    test.fail(
-      true,
-      'gap: the UI shows no call id and no read-only receipt - a paid call cannot be seen as closed, so a duplicate cannot be refused on screen',
-    );
-    await expect(office.getByText(/already paid/i)).toBeVisible({
-      timeout: 2_000,
-    });
   });
 
   test('A year-end call has a safe settlement path.', async ({ page }) => {
@@ -196,6 +312,35 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Co-op capital', { exact: true }).first(),
     ).toBeVisible();
+    // Stage 4 (Fully functional): the tool pays the whole outstanding call and
+    // reports the call id, due date, deferrals and the updated paid total.
+    const request = page.request;
+    const { sessionId } = await memberSession(request);
+    try {
+      const scheduled = await submitTurn(request, sessionId, [
+        { name: 'schedule_coop_capital_call', args: {} },
+      ]);
+      const callCents = Number(scheduled.results[0]?.details?.['callCents']);
+      const cashBefore = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      const paid = await submitTurn(request, sessionId, [
+        { name: 'coop_capital_call', args: { call: 1 } },
+      ]);
+      expect(paid.ok).toBe(true);
+      const details = paid.results[0]?.details ?? {};
+      expect(details['callCents']).toBe(callCents);
+      expect(details['dueDay']).toBe(scheduled.results[0]?.details?.['dueDay']);
+      expect(details['deferralCap']).toBe(3);
+      expect(details['capitalCallCents']).toBe(callCents);
+      expect(details['ignoredArgs'], 'the amount is the call, not a choice').toContain(
+        'call',
+      );
+      const cashAfter = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      expect((cashAfter ?? 0) - (cashBefore ?? 0)).toBe(-callCents);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no payment sheet - the amount is not bounded to the call, not defaulted to full and cash after is never shown',
@@ -269,19 +414,32 @@ test.describe(prompt.title, () => {
     // pay_coop_call is the repay path for a defaulted call and is refused when
     // no defaulted debt is on record (NO_DEFAULT).
     const request = page.request;
-    const { sessionId } = await createSession(request);
+    const { sessionId } = await memberSession(request);
     try {
       const result = await submitTurn(request, sessionId, [
         { name: 'pay_coop_call', args: {} },
       ]);
       expect(result.ok, 'there is no defaulted call to repay').toBe(false);
+      const details = result.results[0]?.details ?? {};
+      expect(details['code']).toBe('NO_DEFAULT');
+      expect(
+        String(details['debtKey']),
+        'the default debt key is scoped to the current crop year',
+      ).toMatch(/0$/);
+      test.fail(
+        true,
+        'gap: COOP-08 - the debt key is year-scoped and pay_coop_call takes no year, so a default carried into the next year can never be paid; putting NO_OUTSTANDING_CALL on screen is not enough - paying a closed call never shows the read-only receipt, and the co-op codes have no language copy',
+      );
+      const nextYear = await submitTurn(request, sessionId, [
+        { name: 'pay_coop_call', args: { yearIndex: 1 } },
+      ]);
+      expect(
+        nextYear.ok,
+        'an old default stays payable by its year',
+      ).toBe(true);
     } finally {
       await stopSession(request, sessionId);
     }
-    test.fail(
-      true,
-      'gap: putting NO_OUTSTANDING_CALL on screen is not enough - paying a closed call never shows the read-only receipt, and the co-op codes have no language copy',
-    );
     await expect(office.getByText(/read-only receipt/i)).toBeVisible({
       timeout: 2_000,
     });

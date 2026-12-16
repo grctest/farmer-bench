@@ -4,7 +4,7 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openAction, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -22,6 +22,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * with a `Refuel` button; but the ladder is static, there is no litres entry, no
  * days-of-work estimate, no reminder, no history, and the active supply shock
  * with its expiry is never carried onto the tank or the delivery review.
+ *
+ * Results (prompt_results/entity-readiness/input/diesel): partially ready;
+ * overall Partially functional, economics Not evidenced; findings 0 critical,
+ * 2 high (D-01, D-02), 2 medium (D-03, D-04), 2 low (D-05, D-06).
  */
 const prompt = loadPrompt('plan-prompt/input-12-diesel.md');
 
@@ -77,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Max .* L · tank after/)).toBeVisible();
     test.fail(
       true,
-      'gap: the card publishes the maximum headroom, but there is no diesel delivery action on it that could refuse an overfill (a yard-only top-up is unreachable from the guided card)',
+      'gap: D-01/D-03 - the card publishes the maximum headroom, but there is no diesel delivery action on it that could refuse an overfill (a yard-only top-up is unreachable from the guided card); an overfill request is silently truncated, and a full-tank winter swap consumes or charges for litres while the tank stays full',
     );
     await expect(office.getByText(/would overfill/i)).toBeVisible({
       timeout: 2_000,
@@ -94,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/tank \d+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: machine rows show tank levels and a rated L/h, but no actual burn from operations is reported',
+      'gap: D-04 - machine rows show tank levels and a rated L/h, but no actual burn from operations is reported; burn is priced with the delivery fee and bulk tier instead of the shared diesel quote',
     );
     await expect(office.getByText(/burn/i).first()).toBeVisible({
       timeout: 2_000,
@@ -111,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/since the last quote/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the card shows a price move but no shock window - it explicitly says the supply-shock split is not published, so nothing says when the quote stops changing',
+      'gap: D-05 - the card shows a price move but no shock window - it explicitly says the supply-shock split is not published, so nothing says when the quote stops changing; the catalog quote adjustments are dead data the engine hard-codes',
     );
     await expect(office.getByText(/shock ends|expires day/i).first()).toBeVisible({
       timeout: 2_000,
@@ -127,7 +131,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no delivery receipt reconciles one litre move to one cash posting',
+      'gap: D-02 - no delivery receipt reconciles one litre move to one cash posting, and a fractional tank level can make the delivery pricing throw a harness error',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -157,9 +161,14 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/tank after/).first()).toBeVisible();
+    // The guided refuel form exists and keeps its Review step before commit.
+    const action = await openAction(page, 'refuel');
+    await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(action).toBeHidden();
     test.fail(
       true,
-      'gap: the review shows tank after and a tier estimate, but there is no litres field, no settled total and no cash after before a Confirm',
+      'gap: D-01/D-02 - the review shows tank after and a tier estimate, but there is no litres field, no settled total and no cash after before a Confirm; fractional tank levels can throw in delivery pricing and a full-tank winter swap loses fuel',
     );
     await expect(
       office.getByRole('spinbutton', { name: /litres/i }),

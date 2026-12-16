@@ -19,6 +19,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#tier0-season-crash-fixes]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

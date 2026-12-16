@@ -34,6 +34,7 @@ import {
   sprayLegalContextWithBuffer,
 } from '../../src/farmbench/tools/work-order-planning.ts';
 
+// @lat: [[unit#Unit test suite#w4-workorders]]
 const catalog = await loadCatalogBundle();
 const context = { catalog, seed: 'w4-workorders' };
 

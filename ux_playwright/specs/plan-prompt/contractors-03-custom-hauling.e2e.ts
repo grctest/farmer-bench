@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -20,6 +25,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * has no "Recorded only" chip, the projected `recordedOnly` field is never
  * rendered, and there is no reconciliation of crew cost against delivery
  * revenue.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-hauling):
+ * partially functional; stages 1, 5-10 fully functional, 2-4 and 11 partially
+ * functional, economics not established; findings 4 medium, 5 low - HU-01
+ * immediate hires do not draw the physical pool, HU-02 the recorded-only
+ * response names a hauled lot/bushels/destination with no grain movement,
+ * HU-03 the next-week hint exceeds bookable capacity, HU-04 an unaffordable
+ * forfeiture avoids the 25% penalty.
  */
 const prompt = loadPrompt('plan-prompt/contractors-03-custom-hauling.md');
 
@@ -76,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the recorded-only warning is a sentence sniffed from the action description, never a durable badge repeated at the confirm button; "This books a crew. Grain stays in the bin until you deliver." does not exist',
+      'gap: the recorded-only warning is a sentence sniffed from the action description, never a durable badge repeated at the confirm button; "This books a crew. Grain stays in the bin until you deliver." does not exist (HU-02: the immediate payload still names hauledLotId, hauledBushels and dest although no inventory moves)',
     );
     await expect(
       wizard.getByText(
@@ -118,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quote vs settled')).toBeVisible();
     test.fail(
       true,
-      'gap: no reconciliation panel pairs the crew hire cost with the freight and revenue actually posted by a delivery - the journal only shows separate ledger lines',
+      'gap: no reconciliation panel pairs the crew hire cost with the freight and revenue actually posted by a delivery - the journal only shows separate ledger lines; HU-01 means the hire does not even draw the crew-day pool it is priced from',
     );
     await expect(office.getByText(/Freight reconciliation/)).toBeVisible();
   });
@@ -131,6 +144,36 @@ test.describe(prompt.title, () => {
     await expect(
       wizard.getByText(/Cancelling a booked window collects the documented 25% penalty/),
     ).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 700c/acre hauling base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const hauling = details?.quotes?.find(
+        (quote) => quote.service === 'hauling',
+      );
+      expect(hauling?.weeks[0]?.baseRateCents).toBe(700);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('No UI copy or badge implies a haul booking delivered grain.', async ({

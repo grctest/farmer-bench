@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +26,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * siting and drift) and manage_bees reaches every apiary verb, but the desk has
  * no harvest gate, honey card or contract detail, colony ids are the primary
  * labels and typed into the form, and one mega-form is the only action surface.
+ *
+ * Results (prompt_results/consequences/animals/09-honey-bees): overall
+ * Partially functional; gates 1-2 and 5, 7 pass (3, 6 and 10 pass with caveats;
+ * 4 partial for colony-to-colony mite spread; 8 partial); findings 2 medium, 4 low -
+ * hive resale bypasses honey grade, taint, residue, queen, standing and
+ * withdrawal (HB-01), engine and observation use different drift-exposure
+ * authorities (HB-02) and siting never rejects a hazardous site (HB-04).
  */
 const prompt = loadPrompt('consequences/animals/09-honey-bees.md');
 
@@ -44,7 +56,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('WITHDRAWALS')).toBeVisible();
     test.fail(
       true,
-      'gap: the mite band has no release date - hiveNeeds computes hold days but the harvest action shares the same form with no lockout',
+      'gap: Gate 6 (pass with siting/assignment caveats) - the mite band has no release date: hiveNeeds computes hold days but the harvest action shares the same form with no lockout, and HB-02 gives the engine and the observation different drift authorities',
     );
     await expect(apiary.getByText(/mite/i).first()).toBeVisible();
     await expect(apiary.getByText(/release date/i)).toBeVisible();
@@ -58,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/No hives yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: no colony card exists to carry queen status, and Requeen is buried in the single manage_bees mega-form instead of on the card',
+      'gap: HB-05 - no colony card exists to carry queen status, Requeen is buried in the single manage_bees mega-form instead of on the card, and effectiveHives counts queenless colonies as pollinating hives',
     );
     await expect(apiary.getByText(/queenless/i)).toBeVisible();
     await expect(apiary.getByRole('button', { name: /requeen/i })).toBeVisible();
@@ -74,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('WATER STRESSED')).toBeVisible();
     test.fail(
       true,
-      'gap: the chips count risk but no card shows dearth or the winter ration before starvation; spring survivors and the winter-loss year are projected yet unread',
+      'gap: HB-03 - the chips count risk but no card shows dearth or the winter ration before starvation; starvation stops costing health once the grace window is exhausted, and spring survivors and the winter-loss year are projected yet unread',
     );
     await expect(apiary.getByText(/winter ration/i)).toBeVisible();
     await expect(apiary.getByText(/dearth/i)).toBeVisible();
@@ -88,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Siting', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: drift exposure has a basis line but no spray-event card, and honey taint risk is not linked to it',
+      'gap: HB-02/HB-04 - drift exposure has a basis line but no spray-event card, honey taint risk is not linked to it, and assessHiveSiting never rejects a hazardous site',
     );
     await expect(apiary.getByText(/drift/i).first()).toBeVisible();
     await expect(apiary.getByText(/taint/i).first()).toBeVisible();
@@ -102,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Honey: 0 kg/)).toBeVisible();
     test.fail(
       true,
-      'gap: hives run through the generic grain sale wizard with no honey grade, oversupply or taint terms, so no buyer discount can be previewed',
+      'gap: Gate 8 (partial) - hives run through the generic grain sale wizard with no honey grade, oversupply or taint terms, so no buyer discount can be previewed',
     );
     await expect(apiary.getByText(/grade C/i)).toBeVisible();
     await expect(apiary.getByText(/oversuppl/i)).toBeVisible();
@@ -116,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Pollination', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: contracts are listed as id plus label only - no required colonies, deadline, fee or booking-fee-only outcome is shown',
+      'gap: Gate 8 (partial) - contracts are listed as id plus label only: no required colonies, deadline, fee or booking-fee-only outcome is shown',
     );
     await expect(apiary.getByText(/booking fee/i)).toBeVisible();
   });
@@ -129,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText(/Hives: 0/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hive sale card and no reuse guard to show; the settlement ticket is shared and never explains the colony identity',
+      'gap: HB-01 - there is no hive sale card and no reuse guard to show; hive resale pays raw book value and bypasses grade, taint, residue, queen, standing and withdrawal, and the settlement ticket never explains the colony identity',
     );
     await expect(apiary.getByText(/settles once/i)).toBeVisible();
     await expect(apiary.getByText(/never reused/i)).toBeVisible();
@@ -146,7 +158,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the treatment picker is a bare "Treat" option in one mega-form, with no product, withdrawal days or harvest lockout, so Harvest cannot be disabled with a date',
+      'gap: the treatment picker is a bare "Treat" option in one mega-form, with no product, withdrawal days or harvest lockout; the engine does refuse a second harvest in an apiary day and a harvest during withdrawal (registry-apiary-harvest.ts), so only the UI lockout and date are missing',
     );
     await expect(apiary.getByRole('combobox', { name: /product/i })).toBeVisible();
     await expect(apiary.getByText(/harvest lockout/i)).toBeVisible();
@@ -189,6 +201,21 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const apiary = await apiaryDesk(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority: bees are not bought as herd head - the purchase path
+    // redirects to the apiary verb instead.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const buy = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'bees', head: 1 } },
+      ]);
+      expect(buy.ok, 'bees cannot be bought as livestock head').toBe(false);
+      expect(
+        JSON.stringify(buy),
+        'the refusal points at the apiary path',
+      ).toMatch(/apiary|establish|bees/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await apiary.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

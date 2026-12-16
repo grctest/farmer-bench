@@ -24,6 +24,7 @@ import {
   toolStatusForCode,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-accountant]]
 const SEED = 'contractors-accountant';
 const BRIEF =
   'Please prepare a cash flow projection and review the section 179 election basis';

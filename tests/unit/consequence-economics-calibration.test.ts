@@ -31,6 +31,7 @@ import {
 } from '../../src/farmbench/engine/crop-valuation.ts';
 import { WATER_STRESS_KY } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#consequence-economics-calibration]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

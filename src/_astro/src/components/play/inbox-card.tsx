@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { isString } from 'remeda';
+import type { JsonValue } from 'type-fest';
 import type { InboxEntryView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +13,7 @@ import {
 } from '@/components/ui/card';
 import { money, shortTime } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Inbox Card]]
+// @lat: [[web-client#Web client#Components#Inbox Card]]
 function formatDetail(key: string, value: string | number | boolean): string {
   if (typeof value === 'number' && key.toLowerCase().endsWith('cents')) {
     return money(value);
@@ -33,12 +35,8 @@ export function InboxCard({
     if (typeof window === 'undefined') return new Set();
     try {
       const raw = window.localStorage.getItem(storageKey);
-      const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-      return new Set(
-        Array.isArray(parsed)
-          ? parsed.filter((entry): entry is string => typeof entry === 'string')
-          : [],
-      );
+      const parsed: JsonValue = raw === null ? [] : JSON.parse(raw);
+      return new Set(Array.isArray(parsed) ? parsed.filter(isString) : []);
     } catch {
       return new Set();
     }

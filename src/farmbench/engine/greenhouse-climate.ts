@@ -4,7 +4,6 @@
  * A field-local seam on protected structures. Fields without the seam keep
  * the existing flat frost buffer and nightly energy posting unchanged.
  */
-// @lat: [[crops#Greenhouse climate and IPM]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
@@ -17,6 +16,7 @@ import {
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
 
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Nightly energy cost by climate mode. */
 export const CLIMATE_ENERGY_CENTS = {
   vent: 400,

@@ -46,6 +46,7 @@ import {
   rankHaulDestinations,
 } from '../../../src/farmbench/tools/registry/logistics.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-grain-quality-integrity]]
 /** Evening market context with a supplied corn quote. */
 function evening(state: FarmState, price = 500): FarmState {
   return {

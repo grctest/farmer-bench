@@ -31,7 +31,7 @@ Adopt the perspective of an agent that treats a planning helper as an execution 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, or unguarded paths. Specifically inspect:
 
 - `src/farmbench/engine/livestock-genetics.ts#projectHerdStructure`, `src/farmbench/engine/livestock-genetics.ts#selectMatings` — that these are advisory planning outputs with no live tick caller.
-- `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` — that it is a re-export with no live caller, not the settlement authority.
+- `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` — that it is a pure advisory calculator (barrel-exported with `cohortSurvivorProjection` through `livestock.ts`) with no live tick caller, not the settlement authority.
 - `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` — that only the canonical systems change head counts.
 - `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that projected head counts cannot enter state.
 

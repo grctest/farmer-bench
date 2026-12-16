@@ -66,6 +66,7 @@ import {
   type ToolInvocationContext,
 } from '../registry-types.ts';
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Farm-level water budget repeated on a field row for IW-06. */
 export function waterBudgetFor(state: FarmState) {
   const rights = state.water?.rights ?? [];
@@ -667,7 +668,7 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
   },
 };
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Information, advice, and read-only diagnostics]]
 /** New read-only tool entries spread into the observability fragment. */
 export const w3ReadToolEntries: readonly OrderedToolDefinition[] = [
   cropProtectionLabelTool,

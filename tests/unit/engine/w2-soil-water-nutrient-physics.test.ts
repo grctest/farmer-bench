@@ -52,6 +52,7 @@ import {
   waterwaySedimentLossForField,
 } from '../../../src/farmbench/engine/tile-drainage.ts';
 
+// @lat: [[unit-engine#Engine unit tests#w2-soil-water-nutrient-physics]]
 /** Bare drainage record. */
 function noDrainage() {
   return {

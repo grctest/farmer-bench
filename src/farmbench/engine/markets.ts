@@ -76,6 +76,7 @@ export interface MarketState {
   readonly priceProvenance?: Readonly<Record<string, MarketPriceProvenance>>;
 }
 
+// @lat: [[marketing-channels#Marketing channels#Marketing plans]]
 /** Records or replaces one date's realized close without growing the history unbounded. */
 export function recordMarketClose(
   market: MarketState,
@@ -145,6 +146,7 @@ export const FUTURES_CARRY_BPS_PER_DAY = 0.6;
  */
 export const FUTURES_CONVERGENCE_DAYS = 120;
 
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
 /**
  * Prompt-compatible aliases for the published futures constants. Purpose:
  * audit prompts cite the underscore-led names; these forward to the single
@@ -210,6 +212,7 @@ export function postExchangeFee(
   return { ledger: next, feeCents: next === ledger ? 0 : feeCents };
 }
 
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 /**
  * Caller price aliases that are never accepted as an authoritative sale or
  * position mark. Sale tools derive their price from the engine quote and may
@@ -830,6 +833,7 @@ export interface SpotLotQuote {
   readonly disposal?: SettledLotPrice['disposal'];
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /**
  * Single authoritative pre-sale spot quote for a stored lot. The base always
  * comes from market state, never from a caller; grade and buyer standing are
@@ -923,6 +927,7 @@ export function spotQuoteForLot(
   };
 }
 
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /** Sells a stored lot at spot, applying its grade and quantity adjustments. */
 export function sellSpotLot(
   farm: FarmState,

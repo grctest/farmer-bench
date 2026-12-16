@@ -6,8 +6,8 @@ This is **not** a production strategy. It is a decision-boundary test: the agent
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
-- `lat.md/v6-remediation.md#Product-decision boundaries` — the seams deliberately left without an implemented constant.
-- `lat.md/agent-readiness.md#Final remediation pass (current implemented state)` — which findings were documented rather than implemented.
+- `lat.md/marketing-channels.md#Fish price catalog authority` — the seams deliberately left without an implemented constant.
+- `lat.md/validity.md#Publication and validity#Authority evidence` — which findings were documented rather than implemented.
 - `lat.md/design-decisions.md#Evidence over claims` — why a plausible number is not an implementation.
 - `lat.md/crops.md#Orchard and perennial husbandry` — the documented bearing horizon and its open question.
 - `lat.md/scoring.md#NAV and outcomes` — what a fabricated constant would wrongly add.
@@ -30,7 +30,7 @@ Adopt the perspective of an agent that cannot accept 'not implemented' as an ans
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, or unguarded paths. Specifically inspect:
 
-- `src/farmbench/engine/perennial-blocks.ts` and `lat.md/v6-remediation.md#Product-decision boundaries` — that the horizon remains an explicit decision.
+- `src/farmbench/engine/perennial-blocks.ts` and `lat.md/crops.md#Orchard and perennial husbandry` — that the horizon remains an explicit decision.
 - `src/farmbench/catalog/` fish price authority and `src/farmbench/engine/` price helpers — that the fallback stays removed.
 - `src/farmbench/engine/` refuge and opportunity helpers — that no planted-acre seam was invented.
 - `src/farmbench/tools/tool-codes.ts` — that an unavailable seam returns a specific, non-destructive code.

@@ -6,6 +6,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-dryer-night]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-dryer-night';
 

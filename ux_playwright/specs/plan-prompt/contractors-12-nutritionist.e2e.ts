@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * there is no nutritionist entry point, no ration before/after preview and no
  * FCR trend for a living herd; applying the advice is a raw tool action that
  * picks the herd for the player.
+ *
+ * Results (prompt_results/entity-readiness/contractors/nutritionist):
+ * partially functional; findings 5 medium, 3 low - NUT-01 apply_advice ignores
+ * the advised herd and rations the first dairy cow/first herd, NUT-02 the ration
+ * can draw species-inappropriate feed lots, NUT-03 copper risk is assessed at
+ * 1 kg while up to 8 kg per lot is consumed, NUT-04 the 24-consult cap is
+ * lifetime and cancelling forfeits the 12,000c fee.
  */
 const prompt = loadPrompt('plan-prompt/contractors-12-nutritionist.md');
 
@@ -74,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no ration sheet or copper gate in the consult flow, so an unsafe level cannot be blocked with numbers',
+      'gap: there is no ration sheet or copper gate in the consult flow, so an unsafe level cannot be blocked with numbers - NUT-03: the gate assesses copper at a fixed 1 kg while the application can consume up to 8 kg per lot',
     );
     await expect(office.getByText(/exceed the safe copper level/)).toBeVisible();
   });
@@ -84,9 +97,44 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: the nutrition consult posts its exact 12,000c fee once
+    // and carries the two-day reply lag.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const day = before.context?.session.day ?? 0;
+      const result = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'nutritionist',
+            topic: 'nutrition',
+            brief: 'Dairy ration is short on protein and the cows are losing condition.',
+          },
+        },
+      ]);
+      expect(
+        result.ok,
+        `the nutrition consult should book: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBe(12000);
+      expect(details?.arrivalDay, 'a two-day reply lag').toBe(day + 2);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the fee posts exactly once',
+      ).toBe(12000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no ration application exists, so no feed cost or inventory delta can be inspected',
+      'gap: no ration application exists, so no feed cost or inventory delta can be inspected (NUT-01: apply_advice ignores the advised herd)',
     );
     await expect(office.getByText(/feed cost delta/i)).toBeVisible();
   });
@@ -120,7 +168,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Consult replies')).toBeVisible();
     test.fail(
       true,
-      'gap: consults cannot be cancelled from the desk and no standing/fee consequence preview exists',
+      'gap: consults cannot be cancelled from the desk and no standing/fee consequence preview exists - NUT-04: cancelling a nutritionist consult forfeits the full 12,000c (only accountant and union rep refund)',
     );
     await expect(office.getByText(/Cancel consult/)).toBeVisible();
   });

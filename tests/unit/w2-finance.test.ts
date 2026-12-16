@@ -17,6 +17,7 @@ import {
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationContext } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#w2-finance]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

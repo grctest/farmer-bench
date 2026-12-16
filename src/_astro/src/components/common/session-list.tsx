@@ -10,7 +10,7 @@ import {
 import { useResource } from '@/hooks/use-resource';
 import { ErrorState } from './states';
 
-// @lat: [[operator-dashboard#Web client#Components#Session List]]
+// @lat: [[web-client#Web client#Components#Session List]]
 export function SessionList({
   onOpen,
   title = 'Sessions',

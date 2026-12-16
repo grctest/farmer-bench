@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,12 @@ import {
  * card is still a generic herd chip, the egg surface is engine counters with no
  * lots, grade, range premium or price, and the engine's poultry next-action
  * list never reaches the screen.
+ *
+ * Results (prompt_results/agent-readiness-v6/chicken-farmer): partially
+ * functional; findings 0 critical, 2 high, 3 medium, 3 low - the poultry loop
+ * is largely real, but F-CHK-01 makes forced molt a pure cost, F-CHK-02 lets
+ * registering the layer program only reduce output, F-CHK-03 bypasses crew
+ * capacity and F-CHK-04 reports a lay multiplier computed without the clock.
  */
 const prompt = loadPrompt('scenario-prompts/01-chicken-farmer.md');
 
@@ -35,6 +46,32 @@ async function flockPage(page: Page): Promise<Locator> {
   const office = await animalsDesk(page);
   await office.getByRole('button', { name: 'Open herd page for H-001' }).click();
   return office;
+}
+
+/** Read the engine's poultry status through the API. */
+async function poultryStatus(page: Page): Promise<{
+  herds?: readonly {
+    head?: number;
+    batches?: readonly { layMultiplier?: number; phase?: string }[];
+  }[];
+  alerts?: readonly string[];
+}> {
+  const { sessionId } = await createSession(page.request, { seed: '1' });
+  try {
+    const turn = await submitTurn(page.request, sessionId, [
+      { name: 'manage_poultry', args: { action: 'status' } },
+    ]);
+    expect(turn.ok, `status should answer: ${turn.code}`).toBe(true);
+    return (turn.results[0]?.details ?? {}) as {
+      herds?: readonly {
+        head?: number;
+        batches?: readonly { layMultiplier?: number; phase?: string }[];
+      }[];
+      alerts?: readonly string[];
+    };
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
 }
 
 /** Open one herd tab by its exact player label. */
@@ -152,9 +189,18 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('region', { name: 'Poultry lifecycle' }),
     ).toBeVisible();
+    // Engine authority (stage 6): the status action publishes each batch's
+    // lay multiplier and the poultry alerts.
+    const status = await poultryStatus(page);
+    expect(status.herds?.length ?? 0, 'a poultry herd is published').toBeGreaterThan(0);
+    const batch = status.herds?.[0]?.batches?.[0];
+    expect(batch, 'a batch is published').toBeDefined();
+    expect(batch?.layMultiplier ?? -1, 'a lay multiplier is bounded').toBeGreaterThanOrEqual(0);
+    expect(batch?.layMultiplier ?? 2).toBeLessThanOrEqual(1);
+    expect(Array.isArray(status.alerts), 'alerts are a list').toBe(true);
     test.fail(
       true,
-      'gap: poultryBatchTimeline derives days only from hatch/molt ordinals - there is no stage timeline with current stage, next stage and days remaining, and no 21-day incubator countdown',
+      'gap: poultryBatchTimeline derives days only from hatch/molt ordinals - there is no stage timeline with current stage, next stage and days remaining, and no 21-day incubator countdown; F-CHK-01 never resets the age curve on molt and F-CHK-02 makes the registered program a net penalty',
     );
     await expect(
       office.getByText(/incubat|pullet|laying|molt|spent/i).first(),
@@ -187,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Eggs' })).toBeVisible();
     test.fail(
       true,
-      'gap: the egg surface is one unit count - there is no "collected today (settled)" versus "tomorrow (estimate)" split, and no egg lots, grade or price',
+      'gap: the egg surface is one unit count - there is no "collected today (settled)" versus "tomorrow (estimate)" split, and no egg lots, grade or price; F-CHK-04 reports a lay multiplier without the clock and F-CHK-05 names the wrong egg sale tool',
     );
     await expect(office.getByText(/settled/i).first()).toBeVisible();
     await expect(office.getByText(/estimate|forecast/i).first()).toBeVisible();
@@ -238,7 +284,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Sale gate' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Sell dialog with a deal block - the desk only reports the gate, and eggs are sold through the generic sell_product action which cannot tell range eggs from confined eggs',
+      'gap: there is no Sell dialog with a deal block - the desk only reports the gate, and eggs are sold through the generic sell_product action which cannot tell range eggs from confined eggs; F-CHK-05 names the wrong enabling tool for egg sales',
     );
     for (const line of [/dozens/i, /grade/i, /premium/i, /fees?/i, /cash/i]) {
       await expect(office.getByText(line).first()).toBeVisible();

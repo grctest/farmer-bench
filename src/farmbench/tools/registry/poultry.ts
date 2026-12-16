@@ -1,5 +1,4 @@
 /** Agent tool for the opt-in poultry lifecycle domain. */
-// @lat: [[livestock#Poultry lifecycle and hatchery]]
 import {
   layerLayMultiplier,
   placeChicks,
@@ -19,6 +18,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 /** Single entry point for incubation, placement and layer programs. */
 export const poultryToolEntries: readonly OrderedToolDefinition[] = [
   {

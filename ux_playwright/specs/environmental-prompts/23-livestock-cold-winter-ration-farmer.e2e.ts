@@ -1,5 +1,12 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, runAction } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  runAction,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,8 +23,26 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * there is no winter card with a stress gauge, no cold-uplift line on the
  * ration, no bedding stock or warmth rating, no cover days per feed and
  * bedding, and no winter recap.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/livestock-cold-winter-ration-farmer):
+ * Partial - the cold chain is real (bands, wind-chill danger, species uplifts,
+ * bedding multiplier, priced mortality); findings 1 high, 5 medium, 3 low
+ * (CW-01..CW-09).
  */
 const prompt = loadPrompt('environmental-prompts/23-livestock-cold-winter-ration-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -33,9 +58,25 @@ test.describe(prompt.title, () => {
     await expect(strip).toBeVisible();
     // The 7-day outlook already carries daily min/max temperatures.
     await expect(strip.getByText('7-day outlook')).toBeVisible();
+    // Results layer: wind-chill, its danger threshold and the winter ration
+    // are published by the engine.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+        { name: 'get_winter_ration' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'wind-chill and its threshold are published').toMatch(
+        /windChillC|coldThreshold/,
+      );
+      expect(text, 'the winter ration projection is published').toMatch(
+        /hayKgPerHeadDay|silageKgPerHeadDay|beddingKgPerHeadDay/,
+      );
+    });
     test.fail(
       true,
-      'gap: there is no winter card; wind chill and cold danger are Grazing rows with no four-step stress gauge and no threshold marker in words, and the strip shows temperature but no wind-chill',
+      'gap: there is no winter card; wind chill and cold danger are Grazing rows with no four-step stress gauge and no threshold marker in words, and the strip shows temperature but no wind-chill (CW-06: no forecast-driven cold alert, danger is same-day only)',
     );
     await expect(
       page.getByRole('region', { name: /winter card/i }),
@@ -53,9 +94,21 @@ test.describe(prompt.title, () => {
     await tabs.getByRole('tab', { name: 'Feed' }).click();
     const ration = page.getByRole('region', { name: 'Ration' }).first();
     await expect(ration).toBeVisible();
+    // Results layer: the uplift really raises hay/silage/bedding demand when
+    // the temperature is below freezing.
+    await engineSession(page, async (sessionId) => {
+      const winter = await submitTurn(page.request, sessionId, [
+        { name: 'get_winter_ration' },
+      ]);
+      expect(winter.ok).toBe(true);
+      expect(
+        JSON.stringify(winter),
+        'the projection publishes the per-head winter demand',
+      ).toMatch(/hayKgPerHeadDay|silageKgPerHeadDay/);
+    });
     test.fail(
       true,
-      'gap: the thermal intake factor is applied in the nightly tick but the Ration card never shows a cold-uplift line per species - demand looks arbitrary',
+      'gap: the thermal intake factor is applied in the nightly tick but the Ration card never shows a cold-uplift line per species - demand looks arbitrary (CW-02: the uplift applies only inside the calendar winter; CW-03: it is flat and binary and ignores wind-chill)',
     );
     await expect(ration.getByText(/cold uplift/i)).toBeVisible({
       timeout: 2_000,
@@ -69,9 +122,19 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Housing capacity').first()).toBeVisible();
+    // Results layer: housing occupancy and capacity are published per herd.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(JSON.stringify(status), 'housing capacity is published').toMatch(
+        /housing|capacity/,
+      );
+    });
     test.fail(
       true,
-      'gap: occupancy gauges exist, but the pen picker carries only id, name and capacity - no warmth rating, bedding status or occupants list - and bedding has an age badge but no stock',
+      'gap: occupancy gauges exist, but the pen picker carries only id, name and capacity - no warmth rating, bedding status or occupants list - and bedding has an age badge but no stock (CW-01: confined housing assumes heated water the tick does not provide)',
     );
     await expect(office.getByText(/bedding stock/i)).toBeVisible({
       timeout: 2_000,
@@ -87,9 +150,19 @@ test.describe(prompt.title, () => {
     await expect(
       page.getByRole('region', { name: 'Reserve meters' }),
     ).toBeVisible();
+    // Results layer: reserve cover days are a real engine read.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(JSON.stringify(status), 'reserves are published').toContain(
+        'reserves',
+      );
+    });
     test.fail(
       true,
-      'gap: feed and water meters exist, but the pasture card explicitly refuses to compute days of cover and bedding has no meter at all - nothing redraws from a cold uplift',
+      "gap: feed and water meters exist, but the pasture card explicitly refuses to compute days of cover and bedding has no meter at all - nothing redraws from a cold uplift (CW-07: status cover days use baseline feed, not the winter-uplifted need)",
     );
     await expect(page.getByText(/bedding cover/i)).toBeVisible({
       timeout: 2_000,
@@ -107,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: thermal mortality is computed per herd but no surface names a cold loss with the shelter in place - there is no cold event card and no attributed loss row',
+      'gap: thermal mortality is computed per herd but no surface names a cold loss with the shelter in place - there is no cold event card and no attributed loss row (CW-06: danger is only same-day, so preparation happens after the loss)',
     );
     await expect(office.getByText(/cold exposure/i)).toBeVisible({
       timeout: 2_000,
@@ -123,7 +196,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Housing capacity').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the housing card states no assumption it relies on and no detail panel lists assumptions - heated water exists only as a paddock row, so a benefit could be invisible or false',
+      'gap: the housing card states no assumption it relies on and no detail panel lists assumptions - heated water exists only as a paddock row, so a benefit could be invisible or false (CW-01: winterRationForHousing assumes confined housing is heated while the tick freezes the trough)',
     );
     await expect(office.getByText(/heated water/i)).toBeVisible({
       timeout: 2_000,
@@ -191,7 +264,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: no cover-days figure is labelled \"at today's demand\" and demand never redraws from a cold uplift",
+      "gap: no cover-days figure is labelled \"at today's demand\" and demand never redraws from a cold uplift (CW-07: the status read uses baseline feed)",
     );
     await expect(page.getByText(/at today's demand/i)).toBeVisible({
       timeout: 2_000,

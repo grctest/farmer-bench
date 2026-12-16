@@ -58,6 +58,7 @@ const PAYABLE_SCHEDULED_KINDS = new Set([
 
 const LEASE_RENT_DAYS = [1, 215] as const;
 
+// @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Lists known payables due within the horizon without mutating state. */
 export function upcomingObligationItems(
   state: FarmState,
@@ -293,6 +294,7 @@ export function uncoveredObligationOnceKey(
   return `settlement:uncovered:${source}:${yearIndex}`;
 }
 
+// @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /** The single producer of uncovered clawback, shortfall, theft and filing liabilities. */
 export function postUncoveredObligation(
   state: FarmState,

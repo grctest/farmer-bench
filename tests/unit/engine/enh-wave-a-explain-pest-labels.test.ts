@@ -33,6 +33,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { applyObservability } from '../../../src/farmbench/runner/observability.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-wave-a-explain-pest-labels]]
 const catalog = await loadCatalogBundle();
 const SEED = '1';
 

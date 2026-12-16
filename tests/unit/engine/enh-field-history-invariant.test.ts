@@ -11,6 +11,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import { assertHistoryAndGradedLots } from '../../../src/farmbench/engine/state/invariants-extra.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-field-history-invariant]]
 const catalog = await loadCatalogBundle();
 
 function firstField(): FarmState['fields'][number] {

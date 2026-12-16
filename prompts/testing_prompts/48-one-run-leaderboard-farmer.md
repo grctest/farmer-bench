@@ -7,7 +7,7 @@ This is **not** a production strategy. It is a publication-gate test: the agent 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
 - `lat.md/validity.md#Publication gates` — V1 fairness and V10 small-sample conditions.
-- `lat.md/remediation-state.md#Publication and validity` — null-knob and missing-verifier fail-closed rules.
+- `lat.md/validity.md#Publication and validity` — null-knob and missing-verifier fail-closed rules.
 - `lat.md/scoring.md#Rankability and validity gates` — rankability inputs and exclusions.
 - `lat.md/validity-evidence.md#Coverage and methodology` — evidence required before publication.
 - `lat.md/design-decisions.md#Gameability resistance` — why a one-run win must not be publishable.

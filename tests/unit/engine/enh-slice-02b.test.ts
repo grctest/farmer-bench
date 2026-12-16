@@ -31,6 +31,7 @@ import { fieldMean } from '../../../src/farmbench/engine/spatial/layers.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-02b]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-02b';
 

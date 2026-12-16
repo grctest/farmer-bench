@@ -1,6 +1,6 @@
-// @lat: [[api-barrels#API barrels#Operations facets]]
 /** Generated operational public facet: validity. */
 
+// @lat: [[api-barrels#API barrels#Operations facets#Configuration and versioning]]
 export {
   expectedOperatorContentHash,
   OPERATOR_EVIDENCE_DEFAULT_FILE,

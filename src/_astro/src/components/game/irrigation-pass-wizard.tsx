@@ -1,5 +1,7 @@
 import { useReducer, useState } from 'react';
+import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -21,9 +23,8 @@ import {
 } from '@/game/water-plan';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Irrigation pass wizard]]
+// @lat: [[web-client#Web client#Components#Irrigation pass wizard]]
 const LABEL =
   'text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
@@ -220,8 +221,7 @@ export function IrrigationPassWizard({
     service?.enablingTool === undefined
       ? undefined
       : actions.find(
-          (entry) =>
-            entry.toolName === service.enablingTool && entry.available,
+          (entry) => entry.toolName === service.enablingTool && entry.available,
         );
   const machineOk = bestAction?.available === true;
   const rightOk =
@@ -290,7 +290,7 @@ export function IrrigationPassWizard({
     season.limitMl === undefined ? undefined : `Limit ${season.limitMl} ML`,
     season.usedMl === undefined ? undefined : `Used ${season.usedMl} ML`,
     lastPassDay === undefined ? undefined : `Last pass day ${lastPassDay}`,
-  ].filter((part): part is string => part !== undefined);
+  ].filter(isDefined);
   const budgetStrip =
     budgetParts.length === 0 && season.usedPct === undefined ? null : (
       <div className="space-y-1">
@@ -356,7 +356,7 @@ export function IrrigationPassWizard({
                     : `${service.reliabilityPct}% reliable`,
                   service.status,
                 ]
-                  .filter((part): part is string => part !== undefined)
+                  .filter(isDefined)
                   .join(' · '),
           tone:
             service === undefined

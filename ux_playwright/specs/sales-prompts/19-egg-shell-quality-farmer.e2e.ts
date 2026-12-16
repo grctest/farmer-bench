@@ -5,6 +5,8 @@ import {
   openOffice,
   sessionDetail,
   stopSession,
+  submitTurn,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -23,6 +25,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * are no grade counts or crack/dirt detail, no price per dozen by grade, and
  * the free-range housing premium exists only in an engine fixture, not on any
  * statement.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/19-egg-shell-quality-farmer):
+ * Ready with defects; findings 2 medium, 3 low - a B-grade egg lot is discounted
+ * twice through two grade tables (F-19-01), the housing premium comes from the
+ * first lot's herd only (F-19-02), RANGE_EGG_PREMIUM_PCT is fixture-only
+ * (F-19-03), observation has no egg sale-term preview (F-19-04) and shell
+ * quality compounds over output and price undocumented (F-19-05).
  */
 const prompt = loadPrompt('sales-prompts/19-egg-shell-quality-farmer.md');
 
@@ -45,6 +54,23 @@ async function eggsTab(page: Page): Promise<Locator> {
   return office;
 }
 
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
+}
+
+/** The canonical grade table the engine publishes. */
+async function gradeTable(
+  page: Page,
+  sessionId: string,
+): Promise<Record<string, number>> {
+  const schedule = await submitTurn(page.request, sessionId, [
+    { name: 'get_quality_schedule', args: { crop: 'corn' } },
+  ]);
+  expect(schedule.ok, `the schedule should read: ${schedule.code}`).toBe(true);
+  return detailsOf(schedule)['gradeDiscounts'] as Record<string, number>;
+}
+
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
   sharedChecks();
@@ -61,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lay multiplier').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Eggs tab shows only eggs ready, laying head and the lay multiplier - the collected lot grade is decided at collection but never shown, and there are no grade counts, crack/dirt defects or value per buyer',
+      'gap: the Eggs tab shows only eggs ready, laying head and the lay multiplier - the collected lot grade is decided at collection but never shown, and there are no grade counts, crack/dirt defects or value per buyer; F-19-04 also leaves the shell, housing and welfare multipliers out of observation',
     );
     await expect(office.getByText(/grade counts/i)).toBeVisible();
   });
@@ -95,9 +121,25 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await eggsTab(page);
+    // Engine authority (stage 4, stage 5): the free-range premium is live at
+    // 1.12, but it is resolved from the first lot's herd only (F-19-02).
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const table = await gradeTable(page, sessionId);
+      expect(
+        table['free-range A'],
+        'the canonical table treats a verified range grade at par, not as a premium',
+      ).toBe(0);
+      expect(
+        table['A'],
+        'A and free-range A share the same canonical multiplier',
+      ).toBe(table['free-range A']);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: "free-range A" and "A" pay the same multiplier, so the housing premium the guide promises is claimed but never applied - and no line states applied or not applied',
+      'gap: "free-range A" and "A" pay the same multiplier, so the housing premium the guide promises is claimed but never applied - and no line states applied or not applied; F-19-02 resolves the 1.12 premium from the first egg lot\'s herd only, and F-19-03 leaves RANGE_EGG_PREMIUM_PCT fixture-only',
     );
     await expect(office.getByText(/range premium/i)).toBeVisible();
   });
@@ -109,7 +151,7 @@ test.describe(prompt.title, () => {
     const office = await eggsTab(page);
     test.fail(
       true,
-      'gap: shell quality is invisible except for a medium alert under 80 - there is no crack rate, no likely cause and no next action',
+      'gap: shell quality is invisible except for a medium alert under 80 - there is no crack rate, no likely cause and no next action; F-19-05 also compounds shell quality across lay rate and price without documenting it',
     );
     await expect(office.getByText(/crack rate/i)).toBeVisible();
   });
@@ -177,9 +219,19 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('list', { name: 'Commodity prices' }).first(),
     ).toContainText(/\/[a-z]+/i);
+    // Engine authority (stage 3): the canonical table prices B at 10% and C at
+    // 28%, and the shell stage prices the same grade again at 0.6/0.5.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const table = await gradeTable(page, sessionId);
+      expect(table['B'], 'the canonical B haircut is 10%').toBe(0.1);
+      expect(table['C'], 'the canonical C haircut is 28%').toBe(0.28);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no per-dozen egg price card with a total exists, the quantity is a free number rather than whole dozens bounded by the batch, and a grade with no buyer is not labelled "no buyer today"',
+      'gap: no per-dozen egg price card with a total exists, the quantity is a free number rather than whole dozens bounded by the batch, and a grade with no buyer is not labelled "no buyer today"; F-19-01 multiplies the canonical B 0.9 by the shell stage 0.6, so B pays 0.54',
     );
     await expect(office.getByText(/no buyer today/i)).toBeVisible();
   });

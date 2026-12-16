@@ -1192,6 +1192,7 @@ export function zoneHarvestYieldPerAcre(
   return { biologicalYieldPerAcre, harvestedYieldPerAcre };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Repeat-cut lifecycle]]
 /**
  * Harvests one zone into its own lot. Gates: stand must exist and be mature
  * (`ZONE_NOT_MATURE`), PHI must have cleared (`ZONE_PHI_BLOCKED`), failed
@@ -1711,6 +1712,7 @@ export function microclimateForField(
   return explicit ?? { locationM: fieldLocationFromId(field.id) };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /** Calibrated flowering-heat crop group and target stage for a catalog id. */
 export function floweringHeatGroup(
   cropId: string,
@@ -1814,6 +1816,7 @@ const CANOPY_SUSCEPTIBILITY_BY_STAGE: Readonly<Record<string, number>> = {
   failed: 0,
 };
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /** Computes crusting/replant, leaf-wetness infection and fungicide coverage. */
 export function cropWeatherStress(input: {
   readonly field: FarmState['fields'][number];

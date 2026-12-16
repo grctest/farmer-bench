@@ -1,3 +1,4 @@
+import { isDefined, mean, sort, sumBy } from 'remeda';
 import type { FarmScoreView, SessionView, TurnContext } from '@/api/types.ts';
 import { money, shortHash, titleCase } from '@/lib/format.ts';
 import { fieldHistoryRow } from './crop-plan';
@@ -6,9 +7,12 @@ import { amendmentProfileViews, nutrientAdviceViews } from './input-plan';
 import { explainCode, type JournalCategory } from './language.ts';
 import { irrigationSettlement } from './water-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Season recap]]
+// @lat: [[web-client#Web client#Game logic#Season recap]]
 export type RecapRowState =
-  'settled' | 'estimated' | 'reported' | 'not reported';
+  | 'settled'
+  | 'estimated'
+  | 'reported'
+  | 'not reported';
 
 export interface RecapRow {
   readonly label: string;
@@ -18,6 +22,7 @@ export interface RecapRow {
   readonly detail?: string;
 }
 
+// @lat: [[web-client#Web client#Components#Season recap dialog]]
 export interface SeasonRecap {
   readonly summary: {
     readonly daysPlayed: RecapRow;
@@ -117,7 +122,7 @@ function sumDefined(
     (value): value is number => value !== undefined && Number.isFinite(value),
   );
   if (defined.length === 0) return undefined;
-  return defined.reduce((total, value) => total + value, 0);
+  return sumBy(defined, (value) => value);
 }
 
 function summaryRows(
@@ -322,12 +327,11 @@ function decisionRows(
     if (NON_FAILURE_CODES.has(entry.code)) continue;
     failures.set(entry.code, (failures.get(entry.code) ?? 0) + 1);
   }
-  const top = [...failures.entries()]
-    .sort(
-      ([leftCode, leftCount], [rightCode, rightCount]) =>
-        rightCount - leftCount || leftCode.localeCompare(rightCode),
-    )
-    .slice(0, TOP_FAILURES);
+  const top = sort(
+    [...failures.entries()],
+    ([leftCode, leftCount], [rightCode, rightCount]) =>
+      rightCount - leftCount || leftCode.localeCompare(rightCode),
+  ).slice(0, TOP_FAILURES);
   return {
     categories,
     failures:
@@ -449,7 +453,7 @@ function inputRows(context: TurnContext | undefined): readonly RecapRow[] {
         ? undefined
         : `${Math.round(read.uptakeFraction * 100)}% uptake${limiting === undefined ? '' : ` (${limiting} limiting)`}`,
     ]
-      .filter((part): part is string => part !== undefined)
+      .filter(isDefined)
       .join(' · ');
     rows.push(
       value.length === 0
@@ -476,11 +480,7 @@ function inputRows(context: TurnContext | undefined): readonly RecapRow[] {
     const average =
       yields.length === 0
         ? undefined
-        : Math.round(
-            (yields.reduce((sum, yieldValue) => sum + yieldValue, 0) /
-              yields.length) *
-              10,
-          ) / 10;
+        : Math.round((mean(yields) ?? 0) * 10) / 10;
     const value = [
       amendment.uptakeFactor === undefined
         ? undefined
@@ -496,7 +496,7 @@ function inputRows(context: TurnContext | undefined): readonly RecapRow[] {
         ? undefined
         : `avg yield ${average} (${yields.length} season${yields.length === 1 ? '' : 's'})`,
     ]
-      .filter((part): part is string => part !== undefined)
+      .filter(isDefined)
       .join(' · ');
     rows.push(
       value.length === 0
@@ -702,7 +702,9 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
                 (field) =>
                   `${field.fieldId} ${qualityWord(field.qDay ?? 0)} ${(field.qDay ?? 0).toFixed(2)}`,
               )
-              .join(' · ')}${settled.length === closed.length ? '' : ' - some values are last-tick stats, not the settled seam'} · channel means are not published`,
+              .join(
+                ' · ',
+              )}${settled.length === closed.length ? '' : ' - some values are last-tick stats, not the settled seam'} · channel means are not published`,
           }),
     },
     {
@@ -724,8 +726,7 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
     },
     {
       label: 'Layer inventory',
-      state:
-        spatial.layers === undefined ? 'not reported' : 'reported',
+      state: spatial.layers === undefined ? 'not reported' : 'reported',
       ...(spatial.layers === undefined
         ? { detail: 'The observation published no layer names.' }
         : {
@@ -739,8 +740,7 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
     },
     {
       label: 'Burn threshold',
-      state:
-        spatial.burnThresholds === undefined ? 'not reported' : 'reported',
+      state: spatial.burnThresholds === undefined ? 'not reported' : 'reported',
       ...(spatial.burnThresholds === undefined
         ? { detail: 'No burn threshold table was published.' }
         : {

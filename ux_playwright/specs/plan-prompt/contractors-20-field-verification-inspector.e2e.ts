@@ -18,6 +18,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * PASS/ISSUE receipt, rework tracker, $50 credit card and ecosystem-credit
  * panel are still absent, and the panel's two tool buttons are disabled in
  * the only desk that renders it.
+ *
+ * Results (prompt_results/entity-readiness/contractors/field-verification-inspector):
+ * partially functional; findings 2 high, 1 medium, 4 low - calibration_check
+ * can never detect an overdue calibration (VER-01), an ISSUE_FOUND can never be
+ * cleared in-year because no writer sets reworkComplete (VER-02) and
+ * idempotency is per-day so repeats re-price the same issue (VER-03).
  */
 const prompt = loadPrompt('plan-prompt/contractors-20-field-verification-inspector.md');
 
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Pending \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: check kinds are flat chips with no icon or purpose line, and both tool buttons ("Verify field", "Verification status") render disabled in the only desk that renders the panel',
+      'gap: check kinds are flat chips with no icon or purpose line, and both tool buttons ("Verify field", "Verification status") render disabled in the only desk that renders the panel. VER-01 adds that calibration_check, one of the eight advertised kinds, can never detect an overdue calibration (calibrationKindForCheck returns null)',
     );
     await expect(office.getByRole('radio', { name: /Dig/ })).toBeVisible();
     await expect(
@@ -66,7 +72,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no gate readings are shown before running - condition, dig skill and bin moisture are only checked engine-side, so the wet-field lesson cannot happen before spending effort',
+      'gap: no gate readings are shown before running - condition (min 50), dig skill (floor 0.5) and bin moisture (limit 15%) are only checked engine-side, so the wet-field lesson cannot happen before spending effort',
     );
     await expect(office.getByText(/Condition \d+ \/ \d+/)).toBeVisible();
     await expect(
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no rework tracker and no re-verify path; reworkComplete only changes a label, so an issue cannot be seen to clear against a later clean record',
+      'gap: there is no rework tracker and no re-verify path; reworkComplete only changes a label, so an issue cannot be seen to clear against a later clean record. VER-02: the clearing condition exists but no source writer ever sets reworkComplete, so one ISSUE_FOUND blocks auditReady for the rest of the year; VER-05: rework hours are a flat 1 for any issue',
     );
     await expect(office.getByText(/hours remaining/i)).toBeVisible();
     await expect(
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the clean-audit credit card does not exist - auditReady, the $50 and the unmet prerequisites are never shown as gates',
+      'gap: the clean-audit credit card does not exist - auditReady, the $50 (CLEAN_AUDIT_CREDIT_CENTS = 5,000c) and the unmet prerequisites (no_verification, outstanding_issues, missing_records, operations_log_coverage, chain_duties) are never shown as gates',
     );
     await expect(office.getByText(/\$50/)).toBeVisible();
     await expect(office.getByText(/gate/i).first()).toBeVisible();
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: verify_ecosystem_credits has no panel, picker or attach step in the dashboard, so a claim without evidence is never refused with copy',
+      'gap: verify_ecosystem_credits has no panel, picker or attach step in the dashboard, so a claim without evidence is never refused with copy. The engine gate is real: ecosystemEvidenceValid requires agent-filed operations-log evidence naming the inspected field and matching the practice',
     );
     await expect(
       office.getByText(/Attach the operations log for this work first\./),
@@ -146,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Pending \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the repeat-check state does not exist in the UI - only the yearly settlement guard exists in the engine, and nothing announces "already verified today"',
+      'gap: the repeat-check state does not exist in the UI - only the yearly settlement guard exists in the engine, and nothing announces "already verified today". VER-03: idempotency keys on (year, day), so a later-day repeat re-prices the same issue (feed 1,500c, calibration 5,000c, 5% bin spoilage); VER-04: the credit settles once per run, not per year',
     );
     await expect(office.getByText(/already verified/i)).toBeVisible();
   });
@@ -172,7 +178,7 @@ test.describe(prompt.title, () => {
     await contractorsDesk(page);
     test.fail(
       true,
-      'gap: the not-published lines print verify_field and get_verification_status, and each check-kind chip carries the raw engine id in its title attribute',
+      'gap: the not-published lines print verify_field and get_verification_status, and each check-kind chip carries the raw engine id in its title attribute (e.g. title="dig")',
     );
     await plainLanguage(page);
     await expect(page.locator('[title="dig"]')).toHaveCount(0);
@@ -213,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Pass \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no credit card, so no greyed $50 and no blocking gate is named beneath it',
+      'gap: there is no credit card, so no greyed $50 and no blocking gate is named beneath it; with VER-02 an open ISSUE can never be cleared, so the credit is unreachable even after the rework',
     );
     await expect(office.getByText(/blocking gate/i)).toBeVisible();
   });

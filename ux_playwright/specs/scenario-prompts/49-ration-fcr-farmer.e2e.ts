@@ -24,6 +24,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the feed and mix_tmr forms; but there is no TMR mixer builder, no bunk gauge,
  * no delivery preview with lots consumed and switch penalty, no growth curve,
  * no FCR or margin, no water panel and no hazard state beyond minerals.
+ *
+ * Results (prompt_results/agent-readiness-v6/ration-fcr-farmer): partially
+ * functional; findings 4 medium, 5 low - a declared seven-day transition waives
+ * the acidosis penalty (RF-08), the paid water test stores caller-declared
+ * nitrate and salinity (RF-09), multi-component feeds count zero-kg components
+ * as fed (RF-10), and every TMR feed looks like a ration change (RF-11).
  */
 const prompt = loadPrompt('scenario-prompts/49-ration-fcr-farmer.md');
 
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     // consumed."
     test.fail(
       true,
-      'gap: the switch penalty is a warning only (a status line with days left), with no delivery preview showing transition days, the expected gain dip, the kilograms or the lots consumed',
+      'gap: the switch penalty is a warning only (a status line with days left), with no delivery preview showing transition days, the expected gain dip, the kilograms or the lots consumed; RF-08 (Medium): transitionDays >= 7 only suppresses the lastRationChange stamp, so an abrupt switch is free while a shorter one pays 0.6 health/day for up to seven days',
     );
     await expect(office.getByText(/lots consumed/i)).toBeVisible();
     await expect(office.getByText(/bunk adequacy/i)).toBeVisible();
@@ -97,7 +103,7 @@ test.describe(prompt.title, () => {
     // haircut opt-in.
     test.fail(
       true,
-      'gap: the ration card reports incompleteness rather than refusing it - no "Ration incomplete: <missing>" refusal is raised before feeding, and the generic feed form only offers an allow_incomplete_ration haircut opt-in',
+      'gap: the ration card reports incompleteness rather than refusing it - no "Ration incomplete: <missing>" refusal is raised before feeding, and the generic feed form only offers an allow_incomplete_ration haircut opt-in; RF-10 (Medium): when quantityKg < component count, floor(q/n) is 0 for later components yet all of them count toward completeness, so a token feed sustains a "complete" ration card',
     );
     await expect(office.getByText(/Ration incomplete: \S/)).toBeVisible();
   });
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     // count, flow, temperature, frozen fraction or repair action."
     test.fail(
       true,
-      'gap: water is a reserve meter only - no trough count, flow, temperature, frozen fraction, repair action or heat-adjusted intake effect is shown',
+      'gap: water is a reserve meter only - no trough count, flow, temperature, frozen fraction, repair action or heat-adjusted intake effect is shown; RF-09 (Medium): the paid test charges its fee but persists caller nitratePpm (default 12) and salinityPpt (default 0.4), and test stores heated for free while thaw charges',
     );
     await expect(office.getByText(/frozen/i).first()).toBeVisible();
     await expect(office.getByText(/intake/i).first()).toBeVisible();
@@ -143,7 +149,7 @@ test.describe(prompt.title, () => {
     // 'clear'."
     test.fail(
       true,
-      'gap: hazards are minerals only - there is no mold risk state and no three-state chip distinguishing clear, hazard and not assessed, so a blank can read as safe',
+      'gap: hazards are minerals only - there is no mold risk state and no three-state chip distinguishing clear, hazard and not assessed, so a blank can read as safe; RF-03 (Low): only mineral-mix and sheep-mineral carry composition/hazard profiles, so a contaminated ration can only be caught by the lot assay or a caller mold label',
     );
     await expect(minerals.getByText(/not assessed/i)).toBeVisible();
   });
@@ -194,7 +200,7 @@ test.describe(prompt.title, () => {
     // visually distinguished."
     test.fail(
       true,
-      'gap: there is no growth curve - the batch panel shows average weight and market readiness and states the grade forecast and finish curve are not published, so a projected finish weight is never drawn apart from the persisted weight',
+      'gap: there is no growth curve - the batch panel shows average weight and market readiness and states the grade forecast and finish curve are not published, so a projected finish weight is never drawn apart from the persisted weight; stage 5: growth_curve exists as a read tool, but it is an advisory projection while the tick persists the real weight',
     );
     await expect(office.getByText(/growth curve/i)).toBeVisible();
   });
@@ -212,7 +218,7 @@ test.describe(prompt.title, () => {
     // anywhere; season-recap.ts has no feed efficiency section."
     test.fail(
       true,
-      'gap: nothing aggregates feed-to-gain - kg fed versus kg gained, feed cost per unit of gain or a cycle close-out - and the season recap has no feed-efficiency section',
+      'gap: nothing aggregates feed-to-gain - kg fed versus kg gained, feed cost per unit of gain or a cycle close-out - and the season recap has no feed-efficiency section; the 365-day FCR result is explicitly not established (no run)',
     );
     await expect(office.getByText(/kg fed/i)).toBeVisible();
     await expect(office.getByText(/feed cost/i)).toBeVisible();
@@ -232,7 +238,7 @@ test.describe(prompt.title, () => {
     // no screen with Herd, Mix, Water, Deliver, Growth, Hazards and History."
     test.fail(
       true,
-      'gap: there is no Feed Desk with Herd, Mix, Water, Deliver, Growth, Hazards and History tabs, so no lot, phase or mineral-mix picker exists; the herd and ration are addressed by raw id',
+      'gap: there is no Feed Desk with Herd, Mix, Water, Deliver, Growth, Hazards and History tabs, so no lot, phase or mineral-mix picker exists; the herd and ration are addressed by raw id; RF-14 (Low): the provider schema drops phase, rationPolicy, allowHazard and allowIncompleteRation',
     );
     await expect(
       office.getByRole('tab', { name: 'Deliver', exact: true }),
@@ -257,7 +263,7 @@ test.describe(prompt.title, () => {
     // out."
     test.fail(
       true,
-      'gap: no mix or deliver form is laid out - component shares are never bounded to 100% with a remainder, and kg, transition days (0-21) and bunk cm/head are never bounded with units or defaulted from the herd state',
+      'gap: no mix or deliver form is laid out - component shares are never bounded to 100% with a remainder, and kg, transition days (0-21) and bunk cm/head are never bounded with units or defaulted from the herd state; RF-12 (Low): a declared feed phase can only hurt - a correct label earns no bonus and an omitted label is never penalized, so the phased-mix mechanic is a pure downside',
     );
     await expect(office.getByText(/transition days/i)).toBeVisible();
     await expect(office.getByText(/bunk .*cm\/head|cm\/head/i)).toBeVisible();
@@ -277,7 +283,7 @@ test.describe(prompt.title, () => {
     // delivered kg, lots, bunk adequacy, switch penalty and cost."
     test.fail(
       true,
-      'gap: the generic feed form has no delivery preview with lots consumed, bunk discount, switch penalty and cost, and no in-dialog receipt repeats them',
+      'gap: the generic feed form has no delivery preview with lots consumed, bunk discount, switch penalty and cost, and no in-dialog receipt repeats them; RF-11 (Medium): priorLot.components stores the persisted mix while the comparison always includes the primary lot product id tmr-ration, so every TMR feed stamps a ration change when transitionDays < 7 even for an identical mix',
     );
     await expect(office.getByText(/bunk discount/i)).toBeVisible();
     await expect(office.getByText(/lots consumed/i)).toBeVisible();

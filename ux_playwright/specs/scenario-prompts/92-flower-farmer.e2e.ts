@@ -17,6 +17,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * window dates, no cut panel that says the stand stays open, no florist channel
  * panel, and the sale action is two bare fields that can silently cull the
  * leftover bunches.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional; the flower loop runs end to end in source, but FL-01 leaves yield,
+ * price and channel capacity at estimate/low provenance, FL-02 makes the cooler
+ * a mandatory 900 c/day fixed cost at the first cut, and FL-04 prices florist
+ * sales from the grain elevator's counterparty standing.
  */
 const prompt = loadPrompt('scenario-prompts/92-flower-farmer.md');
 
@@ -34,7 +40,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Flower desk and no stand card - the one cuts line on the field stand card cannot show bloom stage (explicitly not published) or a window date',
+      'gap: there is no Flower desk and no stand card - the one cuts line on the field stand card cannot show bloom stage (explicitly not published) or a window date; Results stage 3 confirms the GDD stage and flowering fraction are live in the engine, and stage 2 confirms the cutting state persists a window list',
     );
     await expect(office.getByRole('heading', { name: /Stand card/i })).toBeVisible();
     await expect(office.getByText(/next (cut )?window/i).first()).toBeVisible();
@@ -49,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cut is a generic harvest - no preview says "the stand stays open" and no cut number is shown (the whole-field lot has no cut suffix)',
+      'gap: the cut is a generic harvest - no preview says "the stand stays open" and no cut number is shown (the whole-field lot has no cut suffix); Results stage 5 verifies a non-final cut resets the stand for regrowth and increments cutsThisYear',
     );
     await expect(office.getByText(/stand remains open/i).first()).toBeVisible();
     await expect(office.getByText(/cut \d+ of \d+/i).first()).toBeVisible();
@@ -64,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine mints bunches, not stems - FLOWER_STEMS_PER_BUNCH exists only for mass conversion, so no honest stems-to-bunches conversion can be shown and no cut surface labels the unit',
+      'gap: the engine mints bunches, not stems - FLOWER_STEMS_PER_BUNCH exists only for mass conversion, so no honest stems-to-bunches conversion can be shown and no cut surface labels the unit; Results stage 4/6 verify the sale unit is bunch and processing preserves the native bunch unit',
     );
     await expect(
       office.getByText(/\d+ stems\s*(->|→|to)\s*\d+ bunches/i).first(),
@@ -80,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a cut does mint a lot and post per-cut labour in the engine, but the lot carries no cut number and no desk surface shows the per-cut labour charge',
+      'gap: a cut does mint a lot and post per-cut labour in the engine, but the lot carries no cut number and no desk surface shows the per-cut labour charge; Results stage 4 verifies the FL-<order.id> lot and the once-per-year-cut labour posting',
     );
     await expect(office.getByText(/labour charge|labour cost/i).first()).toBeVisible();
   });
@@ -94,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no graded bunch row publishes days of shelf life left and no spoilage notice is written once per lot - the desk only shows held/withdrawal counts',
+      'gap: no graded bunch row publishes days of shelf life left and no spoilage notice is written once per lot - the desk only shows held/withdrawal counts; Results stage 6 verifies a seven-day graded shelf life and one-time Night write-down with an expiry notice',
     );
     await expect(office.getByText(/days? (of )?shelf life/i).first()).toBeVisible();
   });
@@ -108,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no florist sale ticket exists - the settle_florist_demand form has only crop and quantity, with no grade, standing or settled-price line',
+      'gap: no florist sale ticket exists - the settle_florist_demand form has only crop and quantity, with no grade, standing or settled-price line; Results stage 7 verifies florist_direct pays an 18% standing-adjusted premium for florist_a/b/c bunches, capacity is a daily counter, and caller prices are ignored',
     );
     await expect(
       office.getByText(/engine-settled|set by the market|settled by the engine/i).first(),
@@ -157,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no cut or sale dialog exists, so there is no pre-commit deal block (stems, grade band, cost, cooler space, estimate-labelled price) and no receipt with Do another',
+      'gap: no cut or sale dialog exists, so there is no pre-commit deal block (stems, grade band, cost, cooler space, estimate-labelled price) and no receipt with Do another; Results FL-01 marks the catalog price and capacity estimates as low-confidence',
     );
     await expect(
       office.getByRole('button', { name: /Do another|Cut another|Sell another/i }),
@@ -173,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no buyer or cooler-slot list exists on the desk, and an ungraded lot has no "not graded yet" label - it would read as zero',
+      'gap: no buyer or cooler-slot list exists on the desk, and an ungraded lot has no "not graded yet" label - it would read as zero; Results stage 6 verifies the cooler gates refuse with COOLING_REQUIRED and COOLER_FULL, and FL-06 (Low) shows a non-flower line can still accept a bunch lot',
     );
     await expect(office.getByText(/not graded yet/i).first()).toBeVisible();
   });
@@ -203,7 +209,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine increments the cut counter and keeps the stand open, but no surface shows the cut number, and a whole-field lot cannot be told apart from the previous cut',
+      'gap: the engine increments the cut counter and keeps the stand open, but no surface shows the cut number, and a whole-field lot cannot be told apart from the previous cut; Results stage 5 verifies the engine behaviour, so only the readout is missing',
     );
     await expect(office.getByText(/cut 2/i).first()).toBeVisible();
   });

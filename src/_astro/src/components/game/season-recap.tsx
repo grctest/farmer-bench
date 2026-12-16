@@ -7,7 +7,7 @@ import type {
 } from '@/game/season-recap';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
-// @lat: [[operator-dashboard#Web client#Components#Season recap dialog]]
+// @lat: [[web-client#Web client#Components#Season recap dialog]]
 const SECTION_HEADING =
   'text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 

@@ -17,6 +17,13 @@ import { plainLanguage } from '../../support/probes.ts';
  * value, and the flowering pollination note, shatter warning and 60 lb/bu lot
  * identity that make soybean feel different from corn are scattered details
  * rather than a soybean experience.
+ *
+ * Results (prompt_results/entity-readiness/crops/soybean): partially
+ * functional; findings 1 high, 8 medium, 4 low - the seed-soybean integer-cent
+ * floor prices seed above maximum gross revenue (SBA-01), N fixation is never
+ * suppressed by abundant soil N (SBA-02), the 70 bu/ac ceiling is a potential
+ * baseline rather than a bound (SBA-03) and zoned harvest omits the calibrated
+ * shatter rule (SBA-04); economic result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-03-soybean.md');
 
@@ -54,7 +61,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the credit is a present-tense number (legume 40 lb/ac) while the rotation timeline explicitly says the legume N credit ledger is not published - nothing says what next spring needs less of',
+      'gap: the credit is a present-tense number (legume 40 lb/ac) while the rotation timeline explicitly says the legume N credit ledger is not published - nothing says what next spring needs less of. The engine banks the 40 lb/ac credit plus the +2% legume rotation quality at harvest (1,200 C-days, 140,000 seeds/ac, 0.875 stand)',
     );
     await expect(office.getByText(/next season/i).first()).toBeVisible();
   });
@@ -67,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no plant case in the deal block - low starter N, the legume-credit preview and the pollination flag are all absent before commitment',
+      'gap: there is no plant case in the deal block - low starter N, the legume-credit preview and the pollination flag are all absent before commitment. SBA-01 also makes the advertised seed-soybean SKU a trap: 140,000 seeds/ac at 1c/seed is $1,400/ac against an $805/ac ceiling gross',
     );
     await expect(plant.getByText(/starter N/i)).toBeVisible();
     await expect(plant.getByText(/pollination/i)).toBeVisible();
@@ -83,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the calibrated shatter curve is only applied at harvest and reported in details afterwards; the readiness card shows moisture bands but no shatter risk in bu/ac or dollars',
+      'gap: the calibrated shatter curve is only applied at harvest and reported in details afterwards; the readiness card shows moisture bands but no shatter risk in bu/ac or dollars (0.5 bu/ac per moisture point below 11%; market 13%, storage 11-13%, severe 18%). SBA-04: the zoned harvest path, which is the default mode, omits the shatter rule entirely',
     );
     await expect(office.getByText(/shatter/i).first()).toBeVisible();
   });
@@ -96,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Varieties')).toBeVisible();
     test.fail(
       true,
-      'gap: food-grade/high-oleic identity gates (protein, oil, cleanout) are not shown beside the commodity channel - outlets render only on the produce card',
+      'gap: food-grade/high-oleic identity gates (protein, oil, cleanout) are not shown beside the commodity channel - outlets render only on the produce card. SBA-06: the 75c/bu high-oleic premium has gates but no oil/composition test, and SBA-07 leaves the soybean programmes with no allowedCropIds so crop scope is vacuous',
     );
     await expect(office.getByText(/identity gate|high-oleic/i).first()).toBeVisible();
   });
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: continuous-soybean pressure is a generic rotation reason in a desk panel, with no pathogen-pressure figure and no break-crop suggestion in the plant flow',
+      'gap: continuous-soybean pressure is a generic rotation reason in a desk panel, with no pathogen-pressure figure and no break-crop suggestion in the plant flow (consecutive-corn penalties of -5/-10/-15% are already computed from field history for corn)',
     );
     await expect(office.getByText(/pathogen/i).first()).toBeVisible();
   });
@@ -155,7 +162,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
-      'gap: population is an unbounded factor with no seeds/ac unit, and there is no inoculant control at all, let alone a defaulted one with a why',
+      'gap: population is an unbounded factor with no seeds/ac unit, and there is no inoculant control at all, let alone a defaulted one with a why (catalog rate is 140,000 seeds/ac at a 0.875 stand)',
     );
     await expect(
       plant.getByRole('checkbox', { name: /inoculant/i }),

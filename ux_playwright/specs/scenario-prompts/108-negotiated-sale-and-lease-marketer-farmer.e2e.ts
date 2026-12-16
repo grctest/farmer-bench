@@ -23,6 +23,13 @@ import {
  * withheld, but there is no accept-counter verb, no expiry meter, no
  * relationship chip labelled fixed or live, no fee-and-net deal block before
  * acceptance, and no in-dialog sale receipt or signed-lease card.
+ *
+ * Results (prompt_results/agent-readiness-v6/negotiated-sale-and-lease-marketer-farmer):
+ * overall Partially functional; findings 0 critical, 1 high, 0 medium, 1 low
+ * (NEG-01, NEG-02); sessions, redaction, bounded counterquotes, in-session
+ * relationship updates, the expiry sweep and the negotiated crop sale are
+ * implemented, but the negotiated lease loop cannot be entered (NEG-01) and an
+ * accepted session never goes stale before settlement (NEG-02).
  */
 const prompt = loadPrompt('scenario-prompts/108-negotiated-sale-and-lease-marketer-farmer.md');
 
@@ -57,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No open negotiations/)).toBeVisible();
     test.fail(
       true,
-      'gap: the engine refuses a settled expired session, but the footer never explains it - there is no expiry meter and no "Session expired - start a fresh table" with the expiry time',
+      'gap: the engine refuses a settled expired session, but the footer never explains it - there is no expiry meter and no "Session expired - start a fresh table" with the expiry time; NEG-02: the Night sweep only expires open sessions, so an accepted quote from an earlier season still settles (the sale is band-checked, the lease is not)',
     );
     await expect(
       office.getByText(/Session expired - start a fresh table/i),
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No open negotiations/)).toBeVisible();
     test.fail(
       true,
-      'gap: only a relationship score "{n}/100" is printed; relationshipFactor and whether it is fixed for the session are never shown',
+      'gap: only a relationship score "{n}/100" is printed; relationshipFactor and whether it is fixed for the session are never shown (stage 3: conceded rounds do update relationshipScore/relationshipFactor, so the factor is live, not fixed)',
     );
     await expect(office.getByText(/fixed for this session/i)).toBeVisible();
   });
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: settlement ends in the generic action receipt; there is no sale receipt kept beside the session and no signed-lease card with notices and a unique lease id',
+      'gap: settlement ends in the generic action receipt; there is no sale receipt kept beside the session and no signed-lease card with notices and a unique lease id; NEG-01 (High): no lease branch exists in the subject-mark resolver, so a parcel subject is rejected at open_negotiation and the lease half of the strategy is dead even though binding, band clamp, identity gate and notices are implemented',
     );
     await expect(office.getByText(/lease id/i)).toBeVisible();
     await expect(office.getByText(/notice/i).first()).toBeVisible();

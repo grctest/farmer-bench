@@ -15,7 +15,7 @@ export interface TillagePolicy {
 }
 
 /** Provisional, source-register-tracked tillage policy table. */
-// @lat: [[crops#Crops and soil#Soil]]
+// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
 export const TILLAGE_POLICIES: Readonly<Record<TillageSystem, TillagePolicy>> =
   {
     conventional: {

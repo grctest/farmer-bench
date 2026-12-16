@@ -1,6 +1,7 @@
+import type { UnknownRecord } from 'type-fest';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Record context]]
+// @lat: [[web-client#Web client#Game logic#Record context]]
 export interface RecordMetric {
   readonly label: string;
   readonly value: string | number | boolean;
@@ -8,9 +9,9 @@ export interface RecordMetric {
 
 const MAX_METRICS = 20;
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

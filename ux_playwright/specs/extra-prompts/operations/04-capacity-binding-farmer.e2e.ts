@@ -5,7 +5,11 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice, openTray } from '../../../support/flows.ts';
+import {
+  openOffice,
+  openTray,
+  sessionDetail,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,6 +26,16 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * capacity board plus a fairness-aware queue, but the Planting desk has no
  * capacity line, no Intent/Slot/Seed strip, no order card with held versus
  * spent seed, no queue position and no binding receipt.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/capacity-binding-farmer):
+ * binding is real and seed is not spent early; findings 0 critical, 0 high,
+ * 0 medium, 4 low - the queued-order-spends-seed seam is refuted (creation is
+ * seed-neutral, a queued order holds place without seed, a bound order deducts
+ * exactly once through a persisted order-id guard), but capacity derivation is
+ * catalog-aware in some callers and blind in others (FB-04-01), truck-fleet
+ * slots are not enforced at activation (FB-04-02), phase window hours disagree
+ * with the uniform tick cadence (FB-04-03) and seed settled at binding is not
+ * reversed when a bound order is cancelled before work (FB-04-04).
  */
 const prompt = loadPrompt('extra-prompts/operations/04-capacity-binding-farmer.md');
 
@@ -80,9 +94,39 @@ test.describe(prompt.title, () => {
     await expect(
       board.getByText(/Crew-hour bar and overhead reserve are not published/),
     ).toBeVisible();
+    // Results (stage 2): capacity is derived from live state - crew is
+    // 1 + employed, and every count is a real non-negative number.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const detail = await sessionDetail(page.request, sessionId);
+    const capacity = (
+      detail.context as unknown as {
+        capacity?: {
+          active?: number;
+          queued?: number;
+          paused?: number;
+          machineSlots?: number;
+          crewSlots?: number;
+          serviceableTrucks?: number;
+        };
+      }
+    )?.capacity;
+    expect(capacity, 'the served context publishes capacity').toBeDefined();
+    expect(
+      capacity?.crewSlots ?? 0,
+      'capacity always includes the farmer',
+    ).toBeGreaterThanOrEqual(1);
+    for (const count of [
+      capacity?.active,
+      capacity?.queued,
+      capacity?.paused,
+      capacity?.machineSlots,
+      capacity?.serviceableTrucks,
+    ]) {
+      expect(count ?? 0, 'a capacity count is never negative').toBeGreaterThanOrEqual(0);
+    }
     test.fail(
       true,
-      'gap: the capacity board lists totals only - there is no per-order slot binding and no free-versus-bound split per phase, so the shown capacity cannot be matched to what an order binds',
+      'gap: the capacity board lists totals only - there is no per-order slot binding and no free-versus-bound split per phase, so the shown capacity cannot be matched to what an order binds (results FB-04-01: catalog-aware and catalog-blind capacity callers disagree; FB-04-02: truck-fleet slots are not enforced at activation; FB-04-03: phase hours disagree with the tick cadence)',
     );
     await expect(board.getByText(/bound to slot/i).first()).toBeVisible();
   });
@@ -94,7 +138,7 @@ test.describe(prompt.title, () => {
     await cropsDesk(page);
     test.fail(
       true,
-      'gap: there is no binding step in the UI and no seed receipt with an order id; the engine can bind through a work-order call but the player never sees held versus spent',
+      'gap: there is no binding step in the UI and no seed receipt with an order id; the engine can bind through a work-order call but the player never sees held versus spent (results FB-04-04: seed settled at binding is not reversed when a bound order is cancelled before any work)',
     );
     await expect(
       page.getByText(/Seed spent: \d+ bags? on day \d+/),
@@ -108,7 +152,7 @@ test.describe(prompt.title, () => {
     await capacityBoard(page);
     test.fail(
       true,
-      'gap: an order card with a queue position and a cancel verb does not exist; the desk only shows engine status words and aggregate queued counts',
+      'gap: an order card with a queue position and a cancel verb does not exist; the desk only shows engine status words and aggregate queued counts (results stage 6: a queued order is seed-safe - only bound activation consumes seed)',
     );
     await expect(page.getByText(/queued - no seed spent/i)).toBeVisible();
   });

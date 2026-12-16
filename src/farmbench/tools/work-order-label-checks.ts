@@ -1,4 +1,5 @@
 /** Applies the full label checker to a spray request and records priced cuts. */
+import { match } from 'ts-pattern';
 import {
   type ApplicationConditions,
   applicationViolationReasons,
@@ -23,33 +24,19 @@ import { dailyWeather } from '../engine/weather.ts';
 
 /** Maps a label reason to the compliance violation kind it records. */
 function violationKindForLabelReason(reason: LabelViolationReason) {
-  switch (reason) {
-    case 'WIND_SPEED':
-    case 'DRIFT_OFF_TARGET':
-      return 'spray_drift' as const;
-    case 'MAX_RATE':
-      return 'spray_label' as const;
-    case 'POLLINATOR':
-      return 'spray_pollinator' as const;
-    case 'INVERSION':
-      return 'spray_inversion' as const;
-    case 'RAINFAST':
-      return 'spray_rainfast' as const;
-    case 'TEMPERATURE':
-      return 'spray_temperature' as const;
-    case 'ANNUAL_RATE':
-      return 'spray_annual_rate' as const;
-    case 'STAGE_CUTOFF':
-      return 'spray_stage' as const;
-    case 'PLANT_BACK':
-      return 'spray_plant_back' as const;
-    case 'BUFFER':
-      return 'spray_buffer' as const;
-    case 'RUP_UNCERTIFIED':
-      return 'spray_rup' as const;
-    default:
-      return undefined;
-  }
+  return match(reason)
+    .with('WIND_SPEED', 'DRIFT_OFF_TARGET', () => 'spray_drift' as const)
+    .with('MAX_RATE', () => 'spray_label' as const)
+    .with('POLLINATOR', () => 'spray_pollinator' as const)
+    .with('INVERSION', () => 'spray_inversion' as const)
+    .with('RAINFAST', () => 'spray_rainfast' as const)
+    .with('TEMPERATURE', () => 'spray_temperature' as const)
+    .with('ANNUAL_RATE', () => 'spray_annual_rate' as const)
+    .with('STAGE_CUTOFF', () => 'spray_stage' as const)
+    .with('PLANT_BACK', () => 'spray_plant_back' as const)
+    .with('BUFFER', () => 'spray_buffer' as const)
+    .with('RUP_UNCERTIFIED', () => 'spray_rup' as const)
+    .otherwise(() => undefined);
 }
 
 /** Human-readable warning strings for the tool response. */
@@ -57,33 +44,19 @@ function sprayWarningForLabelReason(
   reason: LabelViolationReason,
   rateValue?: number,
 ): string {
-  switch (reason) {
-    case 'MAX_RATE':
-      return `over_rate:${rateValue ?? '?'}L/ac`;
-    case 'WIND_SPEED':
-    case 'DRIFT_OFF_TARGET':
-      return 'high_wind';
-    case 'POLLINATOR':
-      return 'bloom_spray:pollinator_hazard';
-    case 'INVERSION':
-      return 'inversion:droplet_trap';
-    case 'RAINFAST':
-      return 'rainfast_not_met';
-    case 'TEMPERATURE':
-      return 'temperature_outside_label';
-    case 'ANNUAL_RATE':
-      return 'annual_rate_exceeded';
-    case 'STAGE_CUTOFF':
-      return 'stage_cutoff';
-    case 'PLANT_BACK':
-      return 'plant_back_interval';
-    case 'BUFFER':
-      return 'buffer_setback';
-    case 'RUP_UNCERTIFIED':
-      return 'rup_uncertified';
-    default:
-      return reason.toLowerCase();
-  }
+  return match(reason)
+    .with('MAX_RATE', () => `over_rate:${rateValue ?? '?'}L/ac`)
+    .with('WIND_SPEED', 'DRIFT_OFF_TARGET', () => 'high_wind')
+    .with('POLLINATOR', () => 'bloom_spray:pollinator_hazard')
+    .with('INVERSION', () => 'inversion:droplet_trap')
+    .with('RAINFAST', () => 'rainfast_not_met')
+    .with('TEMPERATURE', () => 'temperature_outside_label')
+    .with('ANNUAL_RATE', () => 'annual_rate_exceeded')
+    .with('STAGE_CUTOFF', () => 'stage_cutoff')
+    .with('PLANT_BACK', () => 'plant_back_interval')
+    .with('BUFFER', () => 'buffer_setback')
+    .with('RUP_UNCERTIFIED', () => 'rup_uncertified')
+    .otherwise(() => reason.toLowerCase());
 }
 
 // @lat: [[tool-domains#Tool domains#Work-order tools]]

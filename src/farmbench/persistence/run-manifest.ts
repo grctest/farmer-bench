@@ -1,6 +1,7 @@
 /** Reads, validates, and writes versioned metadata manifests for persisted runs. */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { UnknownRecord } from 'type-fest';
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { PHASE_WINDOWS } from '../engine/clock.ts';
@@ -34,7 +35,7 @@ function isRunManifest(value: unknown): value is RunManifest {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return false;
   }
-  const record = value as Record<string, unknown>;
+  const record = value as UnknownRecord;
   return (
     typeof record['runId'] === 'string' &&
     typeof record['stateHash'] === 'string' &&

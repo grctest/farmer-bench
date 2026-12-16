@@ -6,8 +6,8 @@ This is **not** a production strategy. It is a proxy-versus-authority test: the 
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
-- `lat.md/testing-readiness.md#Stress horizons and comparability` — why advisory scores must not be mistaken for settlement.
-- `lat.md/v6-remediation.md#Evidence and counterfactual lanes` — the `proxy:true` lanes and their explicit non-NAV status.
+- `lat.md/scoring.md#Settlement trust boundaries` — why advisory scores must not be mistaken for settlement.
+- `lat.md/scoring.md#Evidence and counterfactual lanes` — the `proxy:true` lanes and their explicit non-NAV status.
 - `lat.md/enterprise-economics.md#Final energy settlement guards` — standalone power surplus versus metered export.
 - `lat.md/spatial-internals.md#Cell kernels` — advisory kernels versus live system kernels.
 - `lat.md/scoring.md#NAV and outcomes` — the only place a real value may enter the score.

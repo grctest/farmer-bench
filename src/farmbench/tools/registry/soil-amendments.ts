@@ -1,5 +1,4 @@
 /** Tools for paid organic and biological soil amendments. */
-// @lat: [[crops#Soil amendments and biologicals]]
 import {
   amendmentNitrogenCredit,
   amendmentUptakeFactor,
@@ -13,6 +12,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /** Canonical names of supplied declared args the amendment handlers do not read. */
 function ignoredAmendmentArgs(
   input: Record<string, unknown>,

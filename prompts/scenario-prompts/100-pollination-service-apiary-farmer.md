@@ -4,16 +4,16 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` (absent from this checkout) — the pollination-service lens in the sweep.
-- `lat.md/remediation-state.md#Agent-readiness v4 wave 1` (absent from this checkout) — apiary contract fixes to re-verify.
+- `lat.md/runner-scripts.md#Stress packs and scenario families` — the pollination-service lens in the sweep.
+- `lat.md/validity-evidence.md#Coverage and methodology` — apiary contract fixes to re-verify.
 - `lat.md/livestock.md#Apiary` — colony identity and apiary state.
 - `lat.md/livestock.md#Shared apiary gates` — split and contract gates.
 - `lat.md/livestock.md#Pollination booking-fee fallback` — the no-delivery fee rule.
-- `lat.md/plan-prompts.md#Animal entities` (absent from this checkout) — animal entity audit contract.
+- `lat.md/lat.md` — animal entity audit contract.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 

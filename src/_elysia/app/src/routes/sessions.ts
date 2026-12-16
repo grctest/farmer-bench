@@ -1,5 +1,6 @@
 import { Value } from '@sinclair/typebox/value';
 import { Elysia } from 'elysia';
+import { match } from 'ts-pattern';
 import type { ServerContext } from '../context.ts';
 import { badRequest, ok } from '../errors.ts';
 import {
@@ -21,7 +22,7 @@ import { queryInt, queryString, readJsonBody } from '../request.ts';
 import { buildHumanLeaderboard } from '../sessions/leaderboard.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Session routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Session routes]]
 function assertSchema(
   schema: Parameters<typeof Value.Check>[0],
   body: unknown,
@@ -196,7 +197,9 @@ export function createSessionRoutes(context: ServerContext) {
           event: { kind: string };
         }): void => {
           stream.send(entry.event.kind, entry.event, entry.id);
-          if (entry.event.kind === 'stream_closed') stream.end();
+          match(entry.event)
+            .with({ kind: 'stream_closed' }, () => stream.end())
+            .otherwise(() => {});
         };
         for (const entry of session.eventsAfter(lastEventId)) forward(entry);
         unsubscribe = session.subscribe(forward);

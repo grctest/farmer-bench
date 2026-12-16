@@ -17,6 +17,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * action form with a prefilled batch id and no night choice, there is no Hold
  * verb, no in-dialog receipt, and the settled population and warm
  * counterfactual are honestly declared not published.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer):
+ * verdict PASS WITH FINDINGS; findings 3 medium, 4 low - TCE-01 the chill
+ * resolver ignores the run's persisted climate regime, TCE-02 the factor is
+ * disclosed only after the batch is consumed, TCE-03 zoned settlement applies
+ * the establishment bonus at 1/100 scale; TCE-04..TCE-07 are low.
  */
 const prompt = loadPrompt('environmental-prompts/71-transplant-chill-establishment-farmer.md');
 
@@ -41,7 +47,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the nursery card has no batch on a starter farm; when a batch exists it shows readiness, plugs, "Tonight" and the window as separate rows rather than one batch card with a night temperature and its band',
+      'gap: the nursery card has no batch on a starter farm; when a batch exists it shows readiness, plugs, "Tonight" and the window as separate rows rather than one batch card with a night temperature and its band; TCE-02: the chill factor is computed only inside the hand-off after the batch is consumed, so no pre-plant night read is published',
     );
     await expect(office.getByText(/night temperature/i).first()).toBeVisible();
   });
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: establishment is shown only as a per-batch gauge labelled "health x night cold"; the hand-off dialog never shows the derivation, so nothing proves the caller cannot supply a bonus',
+      'gap: establishment is shown only as a per-batch gauge labelled "health x night cold"; the hand-off dialog never shows the derivation, so nothing proves the caller cannot supply a bonus; TCE-01: the factor resolves a parallel regime instead of the run\'s persisted climate, and TCE-05: it is stepwise on tMinC only',
     );
     await expect(
       office.getByText(/derived from the night/i),
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no hand-off dialog shows the one batch and its field, and no completed hand-off is kept on the card to prove a batch cannot be planted twice',
+      'gap: no hand-off dialog shows the one batch and its field, and no completed hand-off is kept on the card to prove a batch cannot be planted twice; TCE-06: the engine has no direct one-consumption guard - only the pending planting order makes a double hand-off indirect',
     );
     await expect(office.getByText(/already transplanted/i)).toBeVisible();
   });
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stand reconciliation shows population against target only when a transplant credit exists, and there is no quality effect line',
+      'gap: the stand reconciliation shows population against target only when a transplant credit exists, and there is no quality effect line; TCE-03: on default zoned fields the positive bonus is applied at 1/100 scale, and population reaches yield but not grade',
     );
     await expect(office.getByText(/stand quality effect/i)).toBeVisible();
   });
@@ -101,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeVisible();
     test.fail(
       true,
-      'gap: the only warm-window comparison is a "Not published" note on the nursery card - the season recap has none, so no warm-window outcome is ever priced',
+      'gap: the only warm-window comparison is a "Not published" note on the nursery card - the season recap has none, so no warm-window outcome is ever priced; TCE-07: no counterfactual lens exists and a batch is expensed at raising time, never carried in NAV',
     );
     await expect(recap.getByText(/warm window/i)).toBeVisible();
   });
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no batch exists to carry a night band, so the uncertainty range ("°C (80%)") is never rendered; the card\'s honest not-published notes only appear once a batch is raised',
+      'gap: no batch exists to carry a night band, so the uncertainty range ("°C (80%)") is never rendered; the card\'s honest not-published notes only appear once a batch is raised; TCE-04: the chill uses regional weather, not the destination field\'s frost pocket',
     );
     await expect(office.getByText(/°C \(\d+%\)/).first()).toBeVisible();
   });
@@ -151,7 +157,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the night is not chosen at all - the hand-off form takes a date field - and the establishment gauge carries no unit-labelled percentage with an estimate label outside an existing batch',
+      'gap: the night is not chosen at all - the hand-off form takes a date field - and the establishment gauge carries no unit-labelled percentage with an estimate label outside an existing batch; TCE-02: the settlement always reads the current clock day, so waiting for a warmer night is advice the dialog cannot act on',
     );
     await expect(office.getByText(/candidate nights/i)).toBeVisible();
   });
@@ -167,7 +173,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the batch card compares tonight with the warm window, but the hand-off dialog does not, and no receipt repeats the night low and the settled stand',
+      'gap: the batch card compares tonight with the warm window, but the hand-off dialog does not, and no receipt repeats the night low and the settled stand; TCE-02: the warm window is a read-only line, not a selectable night',
     );
     await expect(office.getByText(/settled stand/i)).toBeVisible();
   });
@@ -209,7 +215,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no hand-off can be made in the UI, so a frost night cannot lower a persisted establishment and the stand card cannot pair the factor with the population',
+      'gap: no hand-off can be made in the UI, so a frost night cannot lower a persisted establishment and the stand card cannot pair the factor with the population; the engine does apply the factor to population and health (stage 3), but TCE-03 dilutes the bonus on zoned fields',
     );
     await expect(office.getByText(/persisted establishment/i)).toBeVisible();
   });

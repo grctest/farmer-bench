@@ -18,6 +18,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * pre-cut dialog with crew, estimate and cooler space, no bloom-stage readout
  * (the engine does not publish it), and no pass card that keeps the labour
  * receipt.
+ *
+ * Results (prompt_results/entity-readiness/equipment/flower-cutter): partially
+ * functional - 1 high (FC-H1), 2 medium (FC-M1, FC-M2), 1 low (FC-L1); the
+ * cutter, its exact crop scope, 7-day lead, used 58%/2,000 h, per-cut labour
+ * posting and cooler existence gate are source-verified, but the advertised
+ * cut_flowers operation has no crop-scope gate and no settlement (FC-H1).
  */
 const prompt = loadPrompt('plan-prompt/equipment-42-flower-cutter.md');
 
@@ -105,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no pre-cut estimate of crew hours and wages exists, and no pass card posts the actuals - hours per acre and the wage posting stay engine-only',
+      'gap: no pre-cut estimate of crew hours and wages exists, and no pass card posts the actuals - hours per acre and the wage posting stay engine-only (results: FC-M2 Medium - the settled cut requires machine_operator, not the flower-cutting specialty)',
     );
     await expect(office.getByText(/wage estimate/i)).toBeVisible();
   });
@@ -116,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no crew picker reports qualification or blocks a cut, and no refusal names the missing crew',
+      'gap: no crew picker reports qualification or blocks a cut, and no refusal names the missing crew (results stage 4: the labour posting requires an employed worker, PPE and the shift cap)',
     );
     await expect(
       office.getByText(/qualified cutting crew is required/i),
@@ -140,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no cooler capacity is shown or enforced at the cut - a full cooler only queues the order at settlement',
+      'gap: no cooler capacity is shown or enforced at the cut - a full cooler only queues the order at settlement (results: FC-M1 Medium - the capacity gate is advisory, only existence/serviceability is checked)',
     );
     await expect(office.getByText(/cooler is full/i)).toBeVisible();
   });
@@ -151,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Workshop')).toBeVisible();
     test.fail(
       true,
-      'gap: no cutter asset exists, so wear, service, repair, lay-up and resale cannot settle on it',
+      'gap: no cutter asset exists, so wear, service, repair, lay-up and resale cannot settle on it (results: FC-L1 Low - a mower-kind cutter is stamped with combine calibration at purchase)',
     );
     await expect(
       office.getByRole('region', { name: 'Cutter service receipt' }),
@@ -244,7 +250,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no combine or mower can be selected for a flower cut, so the non-destructive refusal with the cutter offered cannot be exercised',
+      'gap: no combine or mower can be selected for a flower cut, so the non-destructive refusal with the cutter offered cannot be exercised (results: FC-H1 High - the cut_flowers operation settles nothing)',
     );
     await expect(
       office.getByText(/Only the flower cutting implement/i),

@@ -28,6 +28,7 @@ import {
   manageLivestockDepth,
 } from '../../src/farmbench/tools/livestock/registry-livestock-depth.ts';
 
+// @lat: [[unit#Unit test suite#w4-genetics]]
 const catalog = await loadCatalogBundle();
 const base = buildStartingState(catalog);
 const HERD_ID = 'H-D';

@@ -8,6 +8,7 @@ import {
 } from '../../src/farmbench/runner/dispatcher.ts';
 import { runScriptedFarmYear } from '../../src/farmbench/runner/scripted.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-wave-c]]
 describe('wave-C agent-readiness fixes', () => {
   test('buy_water_right commits a complete irrigation date and survives the next tick', async () => {
     const run = await createRun({ seed: 'water-regression' });

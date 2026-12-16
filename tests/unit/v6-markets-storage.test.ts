@@ -12,6 +12,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#v6-markets-storage]]
 async function stateWith(seed: string, patch: (state: FarmState) => FarmState) {
   const run = await createRun({ seed });
   return patch(run.state);

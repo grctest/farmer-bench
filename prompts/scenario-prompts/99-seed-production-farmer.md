@@ -4,15 +4,15 @@ You are auditing FarmBench for agentic readiness under **one narrow production s
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/lat.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Financial, input and certification entities` — input and certification entity audit contract.
+- `lat.md/compliance-trade.md#Finance, certification and program authority` — input and certification entity audit contract.
 - `lat.md/marketing-channels.md#Specialty contracts` — IP premiums, isolation and failed-lot pricing.
 - `lat.md/enterprise-economics.md#Varieties and soil grading` — variety and seed authority.
-- `lat.md/remediation-state.md#Agent-readiness v4 remediation sweep` — seed and specialty fixes to re-verify.
-- `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` — the seed-production lens in the sweep.
+- `lat.md/validity-evidence.md#Coverage and methodology` — seed and specialty fixes to re-verify.
+- `lat.md/runner-scripts.md#Stress packs and scenario families` — the seed-production lens in the sweep.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow strategy is supposed to be able to do.
 
@@ -50,8 +50,8 @@ Walk every stage and decide whether the described reality is actually present, r
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
-- `src/farmbench/engine/agronomy.ts#isApprovedSeedSku`, `src/farmbench/engine/agronomy.ts#seedSkuGateMet`, `src/farmbench/engine/agronomy.ts#IP_ISOLATION_REQUIRED_M`, `src/farmbench/engine/agronomy.ts#REFUGE_REQUIRED_PCT` — that the SKU and purity gates are live.
-- `src/farmbench/engine/agronomy.ts#SAVED_TRAIT_SEED_FINE_CENTS`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` — that the fine and relicensing action are reachable.
+- `src/farmbench/engine/specialty-contracts.ts#isApprovedSeedSku`, `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`, `src/farmbench/engine/specialty-contracts.ts#IP_ISOLATION_REQUIRED_M`, `src/farmbench/engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT` — that the SKU and purity gates are live.
+- `src/farmbench/engine/specialty-contracts.ts#SAVED_TRAIT_SEED_FINE_CENTS`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` — that the fine and relicensing action are reachable.
 
 ## 5. Scope guardrails
 
@@ -65,7 +65,7 @@ Write results to `prompt_results/agent-readiness-v6/seed-production-farmer/` und
 
 New/relevant symbols: `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`.
 Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry-work-order-activation.ts`.
-Resolved since audit: No prior finding is resolved (SP-01/02/03 all still reproduce); all prompt-cited symbols (`isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`) resolve in current source.
+Resolved since audit: No prior finding is resolved (SP-01/02/03 all still reproduce); all prompt-cited symbols (`isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`) now resolve in `src/farmbench/engine/specialty-contracts.ts`, `src/farmbench/engine/input-market.ts` and `src/farmbench/tools/registry/inputs.ts`.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) SP-01 - activation trusts caller saved-seed flags and `postStewardshipFine` has no per-lot idempotency, so one lot can be fined twice; SP-03 `seedSkuGateMet` fails open with no programme id.
+Still open: (Critical) no conditioning or sale path for certified seed lots - `SeedLotState` is written only by seed orders and emergency replant, and no registered tool sells seed; (High) SP-01 - activation trusts caller saved-seed flags and `postStewardshipFine` has no per-lot idempotency, so one lot can be fined twice; (High) SP-03 `seedSkuGateMet` fails open with no programme id; (Medium) `relicense_seed` clears via an application-string receipt.

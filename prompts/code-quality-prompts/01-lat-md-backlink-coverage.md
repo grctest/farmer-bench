@@ -9,7 +9,7 @@ You are improving FarmBench's documentation contract: every meaningful implement
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` and `CONTRIBUTING.md` in the root of the project. Focus especially on:
 
 - `lat.md/lat.md` — the graph index and how sections are linked.
-- `lat.md/navigation.md` — task-to-module mapping and source entry points.
+- `lat.md/lat.md` — task-to-module mapping and source entry points.
 - `lat.md/architecture.md`, `lat.md/public-api.md`, `lat.md/api-barrels.md` — the module layers and the curated exports.
 - `lat.md/testing.md` — the enforced spec/backlink model that code comments participate in.
 
@@ -27,7 +27,7 @@ Walk the graph and the source together, checking that each link resolves to the 
 2. **Section coverage** — for each undocumented symbol, find the existing `lat.md/` section that already describes its behavior and add the backlink there; only create a new section when none fits.
 3. **Link specificity** — replace whole-file links with narrow symbol links of the form `src/foo.ts#myFunction` wherever prose names a function, class, constant, or method.
 4. **Leading paragraphs** — confirm every section, including new ones, has a one-sentence overview of at most 250 characters before any child headings.
-5. **Navigation** — add or update `lat.md/navigation.md` entries so a future agent can reach the newly documented subsystem from a task description.
+5. **Navigation** — add or update `lat.md/lat.md` entries so a future agent can reach the newly documented subsystem from a task description.
 6. **Validation** — run `lat check` and the aggregate `bun run check`, resolving every dangling reference and missing section.
 
 ## 4. Verify reality against intent in the codebase

@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Tray tabs]]
+// @lat: [[web-client#Web client#Game logic#Tray tabs]]
 export type TrayTab = 'home' | 'journal' | 'quests' | 'crew' | 'plan';
 
 export interface TrayTabDef {

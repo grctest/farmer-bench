@@ -21,6 +21,7 @@ import type { CropStand } from './phenology.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState, MachineState } from './state/types.ts';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Emergency response playbooks]]
 /** Assets carry flood exposure so a playbook action can protect something real. */
 declare module './state/land-state.ts' {
   interface MachineState {
@@ -35,7 +36,6 @@ declare module './state/storage-state.ts' {
   }
 }
 
-// @lat: [[runner-scripts#Emergency response playbooks]]
 /** Published emergency kinds with response actions and unmitigated loss. */
 export const INCIDENT_PLAYBOOKS = {
   barn_fire: {

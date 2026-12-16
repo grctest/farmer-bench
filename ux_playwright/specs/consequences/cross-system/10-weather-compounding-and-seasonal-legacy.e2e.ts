@@ -18,6 +18,9 @@ import { axeClean } from '../../../support/probes.ts';
  * compound timeline, no forecast-versus-fact strip, no hail swath or frost
  * exposure, no herd climate card, no season-start legacy card and no
  * work-window planner for future days.
+ *
+ * Results (prompt_results/consequences/cross-system/10-weather-compounding-and-seasonal-legacy):
+ * gates 9/10 pass (8 partial on F10-03); findings 3 medium (F10-01..03).
  */
 const prompt = loadPrompt('consequences/cross-system/10-weather-compounding-and-seasonal-legacy.md');
 
@@ -58,6 +61,7 @@ test.describe(prompt.title, () => {
       'gap: only the tMinC cell carries a p10-p90 band - precipitation, wind and hail print "band n/p", and there is no forecast-versus-fact line once a day settles',
     );
     await expect(strip.getByText(/projection|confidence/i).first()).toBeVisible();
+    await expect(strip.getByText(/forecast .* settled/i)).toBeVisible();
   });
 
   test('A second compound step lands on the prior damage without a reset.', async ({
@@ -66,9 +70,10 @@ test.describe(prompt.title, () => {
     const strip = await weather(page);
     test.fail(
       true,
-      'gap: a second storm is a separate disaster card, never a step that shows the prior hail, lodging or frost damage it landed on and the loss it added',
+      'gap: F10-01 - a second storm is a separate disaster card, never a step that shows the prior hail, lodging or frost damage it landed on and the loss it added; the campaign schedule is year-agnostic, so cross-year steps never fire',
     );
     await expect(strip.getByText(/compounding|compound/i).first()).toBeVisible();
+    await expect(strip.getByText(/prior damage|accumulated/i).first()).toBeVisible();
   });
 
   test('Hail, frost and ponding are shown per field, not as a farm average.', async ({
@@ -97,6 +102,7 @@ test.describe(prompt.title, () => {
       'gap: tile rows show blowout and condition but carry no repair action and no once-only record, and the winterisation card has no per-line repair receipt',
     );
     await expect(office.getByText(/tile repair|pipe repair/i)).toBeVisible();
+    await expect(office.getByText(/65,000|once/i).first()).toBeVisible();
   });
 
   test('The frost harvest gate agrees between the field and weather paths.', async ({
@@ -105,9 +111,10 @@ test.describe(prompt.title, () => {
     const office = await fields(page);
     test.fail(
       true,
-      'gap: no frost harvest gate is shown on the field card or the weather strip to compare',
+      'gap: no frost harvest gate is shown on the field card or the weather strip to compare - and F10-03 shows the gate reads regime-blind weather while settlement applies the climate regime',
     );
     await expect(office.getByText(/frost.*harvest|harvest.*frost/i)).toBeVisible();
+    await expect(office.getByText(/gate and settlement agree|same temperature/i)).toBeVisible();
   });
 
   test('Soil, water, pest and perennial legacy persist into the next crop year.', async ({
@@ -130,6 +137,7 @@ test.describe(prompt.title, () => {
       'gap: the work window planner is display-only with no day or operation picker, and no row puts a forecast band beside the settled soil state',
     );
     await expect(office.getByText(/forecast band/i)).toBeVisible();
+    await expect(office.getByText(/confidence/i).first()).toBeVisible();
   });
 
   test('Irrigation is bounded by the water right and the field deficit, defaults to the deficit and is labelled in mm.', async ({
@@ -146,6 +154,7 @@ test.describe(prompt.title, () => {
       'gap: the depth defaults to 12 mm, not the field deficit, and the slider is bounded 0-100 rather than by the water right and the deficit',
     );
     await expect(action.getByText(/field deficit/i)).toBeVisible();
+    await expect(action.getByText(/water right/i).first()).toBeVisible();
   });
 
   test('The action dialog shows cost and missed-window consequence before confirm, and the receipt shows settled weather against the band.', async ({
@@ -157,6 +166,7 @@ test.describe(prompt.title, () => {
       'gap: no action dialog states a missed-window consequence or shows settled weather against the band on its receipt',
     );
     await expect(office.getByText(/missed window/i)).toBeVisible();
+    await expect(office.getByText(/settled/i).first()).toBeVisible();
   });
 
   test('The weather strip and compound timeline fit 360 px without horizontal overflow; axe reports no serious or critical violations.', async ({
@@ -169,6 +179,11 @@ test.describe(prompt.title, () => {
     );
     expect(overflow, 'the weather strip must not scroll horizontally').toBeLessThanOrEqual(1);
     await axeClean(page);
+    test.fail(
+      true,
+      'gap: the compound timeline does not exist, so its 360 px layout cannot be read as a stacked step list',
+    );
+    await expect(page.getByText(/compound timeline/i)).toBeVisible();
   });
 
   test('No forecast changes the farm by itself; only the settled day mutates it.', async ({

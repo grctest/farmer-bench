@@ -194,6 +194,7 @@ export function postCustomWorkLateLiability(
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /**
  * Routes a custom-work standing hit to a sale-priced counterparty and to
  * community neighbour standing, so late work reaches real prices and terms.
@@ -218,6 +219,7 @@ export function applyCustomWorkStandingHit(
   );
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /**
  * Funds marker key for one settled custom-work completion per work-evidence
  * id: a retried or replayed completion posts standing exactly once, since the
@@ -843,7 +845,6 @@ export interface TermLoanRepayment {
   readonly clearedDefault: boolean;
 }
 
-// @lat: [[finance#Credit and debt]]
 /**
  * Repays a term loan (including an emergency micro draw) from cash.
  * Purpose: the only voluntary exit from a term loan; the posting is the

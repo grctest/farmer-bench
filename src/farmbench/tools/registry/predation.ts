@@ -1,5 +1,4 @@
 /** Agent tool for livestock predation, disposal choice and barn hygiene. */
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 import {
   assignGuardian,
   checkBarnHygiene,
@@ -19,6 +18,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
 /** Single entry point for the opt-in predation and hygiene domain. */
 export const predationToolEntries: readonly OrderedToolDefinition[] = [
   {

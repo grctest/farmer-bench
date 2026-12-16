@@ -8,8 +8,8 @@
 
 import { SPRAY_DAMAGE_CAP } from '../spatial-nutrients-spray-health.ts';
 import { clampQuality, sprayDepositCell } from './kernels.ts';
-// @lat: [[spatial-internals#Cell kernels]]
 
+// @lat: [[spatial-internals#Spatial internals#Cell kernels]]
 /** GDD needed for full emergence on the opt-in path (provisional, never default). */
 export const RESERVED_EMERGENCE_GDD_REQUIREMENT = 100;
 

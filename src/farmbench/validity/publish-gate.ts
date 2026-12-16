@@ -1,5 +1,6 @@
 /** Fresh publication gate: refuses to emit unless every verifier and gate passes. */
 import { readFileSync } from 'node:fs';
+import { isRecord } from '../core/records.ts';
 import type { PortableProvenanceInput } from '../runner/results.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
@@ -24,6 +25,7 @@ import {
   verifyPortableSeal,
 } from './production-verifiers.ts';
 
+// @lat: [[provenance-integrity#Provenance and integrity#Cross-linking#Operator evidence content hash]]
 /** Structured publication decision returned by the validity/publish commands. */
 export interface PublicationGateResult {
   readonly allowed: boolean;
@@ -43,7 +45,6 @@ export interface PublicationGateResult {
 }
 
 /** Reads a fresh evidence file, verifies it, and decides publication. */
-// @lat: [[validity#Publication and validity]]
 export async function evaluatePublicationGate(
   args: readonly string[],
   environment: NodeJS.ProcessEnv = process.env,
@@ -265,9 +266,4 @@ function positionalPath(args: readonly string[]): string | undefined {
     (arg, index) =>
       !arg.startsWith('--') && !valueFlags.has(args[index - 1] ?? ''),
   );
-}
-
-/** Narrow unknown to a record. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -1,0 +1,2 @@
+v6:8c8b3fdf1df852dad0cd6241de24b88b3b268906
+{"path":"src/_astro/src/components/game/work-window-strip.tsx","symbols":[{"name":"WorkWindowStrip","kind":"function","startLine":15,"endLine":71,"signature":"function WorkWindowStrip({"}],"timings":{"readMs":2.5719949999984237,"hashMs":0.051811999997880775,"cacheReadMs":2.3740340000003926,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.44518000000243774}}

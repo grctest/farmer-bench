@@ -29,6 +29,7 @@ import { sprayThresholdBlock } from '../../../src/farmbench/tools/registry/field
 import { findTool, listTools } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-crop-consultant-agronomist]]
 const SEED = 'contractors-crop-consultant-agronomist';
 const SHORT_BRIEF = 'Crop spots on leaves';
 const LONG_BRIEF =

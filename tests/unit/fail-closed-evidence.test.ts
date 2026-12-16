@@ -28,6 +28,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#fail-closed-evidence]]
 function dataOf(result: { data: unknown }): Record<string, unknown> {
   return result.data as Record<string, unknown>;
 }

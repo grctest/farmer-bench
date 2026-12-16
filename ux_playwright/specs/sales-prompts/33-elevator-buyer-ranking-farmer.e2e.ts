@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +21,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * net estimate; but no screen shows the ranked table or a why-this-rank
  * waterfall, competitor activity is never announced, and the
  * quoted-versus-realized comparison exists only as unformatted key/value rows.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/33-elevator-buyer-ranking-farmer):
+ * functional with material defects; findings 0 high, 4 medium, 3 low - the
+ * ranked net revenue is not the settlement amount (N33-01), competitor
+ * occupancy is a static catalog share (N33-02), capacity readouts disagree so
+ * the ranking can name an unbookable buyer (N33-03) and caller basis is only
+ * softly ignored (N33-04).
  */
 const prompt = loadPrompt('sales-prompts/33-elevator-buyer-ranking-farmer.md');
 
@@ -46,6 +58,25 @@ test.describe(prompt.title, () => {
     await expect(
       board.getByText(/The ranking is computed by get_elevator_matrix/),
     ).toBeVisible();
+    // Engine authority (stage 2): the ranking sorts by net and the engine
+    // chooses the top buyer by default, pricing it into a ticket net.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const matrix = await submitTurn(page.request, sessionId, [
+        { name: 'get_elevator_matrix', args: { crop: 'corn', bushels: 100 } },
+      ]);
+      expect(matrix.ok, `the matrix answers: ${matrix.code}`).toBe(true);
+      const details = matrix.results[0]?.details ?? {};
+      expect(details['rankedBuyerId']).toEqual(expect.any(String));
+      expect(
+        details['dest'],
+        'the engine defaults to the top-ranked net buyer',
+      ).toBe(details['rankedBuyerId']);
+      expect(details['rankingBypassed']).toBe(false);
+      expect(details['settlementCents']).toEqual(expect.any(Number));
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the board lists unranked shared slots with capacity and queue days - the net-ranked matrix is deliberately not projected (MATRIX_NOT_PUBLISHED names destination net estimates and per-buyer capacity), and the tool result renders as flattened dotted keys',

@@ -10,6 +10,7 @@ import { clockAtTick } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Documents and label constraints]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /** Error code every refusal in this module reports. */
 export const LABEL_VIOLATION_CODE = 'LABEL_VIOLATION';
 
@@ -35,6 +36,7 @@ export interface SprayDriftDecision {
   readonly detail: string;
 }
 
+// @lat: [[community-welfare#Community and welfare#Community standing]]
 export function sprayDriftDecision(input: {
   readonly risk: number;
   readonly tolerance?: number;
@@ -432,6 +434,7 @@ export function carryoverPlantBackDays(carryover: number): number {
   );
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 export function carryoverPlantBackMet(
   carryover: number,
   elapsedDays: number | undefined,
@@ -687,6 +690,7 @@ export interface ProtectionLabel {
   readonly stageWindow?: readonly [string, string];
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
 /** Shared crop protection labels constant used across application constraints calculations. */
 export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
   {
@@ -785,6 +789,7 @@ export function labeledProtectionProductsForCrop(
   return CROP_PROTECTION_LABELS_BY_CROP[cropId] ?? [];
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Crop stage ladder used for labelled stage cut-offs. */
 export const CROP_STAGE_LADDER = [
   'planted',
@@ -873,6 +878,7 @@ export const DEFAULT_WEED_SEEDBANK = 0.15;
 /** Canonical opening herbicide residue for an unsprayed field. */
 export const DEFAULT_HERBICIDE_CARRYOVER = 0;
 
+// @lat: [[crops#Crops and soil#Soil#Weed pressure and field reads]]
 /** Maps a seedbank/pressure index to its weed stage. */
 export function weedStageFromSeedbank(seedbank: number): WeedStage {
   if (!Number.isFinite(seedbank)) {
@@ -1120,6 +1126,7 @@ export function subLabelRateOutcome(
   };
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /**
  * Hard-block code for a spray above the catalog label maximum. Purpose: the
  * strict label path can now refuse an over-rate booking with a specific code
@@ -1798,6 +1805,7 @@ export function resistanceFactorAfterSpray(
   return Math.round(Math.max(0, Math.min(1, next)) * 1000) / 1000;
 }
 
+// @lat: [[crops#Crops and soil#Crop quality and rotation memory]]
 /**
  * Bounded per-pass accrual added by one completed same-mode spray.
  * Purpose: the accrual rate the audit found missing — every same-mode pass
@@ -1920,6 +1928,7 @@ export function regradedRootGrade(
   );
 }
 
+// @lat: [[marketing-channels#Marketing channels#Unit-aware crop sale routing#Crop sale redirect]]
 export function isRootWeightLot(productId: string, unit: string): boolean {
   return (
     [...ROOT_CROP_IDS].some((cropId) => productId.includes(cropId)) &&
@@ -1981,6 +1990,7 @@ export interface ConstructAttachmentGate {
 /** Hours uplift priced when a capable-but-wrong attachment is worked anyway. */
 export const CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT = 0.25;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Suitability + overload gate for one `construct` sub-task. Purpose: refusal
  * (`WRONG_ATTACHMENT`) when the attachment cannot do the sub-task, overload

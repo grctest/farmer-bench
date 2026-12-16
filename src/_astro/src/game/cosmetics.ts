@@ -1,6 +1,7 @@
+import { isDefined } from 'remeda';
 import type { Achievement } from './achievements';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Cosmetic rewards]]
+// @lat: [[web-client#Web client#Game logic#Cosmetic rewards]]
 export interface CosmeticReward {
   readonly achievementId: string;
   /** What the player sees change; never a mechanical benefit. */
@@ -87,7 +88,7 @@ export function earnedCosmetics(
   return achievements
     .filter((entry) => entry.earned)
     .map((entry) => REWARDS[entry.id])
-    .filter((entry): entry is CosmeticReward => entry !== undefined);
+    .filter(isDefined);
 }
 
 /** The highest title earned so far, or the starting title. */
@@ -135,9 +136,7 @@ export function seasonGrade(earned: number, total: number): string {
   return 'E';
 }
 
-export function seasonRank(
-  achievements: readonly Achievement[],
-): SeasonRank {
+export function seasonRank(achievements: readonly Achievement[]): SeasonRank {
   const earned = achievements.filter((entry) => entry.earned).length;
   return {
     title: currentTitle(achievements),

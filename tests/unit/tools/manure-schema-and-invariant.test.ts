@@ -17,6 +17,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-tools#Tool unit tests#manure-schema-and-invariant]]
 const FACILITY = 'MF-SCHEMA';
 const HANDLER_ARG_KEYS = [
   'action',

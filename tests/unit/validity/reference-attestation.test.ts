@@ -5,6 +5,7 @@ import {
   resolveReferenceSampleGate,
 } from '../../../src/farmbench/validity/reference-sample.ts';
 
+// @lat: [[unit-validity#Validity unit tests#reference-attestation]]
 const SAMPLE: ReferenceSeedSample = {
   seed: '1',
   outcome: 'completed',

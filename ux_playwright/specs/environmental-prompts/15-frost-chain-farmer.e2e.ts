@@ -15,6 +15,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * alert and a microclimate line, but there is no unified frost watch, no
  * arming dialog with protection capacity, and no harvest-grade preview of the
  * chain.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/frost-chain-farmer):
+ * overall Partial; 7 stages (orientation partial, planting gate functional, stand
+ * kill real but hardiness inconsistent, harvest gate real for five annual crops but
+ * incomplete, arming reachable but consumed on the wrong night, capacity capped per
+ * night but unpruned, profit not demonstrated); findings 5 high, 2 medium, 4 low.
  */
 const prompt = loadPrompt('environmental-prompts/15-frost-chain-farmer.md');
 
@@ -32,7 +38,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery').first()).toBeVisible();
     test.fail(
       true,
-      'gap: only the Nursery card gates a batch (with an override and a failed-stand risk) - the field plant action has no frost gate and no tender-crop list with hardiness is reachable',
+      'gap: only the Nursery card gates a batch (with an override and a failed-stand risk) - the field plant action has no frost gate and no tender-crop list with hardiness is reachable; the kill path also keeps its own hardiness switch (-5 C for winter wheat/oats/barley/canola, -8 C for alfalfa/cover mix, 0 C otherwise) that disagrees with the shared table (FC-04)',
     );
     await expect(office.getByText(/hardiness/i).first()).toBeVisible();
   });
@@ -46,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: the Water desk shows single minimum temperatures with no band or estimate label, it is infrastructure winterisation rather than crop protection, and no night receipt exists',
+      'gap: the Water desk shows single minimum temperatures with no band or estimate label, it is infrastructure winterisation rather than crop protection, and no night receipt exists; the paid guard is consumed the day after the night it was armed for (FC-01), its survival factor is an unconditional quality penalty (FC-02), forecasts use regional weather not the field microclimate (FC-05), and guard state is absent from the observation (FC-10)',
     );
     await expect(office.getByText(/night receipt/i)).toBeVisible();
   });
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: no protection method exists as an action, so there is no arming dialog with cost and capacity and no priority choice when capacity runs out',
+      'gap: no protection method exists as an action, so there is no arming dialog with cost and capacity and no priority choice when capacity runs out; the engine does cap arms at MAX_FROST_ARMS_PER_NIGHT = 4 at 18,000 cents each, but resolved arms are never pruned and the 24-record invariant cap can end the season (FC-06)',
     );
     await expect(page.getByText(/capacity for \d+ of \d+ tender fields/i)).toBeVisible();
     await expect(page.getByText(/which two\?/i)).toBeVisible();
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest action has no grade preview, and the sale ticket names no frost grade gate - there is no with-and-without-frost comparison.',
+      'gap: the harvest action has no grade preview, and the sale ticket names no frost grade gate - there is no with-and-without-frost comparison; the harvest gate also uses a private 5-crop tender list with a hardcoded 2 C threshold (FC-03), a coarse two-level quality risk (FC-08), and perennial-block harvest bypasses it entirely (FC-07).',
     );
     await expect(office.getByText(/if frost hits first/i)).toBeVisible();
   });
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/frost pocket/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the frost-pocket offset is a buried number with no band, no cap and no receipt that states what the buffer did',
+      'gap: the frost-pocket offset is a buried number with no band, no cap and no receipt that states what the buffer did; frostBufferC itself is a closed bounded table (greenhouse 4 C, high tunnel 2.5 C, nursery 1.5 C, cold frame 1 C), but it is not applied in the arm eligibility or outcome path (stage 6)',
     );
     await expect(office.getByText(/structural buffer/i).first()).toBeVisible();
   });
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: there is no arming dialog and no arming receipt with capacity before -> after and cost posted, separate from a night receipt',
+      'gap: there is no arming dialog and no arming receipt with capacity before -> after and cost posted, separate from a night receipt; the armed guard cannot state an honest outcome because it protects the wrong night and penalizes the next one (FC-01, FC-02)',
     );
     await expect(page.getByRole('button', { name: 'Arm another field' })).toBeVisible();
     await expect(page.getByText(/capacity \d+ -> \d+/i)).toBeVisible();
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery').first()).toBeVisible();
     test.fail(
       true,
-      'gap: hardiness is not in any projection, so there is no "not published" state for it - and no -0 °C to guard against either',
+      'gap: hardiness is not in any projection, so there is no "not published" state for it - and no -0 °C to guard against either; the shared FROST_CROP_HARDINESS_C table exists but no tool publishes it (stage 1)',
     );
     await expect(office.getByText(/hardiness not published/i)).toBeVisible();
   });
@@ -169,7 +175,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: no capacity limit and no arming flow exist, so nothing can force a priority choice before Review',
+      'gap: no capacity limit and no arming flow exist, so nothing can force a priority choice before Review; the per-night cap is 4 arms, but the unpruned records can hit the 24-record invariant and end the run (FC-06)',
     );
     await expect(page.getByText(/which two\?/i)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review' })).toBeVisible();

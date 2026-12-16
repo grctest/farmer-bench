@@ -48,6 +48,7 @@ import {
 } from '../../../src/farmbench/engine/transplants.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-w3b-owned-fixes]]
 const catalog = await loadCatalogBundle();
 
 function base(): FarmState {

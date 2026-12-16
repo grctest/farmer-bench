@@ -21,6 +21,14 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * probe families from the journal witness; but there is no boundary drawer, no
  * live caller chain, no labelled probe, no per-boundary verdict or check count,
  * and no seeded audit bundle, so the gate can only be inspected indirectly.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/failfast-invariant-farmer):
+ * verdict partially functional across 8 audited stages; findings 0 critical,
+ * 1 high (F-01 the org-hierarchy invariant validates a healed view, never the
+ * persisted manager link), 4 medium (F-02 ledger, F-03 finance, F-04 work
+ * orders, F-05 NaN-accepting range checks), 6 low (F-06 unvalidated day ticks
+ * ... F-11). The hub is a real single entry point wired to tick, dispatch,
+ * facade, effects, scheduler and snapshot reads.
  */
 const prompt = loadPrompt('extra-prompts/integrity/01-failfast-invariant-farmer.md');
 
@@ -45,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText(/Not published/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: all three boundaries are listed but each says "not published" - no enforced or advisory verdict is attached to any boundary row',
+      'gap: all three boundaries are listed but each says "not published" - no enforced or advisory verdict is attached to any boundary row; F-06 adds that dawn/morning/afternoon ticks can mutate without the full hub and the summary tier is env-gated off',
     );
     await expect(gate.getByText(/^(enforced|advisory)$/)).toBeVisible();
   });
@@ -85,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText(/Not published/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: a boundary without a published caller is shown as "not published", but there is no caller chain and no "no caller found" finding marker',
+      'gap: a boundary without a published caller is shown as "not published", but there is no caller chain and no "no caller found" finding marker - F-07 records that the canonical envelope codec has no production caller at all',
     );
     await expect(gate.getByText(/no caller found/i)).toBeVisible();
   });

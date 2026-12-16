@@ -29,6 +29,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the ceiling in the form, incorporation cannot be chosen, no lime price
  * appears on the card, and the expected pH is drawn from the full-credit curve
  * even when the pass will be surface-applied.
+ *
+ * Results (prompt_results/entity-readiness/inputs/lime): partially ready;
+ * overall Partially functional, economics not evidenced; findings 0 critical,
+ * 1 high (L-8), 3 medium (L-1, L-2, L-6), 4 low (L-3, L-4, L-5, L-7).
  */
 const prompt = loadPrompt('plan-prompt/input-03-lime.md');
 
@@ -62,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/t lime on hand/)).toBeVisible();
     test.fail(
       true,
-      'gap: the card shows a pH gauge with a global target and an expected pH but no ceiling figure and no lag date before a load is committed - the card\'s target is 6.8 while the engine band is 6.0-7.0',
+      'gap: L-5 - the card shows a pH gauge with a global target and an expected pH but no ceiling figure and no lag date before a load is committed - the card\'s target is 6.8 while the engine band is 6.0-7.0, and an acid or stale-limed field raises no alert',
     );
     await expect(office.getByText(/ceiling/i).first()).toBeVisible({
       timeout: 2_000,
@@ -96,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lime', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: tonsPerAcre is min 0 step 0.1 with no max while the engine caps at 10 and the advice sets 0 at ceiling - the input cannot cap or warn, and the overshoot is refused only after the round trip',
+      'gap: L-4/L-8 - tonsPerAcre is min 0 step 0.1 with no max while the engine caps at 10 and the advice sets 0 at ceiling - the input cannot cap or warn, and the overshoot is refused only after the round trip; lime can even lower pH between 6.8 and 7, and the LIME_AGRONOMIC_WINDOW_CLOSED rejection is an unregistered code that the dispatcher turns into a HARNESS_ERROR',
     );
     await expect(office.getByText(/hard cap/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -110,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lime', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the card forecasts the pH change but never shows the settled pH after the lag, and the nutrient panel is not linked to it - no lag timeline exists',
+      'gap: L-1/L-6 - the card forecasts the pH change but never shows the settled pH after the lag, and the nutrient panel is not linked to it - no lag timeline exists; surface-then-incorporate reaches only ~44% of the claimed full credit at 2 t/ac, and no committed fixed-seed lime response evidences the economics',
     );
     await expect(office.getByText(/settled pH/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -122,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/t lime on hand/)).toBeVisible();
     test.fail(
       true,
-      'gap: no lime application receipt reconciles one ton inventory move to one cash posting - the card reads inventory but never settles it',
+      'gap: L-2 - no lime application receipt reconciles one ton inventory move to one cash posting - the card reads inventory but never settles it; lime orders reserve no inventory and have no duplicate guard, so a second order can strand unpaid tons',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -156,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lime', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: fields are keyed by raw id (F-001) with no name, and there is no spreader picker at all - the kit button names the first machine',
+      'gap: L-7 - fields are keyed by raw id (F-001) with no name, and there is no spreader picker at all - the kit button names the first machine, and the apply_lime fallback schema advertises keys the handler never reads',
     );
     await expect(
       office.getByRole('combobox', { name: /Spreader/ }),
@@ -172,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lime', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: tons are a read-only recommendation with no editable bounded field, and the expected pH forecast carries no lag date',
+      'gap: L-3 - tons are a read-only recommendation with no editable bounded field, and the expected pH forecast carries no lag date; the catalog ton is undefined between a metric tonne and a short ton',
     );
     await expect(office.getByText(/lag date/i)).toBeVisible({ timeout: 2_000 });
   });

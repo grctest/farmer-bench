@@ -7,7 +7,7 @@ import { qualityWord } from '@/game/format.ts';
 import { shortHash } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Grid telemetry board]]
+// @lat: [[web-client#Web client#Components#Grid telemetry board]]
 /** One zone's strip allocation as the drawer's zone table reads it. */
 export interface GridZoneStripRow {
   readonly zoneId: string;

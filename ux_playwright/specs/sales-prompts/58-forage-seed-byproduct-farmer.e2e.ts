@@ -27,6 +27,13 @@ import {
  * hay-test entry in the guided catalog, no hay lot detail with test history,
  * no byproduct buyer panel, no "input only" seed note, and the forage sale
  * form is unbounded and unfiltered.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/58-forage-seed-byproduct-farmer):
+ * works with findings; findings 0 high, 1 medium, 3 low - the byproduct
+ * opportunity advertises seed/byproduct sales through `sell_forage`, which
+ * cannot settle them (F1), the sale does not reconcile the forage lot until
+ * Night (F2), the RFV result is not surfaced in observation (F3) and caller
+ * price keys are silently ignored (F4); seed is deliberately buy-only (F5).
  */
 const prompt = loadPrompt('sales-prompts/58-forage-seed-byproduct-farmer.md');
 
@@ -84,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByText(/input only/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the seed tab offers Order but never says "Input only - seed is not sold back", and an attempted seed sale has no explanation card with Plant seed',
+      'gap: F5 - the seed tab offers Order but never says "Input only - seed is not sold back"; the engine refuses seed lots with enablingTool order_input, and the UI has no explanation card with Plant seed',
     );
     await expect(shop.getByText(/input only/i)).toBeVisible();
   });
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/byproduct/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: no byproduct row exists with "Buyer available" or "No buyer today" and a per-unit quote - sell_forage accepts only hay or silage, so a byproduct lot has no home and no explanation',
+      'gap: F1 (Medium) - no byproduct row exists with "Buyer available" or "No buyer today" and a per-unit quote; the byproduct opportunity points at sell_forage, which accepts only hay or silage, so a seed or byproduct lot is misdirected with no outlet named',
     );
     await expect(office.getByText(/byproduct/i).first()).toBeVisible();
   });

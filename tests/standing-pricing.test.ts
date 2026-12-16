@@ -28,6 +28,7 @@ import { communityToolEntries } from '../src/farmbench/tools/registry/community.
 import { marketsToolEntries } from '../src/farmbench/tools/registry/markets.ts';
 import type { OrderedToolDefinition } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#standing-pricing]]
 const SEED = 'standing-pricing';
 const catalog = await loadCatalogBundle();
 

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/precision-agronomy.md` — Pest pressure; `lat.md/community-welfare.md` — Community standing.
 - `lat.md/weather.md` — Daily weather, Field weather, Work windows; `lat.md/finance.md` — Ledger, Night settlement.
 - `lat.md/tool-catalog.md` — Field and animals, Info, compliance, and systems; `lat.md/tool-plumbing.md` — Work-order variants; `lat.md/tool-domains.md` — Work-order tools, Schema fallbacks, Result codes.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit leads are historical only, so re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a label-clean spray operation is supposed to be able to do.
 
@@ -78,4 +78,4 @@ Write results to `prompt_results/agent-readiness-v6/sprayer-hygiene-farmer/`, ne
 New/relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
 Changed files: `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/sprayer-hygiene.ts`.
 Resolved since audit: L-36-5/L-36-7 schema aliases are fixed; do not re-report those alias gaps.
-Still open (High): H-36-1 invented apiary notice coverage; H-36-2 free/unlinked stored pesticide; M-36-3 per-machine contamination never written/consumed.
+Still open (High): H-36-1 invented apiary notice coverage; H-36-2 free/unlinked stored pesticide. Medium: an unregistered sprayer skips the changeover gate; per-machine contamination is written and cleared, but production efficacy still reads the field roll-up.

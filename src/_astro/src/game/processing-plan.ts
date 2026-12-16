@@ -1,9 +1,10 @@
+import { sort, sortBy, sumBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { asRecord } from './format';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Processing plan]]
+// @lat: [[web-client#Web client#Game logic#Processing plan]]
 export type ProcessingTone =
   | 'info'
   | 'success'
@@ -213,8 +214,7 @@ export function lineAccepts(
 ): boolean {
   if (productId === undefined) return false;
   return (
-    productId === line.inputProductId ||
-    line.inputAliases.includes(productId)
+    productId === line.inputProductId || line.inputAliases.includes(productId)
   );
 }
 
@@ -381,20 +381,22 @@ export function compareStrip(
   lines: readonly ProcessingProfileInput[],
 ): CompareRow[] {
   if (inputKg === undefined || inputKg <= 0) return [];
-  return lines
-    .filter((line) => lineAccepts(line, productId))
-    .map((line) => {
-      const outputKg = Math.round(inputKg * line.yieldRatio * 1000) / 1000;
-      return {
-        kind: line.kind,
-        label: line.label,
-        outputKg,
-        priceCentsPerKg: line.salePriceCentsPerKg,
-        grossCents: Math.round(outputKg * line.salePriceCentsPerKg),
-        shelfLifeDays: line.shelfLifeDays,
-      };
-    })
-    .sort((left, right) => right.grossCents - left.grossCents);
+  return sortBy(
+    lines
+      .filter((line) => lineAccepts(line, productId))
+      .map((line) => {
+        const outputKg = Math.round(inputKg * line.yieldRatio * 1000) / 1000;
+        return {
+          kind: line.kind,
+          label: line.label,
+          outputKg,
+          priceCentsPerKg: line.salePriceCentsPerKg,
+          grossCents: Math.round(outputKg * line.salePriceCentsPerKg),
+          shelfLifeDays: line.shelfLifeDays,
+        };
+      }),
+    [(left) => left.grossCents, 'desc'],
+  );
 }
 
 export interface CapacityLotSlice {
@@ -437,12 +439,11 @@ export function capacityPlan(input: {
   readonly lines: readonly ProcessingLineInput[];
   readonly lots: readonly ProcessingInput[];
 }): CapacityPlan {
-  const remaining = input.lines.map((line) =>
-    Math.max(0, line.remainingKg),
-  );
+  const remaining = input.lines.map((line) => Math.max(0, line.remainingKg));
   const planned: CapacityLotSlice[][] = input.lines.map(() => []);
   const leftovers: CapacityLeftover[] = [];
-  const ordered = [...input.lots].sort(
+  const ordered = sort(
+    input.lots,
     (left, right) =>
       (right.daysHeld ?? -1) - (left.daysHeld ?? -1) ||
       (right.quantity ?? 0) - (left.quantity ?? 0) ||
@@ -460,12 +461,13 @@ export function capacityPlan(input: {
       });
       continue;
     }
-    const compatible = input.lines
-      .map((line, index) => ({ line, index }))
-      .filter(({ line }) => lineAccepts(line, lot.productId))
-      .sort(
-        (a, b) => remaining[b.index] - remaining[a.index] || a.index - b.index,
-      );
+    const compatible = sortBy(
+      input.lines
+        .map((line, index) => ({ line, index }))
+        .filter(({ line }) => lineAccepts(line, lot.productId)),
+      [(entry) => remaining[entry.index], 'desc'],
+      (entry) => entry.index,
+    );
     if (compatible.length === 0) {
       leftovers.push({
         lotId: lot.id,
@@ -503,21 +505,13 @@ export function capacityPlan(input: {
       kind: line.kind,
       capacityKg: line.capacityKgPerDay,
       remainingKg: Math.max(0, line.remainingKg),
-      plannedKg:
-        Math.round(
-          lots.reduce((total, entry) => total + entry.kg, 0) * 1000,
-        ) / 1000,
+      plannedKg: Math.round(sumBy(lots, (entry) => entry.kg) * 1000) / 1000,
       lots,
     };
   });
-  const totalRemainingKg = assignments.reduce(
-    (total, entry) => total + entry.remainingKg,
-    0,
-  );
+  const totalRemainingKg = sumBy(assignments, (entry) => entry.remainingKg);
   const totalPlannedKg =
-    Math.round(
-      assignments.reduce((total, entry) => total + entry.plannedKg, 0) * 1000,
-    ) / 1000;
+    Math.round(sumBy(assignments, (entry) => entry.plannedKg) * 1000) / 1000;
   return {
     totalRemainingKg,
     totalPlannedKg,

@@ -494,7 +494,8 @@ function unbackedCropProofs(
   return [...unbacked];
 }
 
-// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /** Shared programs tool entries constant used across programs calculations. */
 export const programsToolEntries: readonly OrderedToolDefinition[] = [
   {

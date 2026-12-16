@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +29,13 @@ import {
  * standing, the day-275 renewal, or a next payment, and the draw is a generic
  * cents form with no fee or cash-flow preview and a receipt that drops the
  * numbers.
+ *
+ * Results (prompt_results/entity-readiness/finance/operating-line): partially
+ * functional - 2 medium (OL-1, OL-2), 2 low (OL-3, OL-4), 0 high; draws,
+ * repayments, nightly interest, the day-275 rollover, covenant checks, lien
+ * gates, standing-priced terms and NAV are live, but the status tool never
+ * publishes the line's own live rate (OL-1) and the Night cover draw ignores
+ * the persisted package ceiling (OL-2).
  */
 const prompt = loadPrompt('plan-prompt/finance-01-operating-line.md');
 
@@ -50,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Utilisation')).toBeVisible();
     test.fail(
       true,
-      'gap: the credit-line card shows limit, drawn and utilisation only; a draw runs through the generic action form with no rate, fee or next-payment readout, and there is no repay sheet',
+      'gap: the credit-line card shows limit, drawn and utilisation only; a draw runs through the generic action form with no rate, fee or next-payment readout, and there is no repay sheet (results: OL-1 - the line rate is never published)',
     );
     await expect(
       office.getByRole('region', { name: 'Draw sheet' }),
@@ -65,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Utilisation')).toBeVisible();
     test.fail(
       true,
-      'gap: no rate, prime, spread or standing factor is displayed anywhere on the Money desk - get_credit_status computes them but they are not rendered',
+      'gap: no rate, prime, spread or standing factor is displayed anywhere on the Money desk - get_credit_status computes them but they are not rendered (results: prime 8.0%, spreads A 2.5 / B 4.0 / C 6.0 and the standing factor are assembled only in the Night accrual)',
     );
     await expect(office.getByText(/prime \+ spread/i)).toBeVisible();
   });
@@ -100,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: both panels are empty on a fresh farm, covenant status is derived heuristically in the client, and no check day is shown as a pre-breach warning',
+      'gap: both panels are empty on a fresh farm, covenant status is derived heuristically in the client, and no check day is shown as a pre-breach warning (results: the engine checks day 306 against 500,000c / 0.6 / 1.2 / 200,000c)',
     );
     await expect(office.getByText(/day 306/)).toBeVisible();
   });
@@ -115,7 +127,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no breach or missed-payment state with a cure path, and nothing records a default in standing - a breach row shows only a badge and days left',
+      'gap: there is no breach or missed-payment state with a cure path, and nothing records a default in standing - a breach row shows only a badge and days left (results: a breach posts a waiver fee, a cure-by day and a spread step-up)',
     );
     await expect(office.getByText(/cure by paying down/i)).toBeVisible();
   });
@@ -188,6 +200,18 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no draw amount field to bound to available credit, label in dollars or default to the smallest useful amount',
     );
+    // Engine authority (results stage 2): a fractional draw is a validation
+    // error, never a partial posting.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'borrow_operating_line', args: { amountCents: 100.5 } },
+      ]);
+      expect(refused.ok, 'a fractional draw is refused').toBe(false);
+      expect(JSON.stringify(refused)).toMatch(/whole|integer|VALIDATION/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await unitsOnNumbers(page);
     await expect(
       page
@@ -206,7 +230,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no draw sheet shows cash before → after or the deadline, and no in-dialog receipt follows a draw - the receipt keeps at most four cents details',
+      'gap: no draw sheet shows cash before → after or the deadline, and no in-dialog receipt follows a draw - the receipt keeps at most four cents details (results: OL-4 Low - a repayment that pays nothing still reports OK)',
     );
     await expect(
       office.getByRole('region', { name: 'Draw receipt' }),
@@ -235,7 +259,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Utilisation')).toBeVisible();
     test.fail(
       true,
-      'gap: no rate is displayed read-only and no draw amount field validates whole dollars',
+      'gap: no rate is displayed read-only and no draw amount field validates whole dollars (results: OL-2 Medium - the Night cover draw can exceed the filed package limit)',
     );
     await expect(office.getByText(/whole-dollar/i)).toBeVisible();
   });

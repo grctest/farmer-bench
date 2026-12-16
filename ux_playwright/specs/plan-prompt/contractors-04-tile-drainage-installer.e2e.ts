@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +23,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * rescue verb, no tile-specific deal preview (expected relief, crew-days,
  * weather risk) and no post-job waterlogging story, so the "spot a drowning
  * field and save it" fantasy is only half present.
+ *
+ * Results (prompt_results/entity-readiness/contractors/tile-drainage-installer):
+ * partially functional; most stages fully functional, 2-6, 9 and 11 partially
+ * functional, economics not established; findings 2 high, 5 medium, 5 low -
+ * TD-01 a booked tiling can charge and honour without installing (frozen ground
+ * at settlement), TD-02 immediate hires do not draw the scarce 12-crew-day pool;
+ * TD-03 tile installation is absent from NAV, TD-04 the published 95,000c/acre
+ * quote contradicts the charged 12,000-30,000c/acre rate, TD-05 the default
+ * tile system is installed regardless of field condition.
  */
 const prompt = loadPrompt('plan-prompt/contractors-04-tile-drainage-installer.md');
 
@@ -71,6 +85,36 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Capacity left' }),
     ).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 12,000c/acre tiling base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const tiling = details?.quotes?.find(
+        (quote) => quote.service === 'tiling',
+      );
+      expect(tiling?.weeks[0]?.baseRateCents).toBe(12000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Confirmation shows field, acres, week, crew-days, total cost and the 25% cancellation penalty.', async ({
@@ -96,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor services')).toBeVisible();
     test.fail(
       true,
-      'gap: no field drainage state, post-job report or journal/inbox receipt is rendered - the tool returns tile relief but no card shows waterlogging before/after or yield protection',
+      'gap: no field drainage state, post-job report or journal/inbox receipt is rendered - the tool returns tile relief but no card shows waterlogging before/after or yield protection; TD-01 lets a booked job charge and honour while installing nothing on frozen ground, and TD-03 leaves the installed tile out of NAV',
     );
     await expect(office.getByText(/Drainage improved/)).toBeVisible();
   });
@@ -184,7 +228,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Pick a crew week/)).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard prints only "% left" and never "capacity not published"; no expected drainage gain (estimate with a range) is shown',
+      'gap: the wizard prints only "% left" and never "capacity not published"; no expected drainage gain (estimate with a range) is shown - TD-04 compounds it: the market publishes 95,000c/acre while the hire charges 12,000-30,000c/acre',
     );
     await expect(wizard.getByText(/capacity not published/i)).toBeVisible();
   });

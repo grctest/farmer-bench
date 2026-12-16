@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow stakeholder:
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -75,7 +75,7 @@ Specifically verify:
 
 - `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/elevator.ts#buyerDispositionForMoisture`, `src/farmbench/engine/elevator.ts#ELEVATOR_HANDLING_CENTS_PER_BU`, `src/farmbench/engine/elevator.ts#ELEVATOR_OPERATING_HOURS_PER_DAY` — that ticket, moisture gate, handling and hours are live and consumed.
 - `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/negotiation.ts#counterpartyKind`, `src/farmbench/tools/registry/advanced-systems.ts#negotiationToolEntries` — that the buyer key, profile and negotiation tools are live and no named person ID is assumed.
-- `src/farmbench/tools/registry/community.ts#communityToolEntries`, `src/farmbench/catalog/community.ts#loadCommunityCatalog` — that `get_elevator_slots` is exposed and slot contention with NPC farms is confirmed.
+- `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`get_elevator_slots`, aliased from community by `communityElevatorSlotEntry`), `src/farmbench/catalog/community.ts#loadCommunityCatalog` — that `get_elevator_slots` is exposed and slot contention with NPC farms is confirmed.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick` — that slots, hours, deadlines and queue state are observable and advance on the clock.
 - `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that settlement, receivables and NAV post once and survive the next tick and year boundary.
 
@@ -97,4 +97,4 @@ Resolved in current source (do not re-report as open):
 - Audit now-fixed items hold: per-role wage bands, the overtime multiplier, `orderHours = 0` at Night, named-lessor standing in NAV, supplier/buyer standing, and certification gates.
 - FOR-01 is refined by `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`: a high-scoring foreman can override a failed critical review instead of owner-only.
 - `MAX_SPEND_AUTHORITY_CENTS` bounds delegated spend and `regulatorStandingView` publishes standing on the observation path.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveat: ELEV-H1 (a negotiated sale settles without the lien, food-safety or severe-moisture gates), ELEV-M1 (no named buyer person entity exists in any catalog; the buyer is only the `elevator`/`elevator-staff` id string), ELEV-M2 (the matrix preview prints a moisture discount settlement never charges), ELEV-L1..L4 remain open in the matching audit; re-verify before closing. No runtime probe was performed.

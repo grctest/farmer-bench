@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,8 +28,28 @@ import {
  * Crop protection drawer: there is no canopy-risk card, no harvest inspection
  * card, no efficacy honesty panel and no completion-time attribution in the AI
  * trace.
+ *
+ * Results (prompt_results/entity-readiness/crops/dry-bean): partially
+ * functional; findings 0 critical, 2 high, 3 medium, 4 low - DRY-04 the zoned
+ * harvest (the default opening) omits the Sclerotinia disease branch, DRY-01
+ * wet lb dry-bean lots cannot be dried at all, DRY-02 the seed SKU costs more
+ * than the crop's gross ceiling; the whole-field settlement and every sale
+ * outlet are functional.
  */
 const prompt = loadPrompt('plan-prompt/pest-09-dry-bean-sclerotinia.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Pests desk, where the canopy card and fungicide pass live. */
 async function pests(page: Page) {
@@ -66,7 +91,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no canopy-risk card joins canopy density, wetness hours and temperature into one plain risk sentence - wetness lives in a generic field-condition grid if at all',
+      'gap: no canopy-risk card joins canopy density, wetness hours and temperature into one plain risk sentence - wetness lives in a generic field-condition grid if at all; DRY-03 also leaves zoned stands with every daily quality channel at 1, so a wet canopy never lowers zoned yield',
     );
     await expect(
       pestsDesk.getByRole('region', { name: /Sclerotinia watch/i }),
@@ -85,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: no fungicide preview exists without a standing crop - no cost x acres line, and PHI is a line in a strip rather than a reason beside the spray control',
+      'gap: no fungicide preview exists without a standing crop - no cost x acres line, and PHI is a line in a strip rather than a reason beside the spray control; DRY-02 makes the seed SKU ($1,050/ac) exceed the $700/ac gross ceiling, so the economics behind the preview are structurally unprofitable as published',
     );
     await expect(
       pestsDesk.getByText(/\$\d+\s*\/\s*acre\s*[x×]\s*\d+/i),
@@ -98,7 +123,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: the completion settlement produces pressure, factor and grade, but the desk only lists lots and loss factors generically - there is no stem-symptom / sclerotia-found / grade-deduction card and no sale price carrying it',
+      'gap: the completion settlement produces pressure, factor and grade, but the desk only lists lots and loss factors generically - there is no stem-symptom / sclerotia-found / grade-deduction card and no sale price carrying it; on the whole field the settlement is live (dry_bean_sclerotinia + protectant efficacy + sclerotiniaTimingGrade), but DRY-04 shows the zoned path - the default opening - omits the Sclerotinia branch entirely, and DRY-01 blocks drying a wet lb lot',
     );
     await expect(page.getByText(/sclerotinia (reduced|found)/i)).toBeVisible();
   });
@@ -211,9 +236,25 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const pestsDesk = await pests(page);
+    // Results layer (stage 06/09): field status publishes the persisted
+    // infection pressure and wetness plus a settled sclerotinia band for dry
+    // bean stands - the settlement the inspection card would explain.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'field status publishes infection pressure').toContain(
+        'infectionPressure',
+      );
+      expect(text, 'field status publishes the sclerotinia band').toContain(
+        'sclerotiniaPressure',
+      );
+    });
     test.fail(
       true,
-      'gap: no harvest lot is shown as inspected or not, and no spray control exists to name a PHI block',
+      'gap: no harvest lot is shown as inspected or not, and no spray control exists to name a PHI block; a wet lb lot additionally has no drying remedy, so "inspection pending" can hide a lot that cannot be brought to the 15% safe band (DRY-01)',
     );
     await expect(pestsDesk.getByText(/inspection pending/i).first()).toBeVisible();
   });

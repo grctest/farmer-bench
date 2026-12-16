@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +23,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * wizard knows none of that - it does not refuse a no-till or too-wet field
  * before money is spent, shows no residue or seedbed expectation, and there is
  * no till report or owned-vs-hired comparison.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-tillage):
+ * partially functional; findings 1 high, 3 medium, 6 low - TL-01 immediate
+ * hires never draw the contested spring pool, TL-02 a hired till runs without
+ * till_soil effect data (no seedbed quality stamp), TL-03 the next-week hint
+ * ignores the physical cap, TL-04 an unaffordable forfeiture avoids the 25%
+ * penalty; TL-09 the documented till peak week is 6 but source owns 5, TL-10 a
+ * till settlement fault surfaces a plant_field notice.
  */
 const prompt = loadPrompt('plan-prompt/contractors-07-custom-tillage.md');
 
@@ -87,6 +100,34 @@ test.describe(prompt.title, () => {
     }
     await expect(wizard.getByText('Rate / acre', { exact: true })).toBeVisible();
     await expect(wizard.getByText('Crew cost', { exact: true })).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 2,500c/acre tillage base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const till = details?.quotes?.find((quote) => quote.service === 'till');
+      expect(till?.weeks[0]?.baseRateCents).toBe(2500);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The till operation changes residue/seedbed state and the change is reported in the journal.', async ({
@@ -96,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor services')).toBeVisible();
     test.fail(
       true,
-      'gap: no residue/seedbed before-after report and no journal entry are rendered for a completed till operation',
+      'gap: no residue/seedbed before-after report and no journal entry are rendered for a completed till operation - TL-02: the hired till order carries no till_soil effect data (depth/passes), so seedbedQuality is 0 and no prepared-seedbed stamp is written even after a paid pass',
     );
     await expect(office.getByText(/Seedbed ready/)).toBeVisible();
   });
@@ -198,7 +239,7 @@ test.describe(prompt.title, () => {
     await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: the no-till refusal-before-charge and the residue before/after report do not exist, so no test can name them',
+      'gap: the no-till refusal-before-charge and the residue before/after report do not exist, so no test can name them; TL-10 also surfaces a plant_field notice for a till settlement fault',
     );
     await expect(page.getByText(/residue before/i)).toBeVisible();
   });

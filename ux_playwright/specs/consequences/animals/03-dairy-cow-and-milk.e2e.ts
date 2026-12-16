@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +27,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * parlour session counts and a withdrawal line, but the permanent cost of a
  * missed milking, SCC bands and grade discounts, the dry-off card, a
  * deliberate dump, and commingled-tank spread are missing.
+ *
+ * Results (prompt_results/consequences/animals/03-dairy-cow-and-milk): overall
+ * Partially functional; gates 5/10 strict pass (6, 8 and 9 pass with caveats;
+ * 4 and 10 partially functional); findings 3 medium, 6 low - the HPAI hold is
+ * 14 ticks instead of the advertised 56 (M-01), there is no bulk-tank hygiene
+ * state (L-02) and per-cow SCC is overwritten at collection (L-04).
  */
 const prompt = loadPrompt('consequences/animals/03-dairy-cow-and-milk.md');
 
@@ -52,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText('Milk not reported')).toBeVisible();
     test.fail(
       true,
-      'gap: the parlour row shows done/due and missed, but the permanent loss from missedMilkingFactor and the "a double session cannot repay it" rule never reach the player',
+      'gap: Gate 3 (Pass) caps missedMilkings at 3 and cuts yield 15% per session, but the parlour row only shows done/due and missed - the permanent loss from missedMilkingFactor and the "a double session cannot repay it" rule never reach the player',
     );
     await expect(dairy.getByText(/permanent (yield )?loss/i)).toBeVisible();
     await expect(dairy.getByText(/double session/i)).toBeVisible();
@@ -70,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText(/bulk tank/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: with no tank bound the head-weighted temperature is not shown at all; the cooler capacity the observation carries is never displayed either',
+      'gap: Gate 6 (Pass with minor gaps) - with no tank bound the head-weighted temperature is not shown at all; the cooler capacity the observation carries is never displayed either',
     );
     await expect(
       dairy.getByRole('img', { name: /Bulk tank .*°C/ }),
@@ -88,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toContainText('H-001');
     test.fail(
       true,
-      'gap: SCC is a bare number with no band, no mastitis threshold and no link to the mastitis count; the grade and its discount factors are not published on the desk',
+      'gap: Gate 4 (Partially functional) - SCC is a bare number with no band, no mastitis threshold and no link to the mastitis count; L-01 lets SCC decay for free and L-04 overwrites per-cow SCC at collection; the grade and its discount factors are not published on the desk',
     );
     await expect(action.getByText(/SCC/i)).toBeVisible();
     await expect(action.getByText(/grade discount|discount/i)).toBeVisible();
@@ -103,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText(/Dumping/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dump notice and no dump verb - tankDumpNotice exists in the engine but the catalog offers no deliberate dump, so the loss cannot be acted on',
+      'gap: there is no dump notice and no dump verb - tankDumpNotice and milkSpoilageShare exist in the engine but the catalog offers no deliberate dump, so the loss cannot be acted on',
     );
     await expect(dairy.getByText(/dump notice/i)).toBeVisible();
     await expect(dairy.getByRole('button', { name: /dump/i })).toBeVisible();
@@ -117,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText(/Withdrawal/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no milk sale gate or outlet list is rendered without a milking herd, and the hold/temperature discount factors never reach the player',
+      'gap: Gate 8 (Pass with one low-severity gap) keeps the outlet truth engine-side - no milk sale gate or outlet list is rendered without a milking herd, the hold is disclosed only as remaining ticks (M-01: 14 ticks, not 56) and the temperature discount factors never reach the player',
     );
     await expect(
       dairy.getByRole('region', { name: /milk (sale )?gate|outlets/i }),
@@ -134,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText('Dry off a cow', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: dry-off has no clock, no days-in-milk row and no rebreeding window on the desk, so neither cost can be read before it is skipped',
+      'gap: Gate 5 (Pass) persists the dry-off and lactation clocks, but the desk has no clock, no days-in-milk row and no rebreeding window, so neither cost can be read before it is skipped',
     );
     await expect(dairy.getByText(/days in milk/i)).toBeVisible();
     await expect(dairy.getByText(/rebreed/i)).toBeVisible();
@@ -148,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText('Milk room').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cull/replace surface, so no premium attribution is shown or cleared',
+      'gap: Gate 8 keeps replacement pricing state-derived, but there is no cull/replace surface, so no premium attribution is shown or cleared',
     );
     await expect(dairy.getByText(/replacement/i).first()).toBeVisible();
     await expect(dairy.getByText(/inherits no premium/i)).toBeVisible();
@@ -162,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the treatment dialog is a generic tool form - no product picker, no withdrawal days and no milk to be discarded before confirm',
+      'gap: Gate 7 (Pass) guards the treatment once per phase, but the dialog is a generic tool form - no product picker, no withdrawal days and no milk to be discarded before confirm',
     );
     await expect(action.getByLabel(/product/i)).toBeVisible();
     await expect(action.getByText(/withdrawal/i)).toBeVisible();
@@ -177,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(dairy.getByText('Milk not reported')).toBeVisible();
     test.fail(
       true,
-      'gap: no milk ticket or receipt is reachable, so litres, grade, discount and cash never appear together, and a refusal cannot keep the temperature and release action',
+      'gap: Gate 9 (Pass with one open shared defect) posts milk lots once, but no milk ticket or receipt is reachable in the desk, so litres, grade, discount and cash never appear together, and a refusal cannot keep the temperature and release action',
     );
     await expect(dairy.getByText(/litres/i)).toBeVisible();
     await expect(dairy.getByText(/^grade/i)).toBeVisible();
@@ -198,7 +210,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the engine value itself is not shown with its unit and band when no tank is bound, so only the absence of a control can be verified',
+      'gap: the engine value itself is not shown with its unit and band when no tank is bound, so only the absence of a control can be verified; the tank gauge is a single reading with no trend',
     );
     await expect(
       dairy.getByRole('img', { name: /Bulk tank .*°C/ }),
@@ -212,6 +224,45 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const dairy = await dairyDesk(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority (verification #1-#2): a 6-head dairy purchase succeeds
+    // and the caller's lactation levers are echoed as ignored; 5 head is below
+    // the species minimum.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(page.request, sessionId, [
+        {
+          name: 'buy_livestock',
+          args: {
+            species: 'dairy_cow',
+            head: 6,
+            lactating: true,
+            lactationDay: 10,
+          },
+        },
+      ]);
+      expect(
+        bought.ok,
+        `the 6-head dairy purchase should succeed: ${bought.code}`,
+      ).toBe(true);
+      expect(
+        bought.results[0]?.ignoredArgs ?? [],
+        'lactation is not a purchase lever',
+      ).toContain('lactating');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'the purchase pays for herd and starter feed',
+      ).toBeLessThan(cashBefore);
+      const tooFew = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'dairy_cow', head: 5 } },
+      ]);
+      expect(tooFew.ok, 'buying below the 6-head minimum is refused').toBe(false);
+      expect(tooFew.code).toBe('BATCH_BELOW_MINIMUM');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await dairy.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

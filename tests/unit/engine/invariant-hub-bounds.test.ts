@@ -10,6 +10,7 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#invariant-hub-bounds]]
 const catalog = await loadCatalogBundle();
 
 function baseWithOrder(

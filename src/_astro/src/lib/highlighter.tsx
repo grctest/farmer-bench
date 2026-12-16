@@ -6,7 +6,7 @@ import {
 } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Formatting and media helpers]]
 // Add the languages you need. Each one loads the first time it is used.
 const languages = {
   bash: () => import('shiki/langs/shellscript.mjs'),

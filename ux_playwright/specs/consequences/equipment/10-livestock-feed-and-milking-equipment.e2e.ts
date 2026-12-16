@@ -23,6 +23,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * ration card, but there is no TMR mixer or ration policy view, no milk check
  * with grade and SCC discount, no tank litres against capacity, and no asset
  * tiles for the mixer, parlor and tank.
+ *
+ * Results (prompt_results/consequences/equipment/10-livestock-feed-and-milking-equipment):
+ * overall Partially functional; the TMR, SCC, tank, outlet and settlement seams
+ * are live; findings none high, none medium, 4 low (F1 dual tank-capacity
+ * authority, F2 unbound TMR mixing, F3 display-only liner hours, F4 parlor
+ * selection ignores the herd binding).
  */
 const prompt = loadPrompt('consequences/equipment/10-livestock-feed-and-milking-equipment.md');
 
@@ -46,7 +52,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the bootstrap is two unrelated actions with no card, cost or lead-time disclosure before it runs',
+      'gap: the bootstrap is two unrelated actions with no card, cost or lead-time disclosure before it runs (report; gate 1 confirms dairyBootstrapPath is implemented and all three assets are purchasable, absent from the opening fleet)',
     );
     await expect(office.getByText(/bootstrap/i).first()).toBeVisible();
     await expect(office.getByText(/cost/i).first()).toBeVisible();
@@ -66,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Withdrawal/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: SCC and bulk-tank temperature render only inside a dairy herd row, and the opening farm has no dairy herd - the header shows counts, not SCC or °C',
+      'gap: SCC and bulk-tank temperature render only inside a dairy herd row, and the opening farm has no dairy herd - the header shows counts, not SCC or °C (report; gate 6 proves WARM_TANK, COOLER_FAILURE and bulkTankObservation exist with the herd and enabling tool)',
     );
     await expect(office.getByText(/SCC/).first()).toBeVisible();
     await expect(office.getByText(/°C/).first()).toBeVisible();
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no milking, ration or cooling surface exists without a dairy herd, and nothing shows a herd-wide effect for each failure - the counts and the cause sit side by side with no linking sentence',
+      'gap: no milking, ration or cooling surface exists without a dairy herd, and nothing shows a herd-wide effect for each failure - the counts and the cause sit side by side with no linking sentence (report; gate 3 bounds missedMilkingFactor at -15% per session, capped at 3 misses, and gate 4 traces parlor/tank effects to the whole herd and the processor)',
     );
     await expect(office.getByText(/herd-wide/).first()).toBeVisible();
   });
@@ -99,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the market desk has no milk outlet gate and no dump action with a share input, so neither the every-outlet refusal nor the single loss line is shown',
+      'gap: the market desk has no milk outlet gate and no dump action with a share input, so neither the every-outlet refusal nor the single loss line is shown (report; gate 8 proves milkOutletBlock runs for every outlet and gate 9 once-keys the full dump posting)',
     );
     await expect(office.getByText(/every outlet/i).first()).toBeVisible();
     await expect(office.getByText(/dump/i).first()).toBeVisible();
@@ -115,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no feed, milk, repair or dump lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no feed, milk, repair or dump lines settle once where the player can read them (report; gate 9 finds deterministic TMR lot ids, once-keyed dump notices and single milk-lot consumption)',
     );
     await expect(office.getByText(/milk/i).first()).toBeVisible();
   });
@@ -137,6 +143,8 @@ test.describe(prompt.title, () => {
     }
     // Plain language: no JSON and no advertised tool name either.
     await plainLanguage(page);
+    // The machine is named in words instead.
+    await expect(office.getByText(/bulk tank/i).first()).toBeVisible();
   });
 
   test('Ration kg, milking count and dump share are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.', async ({
@@ -150,9 +158,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no ration, milking or dump controls exist on the dairy page, so nothing is bounded, unit-labelled or defaulted',
+      'gap: no ration, milking or dump controls exist on the dairy page, so nothing is bounded, unit-labelled or defaulted (report; F1: bulk-tank capacity has two authorities, BULK_TANK_CAPACITY_L = 2000 reported versus machine.milkCapacityL enforced)',
     );
     await expect(office.getByText(/dump share/i).first()).toBeVisible();
+    await expect(office.getByText(/2,000 L/).first()).toBeVisible();
   });
 
   test('The ration and milking dialogs show the deal (intake, count, SCC direction, cost, cash before → after) before Confirm and end in a receipt with "Do another".', async ({
@@ -170,7 +179,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no ration or milking dialog with a deal block, and no in-dialog receipt with "Do another"',
+      'gap: there is no ration or milking dialog with a deal block, and no in-dialog receipt with "Do another" (report; F2: mix_tmr needs no bound tractor, operator or 75 hp power unit)',
     );
     await expect(office.getByText(/cash before/i).first()).toBeVisible();
   });

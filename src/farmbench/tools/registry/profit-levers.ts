@@ -1,6 +1,6 @@
 /** Read-only discovery of profit levers available on the current farm. */
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Information, advice, and read-only diagnostics]]
 
 import { findCropDefinition } from '../../catalog/crops.ts';
 import { specialtyCropEconomicsBand } from '../../engine/crop-quality.ts';

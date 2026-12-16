@@ -4,7 +4,10 @@
  * de-duplicates the published rows, it never invents a severity.
  */
 
-// @lat: [[operator-dashboard#Web client#Game logic#Alert ordering]]
+import { sortBy, uniqueBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
+
+// @lat: [[web-client#Web client#Game logic#Alert ordering]]
 const SEVERITY_RANK: Record<string, number> = {
   critical: 0,
   high: 1,
@@ -12,9 +15,9 @@ const SEVERITY_RANK: Record<string, number> = {
   low: 3,
 };
 
-function record(value: unknown): Record<string, unknown> {
+function record(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -42,20 +45,13 @@ function rankOf(alert: unknown): number {
  * identity keeps its first row so one event is never counted twice.
  */
 export function orderAlerts(alerts: readonly unknown[]): readonly unknown[] {
-  const seen = new Set<string>();
-  const kept: { alert: unknown; index: number }[] = [];
-  alerts.forEach((alert, index) => {
-    const key = keyOf(alert);
-    if (key !== undefined) {
-      if (seen.has(key)) return;
-      seen.add(key);
-    }
-    kept.push({ alert, index });
-  });
-  return kept
-    .sort((left, right) => {
-      const band = rankOf(left.alert) - rankOf(right.alert);
-      return band === 0 ? left.index - right.index : band;
-    })
-    .map((entry) => entry.alert);
+  const kept = uniqueBy(
+    alerts.map((alert, index) => ({ alert, index })),
+    (entry) => keyOf(entry.alert) ?? Symbol(),
+  );
+  return sortBy(
+    kept,
+    (entry) => rankOf(entry.alert),
+    (entry) => entry.index,
+  ).map((entry) => entry.alert);
 }

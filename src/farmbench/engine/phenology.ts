@@ -437,6 +437,7 @@ export interface DailyQualityInputs {
 }
 
 // @lat: [[crops#Crops and soil#Crop development]]
+// @lat: [[crops#Crops and soil]]
 /** Creates a crop stand with explicit provisional yield factors and empty daily history. */
 export function createCropStand(input: CropStandInput): CropStand {
   if (!Number.isFinite(input.baseTempC)) {
@@ -502,6 +503,7 @@ export function createCropStand(input: CropStandInput): CropStand {
   };
 }
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 /** Accumulates GDD for one day using the crop base temperature. */
 export function gddForDay(
   baseTempC: number,
@@ -1142,7 +1144,6 @@ export interface SolarGddInput {
  * thermal time independently of those gates. Non-vernal day-neutral crops
  * pass through thermal GDD times solar only.
  */
-// @lat: [[crops#Crop development]]
 export function effectiveGddForDay(
   thermalGdd: number,
   vernalization?: VernalizationInput,

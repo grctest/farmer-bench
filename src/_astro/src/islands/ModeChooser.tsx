@@ -3,7 +3,7 @@ import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { useStore } from '@/hooks/use-store';
 import { type LaunchMode, lastModeStore } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Mode chooser]]
+// @lat: [[web-client#Web client#Islands and pages#Mode chooser]]
 const EXPLORE_LINKS = [
   { href: '/runs', label: 'Runs' },
   { href: '/compare', label: 'Compare' },

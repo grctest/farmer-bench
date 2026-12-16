@@ -33,10 +33,12 @@ import {
   recordNightNotice,
 } from './value-added-processing.ts';
 
-// @lat: [[flowers#Cooler capacity and enterprise budget]]
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
+// @lat: [[flowers#Ornamental flower enterprise#Markets and settlement]]
 export const FLORIST_DEMAND_MIN_BUNCHES = 120;
 export const FLORIST_DEMAND_MAX_BUNCHES = 480;
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 /**
  * Provisional paid flower-disposal cost per disposed bunch (cents,
  * estimate/low). Purpose: destroying a refused cull lot must cost cash and
@@ -787,6 +789,7 @@ export function flowerDemandRolloverSnapshot(
   });
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 export function flowerEnterpriseBudget(
   state: FarmState,
   cropId: FlowerCropId | string,
@@ -964,6 +967,7 @@ export function flowerEnterpriseObservation(
   };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /** Days before a flower lot's vase life ends when a Night notice is raised. */
 export const FLOWER_EXPIRY_WARNING_DAYS = 2;
 

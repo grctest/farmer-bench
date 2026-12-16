@@ -23,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * sale estimate, but there is no hybrid chooser, no frost-escape meter, no
  * ceiling or harvest window on the crop card, no identity-preserved sale
  * surface, and the plant form's variety is a free-text field.
+ *
+ * Results (prompt_results/consequences/crops/02-corn-early): overall Partially
+ * functional; findings 0 critical, 1 high, 3 medium, 3 low - unharvested-hybrid
+ * carryover is never priced (E-01), there is no replant trigger (E-02) and no
+ * harvest-window gate (E-03), and early planting before the hybrid optimum is
+ * unpriced (E-04).
  */
 const prompt = loadPrompt('consequences/crops/02-corn-early.md');
 
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(full).toContainText('+6%');
     test.fail(
       true,
-      'gap: there is no hybrid chooser card and no 195 bu/ac ceiling anywhere - the two hybrids are read-only table rows (and the catalog calls the -4% a discount, not a premium)',
+      'gap: E-01/E-05 - there is no hybrid chooser card and no 195 bu/ac ceiling anywhere: the two hybrids are read-only table rows, the 55% disease rating is SKU-only, and the catalog calls the -4% a discount, not a premium',
     );
     await expect(
       office.getByRole('region', { name: /hybrid chooser|compare/i }),
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('1250d').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no frost-escape meter exists; the late-planting tiers with lossPerDay and replantTool are only counted as a tier number on the Needs-you board',
+      'gap: E-02/E-04 - no frost-escape meter exists; the calibrated window is 105-125 and early planting before the optimum is unpriced, with no replant trigger, and the late-planting tiers are only counted as a tier number on the Needs-you board',
     );
     await expect(office.getByText(/frost escape/i)).toBeVisible();
     await expect(office.getByText(/escape spent/i)).toBeVisible();
@@ -92,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Loss explanations')).toBeVisible();
     test.fail(
       true,
-      'gap: no chill or disease event card exists, and an unscouted field shows no pest chip at all, so silence reads as healthy',
+      'gap: E-05 - no chill or disease event card exists, the 55% disease rating never joins the field pressure, and an unscouted field shows no pest chip at all, so silence reads as healthy',
     );
     await expect(office.getByText(/chill event/i)).toBeVisible();
     await expect(office.getByText(/remaining action/i)).toBeVisible();
@@ -120,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: no seed-premium or pathogen carry line is shown; rotation history is current-run only and the ceiling is not on the desk at all',
+      'gap: E-01 - no seed-premium or pathogen carry line is shown; unharvested-hybrid carryover is never priced, rotation history is current-run only and the ceiling is not on the desk at all',
     );
     await expect(office.getByText(/year boundary/i)).toBeVisible();
     await expect(office.getByText(/premium/i).first()).toBeVisible();
@@ -150,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Whole number · 0 or more/)).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form has no date control and no escape readout - the frost-escape days are not previewed before commit',
+      'gap: E-04 - the plant form has no date control and no escape readout: the frost-escape days are not previewed before commit and an early date past the optimum is unpriced',
     );
     await expect(action.getByText(/escape/i).first()).toBeVisible();
     await expect(action.getByLabel(/plant date/i)).toBeVisible();

@@ -11,8 +11,8 @@ import {
 } from '../community.ts';
 import { COUNTERPARTY, getReputationScore } from '../reputation.ts';
 import type { FarmState } from './types.ts';
-// @lat: [[invariants#Invariant hub]]
 
+// @lat: [[invariants#Invariants#Invariant hub]]
 /**
  * Rejects state whose standing keys would not survive a snapshot reload.
  * Pure read check: throws on the first mismatch, returns void when the

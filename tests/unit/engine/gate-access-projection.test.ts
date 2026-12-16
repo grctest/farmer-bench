@@ -13,6 +13,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#gate-access-projection]]
 const catalog = await loadCatalogBundle();
 
 function firstFieldId(state: FarmState): string {

@@ -21,6 +21,13 @@ import {
  * a half-versus-whole application receipt with match/differs stamps, but there
  * is no Burn layer on the map, no coverage brush with a pre-commit burn
  * estimate, and no half-versus-whole comparison before the pass is committed.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/01-burn-threshold-farmer):
+ * NOT READY; findings 2 high, 5 medium, 2 low - per-zone fertilizer never
+ * reaches the grid N/P/K rasters (H1) and zone spray damage never reaches grid
+ * damage, spray deposit or field quality (H2), so a tool-driven burn is
+ * unreachable in a live run; partial coverage is a uniform rate cap, not
+ * per-cell application (L1).
  */
 const prompt = loadPrompt('extra-prompts/spatial/01-burn-threshold-farmer.md');
 
@@ -62,7 +69,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Burn layer on the farm map - the schematic field tiles carry no overlay, and burn is only a table in the Field desk',
+      'gap: there is no Burn layer on the farm map - the schematic field tiles carry no overlay, and burn is only a table in the Field desk. Worse, H1 (High): fertilizer applications never write the grid N/P/K rasters burnFactorsForSoil reads, and L1 (Low): coverageCappedRate applies a uniform cap so a 2x half pass becomes a 1x whole-zone pass and no cell ever sees the over-rate',
     );
     await expect(office.getByRole('region', { name: /Burn layer/ })).toBeVisible();
   });
@@ -74,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field desk')).toBeVisible();
     test.fail(
       true,
-      'gap: no comparison drawer exists - the grid application receipt prints a whole-field equivalence line only after a pass, and there is no side-by-side burn severity',
+      'gap: no comparison drawer exists - the grid application receipt prints a whole-field equivalence line only after a pass, and there is no side-by-side burn severity. H1 (High) and H2 (High) mean neither half-field nor whole-field application produces an observable burn to compare, and L1 caps the half pass back to the whole-zone rate',
     );
     await expect(office.getByText('Half-field at 2x')).toBeVisible();
     await expect(office.getByText('Whole field at 1x')).toBeVisible();
@@ -104,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Burn', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the burn table reports burned cells, floor cells and a worst factor, but no quality or value delta attributable to the burn',
+      'gap: the burn table reports burned cells, floor cells and a worst factor, but no quality or value delta attributable to the burn. H2 (High): zone spray damage is an advisory record consumed only by describeFieldZones, so phytotoxicity cannot change q_day, yield or NAV',
     );
     await expect(office.getByText(/quality delta|value delta/i).first()).toBeVisible();
   });

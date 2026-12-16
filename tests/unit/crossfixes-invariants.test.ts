@@ -10,6 +10,7 @@ import {
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { DEFAULT_TILE_SYSTEM } from '../../src/farmbench/engine/tile-drainage.ts';
 
+// @lat: [[unit#Unit test suite#crossfixes-invariants]]
 const catalog = await loadCatalogBundle();
 
 /** Returns a state with one tile installed on the first field. */

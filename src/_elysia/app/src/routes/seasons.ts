@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Elysia } from 'elysia';
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 import {
   buildSeasonLeaderboard,
   buildSeasonReport,
@@ -27,21 +29,20 @@ import {
 import { queryInt } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
-// @lat: [[operator-dashboard#Read-only evidence routes#Run, season and lens routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Run, season and lens routes]]
 function progressEventView(
   value: unknown,
 ): SeasonProgressEventView | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const status = record['status'];
+  const record = value as UnknownRecord;
+  const status = match(record['status'])
+    .with('started', 'completed', 'failed', 'interrupted', (matched) => matched)
+    .otherwise(() => undefined);
   if (
     typeof record['seasonId'] !== 'string' ||
     typeof record['runId'] !== 'string' ||
     typeof record['at'] !== 'string' ||
-    (status !== 'started' &&
-      status !== 'completed' &&
-      status !== 'failed' &&
-      status !== 'interrupted')
+    status === undefined
   ) {
     return undefined;
   }

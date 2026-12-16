@@ -17,6 +17,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#credit-authority]]
 const catalog = await loadCatalogBundle();
 
 function stateWith(applications: readonly string[], day = 1): FarmState {

@@ -25,6 +25,7 @@ import {
 import { cropAnimalExpansionToolEntries } from '../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 import { valueAddedToolEntries } from '../../src/farmbench/tools/registry/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#Processing fix acceptance]]
 const catalog = await loadCatalogBundle();
 
 /** A dairy herd with no active treatment. */

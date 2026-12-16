@@ -1,5 +1,4 @@
 /** Tools for companion crops and cover-crop grazing. */
-// @lat: [[crops#Intercropping and polyculture]]
 import {
   coverTerminationReady,
   grazeCoverCrop,
@@ -18,6 +17,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Intercropping and polyculture]]
 /** Tool entries for the intercropping surface. */
 export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
   {

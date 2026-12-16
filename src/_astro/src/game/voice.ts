@@ -1,9 +1,9 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Farmhand voice]]
 /**
  * A farmhand's one-line voice for the day boundary. Flavour only: it never
  * states a number the engine did not report and never gives advice the
  * suggestion list would contradict.
  */
+// @lat: [[web-client#Web client#Game logic#Farmhand voice]]
 export interface VoiceInput {
   readonly day: number;
   readonly phase: string;

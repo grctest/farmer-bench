@@ -3,6 +3,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#insurance-rf17-loss-derivation]]
 function invokeInsurance(state: FarmState, name: string, args: unknown) {
   const entry = insuranceToolEntries.find(
     (candidate) => candidate.tool.name === name,

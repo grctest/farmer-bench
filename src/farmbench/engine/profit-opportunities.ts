@@ -1,4 +1,6 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
+
+import type { UnknownRecord } from 'type-fest';
 import { pollinationSensitivity } from './bees.ts';
 import { certificationStatusFromState } from './certifications.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
@@ -18,6 +20,7 @@ export interface ProfitOpportunity {
   readonly enablingTool?: string;
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards#Profit opportunity discovery]]
 /** Closed catalog of levers an agent may act on, never hidden truth. */
 export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   {
@@ -478,6 +481,7 @@ const AVAILABILITY_CASE_IDS: ReadonlySet<string> = new Set([
   'buy_ppe',
 ]);
 
+// @lat: [[runner-scripts#Scripted runs and runners#Quality and disclosure helpers]]
 export function assertOpportunityAvailabilityCoverage(
   ids: readonly string[] = PROFIT_OPPORTUNITIES.map(
     (opportunity) => opportunity.id,
@@ -749,7 +753,7 @@ function opportunityRelevance(
   opportunity: ProfitOpportunity,
   state: FarmState,
 ): number {
-  const extended = state.extendedSystems as unknown as Record<string, unknown>;
+  const extended = state.extendedSystems as unknown as UnknownRecord;
   const apiaryActive = state.apiary.length > 0;
   const herdActive = state.livestock.length > 0;
   const diversifiedActive = extended['diversified'] !== undefined;
@@ -1006,6 +1010,7 @@ const RELEVANCE_CASE_IDS: ReadonlySet<string> = new Set([
   'sell_cull',
 ]);
 
+// @lat: [[tools#Agent tools#Observations]]
 export function assertOpportunityRelevanceCoverage(
   ids: readonly string[] = PROFIT_OPPORTUNITIES.map(
     (opportunity) => opportunity.id,

@@ -27,6 +27,7 @@ import {
   weatherForRunDay,
 } from '../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit#Unit test suite#microclimate-tails]]
 const SEED = 'microclimate-tails-seed';
 const PARCEL = 'home_place_40';
 

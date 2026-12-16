@@ -20,6 +20,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * no residue lab panel, result card, traceability chain or apiary block card,
  * so the "checkpoint between looks fine and buyer will take it" is never
  * shown.
+ *
+ * Results (prompt_results/entity-readiness/contractors/food-safety-residue-lab):
+ * partially functional; findings 3 high, 2 medium, 2 low - the honey residue
+ * block clears on a caller-supplied `verified: true` (LAB-01), the $300 residue
+ * fine is skipped when cash is short and never retried (LAB-02) and a failed
+ * lot has no lawful disposal or clearance path (LAB-03).
  */
 const prompt = loadPrompt('plan-prompt/contractors-21-food-safety-residue-lab.md');
 
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Withdrawal clocks').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the clock is a dead end - there is no residue lab panel, no lot picker and no test path from it, so waiting, testing and selling clean cannot be played',
+      'gap: the clock is a dead end - there is no residue lab panel, no lot picker and no test path from it, so waiting, testing and selling clean cannot be played. The engine persists withdrawalTicks from the treatment, offers the two test kinds (antibiotic-screen, foreign-matter) and blocks lots through lotConsumptionBlock',
     );
     await expect(office.getByRole('button', { name: /Run test/ })).toBeVisible();
     await expect(office.getByText(/Test required/)).toBeVisible();
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Withdrawal clocks').first()).toBeVisible();
     test.fail(
       true,
-      'gap: after treatment the clock is in ticks/days with no discard hours, and before treatment there is no withdrawal preview in the care wizard - the earliest legal sale date is never shown',
+      'gap: after treatment the clock is in ticks/days with no discard hours, and before treatment there is no withdrawal preview in the care wizard - the earliest legal sale date is never shown. The calibrated authority already carries milkDiscardHours and the ANTIBIOTIC_WITHDRAWAL_DAYS bands',
     );
     await expect(office.getByText(/milk discard/i).first()).toBeVisible();
     await expect(office.getByText(/hours/i).first()).toBeVisible();
@@ -93,7 +99,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the gate covers animal sales, but there is no positive-screen handling: no milk rejection, no quarantine and no disposal path in any outlet',
+      'gap: the gate covers animal sales, but there is no positive-screen handling: no milk rejection, no quarantine and no disposal path in any outlet. A positive screen persists a result and blocks every outlet with RESIDUE_HOLD_ACTIVE, but LAB-03 leaves the lot permanently unsaleable and undisposable',
     );
     await expect(
       gate.getByText(/Blocked|Clear|Check|Not checked/).first(),
@@ -109,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Animals' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no result card - a positive screen only returns result data to a generic settlement ticket, with no "Milk rejected", no fine line and no disposal action',
+      'gap: there is no result card - a positive screen only returns result data to a generic settlement ticket, with no "Milk rejected", no fine line and no disposal action. The $300 fine (30,000c) is skipped entirely when cash is below it (LAB-02), and disposeRefusedLot returns LOT_NOT_REFUSED for a residue-failed lot with a normal grade (LAB-03)',
     );
     await expect(office.getByText(/Milk rejected/)).toBeVisible();
     await expect(office.getByRole('button', { name: /Dispose/ })).toBeVisible();
@@ -124,7 +130,7 @@ test.describe(prompt.title, () => {
     await expect(gate).toBeVisible();
     test.fail(
       true,
-      'gap: there is no traceability chain view; the gate admits traceability is published per saleable lot, not per herd, and the exact missing link is never named',
+      'gap: there is no traceability chain view; the gate admits traceability is published per saleable lot, not per herd, and the exact missing link is never named (the engine refuses human-consumption outlets with TRACEABILITY_INCOMPLETE and walks lineage up to 8 hops)',
     );
     await expect(office.getByText(/Traceability incomplete/)).toBeVisible();
     await expect(office.getByText(/missing link|no treatment record/)).toBeVisible();
@@ -139,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: the Apiary desk renders hive needs only - there is no block card naming the unresolved colony, the honey gate is enforced in the harvest and market paths, and clear_honey_residue has no curated action',
+      'gap: the Apiary desk renders hive needs only - there is no block card naming the unresolved colony, the honey gate is enforced in the harvest and market paths, and clear_honey_residue has no curated action. LAB-01: clearing trusts a caller-supplied `verified: true` with no persisted negative screen, and LAB-06 makes the block colony-agnostic',
     );
     await expect(office.getByText(/Honey sales blocked/)).toBeVisible();
   });
@@ -169,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Sale gate' })).toBeVisible();
     test.fail(
       true,
-      'gap: the $15 test fee and the fine have no card and no journal line - the fine posts to a fines account with no explanation of the amount or how to avoid it',
+      'gap: the $15 test fee and the fine have no card and no journal line - the fine posts to a fines account with no explanation of the amount or how to avoid it. LAB-02: the 30,000c fine posts only when cash covers it and is never retried because the lot is already marked tested',
     );
     await expect(office.getByText(/test fee/i)).toBeVisible();
     await expect(office.getByText(/\$300/)).toBeVisible();
@@ -195,7 +201,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Sale gate' })).toBeVisible();
     test.fail(
       true,
-      'gap: no residue lab panel or test form exists; the curated residue-test action carries no lot picker, no fee line and no cash-after readout',
+      'gap: no residue lab panel or test form exists; the curated residue-test action carries no lot picker, no fee line and no cash-after readout. The engine fee is 1,500c, a replay is free, and LAB-05 masks a different test kind behind the first persisted result',
     );
     await expect(office.getByText(/cash after/i)).toBeVisible();
     await expect(office.getByText(/clearance expir/i)).toBeVisible();

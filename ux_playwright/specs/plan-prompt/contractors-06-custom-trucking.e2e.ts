@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * cost with no link to that path, no delivery-planner hand-off, no driver-rule
  * badge beside the load and no freight reconciliation, so the player can
  * easily read "crew booked" as "grain moved".
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-trucking):
+ * partially functional; findings 4 medium, 4 low - TR-01 immediate hires do
+ * not draw the physical pool, TR-02 the immediate recorded-only payload names a
+ * hauled lot/bushels/destination with no grain movement, TR-03 the next-week
+ * hint exceeds bookable capacity, TR-04 an unaffordable forfeiture avoids the
+ * 25% cash penalty.
  */
 const prompt = loadPrompt('plan-prompt/contractors-06-custom-trucking.md');
 
@@ -69,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Crew cost', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the booking wizard only says "estimate only" - it never states that the crew does not move grain, waive driver rules or raise axle limits, and the board warning is dead code',
+      'gap: the booking wizard only says "estimate only" - it never states that the crew does not move grain, waive driver rules or raise axle limits, and the board warning is dead code (TR-02: the immediate payload still reports hauledLotId, hauledBushels and dest although no inventory moves)',
     );
     await expect(
       wizard.getByText(
@@ -109,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quote vs settled')).toBeVisible();
     test.fail(
       true,
-      'gap: no freight reconciliation panel links the crew hire cost to the freight and receivable actually posted',
+      'gap: no freight reconciliation panel links the crew hire cost to the freight and receivable actually posted - TR-01 means the crew-day pool is not even drawn down by the hire',
     );
     await expect(office.getByText(/double spend/i)).toBeVisible();
   });
@@ -138,6 +150,36 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     await expect(office.getByText('Long-distance delivery trucks.')).toBeVisible();
     await expect(office.getByText('Field grain moved to storage.')).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 900c/acre trucking base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const trucking = details?.quotes?.find(
+        (quote) => quote.service === 'trucking',
+      );
+      expect(trucking?.weeks[0]?.baseRateCents).toBe(900);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Booking and delivery each end in their own in-dialog receipt, and the two are linked so the double spend reconciles.', async ({

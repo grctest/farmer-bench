@@ -19,6 +19,7 @@ import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatc
 import { toSensorState } from '../../../src/farmbench/tools/registry/info-records.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#sensor-service-state]]
 const PROBE_NOISE = 0.62;
 
 /** Fresh catalog soil probe at the published baseline. */

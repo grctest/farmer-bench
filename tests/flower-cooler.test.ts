@@ -31,6 +31,7 @@ import { storageToolEntries } from '../src/farmbench/tools/registry/storage.ts';
 import { structuresToolEntries } from '../src/farmbench/tools/registry/structures.ts';
 import type { OrderedToolDefinition } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#flower-cooler]]
 const catalog = await loadCatalogBundle();
 
 function flowerCrop(): (typeof catalog.crops.crops)[number] {

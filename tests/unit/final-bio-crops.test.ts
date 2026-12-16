@@ -10,6 +10,7 @@ import {
 import { observabilityToolEntries } from '../../src/farmbench/tools/registry/observability.ts';
 import { toolAcceptsDryRun } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#final-bio-crops]]
 const catalog = await loadCatalogBundle();
 const root = new URL('../../', import.meta.url);
 

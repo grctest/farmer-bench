@@ -1,5 +1,4 @@
 /** Agent tool for sprayer hygiene, rinsate, pollinator notice and storage. */
-// @lat: [[compliance-trade#Sprayer hygiene and changeover]]
 import {
   cleanSprayer,
   contaminationFactor,
@@ -22,6 +21,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
 /** Declared manage_sprayer arguments with no modelled effect on sprayer state. */
 const UNMODELLED_SPRAYER_ARG_GROUPS: readonly (readonly string[])[] = [
   ['chemical'],

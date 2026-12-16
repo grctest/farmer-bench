@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { createSession, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +28,12 @@ import {
  * band from earlier closes plus a futures carry advisory, but these sit inside
  * details rows, there is no seasonal chart or guide, no price alert, no
  * storage-cost projector and no seasonal context in the sale wizard.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/seasonal-price-path-farmer):
+ * partially functional; findings 0 high, 2 medium, 3 low; F01-1 leaves the
+ * seasonal peaks, pulse shape and volatility as uncalibrated literals, NEW-01
+ * lets settlement price a booked-unit mismatch and F01-3 publishes no derived
+ * seasonal context on the price tool.
  */
 const prompt = loadPrompt('sales-prompts/01-seasonal-price-path-farmer.md');
 
@@ -43,6 +54,29 @@ test.describe(prompt.title, () => {
         .getByText(/vs seasonal|Seasonal comparison not published/)
         .first(),
     ).toBeVisible();
+    // Engine authority (stage 1/3): the seeded path, its profiles, the last
+    // close and the base-price provenance are all published.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_market_prices', args: {} },
+      ]);
+      expect(turn.ok, `the price read should answer: ${turn.code}`).toBe(true);
+      const details = turn.results[0]?.details as
+        | {
+            pricesCents?: Record<string, number>;
+            priceProfiles?: Record<string, unknown>;
+            lastClose?: unknown;
+            priceProvenance?: unknown;
+          }
+        | undefined;
+      expect(details?.pricesCents, 'a close per commodity is published').toBeDefined();
+      expect(details?.priceProfiles, 'the seasonal profiles are published').toBeDefined();
+      expect(details?.lastClose, 'the close is stamped').toBeDefined();
+      expect(details?.priceProvenance, 'base prices carry provenance').toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The store-versus-sell preview shows its assumptions and never promises a price.', async ({
@@ -64,7 +98,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the sale wizard shows a summary estimate and says grade, dockage and fees settle later; there is no itemized ticket from quote to net',
+      'gap: the sale wizard shows a summary estimate and says grade, dockage and fees settle later; there is no itemized ticket from quote to net, and settlement does not fail closed on a booked-unit mismatch (NEW-01), while the pre-sale reader returns a bare 0 and the quote unit ignores cwt/t (F01-4, F01-5)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -163,7 +197,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the sell form shows a price ladder and estimate but no seasonal position beside the quantity, and no cash-after line',
+      'gap: the sell form shows a price ladder and estimate but no seasonal position beside the quantity, and no cash-after line; the engine publishes no derived seasonal context (factor, next peak, phase) for the dialog to read (F01-3)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -177,7 +211,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: quantity is bounded and the remainder is shown, but there is no bu/% toggle and a missing close is not surfaced as "no price yet"',
+      'gap: quantity is bounded and the remainder is shown, but there is no bu/% toggle and a missing close is not surfaced as "no price yet"; a unit mismatch reads as a bare 0 rather than a UNIT_MISMATCH refusal (F01-4, F01-5)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -193,7 +227,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the action receipt has "Do another", but no seasonal note is recorded and there is no reset-form assertion for a sale',
+      'gap: the action receipt has "Do another", but no seasonal note is recorded and there is no reset-form assertion for a sale; the seasonal readout the note would quote is not derived anywhere (F01-3)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');

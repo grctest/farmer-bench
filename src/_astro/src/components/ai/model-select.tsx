@@ -1,5 +1,6 @@
 import { Settings2 } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import type { JsonObject, JsonValue } from 'type-fest';
 import { api } from '@/api/client';
 import type { ProviderModelsView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 
-// @lat: [[operator-dashboard#Web client#Components#Model Select]]
+// @lat: [[web-client#Web client#Components#Model Select]]
 /** Models the operator hid for one provider, persisted in localStorage. */
 const DISABLED_KEY = 'farmbench:disabled-models';
 
@@ -22,7 +23,7 @@ function readDisabled(): Record<string, string[]> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(DISABLED_KEY);
-    const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+    const parsed: JsonValue = raw === null ? {} : JSON.parse(raw);
     if (
       parsed === null ||
       typeof parsed !== 'object' ||
@@ -30,8 +31,9 @@ function readDisabled(): Record<string, string[]> {
     ) {
       return {};
     }
+    const record = parsed as JsonObject;
     const result: Record<string, string[]> = {};
-    for (const [provider, ids] of Object.entries(parsed)) {
+    for (const [provider, ids] of Object.entries(record)) {
       if (Array.isArray(ids)) {
         result[provider] = ids.filter(
           (id): id is string => typeof id === 'string',

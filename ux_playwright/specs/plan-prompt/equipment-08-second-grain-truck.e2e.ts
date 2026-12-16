@@ -17,6 +17,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * board, no shared-bottleneck panel, no with/without comparator and no
  * bottleneck-driven upgrade suggestion, so the "prove the upgrade pays" loop is
  * not playable.
+ *
+ * Results (prompt_results/entity-readiness/equipment/second-grain-truck):
+ * overall Partially functional; technical support partially supported and
+ * economic result not established; stages 1-4, 6-7 and 9-11 fully functional, 5
+ * and 8 partially functional and 12 not verifiable; findings 0 critical, 0
+ * high, 3 medium, 4 low - road-haul fuel charges one-way distance per load
+ * (S25-F01), payload/GVW/axle math uses a 56 lb/bu default (S25-F02) and the
+ * elevator queue idle is quoted but not posted (S25-F03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-08-second-grain-truck.md');
 
@@ -55,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only one grain truck exists and it is not labelled Truck 1 - two units share the catalog name and are told apart only by an opaque id',
+      'gap: stages 1 and 6 Fully functional in the engine (distinct catalog id, per-machine condition, fuel, hours and service clocks) but only one grain truck exists and it is not labelled Truck 1 - two units would share the catalog name and be told apart only by an opaque id',
     );
     await expect(office.getByText(/Truck 1/).first()).toBeVisible();
   });
@@ -67,7 +75,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no two-truck dispatch board - two hauls can only be staged as plan-tray chores, with no lanes, ETA or per-lane status',
+      'gap: stage 2 Fully functional in the engine (truck slots equal serviceable trucks and one unit cannot be double-bound: TRUCK_ALREADY_BOUND) but there is no two-truck dispatch board - two hauls can only be staged as plan-tray chores, with no lanes, ETA or per-lane status',
     );
     await expect(page.getByRole('heading', { name: /dispatch board/i })).toBeVisible();
   });
@@ -79,7 +87,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: no shared-constraints panel names the elevator queue, bin space or dryer throughput as a cap on the second truck',
+      'gap: stage 2 source-verifies the shared bottleneck (elevator 500 bu/h x 10 h/day, one yard tank, one dryer - the second truck adds truck-hours, not elevator hours) but no shared-constraints panel names the elevator queue, bin space or dryer throughput as a cap on the second truck',
     );
     await expect(
       page.getByText(/this caps your second truck|shared bottleneck/i).first(),
@@ -91,7 +99,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no second unit and no per-lane status, so a contained breakdown, contractor or transfer cannot be shown',
+      'gap: stage 11 Fully functional in the engine (a breakdown is per machine and the other keeps its slot and orders) but there is no second unit and no per-lane status, so a contained breakdown, contractor or transfer cannot be shown',
     );
     await expect(
       page.getByText(/stalled load|other (lane|truck) keeps working/i).first(),
@@ -105,7 +113,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: no with/without comparator exists - the season recap has no per-truck delivered bushels, fuel, maintenance or net',
+      'gap: stage 12 Not verifiable (no fixed-seed run with and without the second truck) and no with/without comparator exists - the season recap has no per-truck delivered bushels, fuel, maintenance or net',
     );
     await expect(
       page.getByRole('button', { name: /with\/without|compare scenarios/i }),
@@ -119,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByLabel('Lot')).toBeVisible();
     test.fail(
       true,
-      'gap: the haul form has no axle, GVW, frost or exemption check at all, let alone one per truck',
+      'gap: stage 2 Fully functional in the engine (per-load payload, GVW, axle, frost and CDL gates) but the haul form has no axle, GVW, frost or exemption check at all, let alone one per truck; S25-F02 under-weighs heavy grain at the 56 lb/bu default',
     );
     await expect(haul.getByText(/axle|GVW/i).first()).toBeVisible();
   });
@@ -131,7 +139,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads the fleet, so two-unit persistence cannot be shown in the UI',
+      'gap: stage 12 source-verifies per-unit persistence of hours, odometer, condition and service clock across a year boundary, but there is no year-boundary review in the UI that re-reads the fleet, so two-unit persistence cannot be shown',
     );
     await expect(
       page.getByText(/year-end (NAV )?review|season recap/i).first(),
@@ -147,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Selected asset')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no "Truck 1"/"Truck 2" naming anywhere - the two units would share the catalog name and be distinguished only by an opaque id',
+      'gap: stage 1 is Fully functional on identity (a distinct catalog id, not an alias) but there is no "Truck 1"/"Truck 2" naming anywhere - the two units would share the catalog name and be distinguished only by an opaque id',
     );
     await expect(
       office.getByRole('button', { name: 'Select machine Truck 1' }),
@@ -166,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(quantity).toBeVisible();
     test.fail(
       true,
-      'gap: the quantity field has no legal maximum tied to the lot or payload, no default and no unit',
+      'gap: S25-F07 (Low; stage 2 Fully functional) - the quantity field has no legal maximum tied to the lot or payload, no default and no unit; capacity rounds to 893 bu while the gate floors to 892',
     );
     await expect(quantity).toHaveAttribute('max', /[1-9]/);
     await expect(quantity).not.toHaveValue('');
@@ -193,7 +201,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: no parallel dispatch exists, so there is no shared two-line receipt and no refused lane that keeps its load',
+      'gap: stage 11 source-verifies that a rejected haul activation moves no grain, cash or hours and the other unit is isolated, but no parallel dispatch exists, so there is no shared two-line receipt and no refused lane that keeps its load',
     );
     await expect(
       page.getByText(/Dispatch another pair|refused lane/i).first(),

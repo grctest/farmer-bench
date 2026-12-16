@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -15,6 +21,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * settles a graded processor payout, but the dashboard has no young-stock
  * list, product card or honest no-market state; the guided form never names
  * the product, and the grade multiplier appears only in the raw result.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/46-calf-piglet-product-farmer):
+ * pass with findings; findings 0 high, 1 medium, 2 low - beef-calf's reverse
+ * species mapping excludes dairy_cow (FB-46-01), observation lacks per-herd
+ * weaned head and the product id (FB-46-02) and the weaned-lot `head` argument
+ * is silently ignored (FB-46-03); beef-calf and piglet catalog rows both exist.
  */
 const prompt = loadPrompt('sales-prompts/46-calf-piglet-product-farmer.md');
 
@@ -76,6 +88,31 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await animalsDesk(page);
     await expect(office.getByRole('group', { name: /^Herd / }).first()).toBeVisible();
+    // Engine authority (stage 5): the grade and price come from catalog plus
+    // persisted state; a caller price is refused before the lot is resolved.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sell_product',
+          args: { product: 'beef-calf', head: 1, priceCentsPerHead: 999 },
+        },
+      ]);
+      expect(refused.ok, 'a caller livestock-product price is refused').toBe(
+        false,
+      );
+      expect(refused.results[0]?.code).toBe('INVALID_SALE');
+      expect(refused.results[0]?.details?.['field']).toBe('priceCentsPerHead');
+      expect(refused.results[0]?.details?.['reason']).toBe(
+        'product price is catalog-controlled',
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      expect(after.context?.finance?.cashCents ?? 0).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the grade multiplier is computed at settlement and returned, but the form and the live summary have no grade row',

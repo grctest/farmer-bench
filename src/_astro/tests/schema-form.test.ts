@@ -2,10 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { JsonObject } from 'type-fest';
 import { SchemaForm } from '../src/components/forms/schema-form.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#schema-form]]
-function render(schema: Record<string, unknown>): Window {
+function render(schema: JsonObject): Window {
   const markup = renderToStaticMarkup(
     createElement(SchemaForm, {
       schema,

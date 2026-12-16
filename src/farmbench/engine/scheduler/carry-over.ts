@@ -61,6 +61,7 @@ export function carryOverFieldMarkers(
   };
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /**
  * Hold a paused follower-planting order while its field still carries an
  * unmet root-crop plow obligation. The decision is advisory to the resume

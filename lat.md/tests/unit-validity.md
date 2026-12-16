@@ -78,6 +78,10 @@ Verifies a mandatory validity gate never passes on partial evidence: V1 binds in
 
 Covers [[tests/unit/validity/mandatory-gates-fail-closed.test.ts]] with 3 tests.
 
+The V1 inspection-probability binding, green-season acceptance, and missing-verifier cases run in [[tests/unit/validity/mandatory-gates-fail-closed.test.ts]].
+
+Defined in [[src/farmbench/validity/gates.ts#STRICT_RELEASE_GATE_IDS]].
+
 ## validity gates
 
 Verifies validity gates: V1: scripted runs complete without engine errors across seeds; V1: models under different run knobs do not share a leaderboard.
@@ -89,3 +93,27 @@ Covers [[tests/unit/validity/validity-gates.test.ts]] with 3 tests.
 Verifies release verifiers: publication fails closed when verifiers do not publish passing recomputation results, so evidence is recomputed rather than trusted.
 
 Covers [[tests/unit/validity/release-verifiers.test.ts]].
+
+## catalog-provenance
+
+Verifies catalog provenance register: reports the loader provenance hash instead of recomputing it; splits every constant into exactly one tag that sums to the total; has no default tag: an unregistered constant is untagged.
+
+Covers [[tests/unit/validity/catalog-provenance.test.ts]] with 8 tests.
+
+## coverage-contract
+
+Verifies coverage contract: lists every required id once with its state from the live suites; a missing id is named and an uncovered margin never reads as a pass; a duplicated id keeps its raw count and its own state.
+
+Covers [[tests/unit/validity/coverage-contract.test.ts]] with 5 tests.
+
+## reference-attestation
+
+Verifies reference attestation gate: a matching artifact resolves to a pass verdict; an unprofitable reference year is not rejected; numeric drift fails even when the profitable boolean matches.
+
+Covers [[tests/unit/validity/reference-attestation.test.ts]] with 6 tests.
+
+## ruleset-parity
+
+Verifies ruleset parity: projection removes realism-owned data and leaves the source untouched; realism data at one seed matches the standard projection in hash and NAV; rejects a negative tick window.
+
+Covers [[tests/unit/validity/ruleset-parity.test.ts]] with 3 tests.

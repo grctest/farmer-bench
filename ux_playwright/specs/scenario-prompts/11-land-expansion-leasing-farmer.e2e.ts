@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +27,13 @@ import {
  * map, no lease structure board, no expansion ledger, no acquisition deal
  * sheet with NAV effect, and the water and machinery consequences of new
  * acres are not joined to the land decision.
+ *
+ * Results (prompt_results/agent-readiness-v6/land-expansion-leasing-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 1 low
+ * (LAND-01, LAND-02); credit, land purchase/auction, every lease structure,
+ * water rights, drainage, infrastructure, machinery and automation have live
+ * handlers and Night settlement, while rent renegotiation is registered twice
+ * (LAND-01) and is self-approved with a caller-shaped accepted rent (LAND-02).
  */
 const prompt = loadPrompt('scenario-prompts/11-land-expansion-leasing-farmer.md');
 
@@ -48,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Notice \d+d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the row flattens tenure to id, acres, rent, term and notice - lease structure (fixed/flex/crop-share/grazing), next installment day and a notice-window countdown are never read (land-plan.ts:171-204)',
+      'gap: the row flattens tenure to id, acres, rent, term and notice - lease structure (fixed/flex/crop-share/grazing), next installment day and a notice-window countdown are never read (land-plan.ts:171-204); LAND-01 registers rent renegotiation twice and LAND-02 lets the agent request the floor and accept it itself, yielding the maximum 10% cut',
     );
     await expect(office.getByText(/estimate until settlement/i)).toBeVisible();
     await expect(office.getByText(/next installment/i)).toBeVisible();
@@ -64,6 +76,42 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Opening bid|No land auction lots reported/).first(),
     ).toBeVisible();
+    // Engine authority (stage 3): the auction readout publishes each lot's
+    // opening bid, closing day and the deterministic neighbour bids.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_land_auctions' },
+      ]);
+      expect(read.ok, `the auction readout should answer: ${read.code}`).toBe(
+        true,
+      );
+      const lots =
+        (
+          read.results[0]?.details as {
+            landAuctions?: {
+              lots?: readonly {
+                openingBidCents: number;
+                closesDay: number;
+                neighbourBidCount: number;
+              }[];
+            };
+          }
+        ).landAuctions?.lots ?? [];
+      expect(lots.length, 'the auction sheet has catalog lots').toBeGreaterThan(
+        0,
+      );
+      for (const lot of lots) {
+        expect(lot.openingBidCents, 'every lot has an opening bid').toBeGreaterThan(0);
+        expect(lot.closesDay, 'every lot has a closing window').toBeGreaterThanOrEqual(0);
+        expect(
+          lot.neighbourBidCount,
+          'competitor bids are counted per lot',
+        ).toBeGreaterThanOrEqual(0);
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the auction sheet is a table of opening bid and reserve only - current bid, competitor bids, fees, closing costs and the closing window are absent before a bid is confirmed',

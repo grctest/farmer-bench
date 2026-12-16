@@ -22,6 +22,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * overdue days, but there are no per-form filing cards, no PPE store, no
  * sourced penalty ledger and no injury notice; the filing tool itself is not
  * in the dashboard action catalog.
+ *
+ * Results (prompt_results/agent-readiness-v6/labor-compliance-farmer):
+ * partially functional; findings 1 high, 1 medium, 3 low - unfiled filings
+ * never accrue toward their published cap (LC-1), the Night charge is not
+ * credited at filing and depends on an unrelated seam (LC-2), pay_payroll
+ * writes cash from a field (LC-3), buy_ppe rejections carry no detail (LC-4)
+ * and PPE lines do not compose (LC-5); the prior double-charge finding is not
+ * reproduced as worded.
  */
 const prompt = loadPrompt('scenario-prompts/83-labor-compliance-farmer.md');
 
@@ -47,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Penalties \$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-form filing card - filings are an aggregate "unfiled markers" line, so no form shows its year, due date or late penalty',
+      'gap: no per-form filing card exists - filings are an aggregate "unfiled markers" line, so no form shows its year, due date or late penalty (minimum-wage day 60, pesticide applicator day 90, guest worker day 120, with caps 45,000/50,000/60,000)',
     );
     await expect(
       office.getByRole('region', { name: /obligations/i }),
@@ -62,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Employer obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: file_labour_compliance has no catalog entry, so no filing can be made late - no capped penalty posts and no follow-up charge can be shown to happen once',
+      'gap: LC-1 (High) - file_labour_compliance has no catalog entry, so no filing can be made late; the Night pass charges one day of penalty and marks the year, so a never-filed obligation never accrues to its published cap, and LC-2 can leave two charges standing',
     );
     await expect(office.getByText(/capped/i).first()).toBeVisible();
   });
@@ -75,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no PPE store with respirators, gloves, goggles or hearing protection, and ppeHazardFactor never reaches the crew chips - buy_ppe is only a generic form',
+      'gap: there is no PPE store with respirators, gloves, goggles or hearing protection, and ppeHazardFactor never reaches the crew chips - buy_ppe is only a generic form whose rejections return no detail (LC-4), and the factor uses only the strongest line scaled by allocated hands (LC-5)',
     );
     await expect(office.getByText(/PPE/).first()).toBeVisible();
   });
@@ -88,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Payroll board shows a due badge and per-worker accrued/withheld columns, but no seven-day deadline rule and no workers-comp premium line - the premium is only computed at settlement',
+      'gap: the Payroll board shows a due badge and per-worker accrued/withheld columns, but no seven-day deadline rule and no workers-comp premium line - the premium is only computed at settlement (pay_payroll also returns paidCents, premiumCents, remainingPayableCents and reviewWithheldCents)',
     );
     await expect(
       office.getByText(/comp premium|workers. comp/i).first(),
@@ -103,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Employer obligations').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the penalty ledger is one aggregate number, a count and the last night - no per-line source, date and amount rows, so a double charge cannot be shown as two linked lines',
+      'gap: LC-2 (Medium) - the penalty ledger is one aggregate number, a count and the last night; there are no per-line source, date and amount rows, so the payroll-night charge and the filing charge cannot be shown as two linked lines',
     );
     await expect(office.getByText(/compliance pass/i).first()).toBeVisible();
   });
@@ -116,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Employer season summary reconciling penalties, injuries and compliance costs to cash and NAV - the recap has labour rows without a NAV tie-out',
+      'gap: stage 7 leaves economic viability not established (no 365-day run; filing caps total 155,000 cents, PPE 900-12,000 per line), and there is no Employer season summary reconciling penalties, injuries and compliance costs to cash and NAV - the recap has labour rows without a NAV tie-out',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -131,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the payroll and roster tables print raw worker ids under each name, and no form card reads by name and year',
+      'gap: the payroll and roster tables print raw worker ids under each name, and no form card reads by name and year (labour filing records use LABOURFILING-<year>-<filingId>)',
     );
     await expect(office.getByText(/minimum-wage report/i).first()).toBeVisible();
   });
@@ -144,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no payroll amount field, filing year select or PPE quantity input on the desk, so none can be bounded, unit-labelled or defaulted',
+      'gap: there is no payroll amount field, filing year select or PPE quantity input on the desk, so none can be bounded, unit-labelled or defaulted (the engine defaults amount to the full balance, the filing to the current year and caps PPE by cash)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /amount/i }),
@@ -159,8 +167,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no payroll preview - cash on hand, the deadline countdown and the late penalty never sit beside an amount field, and premium is not a line before payment',
+      'gap: there is no payroll preview - cash on hand, the deadline countdown and the late penalty never sit beside an amount field, and premium is not a line before payment (the engine computes the premium as a separate insurance line and compounds the overdue penalty)',
     );
+    await expect(office.getByText(/seven.day|deadline/i).first()).toBeVisible();
     await expect(office.getByText(/cash on hand/i).first()).toBeVisible();
   });
 
@@ -185,7 +194,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no partial-payment control, so the remainder and its due date are never kept on the card',
+      'gap: the engine keeps the remainder and its due date on a partial payment, but there is no partial-payment control on the desk, so neither is visible',
     );
     await expect(office.getByText(/remainder/i).first()).toBeVisible();
   });
@@ -215,7 +224,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no filing and no part-payment can be made from the desk, so neither one capped penalty nor two receipts summing to the balance can be observed',
+      'gap: LC-1 (High) - no filing and no part-payment can be made from the desk, so neither one capped penalty nor two receipts summing to the balance can be observed; a never-filed obligation charges a day of penalty, not the cap',
     );
     await expect(office.getByText(/two receipts/i).first()).toBeVisible();
   });

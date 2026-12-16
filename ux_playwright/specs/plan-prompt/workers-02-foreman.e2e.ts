@@ -28,6 +28,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * checkbox with no explanation of what it authorises, direct reports are a
  * count with no names, and nothing tells the player a foreman cannot review
  * until a policy is granted.
+ *
+ * Results (prompt_results/entity-readiness/workers/foreman): overall partially
+ * functional; findings 0 critical, 0 high, 1 medium, 4 low - the
+ * critical-override floor of 0.9 is unreachable at default performance
+ * (FOR-01).
  */
 const prompt = loadPrompt('plan-prompt/workers-02-foreman.md');
 
@@ -118,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/review floor, not a quality score/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the button opens the generic action form - there is no autonomy dialog with a 0-100 slider, a sentence per stop, the auto-verify floor, a pre-Grant summary or the owner-only list',
+      'gap: the button opens the generic action form - there is no autonomy dialog with a 0-100 slider, a sentence per stop, the auto-verify floor, a pre-Grant summary or the owner-only list; results: set_autonomy_policy is the sole grant, but the 0.9 critical-override floor cannot be reached because the review score is capped by the hand\'s default 0.85 performance (FOR-01)',
     );
     await expect(office.getByText(/owner-only/i)).toBeVisible();
   });
@@ -132,7 +137,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the no-policy state is described, but nothing tells the player a foreman cannot review until a policy is granted and no review refusal with a "Grant review authority" action is shown (the sentence falls back to the humanised FOREMAN_NOT_AUTHORISED code)',
+      'gap: the no-policy state is described, but nothing tells the player a foreman cannot review until a policy is granted and no review refusal with a "Grant review authority" action is shown (the sentence falls back to the humanised FOREMAN_NOT_AUTHORISED code); results: a foreman who is the task manager but lacks policy or score is refused with the misleading NOT_TASK_MANAGER (FOR-05)',
     );
     await expect(office.getByText(/Grant review authority/)).toBeVisible();
   });
@@ -143,7 +148,7 @@ test.describe(prompt.title, () => {
     const office = await openPeople(page);
     test.fail(
       true,
-      'gap: the fail-closed count only appears inside a policy row when overdue critical work exists - there is no standing fail-closed banner, the queue is not sorted critical-first and no row shows a score',
+      'gap: the fail-closed count only appears inside a policy row when overdue critical work exists - there is no standing fail-closed banner, the queue is not sorted critical-first and no row shows a score; results: the Night pass really fails overdue critical work closed when no available foreman auto-verifies it (stage-5)',
     );
     await expect(office.getByText(/unreviewed critical/i)).toBeVisible();
   });
@@ -155,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/review floor, not a quality score/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the footnote explains the floor, but no review row ever shows the score auto-verify acts on, and the engine requires auto-verify for any foreman review, manual or Night - which the card does not say',
+      'gap: the footnote explains the floor, but no review row ever shows the score auto-verify acts on, and the engine requires auto-verify for any foreman review, manual or Night - which the card does not say; results: taskReviewScore is min(delegation quality, the subordinate hand\'s performance), so a hand at the 0.85 default can never clear the 0.9 override (FOR-01)',
     );
     await expect(office.getByText(/below the review threshold/i)).toBeVisible();
   });

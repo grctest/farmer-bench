@@ -9,6 +9,7 @@ import {
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import { createWinteriseIrrigationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#water-fixes-winterisation]]
 async function winterisingRun() {
   const run = await createRun({ seed: 'water-fixes-wf04' });
   const field = run.state.fields[0];

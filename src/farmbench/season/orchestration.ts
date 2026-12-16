@@ -1,3 +1,4 @@
+import { groupBy, mapValues } from 'remeda';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import type { HarnessFault } from '../core/errors.ts';
 import type { FallbackWarning } from '../core/fallback-warnings.ts';
@@ -117,6 +118,7 @@ export interface AttemptManifest {
   readonly snapshotPolicy?: 'phase' | 'nightly';
 }
 
+// @lat: [[season-workflows#Season workflows#Cost and closure reporting]]
 /** Structured orchestration options exchanged between orchestration callers. */
 export interface OrchestrationOptions
   extends Omit<ProviderDayOptions, 'model'> {
@@ -174,6 +176,7 @@ export interface OrchestrationResult {
   readonly progressErrors?: readonly string[];
 }
 
+// @lat: [[architecture#Architecture#Module layers]]
 /**
  * Executes every declared attempt once: no retries, no reruns, no restarts.
  * Attempts run in stable runId order with bounded parallelism; results keep
@@ -617,6 +620,10 @@ function readMaxParallelRuns(options: OrchestrationOptions): number {
   return options.maxParallelRuns ?? 1;
 }
 
+function modelGroupKey(manifest: AttemptManifest): string {
+  return JSON.stringify([manifest.provider, manifest.modelKey]);
+}
+
 /**
  * Per-provider-model median terminal NAV across executed manifests.
  *
@@ -627,24 +634,21 @@ function readMaxParallelRuns(options: OrchestrationOptions): number {
 function medianNavByModel(
   manifests: readonly AttemptManifest[],
 ): Record<string, number> {
-  const byModel = new Map<string, number[]>();
-  for (const manifest of manifests) {
-    if (!isRankable(manifest)) continue;
-    const key = JSON.stringify([manifest.provider, manifest.modelKey]);
-    const navs = byModel.get(key) ?? [];
+  const byModel = groupBy(
+    manifests.filter((manifest) => isRankable(manifest)),
+    modelGroupKey,
+  );
+  return mapValues(byModel, (group) =>
     // Season rankings use one forced-liquidation basis for completed and
     // bankrupt outcomes; legacy manifests without dual bases fall back.
-    navs.push(
-      manifest.score.terminalBases?.forced.total ??
-        manifest.score.terminal.total,
-    );
-    byModel.set(key, navs);
-  }
-  const medians: Record<string, number> = {};
-  for (const [key, navs] of byModel) {
-    medians[key] = medianTerminalNavCents(navs);
-  }
-  return medians;
+    medianTerminalNavCents(
+      group.map(
+        (manifest) =>
+          manifest.score.terminalBases?.forced.total ??
+          manifest.score.terminal.total,
+      ),
+    ),
+  );
 }
 
 /** Structured model cost report exchanged between orchestration callers. */
@@ -679,14 +683,8 @@ export function buildModelCostReports(
     throw new RangeError('token price must be finite and non-negative');
   }
   const medians = medianNavByModel(manifests);
-  const byModel = new Map<string, AttemptManifest[]>();
-  for (const manifest of manifests) {
-    const key = JSON.stringify([manifest.provider, manifest.modelKey]);
-    const group = byModel.get(key) ?? [];
-    group.push(manifest);
-    byModel.set(key, group);
-  }
-  return [...byModel.values()]
+  const byModel = groupBy(manifests, modelGroupKey);
+  return Object.values(byModel)
     .map((group) => {
       const first = group[0];
       if (first === undefined) {
@@ -709,8 +707,7 @@ export function buildModelCostReports(
           priceCentsPerToken === undefined
             ? null
             : Math.round(totalTokens * priceCentsPerToken),
-        medianNavCents:
-          medians[JSON.stringify([first.provider, modelKey])] ?? 0,
+        medianNavCents: medians[modelGroupKey(first)] ?? 0,
         ...(first.modelSettings?.sessionSpanDays === undefined
           ? {}
           : { sessionSpanDays: first.modelSettings.sessionSpanDays }),

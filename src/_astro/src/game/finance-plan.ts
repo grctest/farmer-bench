@@ -1,7 +1,8 @@
+import { sumBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord } from './format.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Finance plan]]
+// @lat: [[web-client#Web client#Game logic#Finance plan]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
@@ -386,7 +387,7 @@ function navKey(label: string): boolean {
 }
 
 function sumCents(rows: readonly NavBucket[]): number {
-  return rows.reduce((total, row) => total + row.cents, 0);
+  return sumBy(rows, (row) => row.cents);
 }
 
 /**

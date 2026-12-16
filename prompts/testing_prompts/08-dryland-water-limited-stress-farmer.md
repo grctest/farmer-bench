@@ -36,7 +36,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight`, `src/farmbench/tools/registry/water-operations.ts#manage_water_ops`, `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`.
 - `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField`, `src/farmbench/engine/power-system.ts`, `src/farmbench/tools/registry/infrastructure.ts`.
 - `src/farmbench/engine/soil.ts#waterStress`, `src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/insurance-engine.ts#preventedPlantingCentsForCrop`, `src/farmbench/engine/observe.ts#buildObservation`.
-- `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/runner/dispatcher.ts#availableToolsForState`.
+- `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/tools/registry.ts#availableToolsForState`.
 
 ## 5. Scope guardrails
 

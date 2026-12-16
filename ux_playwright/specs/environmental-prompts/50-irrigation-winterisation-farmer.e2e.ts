@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -16,6 +21,13 @@ import { noOverflow360, plainLanguage } from '../../support/probes.ts';
  * a burst repair, but there is no Winterisation tab, no countdown or window
  * state, no close-out card that says what the service does not change, no
  * cold-snap exposure, no repair card and no receipt.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/irrigation-winterisation-farmer):
+ * stages 1-7 audited; findings 0 critical, 1 high, 4 medium, 3 low - the loop is
+ * wired (6,000c close-out vs a 65,000c burst at day 280), but one burst per
+ * field-year leaves the field immune after repair (IW-01), the fee posts before
+ * the work is done (IW-02) and pivot service costs the same 6,000c without
+ * winterising (IW-03).
  */
 const prompt = loadPrompt('environmental-prompts/50-irrigation-winterisation-farmer.md');
 
@@ -53,7 +65,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: the winterise verb is not a player action (no catalog entry) and there is no Close-out card stating the status it will produce and an explicit "This service does not change winterisation status" line (water-operations.ts:232-280)',
+      'gap: the winterise verb is not a player action (no catalog entry) and there is no Close-out card stating the status it will produce and an explicit "This service does not change winterisation status" line (water-operations.ts:232-280); pivot service costs the same 6,000c as winterisation but only raises uniformity (IW-03)',
     );
     await expect(
       office.getByText(/This service does not change winterisation status/i),
@@ -69,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: the cold snap is one number and a destructive badge - the forecast band exists elsewhere but is not used here, and no "not winterised: burst risk" exposure sentence exists',
+      'gap: the cold snap is one number and a destructive badge - the forecast band exists elsewhere but is not used here, and no "not winterised: burst risk" exposure sentence exists; the burst trigger is any sub-zero night, not a cold snap (IW-06)',
     );
     await expect(office.getByText(/not winterised.*burst risk/i)).toBeVisible();
     await expect(office.getByText(/uncertaint|band/i).first()).toBeVisible();
@@ -82,9 +94,25 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
+    // Engine authority (stage 5): the repair tool is real and refuses when no
+    // burst is stamped instead of charging for nothing.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const repair = await submitTurn(request, sessionId, [
+        { name: 'repair_burst_pipe', args: {} },
+      ]);
+      expect(repair.ok, 'a repair with no burst is refused').toBe(false);
+      expect(
+        repair.code,
+        'the refusal says no repair is needed',
+      ).toBe('NO_IRRIGATION_NEEDED');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: a burst is a banner plus a cost line - there is no repair card, no itemized ticket and no system state after repair, even though the engine guards against a double charge (water-desk.tsx:606-622,1213-1217; water-rights.ts:1075-1088)',
+      'gap: a burst is a banner plus a cost line - there is no repair card, no itemized ticket and no system state after repair, even though the engine guards against a double charge (water-desk.tsx:606-622,1213-1217; water-rights.ts:1075-1088); after one repair the field is immune for the year (IW-01)',
     );
     await expect(office.getByText(/itemi[sz]ed/i)).toBeVisible();
     await expect(office.getByText(/recovery|out of service|working/i).first()).toBeVisible();
@@ -97,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has no winterisation panel, so the $60 close-out is never compared with the $650 burst repair (season-recap.ts:512-524)',
+      'gap: the season recap has no winterisation panel, so the $60 close-out is never compared with the $650 burst repair (season-recap.ts:512-524); the paired lens prices soil water/N rather than the winterise-vs-neglect decision (IW-04)',
     );
     await expect(office.getByText(/close-out.*repair|repair.*close-out/i)).toBeVisible();
   });
@@ -111,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: an unpublished winterisation status or burst risk is rendered as nothing rather than an explicit unavailable state with a reason',
+      'gap: an unpublished winterisation status or burst risk is rendered as nothing rather than an explicit unavailable state with a reason - the forecast is published with an advisory basis (settlementInput: false), not with an unavailable state',
     );
     await expect(
       office.getByText(/winteri[sz]ation status.*(unavailable|not published)/i),
@@ -143,7 +171,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no service confirm step showing the cost, the status before -> after and what the service will not change',
+      'gap: there is no service confirm step showing the cost, the status before -> after and what the service will not change; the 6,000c fee posts at order creation, before the work is done (IW-02)',
     );
     await expect(office.getByText(/status before.*after/i)).toBeVisible();
     await expect(office.getByText(/does not change/i).first()).toBeVisible();
@@ -158,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Frost watch & winterisation')).toBeVisible();
     test.fail(
       true,
-      'gap: no service receipt exists - there is no booking flow that could keep the status before -> after and the post-booking deadline on screen',
+      'gap: no service receipt exists - there is no booking flow that could keep the status before -> after and the post-booking deadline on screen; the fee is not once-keyed, so a retry after a cancelled order posts again (IW-02)',
     );
     await expect(office.getByText(/Back to the desk/i)).toBeVisible();
     await expect(office.getByText(/deadline after/i)).toBeVisible();
@@ -173,7 +201,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no countdown readout as text, and an unpublished status is omitted rather than shown as unavailable with a reason',
+      'gap: there is no countdown readout as text, and an unpublished status is omitted rather than shown as unavailable with a reason; temperatures and money are flat constants (6,000c / 65,000c) with no field-scale quote (IW-05)',
     );
     await expect(office.getByText(/days? remaining/i)).toBeVisible();
     await expect(office.getByText(/Status unavailable.*reason/i)).toBeVisible();
@@ -184,7 +212,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no Winterisation tab, and the desk never warns at 7 and 2 days before the deadline',
+      'gap: there is no Winterisation tab, and the desk never warns at 7 and 2 days before the deadline - the day-280 deadline is enforced only by the burst rule (stage 2)',
     );
     await startFarm(page);
     await openOffice(page, 'Water & Energy');

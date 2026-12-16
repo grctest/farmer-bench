@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/scheduler.md` — Capacity and Scheduling loop.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — current input, fuel, machinery, and observation owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/scoring.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a well-bought year is supposed to be able to do.
 
@@ -81,4 +81,4 @@ Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/m
 Resolved since audit: IB-01 is resolved post-audit (`catalogSystemOptions` enables supply shocks in standard via `runConfig.shockFrequencyMultiplier`), and IB-02 is resolved (`inventoryCarryChargeNight` is wired into `createFinanceSystem`, posting a bounded daily carry debit under active shocks).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) IB-03 - `chemical_dealer`/`fuel_terminal` publish empty `bulk_discounts`; IB-04 energy beta never receives `energyMovePct`; IB-05 `input_delivery` absent from `PAYABLE_SCHEDULED_KINDS`.
+Still open: (High) F-01 - delivered and ordered diesel is ungraded, so machines refuse to burn restocked yard fuel; (Medium) IB-04/F-03 - the energy beta never receives `energyMovePct`; IB-05/F-07 - `input_delivery` is absent from `PAYABLE_SCHEDULED_KINDS`. IB-03 no longer reproduces: `chemical_dealer`/`fuel_terminal` publish bulk-discount tiers.

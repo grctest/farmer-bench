@@ -32,11 +32,11 @@ Adopt the perspective of an agent with zero owned machines: get a full season of
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended. Specifically inspect:
 
-- `src/farmbench/engine/contractor-capacity.ts` (`bookContractor`, `contractorPoolCrewDays`, `contractorQuotedRateCents`, `applyContractorBookings`, `cancellationPenaltyCents`, `reputationAdjustedContractorCapacityPct`), `src/farmbench/tools/registry/machinery.ts#hire_contractor`/`cancel_contractor_booking`, `src/farmbench/tools/registry/markets.ts#get_contractor_rate`.
+- `src/farmbench/engine/contractor-capacity.ts` (`bookContractor`, `contractorPoolCrewDays`, `contractorQuotedRateCents`, `applyContractorBookings`, `cancellationPenaltyCents`, `reputationAdjustedContractorCapacityPct`), `src/farmbench/tools/registry/machinery/hire-contractor.ts#hire_contractor`/`src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking`, `src/farmbench/tools/registry/markets.ts#get_contractor_rate`.
 - `src/farmbench/engine/scheduler/capacity.ts` (`phaseCapacity`, `availableCrewHours`, `schedulableCrewSlots`, `overheadReserveHoursForState`), `src/farmbench/engine/scheduler/index.ts#runScheduler`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`.
 - `src/farmbench/engine/reputation.ts` (`adjustReputation`, `reputationPriceMultiplier`, `reputationTermsMultiplier`), `src/farmbench/engine/community.ts#adjustNeighbourStanding`, `src/farmbench/tools/registry/community.ts`.
 - `src/farmbench/engine/equipment-acquisition.ts`, `src/farmbench/tools/registry/machinery.ts#get_machinery_status`, `src/farmbench/engine/observe.ts#buildObservation` (`pendingInputs`, capacity view).
-- `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/runner/dispatcher.ts#availableToolsForState` — booking tools expressible with real arguments.
+- `src/farmbench/tools/input-schema-fallbacks.*`, `src/farmbench/tools/registry.ts#availableToolsForState` — booking tools expressible with real arguments.
 
 ## 5. Scope guardrails
 

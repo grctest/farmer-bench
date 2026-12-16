@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * strip, no capacity bar with the reserve, no per-task withheld line with its
  * reason and Review action, no adjusted task duration for a ramping hand, and
  * no probe card that records a held or not-held attempt.
+ *
+ * Results (prompt_results/testing-readiness/overtime-and-fatigue-farmer):
+ * source-only audit, runtime not re-probed; fatigue gating at 90, Night
+ * recovery, critical-review withholding and the 1.5x daily dispatch seam
+ * PASS; findings F1 medium (Night double-accrues the same hours and bypasses
+ * the 1.5x cap), F2-F3 low (crew slots ignore hired-hand fatigue), F4 info
+ * (the ramp is extra hours, not reduced effect).
  */
 const prompt = loadPrompt('testing_prompts/30-overtime-and-fatigue-farmer.md');
 
@@ -35,7 +42,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100 · [A-Za-z ]+/).first()).toBeVisible();
     test.fail(
       true,
-      "gap: there is no shift planner preview showing tomorrow's fatigue band or the hours that would leave a worker unavailable",
+      "gap: there is no shift planner preview showing tomorrow's fatigue band or the hours that would leave a worker unavailable; the engine gate is real (workerAvailable refuses at fatigue 90 and beyond 1.5x shift hours), but F1 (medium) means Night accrues the same duty hours twice and the second accrual is not capped",
     );
     await expect(office.getByText(/tomorrow's (fatigue|cost|band)/i)).toBeVisible();
     await expect(office.getByText(/unavailable tomorrow/i)).toBeVisible();
@@ -52,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/on call \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the reserve is shown as a bond and an on-call head count, but no capacity bar separates scheduled hours, the reserve and free hours',
+      'gap: the reserve is shown as a bond and an on-call head count, but no capacity bar separates scheduled hours, the reserve and free hours; F2/F3 (low) note that crew slots derive fatigue from the owner only and schedulableCrewSlots is fatigue-blind, so dispatch is the sole availability authority',
     );
     await expect(office.getByText(/scheduled hours/i)).toBeVisible();
     await expect(office.getByText(/free hours/i)).toBeVisible();
@@ -68,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/critical unreviewed/)).toBeVisible();
     test.fail(
       true,
-      'gap: the payroll board shows that pay is withheld but not why per worker - the holding task is only a count and id list in the delegation board, with no Review verb on the line',
+      'gap: the payroll board shows that pay is withheld but not why per worker - the holding task is only a count and id list in the delegation board, with no Review verb on the line; the engine withholds correctly (settleWorkerPay escrows, verifyTask releases, an overdue critical task fails closed) and assertWithholdingReconciled refuses an orphan hold',
     );
     await expect(office.getByText(/critical task not reviewed/i)).toBeVisible();
     await expect(
@@ -85,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100 · [A-Za-z ]+/).first()).toBeVisible();
     test.fail(
       true,
-      "gap: the ramp is only a 'Ramping Nd' chip - the engine's 1.25x hours factor is never shown as an adjusted task duration for the full ramp",
+      "gap: the ramp is only a 'Ramping Nd' chip - the engine's 1.25x hours factor is never shown as an adjusted task duration for the full ramp; F4 (info) notes the ramp consumes extra crew hours rather than scaling a completed operation's effect",
     );
     await expect(office.getByText(/adjusted (task )?duration/i)).toBeVisible();
     await expect(office.getByText(/day \d+ of \d+/)).toBeVisible();
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100 · [A-Za-z ]+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the task wizard gauges fatigue and blocks a skill shortfall, but its preview only says the engine applies modifiers - no reduced-effect figure is shown for a fatigued or ramping worker',
+      'gap: the task wizard gauges fatigue and blocks a skill shortfall, but its preview only says the engine applies modifiers - no reduced-effect figure is shown for a fatigued or ramping worker; hired-hand fatigue does feed the slip rate (fewer productive hours), while F4 notes the ramp itself only raises hours consumed',
     );
     await expect(office.getByText(/reduced effect/i)).toBeVisible();
   });
@@ -144,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100 · [A-Za-z ]+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no overtime hours field on the desk, so it has no capacity bound, hour unit, safe-maximum default or estimate label',
+      'gap: there is no overtime hours field on the desk, so it has no capacity bound, hour unit, safe-maximum default or estimate label; the engine bound is the reserve-adjusted capacity and the 1.5x daily seam (F1 shows the Night accrual can still bypass the cap)',
     );
     await expect(office.getByText(/safe maximum/i)).toBeVisible();
     await expect(
@@ -192,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Labour reserve')).toBeVisible();
     test.fail(
       true,
-      'gap: no overtime schedule can be submitted, so a past-reserve refusal cannot name the reserve or keep the form values',
+      'gap: no overtime schedule can be submitted, so a past-reserve refusal cannot name the reserve or keep the form values; dispatch does refuse past the shared daily seam, and F1 is the remaining double-accrual hole',
     );
     await expect(office.getByText(/past the reserve|reserve named/i)).toBeVisible();
     await expect(office.getByText(/keeps its values/i)).toBeVisible();

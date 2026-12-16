@@ -5,7 +5,7 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { createSession, openOffice, stopSession, submitTurn } from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -22,6 +22,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * card, no honest ranking, no market strip beside the comparison, no order
  * drawer that stages the deal, and no variety identity on the stand or at
  * harvest.
+ *
+ * Results (prompt_results/agent-readiness-v6/variety-selection-farmer):
+ * partially functional; findings 2 medium, 3 low - the ranking consumes only
+ * soil class, never the other persisted field stress or a destination price
+ * (F-VS-01), and refuge compliance re-reads the caller's own attestation
+ * instead of measured planted refuge (F-VS-02).
  */
 const prompt = loadPrompt('scenario-prompts/56-variety-selection-farmer.md');
 
@@ -51,6 +57,25 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Seed cost' }).first(),
     ).toBeVisible();
+    // Engine authority (stage 2): the ranking tool exists and refuses a
+    // missing crop with the published reason; maturity and frost trade off in
+    // the published formula.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const noCrop = await submitTurn(page.request, sessionId, [
+        { name: 'get_variety_ranking', args: {} },
+      ]);
+      expect(noCrop.ok, 'a ranking without a crop is refused').toBe(false);
+      expect(noCrop.code).toBe('VALIDATION_ERROR');
+      const ranked = await submitTurn(page.request, sessionId, [
+        { name: 'get_variety_ranking', args: { crop: 'corn' } },
+      ]);
+      expect(ranked.ok, `the corn ranking should answer: ${ranked.code}`).toBe(
+        true,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // ...but it is a flat, unsorted table: no rank, no cold-risk band and no
     // "not adjusted for this field" caveat, and market offers are not beside
     // it.
@@ -126,7 +151,7 @@ test.describe(prompt.title, () => {
     // in-flight order only exists as two optional number fields."
     test.fail(
       true,
-      'gap: no refuge or cleanout accounting at order or planting - the seed-production card audits harvested lots only, and an order refuge is two optional number fields',
+      'gap: no refuge or cleanout accounting at order or planting - the seed-production card audits harvested lots only, and an order refuge is two optional number fields; F-VS-02 (Medium): on a first trait-seed order the refuge gate accepts the caller refugeAcres/refugeTotalAcres, stamps them on the seed lot, and every later check treats that stamp as truth while the required share is 20%',
     );
     await expect(
       office.getByRole('region', { name: 'Stewardship' }),
@@ -146,7 +171,7 @@ test.describe(prompt.title, () => {
     // saved-seed fields in Guided."
     test.fail(
       true,
-      'gap: no lot shows its licence state, and no refusal offers a relicense quote or a certified-seed path on the Crop desk',
+      'gap: no lot shows its licence state, and no refusal offers a relicense quote or a certified-seed path on the Crop desk; stage 4: an unlicensed trait lot refuses as SEED_LICENSE_REQUIRED (enabling relicense_seed) and a broken seed chain as SEED_CHAIN_REQUIRED (enabling order_input)',
     );
     await expect(
       office.getByRole('button', { name: /relicense/i }),

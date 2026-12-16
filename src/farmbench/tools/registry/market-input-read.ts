@@ -7,7 +7,7 @@ import {
 } from '../../engine/input-market.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
-// @lat: [[marketing-channels#Input market read extras#In-transit exposure and refuge terms]]
+// @lat: [[marketing-channels#Marketing channels#Input market read extras#In-transit exposure and refuge terms]]
 /** Declared get_input_market filters the handler does not apply, as canonical keys. */
 const INPUT_MARKET_READ_FILTER_ARGS: readonly (readonly string[])[] = [
   ['supplier_id', 'supplierId'],

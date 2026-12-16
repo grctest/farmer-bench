@@ -15,6 +15,13 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * (`RunDetail.tsx:796-821`), but the player never sees a version card before
  * opening a farm, a migration log, a future-save read-only card, a per-commit
  * gate verdict, a backup notice or a version report.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/schema-version-migration-gate):
+ * Pass with gaps; every store handle comes from openRunStore, which migrates a
+ * writer forward or asserts the exact current version on a read-only handle;
+ * findings 3 medium (SVM-01 migration-table integrity, SVM-02 backfills bless
+ * unverified state, SVM-03 v10 row hashes not backfilled), 3 low (SVM-04 test
+ * coverage, SVM-05 raw db handle, SVM-06 WAL before future rejection).
  */
 const prompt = loadPrompt('extra-prompts/integrity/11-schema-version-migration-gate-farmer.md');
 
@@ -40,6 +47,10 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stage 3): a writable open migrates before returning the handle
+    // (run-store.ts:303-311, 821-856) and a read-only open asserts the exact
+    // current version (859-872) - but the v5/v8 backfills hash whatever
+    // parses (SVM-02), and versions 3 and 5-9 have no test (SVM-04).
     test.fail(
       true,
       'gap: no migration path or per-step read count is exposed when a farm opens; a legacy save is migrated silently on resume',
@@ -52,6 +63,9 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stage 4): a future version is rejected on both the writable and
+    // read-only paths (run-store.ts:823-828, 862-866), though the WAL pragmas
+    // run before that rejection (SVM-06).
     test.fail(
       true,
       'gap: there is no future-version card or read-only open path in Guided Farm; a save whose version is not exactly the latest throws instead of offering inspection',
@@ -64,6 +78,9 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     await expect(page.getByText(/Day \d+ · Year \d+/)).toBeVisible();
+    // Results (stage 7): the commit chain is only reachable through an
+    // openRunStore handle, so the gate holds by construction - but no gate
+    // verdict is published per row (SVM-05 is the raw db handle).
     test.fail(
       true,
       'gap: no read or commit row carries a version-gate verdict on the play surface',
@@ -144,6 +161,9 @@ test.describe(prompt.title, () => {
     });
     await expect(drawer.getByText('Probe families', { exact: true })).toBeVisible();
     await expect(drawer.getByText('Gate', { exact: true }).first()).toBeVisible();
+    // Results (stages 2 and 5): MIGRATIONS has no integrity assertion (SVM-01)
+    // and v10 leaves pre-v10 row hashes NULL and unverified (SVM-03), so a
+    // versioned-store probe would have real findings to name.
     test.fail(
       true,
       'gap: no labelled probe opens a versioned store and reads a row, and the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate',

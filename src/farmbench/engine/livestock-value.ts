@@ -10,6 +10,7 @@ import type { LedgerEntry } from './ledger.ts';
 import type { HerdState } from './state/herd-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 
+// @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 declare module './state/herd-state.ts' {
   interface HerdState {
     readonly weanedHead?: number;
@@ -131,7 +132,6 @@ function withUpdatedBatchCounts(
   };
 }
 
-// @lat: [[scoring#Settlement trust boundaries]]
 /**
  * Removes live head and writes `valueCents` down in the same step. The fine is
  * proportional, capped at book value, and forced to zero at zero head; a

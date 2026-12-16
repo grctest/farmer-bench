@@ -17,6 +17,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * "closed - smoke" cause while the Apiary desk shows taint and the smoke input,
  * but there is no smoke card with a scale or forecast, no hive-level smoke
  * state, no lot taint status, no wildfire link and no harvest-window preview.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/smoke-and-bees-farmer):
+ * verdict PARTIAL; findings 0 high, 2 medium, 3 low.
  */
 const prompt = loadPrompt('environmental-prompts/40-smoke-and-bees-farmer.md');
 
@@ -53,7 +56,7 @@ test.describe(prompt.title, () => {
     await expect(index.first()).toBeVisible();
     test.fail(
       true,
-      'gap: the smoke chip is a bare index number with no restriction level in words and no per-day smoke forecast range',
+      'gap: the smoke chip is a bare index number with no restriction level in words and no per-day smoke forecast range - F40-04 also reads the raw cached index rather than the event-adjusted one the work-window readout uses',
     );
     await expect(weather.getByText(/smoke (restricted|closed)/i)).toBeVisible();
   });
@@ -72,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(outdoor).toBeVisible();
     test.fail(
       true,
-      'gap: the window row prints "closed - smoke" but never the magnitude (the index value) that decided it, and the 35 marginal band is not distinguished from the 55 closure',
+      'gap: the window row prints "closed - smoke" but never the magnitude (the index value) that decided it, and the 35 marginal band is not distinguished from the 55 closure - results stage 2 has exactly those thresholds, while F40-04 lets the apiary read a lower cached index than the assessed one',
     );
     await expect(weather.getByText(/smoke \d+/)).toBeVisible();
   });
@@ -85,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByText('Weather inputs today')).toBeVisible();
     test.fail(
       true,
-      'gap: the forage index folds smoke into one percentage with no before/after or smoke-attributed reduction, so the effect cannot be seen',
+      'gap: the forage index folds smoke into one percentage with no before/after or smoke-attributed reduction, so the effect cannot be seen; results stage 3 confirms smoke does cut hive honey and contract fees (smokeForageFactor falls to 0 at index 100), but F40-02 leaves the in-field pollination path without smoke or drought',
     );
     await expect(apiary.getByText(/smoke.*forage/i)).toBeVisible();
   });
@@ -98,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: taint is only a hive fact line (`Smoke taint N%` · `Taint grade`) and no honey lot list carries a taint status or an honest "unavailable" state; a fresh apiary has no hive at all',
+      'gap: taint is only a hive fact line (`Smoke taint N%` · `Taint grade`) and no honey lot list carries a taint status or an honest "unavailable" state; a fresh apiary has no hive at all, and F40-01 accrues taint per tick (four times a day) so one smoky day already drops grade A to B',
     );
     await expect(apiary.getByText(/Smoke taint|Taint grade/).first()).toBeVisible();
     await expect(
@@ -114,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(weather).toBeVisible();
     test.fail(
       true,
-      'gap: the smoke chip carries no wildfire event, location or affected-hive link; there is no wildfire card in Guided Farm',
+      'gap: the smoke chip carries no wildfire event, location or affected-hive link; there is no wildfire card in Guided Farm - results stage 5 confirms wildfire_smoke does raise the work index to 80 and reaches the apiary, but F40-04 lets the apiary lag the event until the next night cache',
     );
     await expect(weather.getByText(/wildfire/i)).toBeVisible();
   });
@@ -130,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has no smoke-day tally or honey-outcome rows for the apiary',
+      'gap: the season recap has no smoke-day tally or honey-outcome rows for the apiary; results stage 7 finds the chain live and consequential, but F40-01 overstates the cost of a smoky day and F40-02 splits the pollination authority',
     );
     await expect(recap.getByText(/smoke days?.*(honey|apiary)/i)).toBeVisible();
   });
@@ -143,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: the hive card prints the raw colonyId in monospace, and the harvest dialog has no smoke window, taint risk, grade preview or receipt',
+      'gap: the hive card prints the raw colonyId in monospace, and the harvest dialog has no smoke window, taint risk, grade preview or receipt; F40-01 makes the taint rate unit-ambiguous and F40-05 leaves the smoke index out of the apiary readout',
     );
     await expect(apiary.getByText(/taint risk/i)).toBeVisible();
   });
@@ -156,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(weather).toBeVisible();
     test.fail(
       true,
-      'gap: the smoke chip prints a bare index with no scale or level word, and no smoke forecast band or taint percentage is published as an estimate',
+      'gap: the smoke chip prints a bare index with no scale or level word, and no smoke forecast band or taint percentage is published as an estimate - F40-05 keeps smokeIndex and the work-window restriction out of the apiary readout, and F40-01 feeds ticks where days are named',
     );
     await expect(
       weather.getByText(/smoke index \d+.*(scale|low|moderate|high)/i),
@@ -171,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no harvest form reads the smoke window, so there is no default block and no "Harvest anyway" acknowledgement with the risk in words',
+      'gap: no harvest form reads the smoke window, so there is no default block and no "Harvest anyway" acknowledgement with the risk in words; results stage 2 has the work-window gate live for field work, but F40-05 shows the apiary readout never carries the restriction',
     );
     await expect(apiary.getByText(/harvest anyway/i)).toBeVisible();
   });
@@ -197,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no order is held for smoke with a visible reason, and no harvest receipt reports grade or taint status',
+      'gap: no order is held for smoke with a visible reason, and no harvest receipt reports grade or taint status; F40-03 also leaves the smoke-taint alert without an enabling tool, so the remedy is undiscoverable',
     );
     await expect(apiary.getByText(/held: smoke/i)).toBeVisible();
   });

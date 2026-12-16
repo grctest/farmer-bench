@@ -11,7 +11,7 @@ import {
   layerTableCheck,
 } from '../core/layer-table.ts';
 
-// @lat: [[validity-evidence#Capabilities and disclosure#Architecture table evidence]]
+// @lat: [[validity-evidence#Validity evidence#Capabilities and disclosure#Architecture table evidence]]
 export interface ArchitectureTableParity {
   readonly expectedFingerprint: string;
   readonly observedFingerprint: string;

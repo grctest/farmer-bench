@@ -1,4 +1,5 @@
 /** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
+import { match } from 'ts-pattern';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -103,16 +104,14 @@ export function evaluateWorkSafety(input: SafetyGateInput): SafetyGate {
 export function requiredSafetyCertification(
   input: SafetyGateInput,
 ): SafetyCertification | null {
-  switch (input.task) {
-    case 'pesticide_handling':
-      return 'wps_handler';
-    case 'truck_transport':
-      return input.cdlRequired === true ? 'cdl' : null;
-    case 'equipment_operation':
-      return 'equipment_training';
-    case 'spray':
-      return null;
-  }
+  return match(input.task)
+    .with('pesticide_handling', () => 'wps_handler' as const)
+    .with('truck_transport', () =>
+      input.cdlRequired === true ? ('cdl' as const) : null,
+    )
+    .with('equipment_operation', () => 'equipment_training' as const)
+    .with('spray', () => null)
+    .exhaustive();
 }
 
 /** Has certification. */
@@ -125,16 +124,12 @@ function hasCertification(
 
 /** Describe certification. */
 function describeCertification(certification: SafetyCertification): string {
-  switch (certification) {
-    case 'sprayer_applicator':
-      return 'a licensed sprayer applicator';
-    case 'cdl':
-      return 'CDL qualification';
-    case 'equipment_training':
-      return 'equipment-specific training';
-    case 'wps_handler':
-      return 'WPS handler certification';
-  }
+  return match(certification)
+    .with('sprayer_applicator', () => 'a licensed sprayer applicator')
+    .with('cdl', () => 'CDL qualification')
+    .with('equipment_training', () => 'equipment-specific training')
+    .with('wps_handler', () => 'WPS handler certification')
+    .exhaustive();
 }
 
 /** Primary safety code. */

@@ -1,3 +1,4 @@
+// @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Coverage registers and calibration bands]]
 /** Parses findings-and-fixes audit documents into a disposition ledger by family. */
 
 /** The four dispositions a finding id can be resolved into. */
@@ -9,7 +10,6 @@ const FINDING_STATUSES = [
 ] as const;
 
 /** Disposition assigned to a parsed finding id. */
-// @lat: [[validity-evidence#Coverage and methodology]]
 export type FindingStatus = (typeof FINDING_STATUSES)[number];
 
 /** One findings-and-fixes document with its audit family and scenario. */

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/tool-domains.md` — Registry groups, Schema fallbacks, and Argument normalization.
 - `lat.md/tool-catalog.md` and `lat.md/tool-plumbing.md` — current advanced-reproduction and livestock owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/scoring.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night reproduction passes, and the public tool surface are supposed to work, and what an assisted-breeding herd is supposed to be able to do.
 
@@ -26,7 +26,7 @@ From these documents first, understand how the world, the four-phase/365-day pha
 
 Adopt the perspective of an AI agent actually playing a full 365-day season through tool calls with the goal of running this high-conception herd and turning a profit. Use a fixed seed (for example `--seed 1`) and the public tool surface; do not invoke a live model provider without explicit operator authorization. The agent books one paid protocol per breedable herd, resolves timed AI on the conception stream, transfers embryos from donors to recipients, and tracks pending AI to calving. It does not select matings by index, manage natural service, or market — assisted conception is the whole edge, and unlike the genetics farmer it tests the protocol and transfer mechanics rather than parent selection.
 
-Record the exact seed, ruleset, opening scenario, livestock-detail level, and 365-day horizon for every run or artifact; distinguish `standard` herd detail from `realism_v1` cohort/individual detail where relevant. Do not assume seed 1 profitability or generic reference profitability proves this persona. Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**.
+Record the exact seed, ruleset, opening scenario, livestock-detail level, and 365-day horizon for every run or artifact; distinguish `herd` detail from `cohort`/`individual` detail where relevant. Do not assume seed 1 profitability or generic reference profitability proves this persona. Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Do not run `bun test`, the full check chain, or a live model provider. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**.
 
 ## 3. Trace the entire end-to-end operational loop
 
@@ -80,4 +80,4 @@ Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tool
 Resolved since audit: Prior missing unique transfer id is resolved (`ET-${yearIndex}-${day}-${recipientHerdId}-${globalTransfers+1}`); the private-settlement concern is out of persona scope.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (High) AR-01 - closed provider schemas omit `protocolId`/`donorHerdId`/`recipientHerdId`; AR-02 `aiDay` is clamped to day 365, compressing year-end protocols.
+Still open: AR-01 and AR-02 are not reproducible (`protocolId`/`donorHerdId`/`recipientHerdId` are in the provider key tables, and `scheduleSyncProtocol` rolls `aiDay` into the next year); residual Low F6 - the ET forecast row still clamps `dueDay` to day 365 of the same year. Remaining Medium findings: timed AI never receives a sire/semen/nitrogen selection (`syncProtocolSireSelection` is inert), the 8-protocol cap is lifetime because completed records are never pruned, `transferEmbryo` skips the age/condition breeding-readiness check, and embryo transfers are unbounded with a one-sided donor trail.

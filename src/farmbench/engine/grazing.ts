@@ -63,6 +63,7 @@ export const PASTURE_GROWTH_START_DAY = 1;
 /** Shared pasture growth end day constant used across grazing calculations. */
 export const PASTURE_GROWTH_END_DAY = 245;
 // @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
+// @lat: [[crops#Crops and soil#Intercropping and polyculture]]
 /** Full rest days before a grazed paddock may be re-entered. */
 export const PADDOCK_REST_DAYS_REQUIRED = 21;
 /** Residual below this after a bout counts as overgrazing. */
@@ -805,6 +806,7 @@ export interface ManureHandlingEconomics {
   readonly note: string;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling]]
 /**
  * Manure handling economics for a stored pen volume: equipment + time to
  * handle it, later-year organic-N release, and frozen/snow/setback blocks.

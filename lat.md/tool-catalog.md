@@ -22,6 +22,27 @@ Field work, work orders, housing, manure, livestock, apiary, and animal care cov
 
 `[[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]]` spans orders 11 through 24.9: planting at 11, spray/fertilizer at 15–16.5, harvest at 18–19 and late-season work at 24.x. `[[src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries]]` owns the lifecycle verbs (activate 12, pause 13, cancel 14, resume 45), because a proposal must be bound to resources before it becomes chargeable work. The livestock-only gate in `[[src/farmbench/tools/registry.ts#availableToolsForState]]` hides eight mutation names until `hasDomain(state, 'livestock')`; the ninth, `sell_product`, also appears for processed goods or value-added lines/batches. `[[src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries]]` occupies orders 94.1–94.3 (`schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status`).
 
+### Field work and scheduling
+
+Field-work and scheduling tools cover planting through harvest and the work-order lifecycle that binds proposals to resources.
+
+- [[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] handles field operations and crop work orders from planting through harvest.
+- [[src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries]] creates, inspects, pauses, resumes and cancels scheduled work.
+
+### Facilities and animal care
+
+Housing and animal-care tools publish facility capacity guides and cover husbandry duties, health decisions and life-and-death outcomes.
+
+- [[src/farmbench/tools/registry/housing.ts#housingToolEntries]] manages herd housing, pasture moves and fence checks.
+- [[src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries]] covers husbandry duties, product lots, wool grading and cull decisions.
+
+### Herds and apiary
+
+Livestock and apiary tools inspect and manage herds, colonies and their products.
+
+- [[src/farmbench/tools/livestock/livestock.ts#livestockToolEntries]] inspects and manages livestock herds.
+- [[src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries]] covers apiary inspection, colony management and bee contracts.
+
 ## Money and risk
 
 Finance, credit, filings, insurance, programs, leases, and land auctions cover capital decisions.
@@ -29,6 +50,28 @@ Finance, credit, filings, insurance, programs, leases, and land auctions cover c
 [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] and [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] handle money, including the upcoming-obligations payable wall, while [[src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries]] handles tax filings. [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]], [[src/farmbench/tools/registry/programs.ts#programsToolEntries]], and [[src/farmbench/tools/registry/leases.ts#leasesToolEntries]] cover risk.
 
 [[src/farmbench/tools/registry/finance-tax.ts#financeTaxToolEntries]] supplies the tax-prepayment, filing and period-close slice of the finance domain; it is spread into `financeToolEntries` in [[src/farmbench/tools/registry/finance.ts]]. At order 23 `pay_estimated_tax` requires a positive safe-integer amount and enough cash, debits `prepaid_taxes`, credits `cash` and accumulates `finance.taxPrepaidCents`. At order 24 `file_tax_return` is allowed only from [[src/farmbench/engine/tax.ts#TAX_FILING_WINDOW_START_DAY]] (day 300) and once per crop year, validates the election with [[src/farmbench/engine/tax.ts#validateTaxElection]], derives income, depreciation, expensing, deductions and `taxDueCents` from [[src/farmbench/engine/tax.ts#stateDerivedTaxPosition]] at a provisional 20% rate, and assesses unsupported deductions at 25% through [[src/farmbench/engine/tax.ts#unsupportedDeductionAssessmentCents]]; it then applies prepayments, pays the net `payable` or refunds the overpayment, stamps `taxLastFiled` and writes a [[src/farmbench/engine/tax.ts#TAX_FILED_PREFIX]] application marker. Before that, [[src/farmbench/engine/tax.ts#applyPendingLandSaleGains]] recomputes and posts each unsettled land-sale capital gain via [[src/farmbench/engine/tax.ts#landSaleGainCents]] and [[src/farmbench/engine/tax.ts#postLandSaleGain]], guarded by a [[src/farmbench/engine/tax.ts#LAND_SALE_TAX_PREFIX]] marker so re-filing is a no-op. At order 25 `close_period` posts the period-close entries once per year through [[src/farmbench/engine/ledger.ts#closePeriod]] and publishes a trial balance, keeping the ledger postable thereafter via an application marker; orders 26 and 27 expose `get_balance_sheet` and `get_cash_flow_statement` from [[src/farmbench/engine/financial-report.ts#buildBalanceSheetReport]], [[src/farmbench/engine/financial-report.ts#buildCashFlowReport]] and [[src/farmbench/engine/financial-report.ts#buildFinancialReport]].
+
+### Finance and credit
+
+Ledger, lending and credit tools drive cash decisions, cooperative equity, collateral pledges and supplier holds.
+
+- [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] handles financial decisions, cooperative equity, lending and the payable wall.
+- [[src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries]] adds credit products, collateral pledges and supplier holds.
+
+### Tax and filings
+
+Tax prepayment, return filing and period close sit beside tax-form, benchmark and construction-review filings.
+
+- [[src/farmbench/tools/registry/finance-tax.ts#financeTaxToolEntries]] supplies tax prepayment, filing and period close.
+- [[src/farmbench/tools/registry/finance-filings.ts#financeFilingsToolEntries]] adds tax forms, ARC benchmarks and construction reviews.
+
+### Insurance, leases, and programs
+
+Risk-transfer and land-access tools cover crop and asset insurance, land agreements and farm support programs.
+
+- [[src/farmbench/tools/registry/insurance.ts#insuranceToolEntries]] creates and manages crop and asset insurance.
+- [[src/farmbench/tools/registry/leases.ts#leasesToolEntries]] handles leasing and managing farm land agreements.
+- [[src/farmbench/tools/registry/programs.ts#programsToolEntries]] applies to and manages farm support programs.
 
 ## Markets and logistics
 
@@ -46,6 +89,28 @@ Machinery, repair, auction, labor, payroll, and training tools keep capacity run
 
 `[[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]]` spans orders 43–72.5 (status 43, buy 44, sell 45, maintenance 47, lease 68, hire contractor 72), `[[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]]` adds repair at 46/46.5, and `[[src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries]]` adds list/settle/relist at 45.5–45.7; a failed reserve leaves cash untouched, and `relist_machine_auction` posts the 7,500-cent fee once as it reopens the listing. `[[src/farmbench/tools/registry/labor.ts#laborToolEntries]]` covers hiring through safety inspections at 47–49.87, with `rest_until_fit` (47.1) being dispatcher-owned; `[[src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries]]` adds payroll (49.9), `[[src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries]]` training (95), and `[[src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries]]` coaching/autonomy (49.51–49.54). `[[src/farmbench/tools/registry/delegation.ts#delegationToolEntries]]` occupies 112–120.5 and keys review authority to `ORG_OWNER_ID`. `hire_contractor` is additionally gated by the run's external-labor policy in `[[src/farmbench/tools/registry.ts#availableToolsForState]]`, so it disappears when external labor is disabled even though the tool is registered. Handler detail is in [[tool-plumbing#Tool plumbing#Machinery and operations tools]].
 
+### Machinery, repair, and auctions
+
+Equipment tools acquire, operate, repair and fuel machinery and run auction listings through settlement and relisting.
+
+- [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] acquires, operates, repairs and fuels machinery.
+- [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]] adds dealer and yard repair-as-time plus structures.
+- [[src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries]] handles auction listings, seeded settlement, reserves and relists.
+
+### Labor, payroll, and training
+
+People tools cover hiring and scheduling, payroll settlement with workers-comp flags, and training with certification attempts.
+
+- [[src/farmbench/tools/registry/labor.ts#laborToolEntries]] hires, schedules and manages farm workers.
+- [[src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries]] settles payroll and tracks workers-comp coverage flags.
+- [[src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries]] trains workers and attempts certifications.
+
+### Delegation and supervision
+
+Delegation tools model the supervisor hierarchy and the delegated-task lifecycle from assignment through review and refusal.
+
+- [[src/farmbench/tools/registry/delegation.ts#delegationToolEntries]] exposes the supervisor hierarchy, org chart, task queue and task-review verbs.
+
 ## Info, compliance, and systems
 
 Advice, information economy, certification, compliance, documents, events, community, water, and advanced systems complete the set.
@@ -55,6 +120,38 @@ Advice, information economy, certification, compliance, documents, events, commu
 [[src/farmbench/tools/registry/diversification.ts#diversificationToolEntries]] adds diversified-enterprise tools (agritourism, field-to-energy conversion, digester and digestate).
 
 [[src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries]] adds a read-only fragment spread into [[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]]; every entry derives its answer from catalog or state truth through existing engine helpers and mutates no state. The seven published tools are `get_crop_protection_label` (label table, [[src/farmbench/engine/application-constraints.ts#CROP_STAGE_LADDER]] and [[src/farmbench/engine/state/foundation-seams.ts#REI_OVERRIDE_MODES]]), `recommend_lime` (per-zone t/ac from completed soil-test composites or field pH), `get_seed_population_guide` (catalog planted/final-stand guardrails), `get_food_safety_status` (herd withdrawal countdowns, lot holds, honey withdrawal and [[src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS]]), `assess_mineral_status` and `assess_copper_risk` (dry-run nutrition reads), and `get_lifecycle_duties` (chains, due windows, operator minutes). Five exported row builders support field-level reads: [[src/farmbench/tools/registry/w3-read-tools.ts#waterBudgetFor]] repeats the farm water budget on an irrigation row, [[src/farmbench/tools/registry/w3-read-tools.ts#establishmentBlockFor]] reports a settled crop stand with population, seed-quality and yield-potential factors, [[src/farmbench/tools/registry/w3-read-tools.ts#aquacultureForField]] returns pond status or a pre-build siting preview with water demand, [[src/farmbench/tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor]] gives a seven-day moisture estimate from catalog grain-handling profiles plus generated weather, and [[src/farmbench/tools/registry/w3-read-tools.ts#irrigationWindowForField]] publishes the crop-stage irrigation window. Each response carries a `basis` string and an `enablingTool` hint so an agent sees a catalog/state-derived estimate rather than a preview of a seeded outcome.
+
+### Information, advice, and read-only diagnostics
+
+Priced advice, value-of-information views and read-only diagnostics help an agent decide what is worth knowing or buying.
+
+- [[src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries]] sells priced advice with lag, subscriptions and fidelity.
+- [[src/farmbench/tools/registry/info-value.ts#infoValueToolEntries]] describes the value-of-information and subscription portfolio.
+- [[src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries]] adds the read-only fragment spread into observability.
+- [[src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries]] lists the profit levers available on the current farm.
+
+### Compliance, certification, and documents
+
+Rules-facing tools apply for certifications, file and check compliance, and create, file or review farm documents.
+
+- [[src/farmbench/tools/registry/certification.ts#certificationToolEntries]] handles certification applications, records and status.
+- [[src/farmbench/tools/registry/compliance.ts#complianceToolEntries]] handles compliance filings, records and regulatory checks.
+- [[src/farmbench/tools/registry/documents.ts#documentsToolEntries]] creates, files and reviews farm documents.
+
+### Community, events, and diversification
+
+Social, event and enterprise-diversification tools cover neighbours, active events, agritourism, energy conversion and biogas.
+
+- [[src/farmbench/tools/registry/community.ts#communityToolEntries]] manages neighbours, community relationships and counterparty reputation.
+- [[src/farmbench/tools/registry/events.ts#eventsToolEntries]] inspects active events and their effects.
+- [[src/farmbench/tools/registry/diversification.ts#diversificationToolEntries]] adds agritourism, field-to-energy conversion and biogas tools.
+
+### Water and advanced systems
+
+Water and advanced-system tools cover water rights and wells alongside negotiation, options, ecosystem markets and supply shocks.
+
+- [[src/farmbench/tools/registry/water.ts#waterToolEntries]] handles water-right acquisition, well testing and status.
+- [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] adds negotiation, options, ecosystem markets and supply shocks.
 
 ## Crop and animal expansion
 

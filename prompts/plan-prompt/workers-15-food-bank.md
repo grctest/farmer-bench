@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow stakeholder:
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -41,7 +41,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 Walk every one of these food-bank-specific stages and decide whether the described reality is actually present, reachable and consequential:
 
-1. **Identity, role and reachability.** Verify `loadCommunityCatalog` loads `neighbour-foodbank` with kind `food_bank`, 3.1 km south and standing 50, that `findNeighbour` resolves it uniquely, and that `get_community` exposes it. Verify the donation outlet is provider-visible through `communityToolEntries` and that `counterpartyKind` classifies it as a food bank, not a buyer or a co-op. Confirm no entity alias collapses the food bank into a sale channel.
+1. **Identity, role and reachability.** Verify `loadCommunityCatalog` loads `neighbour-foodbank` with kind `food_bank`, 3.1 km south and standing 50, that `findNeighbour` resolves it uniquely, and that `get_community` exposes it. Verify the donation outlet is provider-visible through `communityToolEntries` and that `counterpartyKindForNeighbour` classifies it as a food bank (`counterpartyKind` returns `unknown` for a neighbour), not a buyer or a co-op. Confirm no entity alias collapses the food bank into a sale channel.
 
 2. **Best and worst conditions and donation assignment.** Best conditions are sound but unsellable produce, a clear traceability record, food-safety compliance and positive standing; worst conditions are spoiled or contaminated lots, missing traceability, low standing or an attempted cash sale disguised as a donation. Verify the donation path reads lot quality and the neighbour record before accepting, and that donating an unsafe or traceable-lost lot is rejected rather than silently accepted.
 
@@ -74,7 +74,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 Specifically verify:
 
 - `src/farmbench/catalog/community.ts#loadCommunityCatalog`, `src/farmbench/tools/registry/community.ts#communityToolEntries` — that `neighbour-foodbank` is loaded once, correctly kinded and exposed through `donate` and `trade_with_neighbour`, and that no sale tool is aliased to it.
-- `src/farmbench/engine/community.ts#adjustNeighbourStanding`, `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/negotiation.ts#counterpartyKind` — that donation standing and counterparty classification are live and bounded.
+- `src/farmbench/engine/community.ts#adjustNeighbourStanding`, `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `src/farmbench/engine/community.ts#counterpartyKindForNeighbour` — that donation standing and counterparty classification are live and bounded.
 - `src/farmbench/engine/elevator.ts#buildSettlementTicket` — that this sale-settlement path is never invoked by a donation, proving the cash/non-cash boundary.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick` — that lot status, intake limits and standing are observable and advance on the clock.
 - `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that a donation posts no cash or receivable and that inventory and NAV survive the next tick and year boundary.
@@ -97,4 +97,4 @@ Resolved in current source (do not re-report as open):
 - Audit verified-correct boundaries hold: food-bank identity, safety gate, replay guard and NAV-neutralization are intact.
 - `FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT` is the exported cash-intake authority in the community tool registry.
 - `TOWN_DONATION_MAX_DISTANCE_KM` bounds eligible donation distance.
-Remaining caveat: the matching audit resolved no food-bank findings and every listed finding remained reproducible; re-verify before closing.
+Remaining caveat: FB-M1 (`donate` ignores the schema-admitted `productId` alias and can fall into the cash branch), FB-M2 (a lot reserved for a pending haul or crop-share settlement can be donated), FB-M3 (donation receipts grow without bound and can trip a hard invariant), FB-L1..L3 remain open in the matching audit; the identity, safety-gate, replay-guard and NAV-neutralisation boundaries are verified intact. No runtime probe was performed.

@@ -23,6 +23,7 @@ import type {
 } from '../src/farmbench/engine/state/types.ts';
 import { sprayThresholdBlock } from '../src/farmbench/tools/registry/field-work-resistance.ts';
 
+// @lat: [[unit-root#Top-level tests#consultation-conflict]]
 const CONFLICT_SEED = 'contractors-crop-consultant-agronomist-brief';
 const NUTRITION_SEED = 'contractors-nutritionist';
 const BRIEF =

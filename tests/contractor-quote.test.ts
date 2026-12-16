@@ -15,6 +15,7 @@ import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#contractor-quote]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractor-quote-seed';
 const FIELD_ID = 'F-001';

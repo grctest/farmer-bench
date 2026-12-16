@@ -31,6 +31,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-row-crop-tractor-150]]
 const catalog = await loadCatalogBundle();
 const tractorEquipmentId = 'row_crop_tractor_150';
 const catalogView = { machines: catalog.equipment.machines };

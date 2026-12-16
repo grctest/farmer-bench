@@ -23,6 +23,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-17b]]
 const SEED = 'enh-slice-17b';
 const catalog = await loadCatalogBundle();
 

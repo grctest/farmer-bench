@@ -32,6 +32,7 @@ import {
 } from '../../src/farmbench/runner/scenario-library.ts';
 import { CALIBRATION_BANDS } from '../../src/farmbench/validity/calibration.ts';
 
+// @lat: [[unit#Unit test suite#v6-counterfactual-docs]]
 const ROOT = resolve(import.meta.dir, '..', '..');
 const FISH_CONSTANT_ID = 'fish-cents-per-lb';
 

@@ -831,7 +831,8 @@ function applyManure(
   };
 }
 
-// @lat: [[tool-plumbing#Tool plumbing#System tool groups]]
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Land and manure]]
+// @lat: [[environmental-systems#Environmental systems#Manure application]]
 /** Shared manure tool entries constant used across manure calculations. */
 export const manureToolEntries: readonly OrderedToolDefinition[] = [
   {

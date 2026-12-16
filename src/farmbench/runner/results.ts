@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
+import type { SetOptional, UnknownRecord } from 'type-fest';
 import {
   normalizeRunUsage,
   type RunUsage,
@@ -402,6 +403,7 @@ export interface RunResultIdentity extends RunIdentity {
   readonly baseSeed?: string;
 }
 
+// @lat: [[runner-internals#Runner internals#Results and provenance]]
 /** Creates and validates the schema-versioned, seed-free score card for a run. */
 export function createRunResultRecord(
   identity: RunResultIdentity,
@@ -527,12 +529,11 @@ export function validateResultProvenance(value: unknown): ResultProvenance {
 }
 
 /** Produces the canonical JSON text for opaque model settings. */
-export function canonicalModelSettingsJson(
-  settings: Record<string, unknown>,
-): string {
+export function canonicalModelSettingsJson(settings: UnknownRecord): string {
   return canonicalStringify(settings);
 }
 
+// @lat: [[validity-evidence#Validity evidence#Errata and retention]]
 /** Inputs required to derive publication provenance without hand assembly. */
 export interface ResultProvenanceInput {
   readonly rulesHash: string;
@@ -542,7 +543,7 @@ export interface ResultProvenanceInput {
   readonly cliRunnerIdentity: string;
   readonly provider: string;
   readonly modelKey: string;
-  readonly modelSettings: Record<string, unknown>;
+  readonly modelSettings: UnknownRecord;
   readonly horizonDays: number;
   readonly seasonCommitment: string;
   readonly bundleHash: string;
@@ -615,7 +616,7 @@ const PORTABLE_SCORED_FIELDS = [
   'stewardship',
 ] as const;
 
-function portableUsage(value: unknown): Record<string, unknown> | undefined {
+function portableUsage(value: unknown): UnknownRecord | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return undefined;
   }
@@ -645,9 +646,9 @@ function portableUsage(value: unknown): Record<string, unknown> | undefined {
 
 export function portableProvenanceFields(
   input: PortableProvenanceInput,
-): Readonly<Record<string, unknown>> {
-  const source = input as unknown as Record<string, unknown>;
-  const scoredCore: Record<string, unknown> = {};
+): Readonly<UnknownRecord> {
+  const source = input as unknown as UnknownRecord;
+  const scoredCore: UnknownRecord = {};
   for (const field of PORTABLE_SCORED_FIELDS) {
     const value = source[field];
     if (value !== undefined) scoredCore[field] = value;
@@ -669,6 +670,7 @@ export function portableProvenanceFields(
   };
 }
 
+// @lat: [[validity#Validity#Publication and validity#Portable seal verification]]
 export function portableProvenanceHash(input: PortableProvenanceInput): string {
   return canonicalHash(portableProvenanceFields(input));
 }
@@ -758,7 +760,7 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
   if (value === null || typeof value !== 'object') {
     return value;
   }
-  const result: Record<string, unknown> = {};
+  const result: UnknownRecord = {};
   for (const [key, entry] of Object.entries(value)) {
     if (PRIVATE_ARTIFACT_KEYS.has(key)) continue;
     result[key] = stripPrivateArtifactFields(entry);
@@ -766,6 +768,7 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
   return result;
 }
 
+// @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /**
  * Fails closed when a would-be public artifact still contains an operator seed
  * or another private key. Disclosure permits a commitment, never the seed
@@ -1508,9 +1511,7 @@ export async function writeLeaderboardStrict(
 
 /** Rejects invalid navigation breakdown values before downstream processing. */
 function validateNavBreakdown(
-  breakdown: Omit<NavBreakdown, 'coopEquity'> & {
-    readonly coopEquity?: number;
-  },
+  breakdown: SetOptional<NavBreakdown, 'coopEquity'>,
   path: string,
 ): void {
   try {
@@ -1678,6 +1679,7 @@ export function buildRunReport(
   };
 }
 
+// @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
 /**
  * Regenerates a minimal report from a persisted score record (for example
  * `readRunScore` output) without re-executing the engine or inventing

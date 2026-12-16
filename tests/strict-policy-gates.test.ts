@@ -30,6 +30,7 @@ import { findTool } from '../src/farmbench/tools/registry.ts';
 import { createPlantingWorkOrder } from '../src/farmbench/tools/registry-work-order-planting.ts';
 import { createSprayWorkOrder } from '../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-root#Top-level tests#strict-policy-gates]]
 const catalog = await loadCatalogBundle();
 const SEED = 'strict-policy-gates';
 

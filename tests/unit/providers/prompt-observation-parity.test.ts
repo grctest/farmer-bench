@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-providers#Provider unit tests#prompt-observation-parity]]
 function promptObservation(prompt: string): Observation {
   const line = prompt
     .split('\n')

@@ -19,6 +19,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * notice composer with lead time and effective/too-late wording, no standing
  * ledger, no fallout receipt and no season recap of coordinated versus
  * careless sprays.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/beekeeper-coordination-bloom-spray-farmer):
+ * verdict PARTIAL; findings 0 high, 3 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/36-beekeeper-coordination-bloom-spray-farmer.md');
 
@@ -50,7 +53,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no spray window board; no scheduled application row carries bloom stage, hive distance, wind or a legality chip',
+      'gap: there is no spray window board; no scheduled application row carries bloom stage, hive distance, wind or a legality chip, and F36-01 makes the gate read "any apiary exists" rather than real foraging adjacency',
     );
     await expect(apiary.getByText(/spray window/i)).toBeVisible();
   });
@@ -66,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the spray action has no pollinator legality chip; the engine constraint is not surfaced as blocked or warned with its reason',
+      'gap: the spray action has no pollinator legality chip; the engine constraint is not surfaced as blocked or warned with its reason, and F36-01 bases the block on crop stage plus any apiary rather than hives near the field',
     );
     await expect(office.getByText(/pollinator (allowed|blocked|warned)/i)).toBeVisible();
   });
@@ -78,7 +81,7 @@ test.describe(prompt.title, () => {
     const apiary = await openApiary(page);
     test.fail(
       true,
-      'gap: there is no Notify control and no lead-time state, so no notice can be sent early or late and no exposure change is shown',
+      'gap: there is no Notify control and no lead-time state, so no notice can be sent early or late and no exposure change is shown; results stage 5 confirms a notice does suppress the drift roll and the fee dock engine-side, but F36-03 shows it never changes timing or legality and is field-wide for 30 days',
     );
     await expect(apiary.getByText(/too late|effective before/i)).toBeVisible();
   });
@@ -93,7 +96,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: drift exposure is a bare multiplier on the siting card (or absent with no hive); there is no fallout receipt at all',
+      'gap: drift exposure is a bare multiplier on the siting card (or absent with no hive); there is no fallout receipt at all, and F36-05 computes the drift from the hive placement standoff rather than the actual field distance',
     );
     await expect(apiary.getByText(/Drift exposure/).first()).toBeVisible();
     await expect(apiary.getByText(/fallout/i)).toBeVisible();
@@ -106,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Standing strip')).toBeVisible();
     test.fail(
       true,
-      'gap: the standing strip lists current values only; no ledger itemizes a change or links it to a spray or fallout event',
+      'gap: the standing strip lists current values only; no ledger itemizes a change or links it to a spray or fallout event, and results stage 6 shows the fallout hit lands on a beekeeper neighbour standing, not the apiary standing the player sees',
     );
     await expect(office.getByText(/standing [-+]\d/i)).toBeVisible();
   });
@@ -122,7 +125,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has no spray coordination rows; notices sent, late notices and fallout standing hits are not summarized',
+      'gap: the season recap has no spray coordination rows; notices sent, late notices and fallout standing hits are not summarized, and results stage 7 finds a coordination reward not proven because drift damage is a 10% roll and the notice is field-wide',
     );
     await expect(recap.getByText(/coordinated|careless/i)).toBeVisible();
   });
@@ -148,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(apiary.getByRole('heading', { name: 'Apiary desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: no notice composer exists, so there is no effective/too-late statement before sending and no notice receipt with sent time',
+      'gap: no notice composer exists, so there is no effective/too-late statement before sending and no notice receipt with sent time; F36-03 leaves the notice out of the legality gate entirely',
     );
     await expect(apiary.getByText(/notice (sent|receipt)/i)).toBeVisible();
   });
@@ -163,7 +166,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the drift exposure multiplier is not labelled an estimate and carries no wind band; there is no fallout receipt with settled losses',
+      'gap: the drift exposure multiplier is not labelled an estimate and carries no wind band; there is no fallout receipt with settled losses; F36-02 also makes the bee-hazard yield factor a flat 0.88 that ignores hive coverage, health and coordination',
     );
     await expect(apiary.getByText(/drift exposure .*estimate/i)).toBeVisible();
   });

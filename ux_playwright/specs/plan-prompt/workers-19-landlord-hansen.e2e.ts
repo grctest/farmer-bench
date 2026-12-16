@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -20,6 +25,11 @@ import {
  * show leases, rent, notice and renewal dates and conservation clawback; but
  * there is no named lessor card, no standing panel on the lease, no act-by
  * alert, no lease-form comparison and no rent ledger.
+ *
+ * Results (prompt_results/entity-readiness/workers/landlord): partially
+ * functional; findings 0 high, 2 medium, 3 low; LL-02 collapses the grazing and
+ * crop-share lease forms, LL-03 leaves the landlord's accept/counter/refuse to
+ * the agent itself, and LL-05 makes the named lessor cosmetic.
  */
 const prompt = loadPrompt('plan-prompt/workers-19-landlord-hansen.md');
 
@@ -44,9 +54,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Lease files' }),
     ).toBeVisible();
+    // Engine authority (stage 1): the named lessor really exists as the
+    // default lessor and its reputation key resolves.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_reputation', args: { counterpartyId: 'landlord' } },
+      ]);
+      expect(turn.ok, `the landlord standing should answer: ${turn.code}`).toBe(
+        true,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: Hansen has no face - no component maps the landlord id to the catalog name, and the lease card has no lessor link',
+      'gap: Hansen has no face - no component maps the landlord id to the catalog name, and the lease card has no lessor link; the named lessor exists in the catalog (LL-01) but is cosmetic (LL-05)',
     );
     await expect(office.getByText(/Hansen, named lessor/).first()).toBeVisible();
   });
@@ -65,7 +88,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no act-by date, countdown or renewal alert per lease - only generic deadline rows in Land and Money',
+      'gap: there is no act-by date, countdown or renewal alert per lease - only generic deadline rows in Land and Money, though LEASE_NOTICE_DAY is persisted on every agreement',
     );
     await expect(office.getByText(/act by/i).first()).toBeVisible();
   });
@@ -77,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Standing causes' })).toBeVisible();
     test.fail(
       true,
-      'gap: the reputation slice publishes only id, score and band - no per-change reasons, no lessor standing panel on the lease and no terms effect',
+      'gap: the reputation slice publishes only id, score and band - no per-change reasons, no lessor standing panel on the lease and no terms effect; LL-03 also lets the agent itself decide the rent renegotiation, so the counterparty has no autonomy',
     );
     await expect(
       office.getByRole('region', { name: /standing panel/i }),
@@ -93,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Easements' })).toBeVisible();
     test.fail(
       true,
-      'gap: conservation terms are raw fields (code, notice day, clawback cents) with no plain-language clause and no payment plan before signing',
+      'gap: conservation terms are raw fields (code, notice day, clawback cents) with no plain-language clause and no payment plan before signing; the engine clawback posts once per lease-year as a fines debit',
     );
     await expect(
       office.getByText(/A conservation breach can trigger a clawback/i),
@@ -109,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Obligations' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no per-lease rent ledger with due/paid/late rows and no pay-rent action - rent is only a night obligation',
+      'gap: there is no per-lease rent ledger with due/paid/late rows and no pay-rent action - rent is only a night obligation on installments 1 and 215, with persisted installment keys preventing a double pay',
     );
     await expect(
       office.getByRole('region', { name: /rent ledger/i }),
@@ -126,7 +149,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no renewal window, consequence or "Request new offer" recovery exists',
+      'gap: no renewal window, consequence or "Request new offer" recovery exists; a missed notice auto-renews with a 5% rent uplift and a standing loss rather than showing the consequence first',
     );
     await expect(
       office.getByRole('button', { name: /request new offer/i }),
@@ -144,7 +167,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no lease card exists - the Land desk lists records by raw id and the lessor only as a landlordId string',
+      'gap: no lease card exists - the Land desk lists records by raw id and the lessor only as a landlordId string (the named lessor is cosmetic, LL-05)',
     );
     await expect(office.getByText(/Hansen, named lessor/).first()).toBeVisible();
   });
@@ -161,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lease-form comparison (fixed/flex/share/grazing) and no estimate-versus-settled labels - the wizard only offers a 1/3/5-year term',
+      'gap: there is no lease-form comparison (fixed/flex/share/grazing) and no estimate-versus-settled labels - the wizard only offers a 1/3/5-year term; grazing and crop-share lose their defining terms through create_lease (LL-02) and a negotiated lease is always fixed (LL-04)',
     );
     await expect(office.getByText(/lease comparison/i).first()).toBeVisible();
     await expect(office.getByText(/estimate|settled term/i).first()).toBeVisible();

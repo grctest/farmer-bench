@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -22,7 +22,7 @@ Focus especially on:
 - `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Tax and obligations**.
 - `lat.md/scoring.md` — **NAV and outcomes** and **Single-authority valuation adjustments**.
 - `lat.md/tool-catalog.md` — **Field and animals** and **Money and risk**; `lat.md/tool-plumbing.md` — **Livestock tools** and **Machinery and operations tools**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night grazing and lease passes, and the public tool surface are supposed to work, and what a leased-grass herd is supposed to be able to do.
 
@@ -48,7 +48,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 1. **Orientation** — use `get_herd_status`, `get_field_status`, `manage_pasture action=status`, `check_rotation`, and `get_lease_status`; verify herd forage demand, leased acres/AUM, standing forage, paddock rest, residual, water, fence, and density are visible before grazing.
 2. **Leasing** — trace `lease_pasture` with either `acres` + `rateCentsPerAcre` or `animalUnitMonths` + `rateCentsPerAum`; verify mutual exclusivity, AUM conversion, field/parcel materialization, lease basis, rent schedule, and duplicate-lease behavior.
-3. **Rotation and enabling** — trace `assign_pasture`, `manage_pasture action=assign`, `check_rotation`, `rotate_pasture`, `graze_paddock`, `fence_check`, and `heat_paddock_water`. Verify how a leased field becomes grazable and how paddocks are created or supplied by the opening scenario; do not assume a public paddock-creation tool exists. Test rest, residual, fence, water, and capacity gates with exact aliases.
+3. **Rotation and enabling** — trace `assign_pasture`, `manage_pasture action=assign`, `check_rotation`, `rotate_pasture`, `graze_paddock`, `fence_check`, and `heat_paddock_water`. Verify how a leased field becomes grazable and how paddocks are created by `establish_paddock` or supplied by the opening scenario. Test rest, residual, fence, water, and capacity gates with exact aliases.
 4. **Growth and recovery** — distinguish field-pasture intake/regrowth from paddock `restPaddockGrowth`; verify `rotate_pasture` rests the vacated paddock, parasite load decays, degraded ceilings recover, and there is no invented public `rest_paddock` action.
 5. **Stocking** — trace animal-unit conversion, aggregate pasture acres, sustainable density, condition penalty, and mortality uplift into the livestock tick; verify overstocking is enforceable and observable rather than caller-labelled.
 6. **Reserves and condition** — verify grazed feed reaches feed sufficiency, reserve cover, condition, milk/wool/meat outcomes where relevant, and winter stored-forage fallback without double counting pasture intake.
@@ -88,4 +88,4 @@ Changed files: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/soil.ts`
 Resolved since audit: The matching audit confirmed no finding resolved ('None confirmed'); all three findings were re-verified against current source.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F1 - `pastureIntake` debits only the first eligible leased field while stocking density aggregates all `pastureAcres`; F2 `lease_pasture` lists honored rate inputs in `ignoredArgs`; F3 65th paddock throws `TypeError`.
+Still open: (Medium) F1 - `pastureIntake` debits fields sequentially and stops once demand is met while stocking density aggregates all grazeable `pastureAcres`; F2 `lease_pasture` always returns an empty `ignoredArgs` even though it clamps caller rates and overrides caller acres with the bound field's acres; F3 - the 65th paddock is refused with `RECORD_CAP_EXCEEDED` (the `TypeError` is only the invariant above the cap) and there is no paddock removal path.

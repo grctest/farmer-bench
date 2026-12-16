@@ -1,5 +1,4 @@
 /** Tools for whole-farm plans, budgets and variance. */
-// @lat: [[runner-scripts#Whole-farm planning and budgeting]]
 import {
   farmPlanAlerts,
   farmPlanBudget,
@@ -14,6 +13,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[runner-scripts#Scripted runs and runners#Whole-farm planning and budgeting]]
 /** Tool entries for the whole-farm planning surface. */
 export const farmPlanToolEntries: readonly OrderedToolDefinition[] = [
   {

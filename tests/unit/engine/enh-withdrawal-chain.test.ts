@@ -11,6 +11,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { liveHeadSaleGateBlock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-withdrawal-chain]]
 const catalog = await loadCatalogBundle();
 const WITHDRAWAL_TICKS = 8;
 

@@ -2,8 +2,8 @@ import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Elysia } from 'elysia';
-import { SignJWT } from 'jose';
 import { createServerApp } from './app.ts';
+import { signOperatorToken } from './auth/token.ts';
 import {
   createLogger,
   loadCatalogBundle,
@@ -17,27 +17,14 @@ import { ProviderKeyStore } from './provider-keys.ts';
 import { parseServeArgs, SERVE_HELP } from './serve-args.ts';
 import { type SessionContext, SessionManager } from './sessions/manager.ts';
 
-// @lat: [[operator-dashboard#Server composition#Serve command]]
+// @lat: [[operator-dashboard#Operator dashboard#Server composition#Serve command]]
 export type { ServeOptions } from './serve-args.ts';
-export { parseServeArgs, SERVE_HELP };
+export { parseServeArgs, SERVE_HELP, signOperatorToken };
 
 export interface RunningServer {
   readonly url: string;
   readonly app: Elysia;
   stop(): Promise<void>;
-}
-
-export async function signOperatorToken(
-  secret: string,
-  ttlSeconds = 12 * 60 * 60,
-): Promise<string> {
-  const key = new TextEncoder().encode(secret);
-  return new SignJWT({ scope: 'operator' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('operator')
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds)
-    .sign(key);
 }
 
 function originFor(host: string, port: number): string {
@@ -136,17 +123,21 @@ export async function runServeCommand(
       sessions: sessions.list().length,
     },
   };
-  const app = await createServerApp(
-    context,
-    options.token === undefined ? {} : { tokenSecret: options.token },
-  );
+  const app = await createServerApp(context, {
+    ...(options.token === undefined ? {} : { tokenSecret: options.token }),
+    sessionIdleTimeoutMs: options.sessionIdleTimeoutSeconds * 1_000,
+    secureCookies: options.secureCookies,
+  });
   app.listen({ port: options.port, hostname: options.host });
 
   const baseUrl = originFor(options.host, options.port);
   const url =
     options.token === undefined
       ? `${baseUrl}/`
-      : `${baseUrl}/#token=${await signOperatorToken(options.token)}`;
+      : `${baseUrl}/#token=${await signOperatorToken(
+          options.token,
+          options.tokenTtlSeconds,
+        )}`;
   process.stdout.write(`FarmBench dashboard listening at ${baseUrl}\n`);
   if (options.token !== undefined) {
     process.stdout.write(`Open with token: ${url}\n`);

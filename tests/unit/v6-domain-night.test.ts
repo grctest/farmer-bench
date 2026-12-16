@@ -51,6 +51,7 @@ import {
 import { complianceToolEntries } from '../../src/farmbench/tools/registry/compliance.ts';
 import { cropAnimalExpansionToolEntries } from '../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 
+// @lat: [[unit#Unit test suite#v6-domain-night]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

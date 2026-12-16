@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -6,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
 import { titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Stand and replant card]]
+// @lat: [[web-client#Web client#Components#Stand and replant card]]
 const MUTED = 'text-muted-foreground';
 
 type ValueBand = {
@@ -431,7 +432,7 @@ export function FieldStandCard({
 }) {
   const rows = context.fields
     .map((entry, index) => standRow(entry, index))
-    .filter((row): row is StandRow => row !== undefined);
+    .filter(isDefined);
   return (
     <Card>
       <CardContent className="space-y-2">

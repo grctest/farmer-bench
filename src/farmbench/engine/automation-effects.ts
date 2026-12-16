@@ -51,6 +51,7 @@ import { collectableEggUnits } from './poultry.ts';
 import type { FarmState } from './state/types.ts';
 import { weatherForStateRead } from './weather.ts';
 
+// @lat: [[scheduler#Work scheduling#Capital automation]]
 /** Feed product ids an automatic feeder can draw, preferred first. */
 const FEED_PRODUCTS = [
   'tmr-ration',
@@ -997,7 +998,6 @@ function autoGrainDrying(
   };
 }
 
-// @lat: [[scheduler#Capital automation]]
 /** Applies the Night effect for one installed asset kind. */
 export function applyAutomationEffect(
   state: FarmState,

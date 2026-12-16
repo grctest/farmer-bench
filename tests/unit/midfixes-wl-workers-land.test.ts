@@ -11,6 +11,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-wl-workers-land]]
 const catalog = await loadCatalogBundle();
 const SEED = 'midfixes-wl-community';
 

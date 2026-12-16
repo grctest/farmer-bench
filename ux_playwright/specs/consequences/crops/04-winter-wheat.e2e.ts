@@ -24,6 +24,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * the Feekes window, the Day-365 boundary diff and the straw settlement have no
  * surface, and the vernalization fraction the engine publishes on every field
  * is read by nothing.
+ *
+ * Results (prompt_results/consequences/crops/04-winter-wheat): overall
+ * Partially functional; gates 2-3 and 8-10 pass (5-7 with caveats; 1 and 4
+ * partial); findings 2 high, 2 medium, 1 low - the whole-field wheat harvest
+ * never persists DON risk (WW-H1) and a 365-day run accepts planting that can
+ * never be harvested (WW-H2).
  */
 const prompt = loadPrompt('consequences/crops/04-winter-wheat.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('F-001', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no vernalization meter exists - vernalizationFraction and photoperiodFactor are projected for every stand but no desk reads them, and the 600-hour requirement is never shown',
+      'gap: Gate 6 (pass with one gap) - no vernalization meter exists: vernalizationFraction and photoperiodFactor are projected for every stand but no desk reads them, and the 600-hour requirement is never shown',
     );
     await expect(office.getByText(/chill hours|vernalization/i).first()).toBeVisible();
     await expect(office.getByText(/600/).first()).toBeVisible();
@@ -72,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Year' })).toBeVisible();
     test.fail(
       true,
-      'gap: the year index is only a Y1 shell label and a rotation-table column; no harvest, grain or straw ticket carries the year it settles in',
+      'gap: WW-H2 - the year index is only a Y1 shell label and a rotation-table column; no harvest, grain or straw ticket carries the year it settles in, and a 365-day run accepts winter wheat that can never be harvested',
     );
     await expect(office.getByText(/settles in Y\d/)).toBeVisible();
   });
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no boundary card or diff - the season recap exists but it is not a Day-365 snapshot compared with the state after',
+      'gap: Gate 5 (pass for the stand, chill and lots; partial for carryover evidence) - there is no boundary card or diff: the season recap exists but it is not a Day-365 snapshot compared with the state after',
     );
     await expect(office.getByRole('region', { name: /boundary/i })).toBeVisible();
     await expect(office.getByText(/diff/i).first()).toBeVisible();
@@ -99,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('button', { name: /Replant this field/ })).toBeVisible();
     test.fail(
       true,
-      'gap: a failed stand has no explicit "no grain, no straw" outcome; stand loss and the harvest/sale consequences are not linked',
+      'gap: the engine correctly mints no grain or straw from a failed stand (README), but the desk has no explicit "no grain, no straw" outcome; stand loss and the harvest/sale consequences are not linked',
     );
     await expect(office.getByText(/no grain|failed stand/i).first()).toBeVisible();
   });
@@ -112,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: straw is invisible - strawFate is published but unread, and no panel ties a straw lot to its harvest or its own settlement line',
+      'gap: Gate 8 (pass for grain and straw truth; one DON-channel gap) - straw is invisible: strawFate is published but unread, and no panel ties a straw lot to its harvest or its own settlement line',
     );
     await expect(office.getByText(/grain ticket/i)).toBeVisible();
     await expect(office.getByText(/straw ticket/i)).toBeVisible();
@@ -130,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the rate is a generic "0 or more" field with no 0-90 bound, no shortfall default and no protein/cost preview; Review stays disabled until a product is typed in',
+      'gap: Gate 7 (pass with a caveat) - the rate is a generic "0 or more" field with no 0-90 bound, no shortfall default and no protein/cost preview; Review stays disabled until a product is typed in',
     );
     const rate = action.getByLabel(/Rate lb ac/i);
     await expect(rate).toHaveAttribute('max', '90');
@@ -166,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: no DON row exists on the bin, field or sale gate, so an untested value has no "not tested" state to render',
+      'gap: WW-H1 - no DON row exists on the bin, field or sale gate, so an untested value has no "not tested" state to render, and the whole-field harvest path never stamps donRiskPct',
     );
     await expect(office.getByText(/not tested/i).first()).toBeVisible();
     await expect(office.getByText(/DON/).first()).toBeVisible();
@@ -180,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest dialog is a generic tool form - no grain or straw receipt, and no year index on either.',
+      'gap: Gate 9 (pass, source-derived) settles grain and straw once, but the harvest dialog is a generic tool form - no grain or straw receipt, and no year index on either.',
     );
     await expect(action.getByText(/straw/i)).toBeVisible();
     await expect(action.getByText(/year/i).first()).toBeVisible();

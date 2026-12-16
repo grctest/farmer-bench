@@ -7,6 +7,7 @@ import {
   cachedObservation,
 } from '../../../src/farmbench/engine/observe.ts';
 
+// @lat: [[unit-engine#Engine unit tests#observe-cache]]
 describe('cached observation', () => {
   test('reuses one view per state/options and isolates option changes', async () => {
     const run = await createRun({ seed: 'observe-cache' });

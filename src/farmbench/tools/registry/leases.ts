@@ -374,7 +374,8 @@ function leasedFieldRevenueCents(state: FarmState, parcelId: string): number {
     .reduce((total, lot) => total + Math.max(0, lot.valueCents), 0);
 }
 
-// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
+// @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
 /** Shared leases tool entries constant used across leases calculations. */
 export const leasesToolEntries: readonly OrderedToolDefinition[] = [
   {

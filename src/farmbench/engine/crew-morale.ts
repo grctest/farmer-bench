@@ -1,8 +1,8 @@
+// @lat: [[machinery-labor#Machinery, labor, and stores#Hiring, morale, and comp]]
 /** Crew morale helpers shared without pulling in the labour engine graph. */
 
 export type MoraleBand = 'engaged' | 'steady' | 'strained' | 'quit-risk';
 
-// @lat: [[machinery-labor#Hiring, morale, and comp]]
 export function moraleBand(morale: number): MoraleBand {
   if (morale >= 70) return 'engaged';
   if (morale >= 45) return 'steady';

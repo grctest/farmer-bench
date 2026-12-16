@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: production. */
+// @lat: [[api-barrels#API barrels#Engine facets#Core runtime facet]]
 export { createAgronomySystem } from '../engine/agronomy.ts';
 export { applyCropWorkOrderCompletion } from '../engine/crop-completion.ts';
 export type { RotationAcceptance } from '../engine/field-history.ts';

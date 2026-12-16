@@ -14,6 +14,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * player never sees an alias resolved to its canonical action, there is no
  * state comparison beyond one hash, and Guided Farm has no renamed-label toggle
  * at all.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/perturbation-roundtrip-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 2 high (P1 the
+ * units profile does not round-trip most displayed area fields, P2 the CLI
+ * probe cannot exercise renamed calls), 2 medium (P3 renamed interface applied
+ * inconsistently, P4 the V12 profile-parity verifier has no implementation),
+ * 2 low (P5, P6). No perturbed name reaches canonical state, alerts or
+ * settlement.
  */
 const prompt = loadPrompt('extra-prompts/information/12-perturbation-roundtrip-farmer.md');
 
@@ -44,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no perturbation profile selector and no state comparison card to prove two profiles settle the same',
+      'gap: there is no perturbation profile selector and no state comparison card to prove two profiles settle the same - the round trip is sound for identical canonical calls (stage 5), but P2 shows the CLI probe cannot exercise a renamed call and P4 shows the V12 parity verifier has no implementation',
     );
     await expect(page.getByText(/same state/i)).toBeVisible();
   });
@@ -53,12 +61,22 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
-    test.fail(
-      true,
-      'gap: renamed labels cannot be enabled at all in Guided Farm, so the absence of aliases in state is not evidence of anything',
-    );
-    await expect(page.getByText(/aliases are not stored in state/i)).toBeVisible();
+    const farmstead = page.getByRole('region', { name: 'Farmstead' });
+    await expect(farmstead).toBeVisible();
+    // Results (stages 5 and 7): a perturbed call is canonicalised before
+    // dispatch and no perturbed name is written into state, work orders or
+    // alerts; run provenance is stored out of band under a non-enumerable key.
+    expect(
+      await farmstead.innerText(),
+      'no renamed (_v2) label in the farm state',
+    ).not.toMatch(/\w+_v2\b/);
+    await page.getByRole('tab', { name: /^Journal/ }).click();
+    const journal = page.getByRole('region', { name: /Journal turns/ });
+    await expect(journal).toBeVisible();
+    expect(
+      await journal.innerText(),
+      'no renamed label in the journal or its alerts either',
+    ).not.toMatch(/\w+_v2\b/);
   });
 
   test('Any state difference between profiles is surfaced with the call and the field.', async ({
@@ -86,7 +104,7 @@ test.describe(prompt.title, () => {
     ).not.toMatch(/[{[]\s*"[^"]+"\s*:/);
     test.fail(
       true,
-      'gap: there is no translation log - the drawer lists canonical names only, with the raw tool name in monospace, never an alias -> canonical row',
+      'gap: there is no translation log - the drawer lists canonical names only, with the raw tool name in monospace, never an alias -> canonical row; P3 adds that the renamed interface itself is applied only to the available-tools line and native schemas',
     );
     await expect(index.getByText(/canonical/i).first()).toBeVisible();
     await expect(

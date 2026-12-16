@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-a-schema-fallbacks]]
 function inputSchemaFor(name: string): Record<string, unknown> {
   const schema = exportToolSchemas().find((entry) => entry.name === name);
   if (schema === undefined) throw new Error(`missing tool schema ${name}`);

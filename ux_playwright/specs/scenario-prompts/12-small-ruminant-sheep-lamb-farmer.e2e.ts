@@ -23,6 +23,13 @@ import {
  * are generic forms, the Sell tab has no wool or lamb ticket, the Protection
  * panel belongs only to the guardian herd, and no season recap of fleece,
  * lamb crop and cost exists.
+ *
+ * Results (prompt_results/agent-readiness-v6/small-ruminant-sheep-lamb-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 0 low
+ * (F12-03); species chores, routine procedures, grazing, predation, the wool
+ * clip and the sale gate are registered and wired with live callers, while the
+ * direct drench path bypasses the catalog product/species rules, uses a
+ * literal 48-tick withdrawal and has no once-guard (F12-03).
  */
 const prompt = loadPrompt('scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md');
 
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the drench dialog is a generic husbandry form - it shows no FEC egg count as evidence, no resistance cost and no withdrawal days before commit; resistance lives on a separate herd-work card',
+      'gap: the drench dialog is a generic husbandry form - it shows no FEC egg count as evidence, no resistance cost and no withdrawal days before commit; resistance lives on a separate herd-work card; F12-03: the direct manage_livestock drench accepts any product string, hard-codes a 48-tick withdrawal shorter than the catalog default, and can double-treat after a mustered session',
     );
     await expect(office.getByText(/no egg count recorded/i)).toBeVisible();
   });
@@ -221,7 +228,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: neither the annual shearing gate nor a drench dialog with FEC evidence, withdrawal and resistance cost exists on this flock page',
+      'gap: neither the annual shearing gate nor a drench dialog with FEC evidence, withdrawal and resistance cost exists on this flock page; F12-03 leaves the direct drench path outside the mustered session rules',
     );
     await expect(office.getByText(/second clip/i)).toBeVisible();
   });

@@ -6,7 +6,7 @@ import {
 } from '../runner/scenario-library.ts';
 import { runScriptedFarmYears } from '../runner/scripted.ts';
 
-// @lat: [[validity-evidence#Baselines]]
+// @lat: [[season-workflows#Season workflows#Reports]]
 export const REFERENCE_SAMPLE_DOMAIN =
   'farmbench-partial-reference-attestation-v1';
 

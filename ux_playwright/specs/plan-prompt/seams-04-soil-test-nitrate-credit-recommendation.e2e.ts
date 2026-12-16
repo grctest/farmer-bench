@@ -18,6 +18,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * a field` action; but no surface shows the lab result, the nitrate credit, its
  * freshness or a recommendation that visibly subtracts it, and the sampling
  * form exposes only the field.
+ *
+ * Results (prompt_results/entity-readiness/seams/soil-test-nitrate-credit-recommendation):
+ * partially ready (Partially functional); findings 0 high, 3 medium, 3 low -
+ * F1 the Night settlement tops the sampled pool back up while the
+ * recommendation also subtracts the same measurement, F2 freshness differs
+ * between advice, order and settlement, F3 sampling labour is optional.
  */
 const prompt = loadPrompt('plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md');
 
@@ -50,7 +56,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sampling form exposes only the field - no result card is rendered in the guided UI and no fertilizer order is offered from the result, so the action\'s rich response dies in the outcome banner',
+      'gap: F3 (Medium) and F6 (Low) - the sampling form exposes only the field: no result card is rendered in the guided UI and no fertilizer order is offered from the result, so the action\'s rich response dies in the outcome banner; sampling labour is optional (no operator, hours or wage posted), and the immediate-credit branch persists no one-shot marker',
     );
     await expect(action.getByText(/fertilizer order/i)).toBeVisible();
     await expect(action.getByText(/result day/i)).toBeVisible();
@@ -68,7 +74,7 @@ test.describe(prompt.title, () => {
     ).toBe(0);
     test.fail(
       true,
-      'gap: two nitrates share one label - the planner shows the live soil pool (input-plan.ts:593) while the decayed lab credit (30-day half-life, soil-test.ts:484-520) never reaches the screen, so no freshness bar, age or expiry day is shown',
+      'gap: F2 (Medium) - two nitrates share one label: the planner shows the live soil pool (input-plan.ts:593) while the decayed lab credit (30-day half-life, 0.5 ** (age / 30) only under active growth, soil-test.ts:484-525) never reaches the screen, and advice, order and settlement compute its freshness differently, so no freshness bar, age or expiry day is shown',
     );
     await expect(
       action.getByText(/freshness|days old|half-life/i).first(),
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no nitrogen recommendation card exists - the MRTN band and rotation credits are shown (crop-desk.tsx:1310-1330) but there is no soil-test credit line, so "crop need - credit = rate" is never displayed',
+      'gap: F1 (Medium) and F2 (Medium) - no nitrogen recommendation card exists: the MRTN band and rotation credits are shown (crop-desk.tsx:1310-1330) but there is no soil-test credit line, so "crop need - credit = rate" is never displayed; the engine also subtracts the same measurement from the rate that Night settlement writes back into the pool',
     );
     await expect(action.getByText(/crop need/i)).toBeVisible();
     await expect(action.getByText(/credit/i).first()).toBeVisible();
@@ -97,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no credit is ever applied or stamped in the UI - the settlement only flips a field on the record (soil-test.ts:558-568), so no second-attempt refusal with the first day is shown',
+      'gap: F1 (Medium) and F6 (Low) - no credit is ever applied or stamped in the UI: the settlement stamps nitrateCreditSettlement on the record (soil-test.ts:563-570) but no tool reports it, a second test re-credits the same nitrate after a top-up, and the immediate-credit branch can mutate soil without the marker, so no second-attempt refusal with the first day is shown',
     );
     await expect(action.getByText(/already applied/i)).toBeVisible();
     await expect(action.getByText(/applied on day \d+/i)).toBeVisible();
@@ -111,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no stale or voided result state is rendered - the conditions assessment (soil-test.ts:1023-1068) is ignored and echoed back, and no resampling suggestion exists',
+      'gap: F1 (Medium) - no stale or voided result state is rendered: the conditions assessment (soil-test.ts:1023-1068) is ignored and echoed back, and no resampling suggestion exists; an invalidated analyte already yields a null credit, which is the honest state the UI should surface',
     );
     await expect(action.getByText(/resample/i)).toBeVisible();
     await expect(action.getByText(/cannot be used|voided/i)).toBeVisible();
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no fertilizer order is ever created from a soil-test recommendation, so the single inventory and cash debit cannot be observed',
+      'gap: F4 (Low) - no fertilizer order is ever created from a soil-test recommendation, so the single inventory and cash debit cannot be observed; the soil-test fee itself sets cash from the previous cash field instead of the ledger balance, so a pre-existing divergence drifts silently',
     );
     await expect(fertilize.getByText(/inventory on hand/i)).toBeVisible();
   });
@@ -143,7 +149,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stand card shows a quality percentage (field-desk.tsx:848-850) but never mentions net credited nitrogen or the soil test that produced it',
+      'gap: F5 (Low) and stage-05 - the stand card shows a quality percentage (field-desk.tsx:848-850) but never mentions net credited nitrogen or the soil test that produced it; the quality path is applyCropNutrientUptake -> nutrientQuality -> dailyQualityProduct -> biologicalYield, not the documented yieldPotential',
     );
     await expect(office.getByText(/net credited nitrogen/i).first()).toBeVisible();
   });
@@ -159,7 +165,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no soil-test record is listed on the field desk, so nothing shows it surviving a tick or the year boundary',
+      'gap: stage-01 (Durable: Pass) - the record is ordinary persisted state validated by assertSoilTestRecord, but no soil-test record is listed on the field desk, so nothing shows it surviving a tick or the year boundary',
     );
     await expect(office.getByText(/soil test history/i)).toBeVisible();
   });
@@ -191,7 +197,7 @@ test.describe(prompt.title, () => {
     ).toBe('SELECT');
     test.fail(
       true,
-      'gap: the composite count is derived from acres (soil-test.ts:227) with no control, no default shown and no total cost beside it - each composite costs $15',
+      'gap: stage-01 - the composite count max(1, ceil(acres/20)) is derived from acres (soil-test.ts:227) with no control, no default shown and no total cost beside it - each composite costs 1,500c ($15)',
     );
     await expect(action.getByLabel(/composite/i)).toBeVisible();
     await expect(action.getByText(/\$15 each|total cost/i).first()).toBeVisible();
@@ -205,7 +211,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: none of the three surfaces (credit chip, recommendation line item, fertilizer preview) exists, so no shared credit value can be compared before commitment',
+      'gap: F2 (Medium) - none of the three surfaces (credit chip, recommendation line item, fertilizer preview) exists, so no shared credit value can be compared before commitment; even if they did, advice, order and settlement apply different freshness rules to the same test',
     );
     await expect(action.getByText(/credit/i).first()).toBeVisible();
   });
@@ -218,7 +224,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: the analyte result table is not rendered in the guided UI, so an unavailable analyte has no "not measured" state with its reason',
+      'gap: stage-01 - the analyte result table is not rendered in the guided UI, so an unavailable analyte has no "not measured" state with its reason; the engine already returns a null credit for invalidated analytes rather than a fabricated value',
     );
     await expect(action.getByText(/not measured/i)).toBeVisible();
   });
@@ -231,7 +237,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Target')).toBeVisible();
     test.fail(
       true,
-      'gap: no credit, recommendation or settlement surface exists, so the 30-day half-life decay, the stale cutoff and the second-settlement refusal have nothing to show',
+      'gap: F1 (Medium) and F2 (Medium) - no credit, recommendation or settlement surface exists, so the 30-day half-life decay, the stale cutoff and the second-settlement refusal have nothing to show; the engine itself re-credits the same nitrate after a top-up and disagrees on freshness between paths',
     );
     await expect(action.getByText(/decay|stale/i).first()).toBeVisible();
     await expect(action.getByText(/already applied/i)).toBeVisible();

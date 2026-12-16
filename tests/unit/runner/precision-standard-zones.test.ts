@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#precision-standard-zones]]
 describe('precision zones under standard rules', () => {
   test('precision soil test zones are readable and variable-rate applicable', async () => {
     const run = await createRun({ seed: 'precision-standard-zones' });

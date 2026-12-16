@@ -1,7 +1,7 @@
+// @lat: [[validity#Validity#Publication and validity#Authority evidence]]
 /** Machine-readable authority/liveness registry consumed by authorityLivenessSummary. */
 
 /** The settlement or advisory standing of a published helper. */
-// @lat: [[validity#Publication and validity#Authority evidence]]
 export type AuthorityClass =
   | 'settlement'
   | 'advisory-with-caller'

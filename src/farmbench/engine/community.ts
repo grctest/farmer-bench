@@ -118,6 +118,7 @@ export function counterpartyKindForNeighbour(
   return 'ineligible';
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Vertebrate pests]]
 /** Kinds that a complaint can target. */
 export const COMMUNITY_COMPLAINT_KINDS: readonly CommunityComplaintKind[] = [
   'drift',
@@ -138,6 +139,7 @@ export function communityStandingBand(standing: number): CommunityStandingBand {
   return 'hostile';
 }
 
+// @lat: [[scheduler#Work scheduling#Work-order planning helpers#Spray legal context and standing]]
 /** Price/term multiplier a neighbour extends from its standing. */
 export function communityStandingMultiplier(standing: number): number {
   return Math.round((0.95 + clampStanding(standing) / 1000) * 1000) / 1000;
@@ -153,21 +155,18 @@ export function communityTermsMultiplier(standing: number): number {
 }
 
 /** Catalog event id carrying the magnitude band for a complaint kind. */
+const COMPLAINT_EVENT_ID: Record<CommunityComplaintKind, string> = {
+  drift: 'neighbour_drift_complaint',
+  odour: 'neighbour_odour_complaint',
+  runoff: 'neighbour_runoff_complaint',
+  noise: 'neighbour_noise_complaint',
+  trespass: 'trespass',
+  crop_damage: 'crop_damage',
+};
+
+/** Catalog event id carrying the magnitude band for a complaint kind. */
 function complaintEventId(kind: CommunityComplaintKind): string {
-  switch (kind) {
-    case 'drift':
-      return 'neighbour_drift_complaint';
-    case 'odour':
-      return 'neighbour_odour_complaint';
-    case 'runoff':
-      return 'neighbour_runoff_complaint';
-    case 'noise':
-      return 'neighbour_noise_complaint';
-    case 'trespass':
-      return 'trespass';
-    case 'crop_damage':
-      return 'crop_damage';
-  }
+  return COMPLAINT_EVENT_ID[kind];
 }
 
 /** Published complaint-magnitude band shared by caller and night causal signals. */
@@ -271,6 +270,7 @@ export function deriveDonationTransferId(
   return `donation-${state.clock.yearIndex}-${state.clock.day}-${neighbourId}-${sourceId}`;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Shared outlet refusals]]
 /**
  * Donation-outlet decision for one lot: a held, condemned or crop-refused lot is
  * refused through the same `refusedLotDisposal` fallback as salvage and insurance.
@@ -716,7 +716,9 @@ export function complaintKindForNoticeCode(
  * alerts, so a `COMPLAINT_RESPONDED` notice is never offered for response again.
  */
 export function isComplaintNoticeCode(code: string): boolean {
-  return code === 'COMMUNITY_COMPLAINT' || complaintKindForNoticeCode(code) !== null;
+  return (
+    code === 'COMMUNITY_COMPLAINT' || complaintKindForNoticeCode(code) !== null
+  );
 }
 
 /**
@@ -738,6 +740,7 @@ export function complaintKindForNotice(notice: {
 }
 
 /** Records a complaint against the farm from one neighbour. */
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /**
  * Posts both sides of a custom-work standing outcome through the canonical
  * helpers. The caller supplies only the signed delta; both stores are written
@@ -820,9 +823,7 @@ export function recordNeighbourComplaint<
     }
   }
   const delta =
-    detail === undefined
-      ? -12
-      : complaintStandingDelta(detail.kind, magnitude);
+    detail === undefined ? -12 : complaintStandingDelta(detail.kind, magnitude);
   const before = findNeighbour(state, neighbourId)?.standing;
   const adjusted = adjustNeighbourStanding(state, neighbourId, delta, clock);
   const after = findNeighbour(adjusted, neighbourId)?.standing;
@@ -842,10 +843,9 @@ export function recordNeighbourComplaint<
       if (neighbour.id !== neighbourId) return neighbour;
       const counted = { ...neighbour, complaints: neighbour.complaints + 1 };
       if (record === undefined) return counted;
-      const records = [
-        ...neighbourComplaintRecords(counted),
-        record,
-      ].slice(-MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR);
+      const records = [...neighbourComplaintRecords(counted), record].slice(
+        -MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR,
+      );
       return { ...counted, complaintRecords: records };
     }),
   };
@@ -1028,9 +1028,11 @@ export function driftComplaintRisk(
   return Math.min(0.9, Math.round(risk * 1000) / 1000);
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /** Published continuous drift-risk tolerance above which a spray must hold. */
 export const SPRAY_DRIFT_RISK_TOLERANCE = 0.25;
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Perception schemas and observation]]
 /** Hold-or-proceed decision from the continuous drift risk and its tolerance. */
 export function sprayDriftDecision(risk: number): {
   readonly decision: 'HOLD' | 'PROCEED';
@@ -1479,7 +1481,12 @@ export function complaintChain(state: {
         source:
           source === 'filed'
             ? ('event' as const)
-            : (source as 'event' | 'causal' | 'wildlife' | 'security' | 'spray'),
+            : (source as
+                | 'event'
+                | 'causal'
+                | 'wildlife'
+                | 'security'
+                | 'spray'),
         ...(notice.neighbourId === undefined
           ? {}
           : { neighbourId: notice.neighbourId }),

@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  submitTurn,
+  stopSession,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +21,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the `corn_early` alias is never taught, the mismatch warning is not a modal
  * with dollars, and settings and lodged-patch loss stay invisible before the
  * pass.
+ *
+ * Results (prompt_results/entity-readiness/crops/corn): partially functional;
+ * the header mount, scope, 18% mismatch pricing and test weight are wired, and
+ * economics are not established; findings 1 medium (CG-01 greenSnapFactor is
+ * exported and never called, so V8-V12 green snap cannot occur) and 7 low
+ * (CG-02..CG-08).
  */
 const prompt = loadPrompt('plan-prompt/equipment-32-corn-header-8row.md');
 
@@ -88,6 +99,23 @@ test.describe(prompt.title, () => {
     await expect(table.getByRole('rowheader', { name: 'Buy used' })).toBeVisible();
     await expect(table.getByRole('rowheader', { name: 'Lease' })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Price' })).toBeVisible();
+    // Engine authority (stage 1): one buy posts 2,200,000 c once with a 7-day
+    // lead; the opening fleet already owns one unit, so the order is allowed.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'corn_header_8row' } },
+      ]);
+      expect(bought.ok, `the corn header should be orderable: ${bought.code}`).toBe(
+        true,
+      );
+      expect(bought.results[0]?.details?.['purchasePriceCents']).toBe(2_200_000);
+      expect(bought.results[0]?.details?.['leadTimeDays']).toBe(7);
+      expect(bought.results[0]?.details?.['delivered']).toBe(false);
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('The four-crop scope is clear, and `corn_early` does not appear to unlock soybeans.', async ({
@@ -126,7 +154,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: header loss is a static readout of the machine fields - no window markers and no loss preview respond to a setting',
+      'gap: header loss is a static readout of the machine fields - no window markers and no loss preview respond to a setting; CG-01 also leaves greenSnapFactor uncalled, so V8-V12 wind snap never reaches stand damage or the preview',
     );
     await expect(
       office.getByRole('region', { name: 'Settings with loss preview' }),

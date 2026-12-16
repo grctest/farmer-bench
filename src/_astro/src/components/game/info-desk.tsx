@@ -24,7 +24,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { MemoryNotebook } from './memory-notebook';
 
-// @lat: [[operator-dashboard#Web client#Components#Info desk]]
+// @lat: [[web-client#Web client#Components#Info desk]]
 const INFO_KIND =
   /sensor|station|probe|subscription|forecast|trial|advice|consult|information|market_data|weather/i;
 const INFO_TOOL =
@@ -1238,495 +1238,495 @@ export function InfoDesk({
           />
         </TabsContent>
         <TabsContent value="settings" className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {CHIPS.map((chip) => (
-          <div key={chip.label} className="rounded border px-3 py-1.5">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              {chip.label}
-            </p>
-            <p className="text-lg font-semibold tabular-nums">
-              {infoRecords.filter((r) => chip.pattern.test(r.kind)).length}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Information records</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <Input
-              aria-label="Search information records"
-              placeholder="Search sensors, subscriptions, forecasts…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {grouped.size === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">
-                No information records match.
-              </p>
-            ) : (
-              <div className="max-h-96 space-y-3 overflow-auto">
-                {[...grouped.entries()].map(([kind, entries]) => (
-                  <div key={kind}>
-                    <h3 className={HEADING}>
-                      {titleCase(kind)} ({entries.length})
-                    </h3>
-                    <ul className="space-y-0.5">
-                      {entries.map((record) => {
-                        const active =
-                          selected?.kind === record.kind &&
-                          selected.id === record.id;
-                        return (
-                          <li key={`${record.kind}:${record.id}`}>
-                            <button
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => setSelected(record)}
-                              className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${
-                                active ? 'bg-muted' : ''
-                              }`}
-                            >
-                              <span className="font-mono">{record.id}</span>
-                              {record.label === undefined ? null : (
-                                <span className="text-muted-foreground">
-                                  {record.label}
-                                </span>
-                              )}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
+          <div className="flex flex-wrap gap-2">
+            {CHIPS.map((chip) => (
+              <div key={chip.label} className="rounded border px-3 py-1.5">
+                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  {chip.label}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {infoRecords.filter((r) => chip.pattern.test(r.kind)).length}
+                </p>
               </div>
-            )}
-          </CardContent>
-        </Card>
+            ))}
+          </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Record details</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {selected === undefined ? (
-              <p className="text-sm text-muted-foreground">
-                    Select a sensor, subscription, forecast, trial or
-                    consultation on the left to see its details.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="ml-auto"
-                    aria-label={`Copy id ${selected.id}`}
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(selected.id);
-                    }}
-                  >
-                    Copy id
-                  </Button>
-                </div>
-                {selected.detail === undefined ? null : (
-                  <p className="text-xs text-muted-foreground">
-                    {selected.detail}
-                  </p>
-                )}
-                {fields.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    No scalar fields recorded.
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Information records</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Input
+                  aria-label="Search information records"
+                  placeholder="Search sensors, subscriptions, forecasts…"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {grouped.size === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    No information records match.
                   </p>
                 ) : (
-                  <FieldList entries={fields} />
-                )}
-                {liveMetrics.length === 0 ? null : (
-                  <div>
-                    <h4 className={HEADING}>Live status</h4>
-                    <FieldList entries={liveMetrics} />
+                  <div className="max-h-96 space-y-3 overflow-auto">
+                    {[...grouped.entries()].map(([kind, entries]) => (
+                      <div key={kind}>
+                        <h3 className={HEADING}>
+                          {titleCase(kind)} ({entries.length})
+                        </h3>
+                        <ul className="space-y-0.5">
+                          {entries.map((record) => {
+                            const active =
+                              selected?.kind === record.kind &&
+                              selected.id === record.id;
+                            return (
+                              <li key={`${record.kind}:${record.id}`}>
+                                <button
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => setSelected(record)}
+                                  className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${
+                                    active ? 'bg-muted' : ''
+                                  }`}
+                                >
+                                  <span className="font-mono">{record.id}</span>
+                                  {record.label === undefined ? null : (
+                                    <span className="text-muted-foreground">
+                                      {record.label}
+                                    </span>
+                                  )}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
                 )}
-                {bandRows.length === 0 ? null : (
-                  <div>
-                    <h4 className={HEADING}>Read bands</h4>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Record details</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {selected === undefined ? (
+                  <p className="text-sm text-muted-foreground">
+                    Select a sensor, subscription, forecast, trial or
+                    consultation on the left to see its details.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">{selected.kind}</Badge>
+                      <span className="font-mono text-sm">{selected.id}</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        aria-label={`Copy id ${selected.id}`}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(selected.id);
+                        }}
+                      >
+                        Copy id
+                      </Button>
+                    </div>
+                    {selected.detail === undefined ? null : (
+                      <p className="text-xs text-muted-foreground">
+                        {selected.detail}
+                      </p>
+                    )}
+                    {fields.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No scalar fields recorded.
+                      </p>
+                    ) : (
+                      <FieldList entries={fields} />
+                    )}
+                    {liveMetrics.length === 0 ? null : (
+                      <div>
+                        <h4 className={HEADING}>Live status</h4>
+                        <FieldList entries={liveMetrics} />
+                      </div>
+                    )}
+                    {bandRows.length === 0 ? null : (
+                      <div>
+                        <h4 className={HEADING}>Read bands</h4>
+                        <table className="w-full text-xs">
+                          <caption className="sr-only">
+                            Numeric readings with their published bands
+                          </caption>
+                          <thead>
+                            <tr className="border-b text-left text-muted-foreground">
+                              <th scope="col" className="py-1 font-medium">
+                                Analyte
+                              </th>
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Value
+                              </th>
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Band
+                              </th>
+                              <th scope="col" className="py-1 font-medium">
+                                Status
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {bandRows.map((row, index) => (
+                              <tr
+                                key={`${row.analyte}-${index}`}
+                                className="border-t border-border/50"
+                              >
+                                <th
+                                  scope="row"
+                                  className="py-1 text-left font-normal"
+                                >
+                                  {row.analyte}
+                                </th>
+                                <td className="py-1 text-right tabular-nums">
+                                  {row.value}
+                                  {row.unit === '' ? '' : ` ${row.unit}`}
+                                </td>
+                                <td className="py-1 text-right tabular-nums">
+                                  {bandText(row.band)}
+                                </td>
+                                <td className="py-1">{row.status}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <div>
+                      <h4 className={HEADING}>What this means</h4>
+                      <ul className="space-y-0.5 text-xs">
+                        {hints.map((hint, index) => (
+                          <li key={`${hint}-${index}`}>{hint}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+        <TabsContent value="sources" className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>My sensors</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {sensors.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No sensors installed. Buy one from the Shop when a read
+                    needs to be tighter.
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-auto">
                     <table className="w-full text-xs">
-                      <caption className="sr-only">
-                        Numeric readings with their published bands
+                      <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Installed devices
                       </caption>
                       <thead>
                         <tr className="border-b text-left text-muted-foreground">
                           <th scope="col" className="py-1 font-medium">
-                            Analyte
+                            Field
                           </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Value
-                          </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Band
+                          <th scope="col" className="py-1 font-medium">
+                            Kind
                           </th>
                           <th scope="col" className="py-1 font-medium">
                             Status
                           </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Last read
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Life left
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
-                        {bandRows.map((row, index) => (
+                        {sensors.map((row) => (
                           <tr
-                            key={`${row.analyte}-${index}`}
+                            key={`${row.kind}:${row.id}`}
                             className="border-t border-border/50"
                           >
-                            <th
-                              scope="row"
-                              className="py-1 text-left font-normal"
-                            >
-                              {row.analyte}
-                            </th>
-                            <td className="py-1 text-right tabular-nums">
-                              {row.value}
-                              {row.unit === '' ? '' : ` ${row.unit}`}
+                            <td className="py-1">
+                              {row.fieldId ?? 'farm-wide'}
+                            </td>
+                            <td className="py-1">
+                              <Badge variant="outline">{row.kind}</Badge>
+                              <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                                {row.id}
+                              </span>
+                            </td>
+                            <td className="py-1">
+                              {row.status ?? 'not reported'}
+                            </td>
+                            <td className="py-1 tabular-nums">
+                              {row.lastRead ?? 'not published'}
                             </td>
                             <td className="py-1 text-right tabular-nums">
-                              {bandText(row.band)}
+                              {row.expired === true
+                                ? 'expired'
+                                : row.daysLeft === undefined
+                                  ? row.lifetimeDays === undefined
+                                    ? 'not published'
+                                    : `${row.lifetimeDays} days`
+                                  : `${row.daysLeft} days`}
                             </td>
-                            <td className="py-1">{row.status}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 )}
+                {hasResidual ? (
+                  <p className="text-xs text-muted-foreground">
+                    Sensor residual in NAV: {money(residualCents)} · a device is
+                    worth at most what you paid.
+                  </p>
+                ) : null}
                 <div>
-                  <h4 className={HEADING}>What this means</h4>
-                  <ul className="space-y-0.5 text-xs">
-                    {hints.map((hint, index) => (
-                      <li key={`${hint}-${index}`}>{hint}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-        </TabsContent>
-        <TabsContent value="sources" className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>My sensors</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {sensors.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                    No sensors installed. Buy one from the Shop when a read
-                    needs to be tighter.
-              </p>
-            ) : (
-              <div className="max-h-64 overflow-auto">
-                <table className="w-full text-xs">
-                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Installed devices
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Field
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Kind
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Status
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Last read
-                      </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
+                  <h3 className={HEADING}>Coverage matrix</h3>
+                  {coverage.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No fields to map sensor coverage against.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <caption className="sr-only">
+                        Sensor kinds covering each field
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Field
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Covered by
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {coverage.map((row) => (
+                          <tr
+                            key={row.fieldId}
+                            className="border-t border-border/50"
                           >
-                        Life left
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sensors.map((row) => (
-                      <tr
-                        key={`${row.kind}:${row.id}`}
-                        className="border-t border-border/50"
-                      >
-                            <td className="py-1">
-                              {row.fieldId ?? 'farm-wide'}
-                            </td>
-                        <td className="py-1">
-                          <Badge variant="outline">{row.kind}</Badge>
-                          <span className="ml-1 font-mono text-[10px] text-muted-foreground">
-                            {row.id}
-                          </span>
-                        </td>
-                            <td className="py-1">
-                              {row.status ?? 'not reported'}
-                            </td>
-                        <td className="py-1 tabular-nums">
-                          {row.lastRead ?? 'not published'}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {row.expired === true
-                            ? 'expired'
-                            : row.daysLeft === undefined
-                              ? row.lifetimeDays === undefined
-                                ? 'not published'
-                                : `${row.lifetimeDays} days`
-                              : `${row.daysLeft} days`}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {hasResidual ? (
-              <p className="text-xs text-muted-foreground">
-                Sensor residual in NAV: {money(residualCents)} · a device is
-                worth at most what you paid.
-              </p>
-            ) : null}
-            <div>
-              <h3 className={HEADING}>Coverage matrix</h3>
-              {coverage.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No fields to map sensor coverage against.
-                </p>
-              ) : (
-                <table className="w-full text-xs">
-                  <caption className="sr-only">
-                    Sensor kinds covering each field
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Field
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Covered by
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {coverage.map((row) => (
-                      <tr
-                        key={row.fieldId}
-                        className="border-t border-border/50"
-                      >
                             <th
                               scope="row"
                               className="py-1 text-left font-normal"
                             >
-                          {row.fieldId}
-                        </th>
-                        <td className="py-1">
-                          {row.kinds.length === 0
-                            ? 'no sensor'
-                            : row.kinds.join(', ')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-            <div>
-              <h3 className={HEADING}>Subscription shelf</h3>
-              {plans.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No subscription plans are published for this farm.
-                </p>
-              ) : (
-                <ul className="mb-2 flex flex-wrap gap-1.5">
-                  {plans.map((plan) => {
-                    const owned = subscriptions.some(
-                      (row) => row.id === plan.id && row.active,
-                    );
-                    return (
-                      <li
-                        key={plan.id}
-                        className="rounded border px-2 py-1 text-xs"
-                      >
-                        <div className="flex flex-wrap items-baseline gap-2">
-                          <span className="font-medium">
-                            {titleCase(plan.id)}
-                          </span>
-                          {owned ? (
-                            <Badge variant="secondary">active</Badge>
-                          ) : null}
-                          <span className="tabular-nums">
-                            {money(plan.costCents)}
-                          </span>
-                          <span className="text-muted-foreground">
-                            {plan.durationDays > 0
-                              ? `${plan.durationDays}-day term`
-                              : 'term not published'}
-                          </span>
-                        </div>
-                        <p className="text-muted-foreground">
-                          Noise ×{plan.noiseMultiplier} (lower is clearer)
-                          {plan.coveredSourceIds.length === 0
-                            ? ''
-                            : ` · covers ${plan.coveredSourceIds
-                                .map((sourceId) => titleCase(sourceId))
-                                .join(', ')}`}
-                        </p>
-                        {subscribeAction === undefined ? null : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="mt-1"
-                            disabled={owned || !subscribeAction.available}
-                            title={
-                              subscribeAction.reason ??
-                              subscribeAction.description
-                            }
-                            onClick={() => {
-                              const key = subscribeAction.propertyKeys.find(
-                                (entry) =>
-                                  /^subscription(_id|Id)?$/i.test(entry),
-                              );
-                              onOpenAction(
-                                subscribeAction.id,
-                                    key === undefined ? {} : { [key]: plan.id },
-                              );
-                            }}
+                              {row.fieldId}
+                            </th>
+                            <td className="py-1">
+                              {row.kinds.length === 0
+                                ? 'no sensor'
+                                : row.kinds.join(', ')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+                <div>
+                  <h3 className={HEADING}>Subscription shelf</h3>
+                  {plans.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No subscription plans are published for this farm.
+                    </p>
+                  ) : (
+                    <ul className="mb-2 flex flex-wrap gap-1.5">
+                      {plans.map((plan) => {
+                        const owned = subscriptions.some(
+                          (row) => row.id === plan.id && row.active,
+                        );
+                        return (
+                          <li
+                            key={plan.id}
+                            className="rounded border px-2 py-1 text-xs"
                           >
-                            Subscribe
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <h3 className={HEADING}>Your subscriptions</h3>
-              {subscriptions.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-medium">
+                                {titleCase(plan.id)}
+                              </span>
+                              {owned ? (
+                                <Badge variant="secondary">active</Badge>
+                              ) : null}
+                              <span className="tabular-nums">
+                                {money(plan.costCents)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {plan.durationDays > 0
+                                  ? `${plan.durationDays}-day term`
+                                  : 'term not published'}
+                              </span>
+                            </div>
+                            <p className="text-muted-foreground">
+                              Noise ×{plan.noiseMultiplier} (lower is clearer)
+                              {plan.coveredSourceIds.length === 0
+                                ? ''
+                                : ` · covers ${plan.coveredSourceIds
+                                    .map((sourceId) => titleCase(sourceId))
+                                    .join(', ')}`}
+                            </p>
+                            {subscribeAction === undefined ? null : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="mt-1"
+                                disabled={owned || !subscribeAction.available}
+                                title={
+                                  subscribeAction.reason ??
+                                  subscribeAction.description
+                                }
+                                onClick={() => {
+                                  const key = subscribeAction.propertyKeys.find(
+                                    (entry) =>
+                                      /^subscription(_id|Id)?$/i.test(entry),
+                                  );
+                                  onOpenAction(
+                                    subscribeAction.id,
+                                    key === undefined ? {} : { [key]: plan.id },
+                                  );
+                                }}
+                              >
+                                Subscribe
+                              </Button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <h3 className={HEADING}>Your subscriptions</h3>
+                  {subscriptions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
                       No subscriptions on record. A plan waives covered visit
                       fees and shortens advice lag while it lasts.
-                </p>
-              ) : (
-                <>
-                  {expiring.length === 0 ? null : (
-                    <div
-                      role="status"
-                      className="mb-1 rounded border border-warning/40 bg-warning/10 px-2 py-1 text-xs"
-                    >
-                      {expiring
-                        .map((row) => {
-                          const left = row.daysLeft;
-                          const expiry =
-                            row.expiresDay === undefined
-                              ? ''
-                              : ` on day ${row.expiresDay}`;
-                          if (left === undefined) return '';
-                          return left < 0
-                            ? `${row.id} expired${expiry}.`
-                            : `${row.id} expires in ${left} days${expiry}.`;
-                        })
-                        .join(' ')}{' '}
-                      Renew before covered reads lose the fee waiver and lag
-                      reduction. Renew from the subscription shelf.
-                    </div>
+                    </p>
+                  ) : (
+                    <>
+                      {expiring.length === 0 ? null : (
+                        <div
+                          role="status"
+                          className="mb-1 rounded border border-warning/40 bg-warning/10 px-2 py-1 text-xs"
+                        >
+                          {expiring
+                            .map((row) => {
+                              const left = row.daysLeft;
+                              const expiry =
+                                row.expiresDay === undefined
+                                  ? ''
+                                  : ` on day ${row.expiresDay}`;
+                              if (left === undefined) return '';
+                              return left < 0
+                                ? `${row.id} expired${expiry}.`
+                                : `${row.id} expires in ${left} days${expiry}.`;
+                            })
+                            .join(' ')}{' '}
+                          Renew before covered reads lose the fee waiver and lag
+                          reduction. Renew from the subscription shelf.
+                        </div>
+                      )}
+                      <ul className="flex flex-wrap gap-1.5">
+                        {subscriptions.map((row) => (
+                          <li
+                            key={row.id}
+                            className="rounded border px-2 py-1 text-xs"
+                          >
+                            <span className="font-mono">{row.id}</span>
+                            <span className="ml-2 text-muted-foreground">
+                              {row.term === undefined
+                                ? 'term not published'
+                                : `${row.term}-day term`}
+                            </span>
+                            <span className="ml-2 tabular-nums">
+                              {row.expiresDay === undefined
+                                ? 'expiry not published'
+                                : `day ${row.expiresDay}`}
+                              {row.daysLeft === undefined
+                                ? ''
+                                : ` · ${row.daysLeft} days left`}
+                            </span>
+                            {row.lagReductionDays === undefined ||
+                            row.lagReductionDays === 0 ? null : (
+                              <span className="ml-2 text-muted-foreground">
+                                −{row.lagReductionDays} day lag
+                              </span>
+                            )}
+                            <Badge variant="outline" className="ml-2">
+                              {row.expiresDay === undefined
+                                ? 'term unpublished'
+                                : row.active
+                                  ? 'active'
+                                  : 'expired'}
+                            </Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
                   )}
-                  <ul className="flex flex-wrap gap-1.5">
-                    {subscriptions.map((row) => (
-                      <li
-                        key={row.id}
-                        className="rounded border px-2 py-1 text-xs"
-                      >
-                        <span className="font-mono">{row.id}</span>
-                        <span className="ml-2 text-muted-foreground">
-                          {row.term === undefined
-                            ? 'term not published'
-                            : `${row.term}-day term`}
-                        </span>
-                        <span className="ml-2 tabular-nums">
-                          {row.expiresDay === undefined
-                            ? 'expiry not published'
-                            : `day ${row.expiresDay}`}
-                          {row.daysLeft === undefined
-                            ? ''
-                            : ` · ${row.daysLeft} days left`}
-                        </span>
-                        {row.lagReductionDays === undefined ||
-                        row.lagReductionDays === 0 ? null : (
-                          <span className="ml-2 text-muted-foreground">
-                            −{row.lagReductionDays} day lag
-                          </span>
-                        )}
-                        <Badge variant="outline" className="ml-2">
-                          {row.expiresDay === undefined
-                            ? 'term unpublished'
-                            : row.active
-                              ? 'active'
-                              : 'expired'}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-            <div>
-              <h3 className={HEADING}>Source catalog</h3>
-              {adviceSources.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No advisor terms published.
-                </p>
-              ) : (
-                <table className="w-full text-xs">
-                  <caption className="sr-only">
-                    Advisor accuracy, bias, price and lag
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Source
-                      </th>
+                </div>
+                <div>
+                  <h3 className={HEADING}>Source catalog</h3>
+                  {adviceSources.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No advisor terms published.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <caption className="sr-only">
+                        Advisor accuracy, bias, price and lag
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Source
+                          </th>
                           <th
                             scope="col"
                             className="py-1 text-right font-medium"
                           >
-                        Accuracy
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Bias
-                      </th>
+                            Accuracy
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Bias
+                          </th>
                           <th
                             scope="col"
                             className="py-1 text-right font-medium"
                           >
-                        Cost
-                      </th>
+                            Cost
+                          </th>
                           <th
                             scope="col"
                             className="py-1 text-right font-medium"
                           >
-                        Lag
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {adviceSources.map((source) => (
+                            Lag
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {adviceSources.map((source) => (
                           <tr
                             key={source.id}
                             className="border-t border-border/50"
@@ -1735,444 +1735,444 @@ export function InfoDesk({
                               scope="row"
                               className="py-1 text-left font-normal"
                             >
-                          {titleCase(source.id)}{' '}
-                          <span className="text-muted-foreground">
-                            ({source.kind})
-                          </span>
-                          {coveredSourceIds.includes(source.id) ? (
-                            <Badge variant="secondary" className="ml-1">
-                              covered
-                            </Badge>
-                          ) : null}
-                          {source.sellsRecommendation ? (
-                            <span className="ml-1 text-warning">
-                              sells what it recommends
-                            </span>
-                          ) : null}
-                        </th>
-                        <td className="py-1 text-right tabular-nums">
-                          {source.accuracy === undefined
-                            ? 'not published'
-                            : `${Math.round(source.accuracy * 100)}%`}
-                        </td>
-                        <td className="py-1">
-                          {source.bias === undefined
-                            ? 'not published'
-                            : source.bias === 0
-                              ? 'neutral'
-                              : source.bias > 0
-                                ? `↑ optimistic +${source.bias}`
-                                : `↓ cautious ${source.bias}`}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {source.costCents === undefined
-                            ? 'not published'
-                            : source.costCents === 0
-                              ? 'free'
-                              : money(source.costCents)}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {source.lagDays === undefined
-                            ? 'not published'
-                            : `${source.lagDays} d`}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              <p className="mt-1 text-[10px] text-muted-foreground">
-                Accuracy and bias are the source's published record, not a
-                guarantee. Last-heard day is not published.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+                              {titleCase(source.id)}{' '}
+                              <span className="text-muted-foreground">
+                                ({source.kind})
+                              </span>
+                              {coveredSourceIds.includes(source.id) ? (
+                                <Badge variant="secondary" className="ml-1">
+                                  covered
+                                </Badge>
+                              ) : null}
+                              {source.sellsRecommendation ? (
+                                <span className="ml-1 text-warning">
+                                  sells what it recommends
+                                </span>
+                              ) : null}
+                            </th>
+                            <td className="py-1 text-right tabular-nums">
+                              {source.accuracy === undefined
+                                ? 'not published'
+                                : `${Math.round(source.accuracy * 100)}%`}
+                            </td>
+                            <td className="py-1">
+                              {source.bias === undefined
+                                ? 'not published'
+                                : source.bias === 0
+                                  ? 'neutral'
+                                  : source.bias > 0
+                                    ? `↑ optimistic +${source.bias}`
+                                    : `↓ cautious ${source.bias}`}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {source.costCents === undefined
+                                ? 'not published'
+                                : source.costCents === 0
+                                  ? 'free'
+                                  : money(source.costCents)}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {source.lagDays === undefined
+                                ? 'not published'
+                                : `${source.lagDays} d`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Accuracy and bias are the source's published record, not a
+                    guarantee. Last-heard day is not published.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </TabsContent>
         <TabsContent value="inbox" className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Advice inbox</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div>
-              <h3 className={HEADING}>Consult replies</h3>
-              {consultRows.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No specialist consultations on the books. Book one from the
-                  quick actions below.
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {consultRows.map((row) => (
-                    <ConsultReplyCard
-                      key={row.id}
-                      row={row}
-                      day={currentDay}
-                      actions={actions}
-                      onOpenAction={onOpenAction}
-                    />
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div>
-              <h3 className={HEADING}>Advice reads</h3>
-              {adviceRows.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No active advice reads. Ask a source for advice to fill the
-                  inbox.
-                </p>
-              ) : (
-                <ul className="space-y-1">
-                  {adviceRows.map((row) => (
-                    <li
-                      key={row.id}
-                      className="rounded border border-dashed p-1.5 text-xs"
-                    >
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="font-mono">
-                          {row.sourceId ?? 'unknown source'}
-                        </span>
+          <Card>
+            <CardHeader>
+              <CardTitle>Advice inbox</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <h3 className={HEADING}>Consult replies</h3>
+                {consultRows.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No specialist consultations on the books. Book one from the
+                    quick actions below.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {consultRows.map((row) => (
+                      <ConsultReplyCard
+                        key={row.id}
+                        row={row}
+                        day={currentDay}
+                        actions={actions}
+                        onOpenAction={onOpenAction}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <h3 className={HEADING}>Advice reads</h3>
+                {adviceRows.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No active advice reads. Ask a source for advice to fill the
+                    inbox.
+                  </p>
+                ) : (
+                  <ul className="space-y-1">
+                    {adviceRows.map((row) => (
+                      <li
+                        key={row.id}
+                        className="rounded border border-dashed p-1.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="font-mono">
+                            {row.sourceId ?? 'unknown source'}
+                          </span>
                           <Badge variant="outline">
                             {row.topic ?? 'advice'}
                           </Badge>
-                        {row.confidenceLabel === undefined ? null : (
-                          <Badge variant="secondary">
-                            {row.confidenceLabel} confidence
-                          </Badge>
-                        )}
-                        {row.ageDays === undefined ? null : (
-                          <Badge
-                            variant={
-                              row.expiresDay !== undefined &&
-                              currentDay > row.expiresDay
-                                ? 'destructive'
-                                : 'outline'
-                            }
+                          {row.confidenceLabel === undefined ? null : (
+                            <Badge variant="secondary">
+                              {row.confidenceLabel} confidence
+                            </Badge>
+                          )}
+                          {row.ageDays === undefined ? null : (
+                            <Badge
+                              variant={
+                                row.expiresDay !== undefined &&
+                                currentDay > row.expiresDay
+                                  ? 'destructive'
+                                  : 'outline'
+                              }
+                            >
+                              {row.ageDays === null
+                                ? 'age unknown'
+                                : `${row.ageDays}d old`}
+                            </Badge>
+                          )}
+                          <span className="ml-auto text-[10px] uppercase text-muted-foreground">
+                            estimate
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setAdviceEvidence(row)}
                           >
-                            {row.ageDays === null
-                              ? 'age unknown'
-                              : `${row.ageDays}d old`}
-                          </Badge>
-                        )}
-                        <span className="ml-auto text-[10px] uppercase text-muted-foreground">
-                          estimate
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setAdviceEvidence(row)}
-                        >
-                          Evidence
-                        </Button>
-                      </div>
-                      <p>
-                        {row.value === undefined
-                          ? 'No value published'
-                          : row.value}
-                        {row.errorBand === undefined
-                          ? null
-                          : ` ± ${row.errorBand}`}
-                      </p>
-                      <p className="text-muted-foreground">
-                        {row.expiresDay === undefined
-                          ? 'Expiry not published'
-                          : `Expires day ${row.expiresDay}`}
-                      </p>
-                      {row.conflictOfInterest ? (
-                        <p className="text-warning">
-                          Advisor may profit from this.
+                            Evidence
+                          </Button>
+                        </div>
+                        <p>
+                          {row.value === undefined
+                            ? 'No value published'
+                            : row.value}
+                          {row.errorBand === undefined
+                            ? null
+                            : ` ± ${row.errorBand}`}
                         </p>
-                      ) : null}
-                      <details className="mt-1">
-                        <summary className="cursor-pointer text-muted-foreground">
-                          Published detail
-                        </summary>
-                        <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
-                          <dt className="text-muted-foreground">Made</dt>
-                          <dd className="text-right tabular-nums">
-                            {row.observedDay === undefined
-                              ? 'day not published'
-                              : `day ${row.observedDay}`}
-                          </dd>
-                          <dt className="text-muted-foreground">Lag</dt>
-                          <dd className="text-right tabular-nums">
-                            {row.lagDays === undefined
-                              ? 'not published'
-                              : `${row.lagDays} day${row.lagDays === 1 ? '' : 's'} behind the field`}
-                          </dd>
-                          <dt className="text-muted-foreground">
-                            Source price
-                          </dt>
-                          <dd className="text-right tabular-nums">
-                            {row.costCents === undefined
-                              ? 'not published'
-                              : money(row.costCents)}
-                          </dd>
+                        <p className="text-muted-foreground">
+                          {row.expiresDay === undefined
+                            ? 'Expiry not published'
+                            : `Expires day ${row.expiresDay}`}
+                        </p>
+                        {row.conflictOfInterest ? (
+                          <p className="text-warning">
+                            Advisor may profit from this.
+                          </p>
+                        ) : null}
+                        <details className="mt-1">
+                          <summary className="cursor-pointer text-muted-foreground">
+                            Published detail
+                          </summary>
+                          <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+                            <dt className="text-muted-foreground">Made</dt>
+                            <dd className="text-right tabular-nums">
+                              {row.observedDay === undefined
+                                ? 'day not published'
+                                : `day ${row.observedDay}`}
+                            </dd>
+                            <dt className="text-muted-foreground">Lag</dt>
+                            <dd className="text-right tabular-nums">
+                              {row.lagDays === undefined
+                                ? 'not published'
+                                : `${row.lagDays} day${row.lagDays === 1 ? '' : 's'} behind the field`}
+                            </dd>
+                            <dt className="text-muted-foreground">
+                              Source price
+                            </dt>
+                            <dd className="text-right tabular-nums">
+                              {row.costCents === undefined
+                                ? 'not published'
+                                : money(row.costCents)}
+                            </dd>
                             <dt className="text-muted-foreground">Accuracy</dt>
-                          <dd className="text-right tabular-nums">
-                            {row.accuracy === undefined
-                              ? 'not published'
-                              : `${Math.round(row.accuracy * 100)}%`}
-                          </dd>
-                          <dt className="text-muted-foreground">Bias</dt>
-                          <dd className="text-right tabular-nums">
-                            {row.bias === undefined
-                              ? 'not published'
-                              : row.bias > 0
-                                ? `+${row.bias} (over-optimistic)`
-                                : row.bias < 0
-                                  ? `${row.bias} (over-cautious)`
-                                  : '0 (neutral)'}
-                          </dd>
-                        </dl>
-                        <p className="mt-1 text-muted-foreground">
-                          Withheld: the field truth behind this tip is not
-                          published. Only the estimate, its band and its
-                          confidence are shown.
-                        </p>
-                        {row.outcome === undefined ? (
+                            <dd className="text-right tabular-nums">
+                              {row.accuracy === undefined
+                                ? 'not published'
+                                : `${Math.round(row.accuracy * 100)}%`}
+                            </dd>
+                            <dt className="text-muted-foreground">Bias</dt>
+                            <dd className="text-right tabular-nums">
+                              {row.bias === undefined
+                                ? 'not published'
+                                : row.bias > 0
+                                  ? `+${row.bias} (over-optimistic)`
+                                  : row.bias < 0
+                                    ? `${row.bias} (over-cautious)`
+                                    : '0 (neutral)'}
+                            </dd>
+                          </dl>
                           <p className="mt-1 text-muted-foreground">
+                            Withheld: the field truth behind this tip is not
+                            published. Only the estimate, its band and its
+                            confidence are shown.
+                          </p>
+                          {row.outcome === undefined ? (
+                            <p className="mt-1 text-muted-foreground">
                               Settlement: no resolved outcome for this topic
                               yet.
-                          </p>
-                        ) : (
-                          <div className="mt-1 rounded border border-border/60 px-1.5 py-1">
-                            <p className="font-medium">
-                              Settlement check ·{' '}
-                              {row.outcome.intervalHit === null
-                                ? 'band not published'
-                                : row.outcome.intervalHit
-                                  ? 'inside the published band'
-                                  : 'outside the published band'}
                             </p>
-                            <p className="tabular-nums">
-                              Realized{' '}
-                              {row.outcome.realizedValue === null
-                                ? 'not published'
-                                : row.outcome.realizedValue}{' '}
-                              · absolute error{' '}
-                              {row.outcome.error === null
-                                ? 'not published'
-                                : Math.abs(row.outcome.error)}
-                              {row.outcome.resolvedDay === undefined
-                                ? ''
-                                : ` · resolved day ${row.outcome.resolvedDay}`}
-                            </p>
-                            <p className="text-muted-foreground">
-                              Joined to {row.outcome.forecastId} on{' '}
-                              {row.outcome.subjectId}. A hit is not proof of
-                              skill; a miss is not proof of bad faith.
-                            </p>
-                          </div>
-                        )}
-                      </details>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {pendingReads.length === 0 ? null : (
-                <>
-                  <h3 className={`${HEADING} mt-2`}>Reads in flight</h3>
-                  <ul className="space-y-0.5 text-xs">
-                    {pendingReads.map((read) => (
-                      <li
-                        key={read.id}
-                        className="flex flex-wrap items-baseline gap-2"
-                      >
-                        <span className="font-mono">{read.id}</span>
-                        <span className="text-muted-foreground">
-                          {read.sourceId ?? 'unknown source'}
-                        </span>
-                        <span className="ml-auto tabular-nums">
-                          {read.dueDay === undefined
-                            ? 'due day not published'
-                            : `due day ${read.dueDay}`}
-                          {read.costCents === undefined
-                            ? ''
-                            : ` · ${money(read.costCents)}`}
-                        </span>
+                          ) : (
+                            <div className="mt-1 rounded border border-border/60 px-1.5 py-1">
+                              <p className="font-medium">
+                                Settlement check ·{' '}
+                                {row.outcome.intervalHit === null
+                                  ? 'band not published'
+                                  : row.outcome.intervalHit
+                                    ? 'inside the published band'
+                                    : 'outside the published band'}
+                              </p>
+                              <p className="tabular-nums">
+                                Realized{' '}
+                                {row.outcome.realizedValue === null
+                                  ? 'not published'
+                                  : row.outcome.realizedValue}{' '}
+                                · absolute error{' '}
+                                {row.outcome.error === null
+                                  ? 'not published'
+                                  : Math.abs(row.outcome.error)}
+                                {row.outcome.resolvedDay === undefined
+                                  ? ''
+                                  : ` · resolved day ${row.outcome.resolvedDay}`}
+                              </p>
+                              <p className="text-muted-foreground">
+                                Joined to {row.outcome.forecastId} on{' '}
+                                {row.outcome.subjectId}. A hit is not proof of
+                                skill; a miss is not proof of bad faith.
+                              </p>
+                            </div>
+                          )}
+                        </details>
                       </li>
                     ))}
                   </ul>
-                </>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                )}
+                {pendingReads.length === 0 ? null : (
+                  <>
+                    <h3 className={`${HEADING} mt-2`}>Reads in flight</h3>
+                    <ul className="space-y-0.5 text-xs">
+                      {pendingReads.map((read) => (
+                        <li
+                          key={read.id}
+                          className="flex flex-wrap items-baseline gap-2"
+                        >
+                          <span className="font-mono">{read.id}</span>
+                          <span className="text-muted-foreground">
+                            {read.sourceId ?? 'unknown source'}
+                          </span>
+                          <span className="ml-auto tabular-nums">
+                            {read.dueDay === undefined
+                              ? 'due day not published'
+                              : `due day ${read.dueDay}`}
+                            {read.costCents === undefined
+                              ? ''
+                              : ` · ${money(read.costCents)}`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
         <TabsContent value="skill" className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Reports, forecasts & trials</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div>
-              <h3 className={HEADING}>Report-day calendar</h3>
-              {reportDays.size === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No report days published.
-                </p>
-              ) : (
-                <>
-                  <CalendarStrip
-                    label="Report-day calendar"
-                    days={Array.from({ length: 14 }, (_unused, index) => {
-                      const day = currentDay + index;
-                      return {
-                        day,
-                        label: `D${day}`,
-                        ...(reportDays.has(day)
-                          ? { marker: 'report', tone: 'info' as const }
-                          : {}),
-                      };
-                    })}
-                  />
-                  <ul className="mt-1 space-y-0.5 text-xs">
-                    {[...reportDays.entries()]
-                      .sort(([left], [right]) => left - right)
-                      .slice(0, 10)
-                      .map(([day, label]) => (
-                        <li key={day} className="flex flex-wrap gap-2">
-                          <span className="tabular-nums">Day {day}</span>
+          <Card>
+            <CardHeader>
+              <CardTitle>Reports, forecasts & trials</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <h3 className={HEADING}>Report-day calendar</h3>
+                {reportDays.size === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No report days published.
+                  </p>
+                ) : (
+                  <>
+                    <CalendarStrip
+                      label="Report-day calendar"
+                      days={Array.from({ length: 14 }, (_unused, index) => {
+                        const day = currentDay + index;
+                        return {
+                          day,
+                          label: `D${day}`,
+                          ...(reportDays.has(day)
+                            ? { marker: 'report', tone: 'info' as const }
+                            : {}),
+                        };
+                      })}
+                    />
+                    <ul className="mt-1 space-y-0.5 text-xs">
+                      {[...reportDays.entries()]
+                        .sort(([left], [right]) => left - right)
+                        .slice(0, 10)
+                        .map(([day, label]) => (
+                          <li key={day} className="flex flex-wrap gap-2">
+                            <span className="tabular-nums">Day {day}</span>
                             <span className="text-muted-foreground">
                               {label}
                             </span>
-                        </li>
-                      ))}
-                  </ul>
-                </>
-              )}
-            </div>
-            <div>
-              <h3 className={HEADING}>Forecast-skill audit</h3>
-              {skills.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No forecasts submitted yet.
-                </p>
-              ) : (
-                <>
+                          </li>
+                        ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+              <div>
+                <h3 className={HEADING}>Forecast-skill audit</h3>
+                {skills.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No forecasts submitted yet.
+                  </p>
+                ) : (
+                  <>
+                    <table className="w-full text-xs">
+                      <caption className="sr-only">
+                        Forecast counts and mean error by topic
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Topic
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Forecasts
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Resolved
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Mean error
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {skills.map((row) => (
+                          <tr
+                            key={row.topic}
+                            className="border-t border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-normal"
+                            >
+                              {row.topic}
+                            </th>
+                            <td className="py-1 text-right tabular-nums">
+                              {row.forecasts}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {row.resolved}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {row.error === undefined
+                                ? 'not scored'
+                                : row.error}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      A small sample is noisy; one good forecast does not prove
+                      skill.
+                    </p>
+                  </>
+                )}
+              </div>
+              <div>
+                <h3 className={HEADING}>Strip-trial results</h3>
+                {trials.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No strip trials running.
+                  </p>
+                ) : (
                   <table className="w-full text-xs">
                     <caption className="sr-only">
-                      Forecast counts and mean error by topic
+                      Strip trials with published intervals and confidence
                     </caption>
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
                         <th scope="col" className="py-1 font-medium">
-                          Topic
+                          Subject
                         </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                          Forecasts
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Interval
                         </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                          Resolved
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Confidence
                         </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                          Mean error
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Replicates needed
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {skills.map((row) => (
-                        <tr
-                          key={row.topic}
-                          className="border-t border-border/50"
-                        >
+                      {trials.map((row) => (
+                        <tr key={row.id} className="border-t border-border/50">
                           <th
                             scope="row"
                             className="py-1 text-left font-normal"
                           >
-                            {row.topic}
+                            {row.subject}
                           </th>
                           <td className="py-1 text-right tabular-nums">
-                            {row.forecasts}
+                            {row.intervalLow === undefined &&
+                            row.intervalHigh === undefined
+                              ? 'not published'
+                              : `${row.intervalLow ?? 'open'}–${row.intervalHigh ?? 'open'}`}
                           </td>
                           <td className="py-1 text-right tabular-nums">
-                            {row.resolved}
+                            {row.confidence ?? 'not published'}
                           </td>
                           <td className="py-1 text-right tabular-nums">
-                              {row.error === undefined
-                                ? 'not scored'
-                                : row.error}
+                            {row.replicatesNeeded ?? 'not published'}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <p className="mt-1 text-[10px] text-muted-foreground">
-                    A small sample is noisy; one good forecast does not prove
-                    skill.
-                  </p>
-                </>
-              )}
-            </div>
-            <div>
-              <h3 className={HEADING}>Strip-trial results</h3>
-              {trials.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No strip trials running.
-                </p>
-              ) : (
-                <table className="w-full text-xs">
-                  <caption className="sr-only">
-                    Strip trials with published intervals and confidence
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Subject
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Interval
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Confidence
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Replicates needed
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trials.map((row) => (
-                      <tr key={row.id} className="border-t border-border/50">
-                          <th
-                            scope="row"
-                            className="py-1 text-left font-normal"
-                          >
-                          {row.subject}
-                        </th>
-                        <td className="py-1 text-right tabular-nums">
-                          {row.intervalLow === undefined &&
-                          row.intervalHigh === undefined
-                            ? 'not published'
-                            : `${row.intervalLow ?? 'open'}–${row.intervalHigh ?? 'open'}`}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {row.confidence ?? 'not published'}
-                        </td>
-                        <td className="py-1 text-right tabular-nums">
-                          {row.replicatesNeeded ?? 'not published'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 

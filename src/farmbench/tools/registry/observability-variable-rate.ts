@@ -9,6 +9,7 @@ import {
 } from '../registry-types.ts';
 import { createLimeVraWorkOrders } from '../registry-work-order-lime.ts';
 
+// @lat: [[tool-domains#Tool domains#Variable-rate application tool#variable_rate_apply entry]]
 /** All zone ids on a field, across the realism and management-zone seams. */
 function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
   const realism = (field.zones ?? []).map((zone) => zone.id);
@@ -16,7 +17,6 @@ function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
   return [...new Set([...realism, ...managed])];
 }
 
-// @lat: [[tool-domains#Variable-rate application tool#variable_rate_apply entry]]
 export const variableRateApply: OrderedToolDefinition = {
   order: 16.6,
   tool: {

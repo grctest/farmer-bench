@@ -48,6 +48,7 @@ export function isAdviceTopic(value: string): value is AdviceTopic {
   return (ADVICE_TOPICS as readonly string[]).includes(value);
 }
 
+// @lat: [[marketing-channels#Marketing channels#Advice-led spot decisions]]
 /** Maximum retained pending requests and dedupe keys (bounded JSON state). */
 export const MAX_PENDING_ADVICE = 24;
 /** Maximum retained delivered signals, keyed by signalRef, oldest evicted first. */
@@ -662,6 +663,7 @@ function adviceContractDecision(
   };
 }
 
+// @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /** Bounded, state-derived basis-lock decision for a delivered basis signal. */
 export function adviceBasisLockDecision(
   state: FarmState,

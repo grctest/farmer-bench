@@ -23,6 +23,16 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * lives in Office › History, has no per-section kept counts, no pin check
  * against the final prompt, no tools line, no approve/edit/reject plan, no
  * receipt and no day-recap note.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/prompt-budget-truncation):
+ * PARTIAL - trimming is live and prioritised, but two observability gaps and
+ * one missing evidence artifact remain; findings 0 high, 3 medium, 2 low,
+ * 2 info - the notice trim keeps the last 25 by id and can undo the
+ * actionable-first selection (PB-01), the final floor cut is not reported in
+ * `window.trimmedSections` (PB-02), `transcript.json` is consumed but never
+ * produced (PB-03), the critical preview is char-sliced (PB-04) and the
+ * deadline floor is capped at 8 (PB-05); enabling-tool survival is stronger
+ * than it looks because the tool line uses the untrimmed observation (PB-06).
  */
 const prompt = loadPrompt('extra-prompts/observability/12-prompt-budget-truncation-farmer.md');
 
@@ -52,7 +62,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Advisor view exists, but a manual farm records no provider turns, so no budget source badge or degraded-fallback flag is ever shown; the Delegate-the-Day review sheet does not exist in Guided Farm',
+      'gap: the Advisor view exists, but a manual farm records no provider turns, so no budget source badge or degraded-fallback flag is ever shown; the Delegate-the-Day review sheet does not exist in Guided Farm (results PB-07: a degraded 12k window is recorded in the day result and transcript, but the prompt window record itself carries no source)',
     );
     await expect(office.getByText(/^budget: /)).toBeVisible();
     await expect(office.getByText(/Fallback window/)).toBeVisible();
@@ -68,7 +78,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no trim list with kept-of-total counts exists anywhere; the Advisor view can only list already-recorded trimmed section names per provider turn ("Trimmed in order: a → b")',
+      'gap: no trim list with kept-of-total counts exists anywhere; the Advisor view can only list already-recorded trimmed section names per provider turn ("Trimmed in order: a → b") (results PB-01: notice trimming keeps the last 25 by id; PB-02: the final floor cut is missing from trimmedSections)',
     );
     await expect(office.getByText(/kept \d+ of \d+/)).toBeVisible();
   });
@@ -81,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pin check against the final prompt text and no way to seed a busy late-season day from Guided Farm',
+      'gap: there is no pin check against the final prompt text and no way to seed a busy late-season day from Guided Farm (results PB-05: the forced due-today deadline is appended after the sort and can fall outside the floor\'s slice of 8)',
     );
     await expect(office.getByText(/Pinned deadline/i)).toBeVisible();
   });
@@ -94,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the advisor view has no available-tools line, so the enabling tool of a deadline cannot be checked against it',
+      'gap: the advisor view has no available-tools line, so the enabling tool of a deadline cannot be checked against it (results PB-06: the engine\'s text tool line is built from the untrimmed ranked observation, so enabling-tool survival holds there)',
     );
     await expect(office.getByText(/Available tools:/)).toBeVisible();
   });
@@ -130,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeVisible();
     test.fail(
       true,
-      'gap: the transcript is reachable from the Farm office History desk, but the day recap carries no trim note and no link back to it',
+      'gap: the transcript is reachable from the Farm office History desk, but the day recap carries no trim note and no link back to it (results PB-03: the per-run transcript.json artifact is consumed by report/timeline but never produced - the store transcript is the real source)',
     );
     await expect(
       recap
@@ -147,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no approval footer, so no summary of final size, trimmed sections or the deadline check sits above an approve button',
+      'gap: there is no approval footer, so no summary of final size, trimmed sections or the deadline check sits above an approve button (results PB-02: the final floor truncation is only a truncated flag, not a trimmedSections entry)',
     );
     await expect(office.getByText(/sections trimmed/)).toBeVisible();
   });
@@ -160,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: there is no approve action and no trim note in the day recap, so no receipt can match one',
+      'gap: there is no approve action and no trim note in the day recap, so no receipt can match one (results PB-03: the transcript.json evidence artifact is never written, so the receipt has no artifact to match)',
     );
     await expect(office.getByText(/trim note/i)).toBeVisible();
   });

@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -21,6 +26,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * gate or stand stage in the booking, no settlement card comparing cost with
  * grain delivered, no standing delta, and no receipt that draws the reserved
  * crew-days.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-combine-harvest):
+ * partially functional; 12 stages, most fully functional, 2, 3, 4, 6 and 11
+ * partially functional, economics not established; findings 2 high, 2 medium,
+ * 8 low - CH-01 the booked Night harvest omits contractorCombine and
+ * grainHandling (quality/loss parity broken), CH-02 immediate hires do not
+ * persist crew-day drawdown; CH-04 the next-week hint ignores the physical
+ * pool cap, CH-08 an unaffordable forfeiture escapes the 25% penalty.
  */
 const prompt = loadPrompt('plan-prompt/contractors-01-custom-combine-harvest.md');
 
@@ -88,6 +101,43 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Capacity left' }),
     ).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 3,500c/acre combine base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly {
+                baseRateCents: number;
+                quotedRateCentsPerAcre?: number;
+              }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const combine = details?.quotes?.find(
+        (quote) => quote.service === 'combine_harvest',
+      );
+      expect(combine?.weeks[0]?.baseRateCents).toBe(3500);
+      expect(
+        combine?.weeks[0]?.quotedRateCentsPerAcre,
+        'the rate is published per acre',
+      ).toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the peak-week marker only renders when peak week falls inside the first 8 quoted weeks; at the start of the run the marked peak week is not in view',
@@ -112,7 +162,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor services')).toBeVisible();
     test.fail(
       true,
-      'gap: the contractor desk has no stand-maturity panel and no settlement view showing grain delivered - standStage is projected for bookings but never drawn, so a student can book a field that cannot settle',
+      'gap: the contractor desk has no stand-maturity panel and no settlement view showing grain delivered - standStage is projected for bookings but never drawn, so a student can book a field that cannot settle; results CH-01: the booked Night harvest omits contractorCombine and grainHandling, so moisture loss, shatter, rotor loss, cracked grain and dockage are zero on the booked path while the immediate path pays them',
     );
     await expect(office.getByText(/Waiting for maturity/)).toBeVisible();
   });
@@ -124,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bookings')).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement card reconciles the crew cost with the grain value delivered - "Quote vs settled" is a two-word status plus hint rows, and the desk stops at the booking record',
+      'gap: no settlement card reconciles the crew cost with the grain value delivered - "Quote vs settled" is a two-word status plus hint rows, and the desk stops at the booking record; CH-10 adds that the booked settlement persists no work order, only a notice and field/inventory deltas',
     );
     await expect(office.getByText(/was it worth it\?/i)).toBeVisible();
   });
@@ -153,7 +203,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a service that cannot be booked is only a disabled button with a title tooltip; no visible refusal names the cause and the next valid action',
+      'gap: a service that cannot be booked is only a disabled button with a title tooltip; no visible refusal names the cause and the next valid action - CH-02 means immediate hires never draw the crew-day pool, so a refusal cannot even be reached from repeated immediate use',
     );
     await expect(office.getByText(/Fully booked/)).toBeVisible();
   });

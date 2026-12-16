@@ -19,6 +19,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * records or audit tab, no buyer-eligibility list, and the "not certified this
  * season" sentence is missing from both the wizard preview and the form, so the
  * central honesty requirement is carried only by a small "3 yr" badge.
+ *
+ * Results (prompt_results/entity-readiness/certification/organic): partially
+ * functional; findings 0 critical, 0 high, 2 medium, 5 low - the published
+ * expected-record count disagrees with the sale gate (ORG-1) and the premium is
+ * prorated by acres over sale units, collapsing 18% to ~0.1% at realistic
+ * volumes (ORG-2); outlet gating is only enforced for local_csa (ORG-3), the
+ * unreachability predicate is year-blind (ORG-4), certifications never expire
+ * or renew (ORG-5) and the transitional fallback is dead (CF-01).
  */
 const prompt = loadPrompt('plan-prompt/certification-01-organic.md');
 
@@ -78,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: no organic card states "Year 1 of 3" or that it cannot be certified this season - the only transition cue would be a "3 yr" badge on an applied row, and the carryover sentence exists only inside the welfare and grass-fed cards',
+      'gap: no organic card states "Year 1 of 3" or that it cannot be certified this season - the only transition cue would be a "3 yr" badge on an applied row, and the carryover sentence exists only inside the welfare and grass-fed cards; ORG-4 also makes `certificationUnreachableThisRun` year-blind, so CONFIRM_REQUIRED is demanded even in a 5-year run',
     );
     await expect(office.getByText(/Year 1 of 3/)).toBeVisible();
     await expect(office.getByText(/not certified this season/)).toBeVisible();
@@ -93,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/The engine settles the real terms/)).toBeVisible();
     test.fail(
       true,
-      'gap: the preview prints no per-acre fee and no total - feeCentsPerAcre appears as a bare number beside acres because only keys ending in "cents" are formatted as money',
+      'gap: the preview prints no per-acre fee and no total - feeCentsPerAcre appears as a bare number beside acres because only keys ending in "cents" are formatted as money; the engine charges 3,000¢ x acres once after all gates',
     );
     await expect(office.getByText(/3,000¢\/acre|\$30\.00\/acre/)).toBeVisible();
     await expect(office.getByText(/total/i)).toBeVisible();
@@ -107,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no record form on the desk - log_certification_record is not in the curated catalog, so blank evidence is not refused at a field and nothing explains the missing kind',
+      'gap: there is no record form on the desk - log_certification_record is not in the curated catalog, so blank evidence is not refused at a field and nothing explains the missing kind; the engine requires fieldId or herdId, kind, day and yearIndex and corroborates them against real work',
     );
     await expect(office.getByText(/missing evidence/)).toBeVisible();
   });
@@ -120,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: no buyer-eligibility list ties the organic premium to status and record completeness - the premium is resolved inside the sale and reported only in the result',
+      'gap: no buyer-eligibility list ties the organic premium to status and record completeness - the premium is resolved inside the sale and reported only in the result; ORG-2 also collapses the 18% premium by treating sale units (bu/lb/kg/head) as acres',
     );
     await expect(
       office.getByRole('region', { name: 'Buyer eligibility' }),
@@ -136,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: no audit panel or persistent suspension banner with a recovery path is rendered - the reinstatement deadline is only an alert row, and the seeded schedule is never read by the desk',
+      'gap: no audit panel or persistent suspension banner with a recovery path is rendered - the reinstatement deadline is only an alert row, and the seeded schedule is never read by the desk; the audit is seeded, suspends and fines, and reinstate_certification is the real recovery. ORG-5: nothing sets expiresAt, so there is no renewal deadline at all',
     );
     await expect(office.getByText(/Suspension/)).toBeVisible();
   });
@@ -148,7 +156,7 @@ test.describe(prompt.title, () => {
     const office = await wizard(page);
     test.fail(
       true,
-      'gap: the wizard does not check an existing application, so a duplicate is not refused with a link to the existing status - the engine refusal is only a generic sentence pointing at the wrong desk',
+      'gap: the wizard does not check an existing application, so a duplicate is not refused with a link to the existing status - the engine refusal is only a generic sentence pointing at the wrong desk; ALREADY_ENROLLED is the engine guard and it names the existing application',
     );
     await expect(office.getByText(/already in transition/)).toBeVisible();
   });
@@ -161,7 +169,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: no timeline view exists with year blocks, so persistence across years cannot be inspected - the slice does not even carry startedAt or certifiedAt',
+      'gap: no timeline view exists with year blocks, so persistence across years cannot be inspected - the slice does not even carry startedAt or certifiedAt; the application does persist records and status across the year boundary',
     );
     await expect(office.getByRole('region', { name: 'Timeline' })).toBeVisible();
     await expect(office.getByText(/Projected/)).toBeVisible();
@@ -181,7 +189,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the form shows no per-acre fee, no total and no "not certified this season" line - only the certification and acres inputs, and the unreachable-program refusal (CONFIRM_REQUIRED with its fee) is discovered by resubmitting',
+      'gap: the form shows no per-acre fee, no total and no "not certified this season" line - only the certification and acres inputs, and the unreachable-program refusal (CONFIRM_REQUIRED with unreachableThisRun, daysRemaining and feeCents) is discovered by resubmitting',
     );
     await expect(action.getByText(/not certified this season/)).toBeVisible();
   });
@@ -207,7 +215,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: no premium-per-buyer line exists and no projected figure is labelled "Projected" - certificationPremiumPct is computed by the sale tool but rendered nowhere',
+      'gap: no premium-per-buyer line exists and no projected figure is labelled "Projected" - certificationPremiumPct is computed by the sale tool but rendered nowhere; when it is rendered, ORG-2 means the paid share is min(1, acres/saleUnits) of 18%',
     );
     await expect(office.getByText(/Projected/)).toBeVisible();
   });
@@ -219,7 +227,7 @@ test.describe(prompt.title, () => {
     const office = await wizard(page);
     test.fail(
       true,
-      'gap: the wizard never disables Apply for an existing application or links to its status',
+      'gap: the wizard never disables Apply for an existing application or links to its status; the engine refuses a duplicate with ALREADY_ENROLLED and charges nothing',
     );
     await expect(office.getByText(/already in transition since/)).toBeVisible();
   });

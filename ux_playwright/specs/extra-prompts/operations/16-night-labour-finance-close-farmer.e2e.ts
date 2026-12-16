@@ -17,6 +17,15 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * labelled an estimate with its inputs, no "Close night - 2 reviews needed"
  * control, no fail-closed receipt with a jump, and no score reason per ledger
  * line.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/night-labour-finance-close-farmer):
+ * the tick order is runtime-enforced by validateSystemOrder, delegation closes
+ * unreviewed critical tasks as failed before payroll settles, payroll escrows
+ * their pay, performance scores after delegation and finance settles last;
+ * findings 1 medium, 3 low - the ranking exclusion for unreviewed delegated
+ * work has no production caller (F1), the no-labour branch deviates from the
+ * Night order (F2), the worker rather than the reviewer is penalised (F3) and
+ * withheld pay is an escrow, not a payroll block (F4).
  */
 const prompt = loadPrompt('extra-prompts/operations/16-night-labour-finance-close-farmer.md');
 
@@ -65,7 +74,7 @@ test.describe(prompt.title, () => {
     const dialog = await recap(page);
     test.fail(
       true,
-      'gap: the delegation row can read blocked, but the Payroll row stays "not published" and no scoring line is withheld; the block is not reflected on payroll or score',
+      'gap: the delegation row can read blocked, but the Payroll row stays "not published" and no scoring line is withheld; the block is not reflected on payroll or score. The engine fails unreviewed critical tasks before payroll settles and performance runs after delegation, but F1 (Medium) leaves the attempt-level ranking exclusion unwired because no production caller supplies the review telemetry',
     );
     const payroll = dialog.getByRole('listitem').filter({ hasText: 'Payroll' });
     await expect(payroll.getByText('blocked')).toBeVisible();
@@ -77,7 +86,7 @@ test.describe(prompt.title, () => {
     const dialog = await recap(page);
     test.fail(
       true,
-      'gap: the Payroll row only says a payroll preview is not published; no settled payroll line names the reviewed delegation it consumed',
+      'gap: the Payroll row only says a payroll preview is not published; no settled payroll line names the reviewed delegation it consumed. F4 (Low): settleWorkerPay withholds only the priced failed-task amount and still pays the rest, so withholding is an escrow rather than a payroll block, and the withheld amount needs an owner review to release',
     );
     await expect(dialog.getByText(/settled from reviewed/i)).toBeVisible();
   });
@@ -100,7 +109,7 @@ test.describe(prompt.title, () => {
     const dialog = await recap(page);
     test.fail(
       true,
-      'gap: the recap has no payroll preview labelled an estimate and no per-line score reason; only a settled net amount is printed',
+      'gap: the recap has no payroll preview labelled an estimate and no per-line score reason; only a settled net amount is printed. F3 (Low): the failure consequence lands on the worker\'s pay and performance, not on the manager who left the review undone',
     );
     await expect(dialog.getByText(/estimate/i).first()).toBeVisible();
     await expect(dialog.getByText(/score .*because|reason:/i).first()).toBeVisible();
@@ -139,7 +148,7 @@ test.describe(prompt.title, () => {
     const dialog = await recap(page);
     test.fail(
       true,
-      'gap: when delegation is blocked the recap says "Nothing was settled for Delegation review", but it gives no review count, no jump to the first item, and the payroll row is not blocked',
+      'gap: when delegation is blocked the recap says "Nothing was settled for Delegation review", but it gives no review count, no jump to the first item, and the payroll row is not blocked. The engine fail-closes on unreviewed critical work; F1 (Medium) is that a season attempt with such work can still be ranked',
     );
     await expect(dialog.getByText(/\d+ reviews? needed/i)).toBeVisible();
     await expect(
@@ -153,7 +162,7 @@ test.describe(prompt.title, () => {
     const dialog = await recap(page);
     test.fail(
       true,
-      'gap: the recap shows the delegation block but the finance-close row still reports the day as done, and there is no payroll posted-line receipt to prove nothing settled',
+      'gap: the recap shows the delegation block but the finance-close row still reports the day as done, and there is no payroll posted-line receipt to prove nothing settled; the engine does fail the unreviewed critical task before payroll and escrows its pay (F4), but the UI cannot show it',
     );
     await expect(dialog.getByText(/No payroll line was posted/)).toBeVisible();
   });

@@ -33,6 +33,7 @@ import type {
 import { manageLivestock } from '../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-root#Top-level tests#ration-copper-safety]]
 const catalog = await loadCatalogBundle();
 const SEED = 'ration-copper-safety';
 const context = { catalog, seed: SEED };

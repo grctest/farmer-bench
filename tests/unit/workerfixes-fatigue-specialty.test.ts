@@ -21,6 +21,7 @@ import {
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#workerfixes-fatigue-specialty]]
 const catalog = await loadCatalogBundle();
 
 function base(): FarmState {

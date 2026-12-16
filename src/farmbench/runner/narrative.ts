@@ -1,4 +1,5 @@
 /** Builds telemetry-derived per-run narratives checked against logs. */
+import { groupBy } from 'remeda';
 import type { FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { TranscriptEntry } from '../providers/session.ts';
 
@@ -35,22 +36,14 @@ export function buildRunNarrative(input: {
   readonly transcript: readonly TranscriptEntry[];
   readonly score: FarmScoreBreakdown;
 }): RunNarrative {
-  const byPhase = new Map<string, number[]>();
-  input.transcript.forEach((entry, index) => {
-    const indices = byPhase.get(entry.phase) ?? [];
-    indices.push(index);
-    byPhase.set(entry.phase, indices);
-  });
-  const phases: NarrativePhase[] = [...byPhase.entries()].map(
-    ([phase, indices]) => {
-      const entries: TranscriptEntry[] = [];
-      for (const index of indices) {
-        const entry = input.transcript[index];
-        if (entry === undefined) {
-          throw new TypeError(`transcript index ${index} is missing`);
-        }
-        entries.push(entry);
-      }
+  const byPhase = groupBy(
+    input.transcript.map((entry, index) => ({ entry, index })),
+    (row) => row.entry.phase,
+  );
+  const phases: NarrativePhase[] = Object.entries(byPhase).map(
+    ([phase, rows]) => {
+      const indices = rows.map((row) => row.index);
+      const entries = rows.map((row) => row.entry);
       const toolCalls = entries.flatMap((entry) => [...entry.toolCalls]);
       const errors = entries
         .filter((entry) => entry.errorCode !== null)

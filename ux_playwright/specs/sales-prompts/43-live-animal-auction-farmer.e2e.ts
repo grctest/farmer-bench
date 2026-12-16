@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +21,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the welfare-adjusted base, the caller's reserve is discarded, no bid ladder
  * or pre-commit deduction block is projected, and an unsold lot returns the
  * herd unchanged with no fee posted.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/43-live-animal-auction-farmer):
+ * partial; findings 2 high, 6 medium, 4 low - a reserve-failed auction records
+ * no loss (H1), the reserve is engine-set, private and caller-uncontrollable
+ * (H2), AUCTION_UNSOLD names no recovery tool (M1), the pre-listing quote uses
+ * a different price basis (M3) and transport discounts proceeds without a
+ * freight cost (M5).
  */
 const prompt = loadPrompt('sales-prompts/43-live-animal-auction-farmer.md');
 
@@ -42,6 +54,22 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await animalsDesk(page);
     await expect(office.getByRole('group', { name: /^Herd / }).first()).toBeVisible();
+    // Engine authority (stages 1-3): the pre-listing quote is a read-only
+    // ladder with a reference price and the cull alternative named.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const quote = await submitTurn(page.request, sessionId, [
+        { name: 'get_auction_quote', args: { head: 3 } },
+      ]);
+      expect(quote.ok, `the auction quote answers: ${quote.code}`).toBe(true);
+      const details = quote.results[0]?.details ?? {};
+      expect(details['kind']).toBe('livestock');
+      expect(details['head']).toBe(3);
+      expect(details['referenceCentsPerHead']).toEqual(expect.any(Number));
+      expect(details['enablingTool']).toBe('cull_livestock');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no auction sheet, consignment step, reserve control or results screen - the herd board offers at most three action chips per herd',

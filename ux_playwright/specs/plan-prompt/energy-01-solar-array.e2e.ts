@@ -17,6 +17,14 @@ import { noOverflow360 } from '../../support/probes.ts';
  * settles from a real meter, but conversion has no shop card, eligibility,
  * preview or map presence, and the annual contract settlement has no dashboard
  * verb or receipt.
+ *
+ * Results (prompt_results/entity-readiness/energy/solar-array): overall
+ * Partially functional; technical support partially functional and economic
+ * viability not established; stages 1, 3, 4 and 6 fully functional with 2, 5,
+ * 7, 8, 9 and 10 partially functional; findings 0 critical, 0 high, 4 medium,
+ * 7 low - conversion accepts already-occupied fields (EN-SOL-01), a staged
+ * conversion blocks the whole field (EN-SOL-02) and settlement is not tied to
+ * ownership time (EN-SOL-03).
  */
 const prompt = loadPrompt('plan-prompt/energy-01-solar-array.md');
 
@@ -45,7 +53,7 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: 'Do it' }).click();
     test.fail(
       true,
-      'gap: converting 40 acres needs $360,000 against $100,000 cash, so the run is refused with INSUFFICIENT_FUNDS and no solar site ever appears on the map',
+      'gap: EN-SOL-02 (Medium; stage 2 Partially functional) - converting 40 acres needs $360,000 against $100,000 cash, so the run is refused with INSUFFICIENT_FUNDS and no solar site ever appears on the map; a staged conversion would also write whole-field energyUse while only the staged acres earn',
     );
     await expect(action.getByText(/That is done/)).toBeVisible();
     await expect(
@@ -63,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/360,000/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the review shows the required capital only - no decommission liability and no expected annual revenue',
+      'gap: EN-SOL-05 (Low; stage 1 Fully functional in the engine) - the review shows the required capital only, with no decommission liability and no expected annual revenue; navDeltaCentsPerAcre mixes one year of revenue into the asset delta (-330,000/acre) instead of the real -450,000/acre NAV change',
     );
     await expect(action.getByText(/decommission/i)).toBeVisible();
     await expect(action.getByText(/expected annual revenue/i)).toBeVisible();
@@ -79,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No energy installations reported/)).toBeVisible();
     test.fail(
       true,
-      'gap: no generation breakdown exists - solar radiation is published but unread, and the desk shows no capacity, performance ratio or kWh today',
+      'gap: stage 3/4 Fully functional in the engine (kWh = capacityKw x performanceRatio x solarMj / 3.6, whole kWh, regime-aware weather) but no generation breakdown exists on the dashboard - solar radiation is published but unread, and the desk shows no capacity, performance ratio or kWh today',
     );
     await expect(
       office.getByText(/capacity .* performance|kWh today/i).first(),
@@ -100,7 +108,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the desk explains the two streams but offers no Settle contract or Sell export action and no receipts at day 1',
+      'gap: EN-SOL-03/EN-SOL-04 (Medium; stages 5-6) - the desk explains the two streams but offers no Settle contract or Sell export action and no receipts at day 1: settlement is not prorated to ownership time and has no deadline alert, and the export meter is a standing receivable with no settlement prompt',
     );
     await expect(
       office.getByRole('button', { name: /Settle contract/ }),
@@ -116,7 +124,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the field picker lists every field equally - "standing crop" and "already an energy site" appear only as engine codes after the player commits, and no link to the fix exists',
+      'gap: EN-SOL-01 (Medium; stage 2 Partially functional) - the field picker lists every field equally and the engine refuses only a live crop stand or an existing energy use: "standing crop" and "already an energy site" appear only as codes after the player commits, and no link to the fix exists (a perennial block, easement, pond or pasture field converts anyway)',
     );
     await expect(
       action
@@ -134,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Export meter')).toBeVisible();
     test.fail(
       true,
-      'gap: with no energy site there is no settlement action, so a duplicate can never be refused - and ALREADY_SETTLED has no copy in language.ts',
+      'gap: EN-SOL-10 (Low; stage 5 Partially functional) - with no energy site there is no settlement action, so a duplicate can never be refused; ALREADY_SETTLED has no copy in language.ts and names no next-year path',
     );
     await expect(page.getByText(/already settled/i).first()).toBeVisible();
   });
@@ -146,7 +154,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: no energy site is ever created, so its NAV and cash cannot be checked across a save or a year boundary',
+      'gap: EN-SOL-03/EN-SOL-06 (Medium/Low; stages 7 and 10) - no energy site is ever created, so its NAV and cash cannot be checked across a save or a year boundary; settlement ignores ownership time and the generation capacity factor never reaches NAV',
     );
     await expect(
       page.getByText(/energy site.*NAV|NAV.*energy site/i).first(),
@@ -163,7 +171,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the Target picker carries no eligibility state - no ineligible field is listed with "standing crop" or "already an energy site"',
+      'gap: EN-SOL-01 (Medium; stage 2 Partially functional) - the Target picker carries no eligibility state, so no ineligible field is listed with "standing crop" or "already an energy site" (and occupied perennial, pond or easement fields are not refused at all)',
     );
     await expect(
       action
@@ -181,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/360,000/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: capital is shown as a raw required cents figure, and the decommission liability and expected kWh band are not shown at all - let alone labelled estimates',
+      'gap: EN-SOL-05 (Low; stage 1 Fully functional in the engine) - capital is shown as a raw required cents figure, and the decommission liability and expected kWh band are not shown at all - let alone labelled estimates; the published navDeltaCents is not the NAV delta',
     );
     await expect(action.getByText(/decommission/i)).toBeVisible();
     await expect(action.getByText(/kWh band|expected.*kWh/i)).toBeVisible();
@@ -195,7 +203,7 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     test.fail(
       true,
-      'gap: neither settlement nor export is actionable at day 1, so no receipt can stay in a dialog',
+      'gap: EN-SOL-03/EN-SOL-04 (Medium; stages 5-6) - neither settlement nor export is actionable at day 1, so no receipt can stay in a dialog; the settlement window ignores installedDay and the export meter waits for an explicit second call',
     );
     await expect(
       office.getByRole('button', { name: /Settle contract|Settle export/ }),
@@ -210,7 +218,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: there is no site card - only the conversion dialog exists, with no capacity, condition or meter to inspect, so no axe pass can target one',
+      'gap: EN-SOL-03/EN-SOL-04 (Medium; stage 8 Partially functional) - there is no site card, only the conversion dialog, with no capacity, condition or meter to inspect, so no axe pass can target one; no settlement-deadline or meter-standing alert exists',
     );
     await expect(
       page.getByRole('dialog').getByRole('heading', { name: /site card|energy site/i }),
@@ -231,7 +239,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no generation line is rendered, so it can carry neither a unit nor an accessible name matching the visible text',
+      'gap: stage 3/4 Fully functional in the engine (whole kWh and whole cents from one generation authority) but no generation line is rendered, so it can carry neither a unit nor an accessible name matching the visible text',
     );
     await expect(office.getByText(/kWh today|generation:/i).first()).toBeVisible();
   });

@@ -23,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * day clamp clock, the protection price against projected loss and the coop
  * delivery gate are never shown, so the two numbers that decide the load's pay
  * stay hidden.
+ *
+ * Results (prompt_results/consequences/crops/13-sugar-beet): overall Partially
+ * functional; gates 2, 6, 7 and 9 supported (all other gates partial); findings 1 high, 3 medium - the mandatory post-beet plow is
+ * bypassable through the default zoned planting path (SB-1), root storage
+ * grants protected clamp status for free (SB-2), a value factor above 1 can
+ * never lift cash (SB-3) and defoliation timing has no work-order gate or grade
+ * effect (SB-4).
  */
 const prompt = loadPrompt('consequences/crops/13-sugar-beet.md');
 
@@ -51,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: GDD is only a percentage chip and frost risk has no beet row; neither is tied to root loss or a lift deadline.',
+      'gap: Gate 6 (supported with one missing channel) - GDD is only a percentage chip and frost risk has no beet row; neither is tied to root loss or a lift deadline.',
     );
     await expect(office.getByText(/GDD/).first()).toBeVisible();
     await expect(office.getByText(/frost risk/i)).toBeVisible();
@@ -65,9 +72,11 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: sugar and tare are not in the storage lot projection, and there is no 10-30 day clamp clock or sugar-loss projection - only days held on the passport and a post-hoc over-30 alert.',
+      'gap: SB-2 - sugar and tare are not in the storage lot projection, there is no 10-30 day clamp clock or sugar-loss projection (only days held on the passport and a post-hoc over-30 alert), and root storage grants protected clamp status for free.',
     );
     await expect(storage.getByText(/sugar loss/i)).toBeVisible();
+    // The clamp clock is the 10-30 day window.
+    await expect(storage.getByText(/10-30/).first()).toBeVisible();
   });
 
   test('The protection price is shown against the projected loss before purchase.', async ({
@@ -78,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: protect_clamp hides inside a manage_storage select and the price is never shown against the projected sugar loss before paying.',
+      'gap: SB-2 - protect_clamp hides inside a manage_storage select and the price is never shown against the projected sugar loss before paying; storage grants the protected status without the paid service.',
     );
     await expect(storage.getByText(/protect/i).first()).toBeVisible();
     await expect(storage.getByText(/projected loss/i)).toBeVisible();
@@ -92,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: sugar and tare are invisible on every surface, so no outlet can consume them and no relabel guard can be shown.',
+      'gap: SB-3 and Gate 8 (partial) - sugar and tare are invisible on every surface, so no outlet can consume them and no relabel guard can be shown, and a value factor above 1 can never lift cash.',
     );
     await expect(storage.getByText(/sugar/i).first()).toBeVisible();
     await expect(storage.getByText(/tare/i).first()).toBeVisible();
@@ -106,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no feed-diversion flow for a beet clamp, so neither the single posting nor the removal of the saleable lot is shown.',
+      'gap: Gate 7 (supported) prices diversion, but there is no feed-diversion flow for a beet clamp, so neither the single posting nor the removal of the saleable lot is shown.',
     );
     await expect(storage.getByText(/feed diversion/i)).toBeVisible();
   });
@@ -119,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: the plow obligation only exists as an alert and no clamp-state or receivable carry line is shown across the year boundary.',
+      'gap: SB-1 and Gate 5 (supported for state persistence; partial for obligation enforcement) - the plow obligation only exists as an alert, it is bypassable through the default zoned planting path, and no clamp-state or receivable carry line is shown across the year boundary.',
     );
     await expect(office.getByText(/plow obligation/i)).toBeVisible();
   });
@@ -132,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: protection has no dedicated action, receipt or repeat-charge guard on the clamp board.',
+      'gap: SB-2 - protection has no dedicated action, receipt or repeat-charge guard on the clamp board.',
     );
     await expect(storage.getByText(/no repeat charge/i)).toBeVisible();
   });
@@ -145,7 +154,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: no delivery quote surface exists - sugar, tare and the value factor are never previewed, so neither a band nor a cap can be shown.',
+      'gap: SB-3 - no delivery quote surface exists: sugar, tare and the value factor are never previewed, so neither a band nor a cap can be shown, and the >1 factor never raises cash.',
     );
     await expect(storage.getByText(/value factor/i)).toBeVisible();
     await expect(storage.getByText(/estimate/i).first()).toBeVisible();
@@ -160,7 +169,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: optional lot fields render as nothing when absent, so an unread clamp looks safe instead of saying "unavailable".',
+      'gap: Gate 6 gap - optional lot fields render as nothing when absent, so an unread clamp looks safe instead of saying "unavailable".',
     );
     await expect(storage.getByText(/unavailable/i).first()).toBeVisible();
     await expect(storage.getByText('0 °C')).toHaveCount(0);
@@ -174,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(storage.getByText('LOT PASSPORT')).toBeVisible();
     test.fail(
       true,
-      'gap: no protect dialog exists on the clamp board, so price-versus-loss cannot be shown before Confirm.',
+      'gap: SB-2 - no protect dialog exists on the clamp board, so price-versus-loss cannot be shown before Confirm.',
     );
     await expect(storage.getByText(/sugar saved/i)).toBeVisible();
   });

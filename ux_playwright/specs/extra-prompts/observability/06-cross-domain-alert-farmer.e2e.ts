@@ -4,7 +4,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { closeAction, openOffice, openTray } from '../../../support/flows.ts';
+import {
+  closeAction,
+  openOffice,
+  openTray,
+  turnContext,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360, previewThenConfirm } from '../../../support/probes.ts';
 
@@ -22,6 +27,15 @@ import { axeClean, noOverflow360, previewThenConfirm } from '../../../support/pr
  * source attribution beyond `kind`, no duplicates inspection, no late-domain
  * banner, no per-feed view, no acknowledge, and no cap rule beyond "Showing 10
  * of N".
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/cross-domain-alert-farmer):
+ * PASS WITH FINDINGS; findings 4 medium, 1 low - the fan-in is broad (~40
+ * feeds), deterministic and severity-sorted, and late-activating domains are
+ * recomputed from current state each build; but the observation list is never
+ * de-duplicated (A-01), the merged list cannot carry the critical tier because
+ * zone criticality is downgraded to high (A-02), inferred enabling tools are
+ * not validated (A-03), the prompt path is seedless (A-04) and the list is
+ * uncapped (A-05).
  */
 const prompt = loadPrompt('extra-prompts/observability/06-cross-domain-alert-farmer.md');
 
@@ -76,6 +90,43 @@ test.describe(prompt.title, () => {
       rows.length,
       'a deduped list is never longer than the engine total',
     ).toBeLessThanOrEqual(total);
+    // Results (stage 4): the engine's merge is ordered by `alertPriority`
+    // (critical 0, high 1, medium 2, low 3, unknown 4) then id, applied again
+    // after the final merge.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const context = await turnContext(page.request, sessionId);
+    const alerts =
+      (
+        context as unknown as {
+          alerts?: readonly { id?: string; severity?: string }[];
+        }
+      ).alerts ?? [];
+    expect(
+      alerts.length,
+      'the engine publishes the merged alert list',
+    ).toBeGreaterThan(0);
+    const priority = (severity: string | undefined): number =>
+      severity === 'critical'
+        ? 0
+        : severity === 'high'
+          ? 1
+          : severity === 'medium'
+            ? 2
+            : severity === 'low'
+              ? 3
+              : 4;
+    const priorities = alerts.map((alert) => priority(alert.severity));
+    expect(
+      priorities,
+      'the merged list is severity-sorted',
+    ).toEqual([...priorities].sort((left, right) => left - right));
+    for (let index = 1; index < alerts.length; index += 1) {
+      if (priorities[index] !== priorities[index - 1]) continue;
+      expect(
+        String(alerts[index - 1]?.id) <= String(alerts[index]?.id),
+        'ties keep deterministic id order',
+      ).toBe(true);
+    }
     // The Farm desk queue is the second surface the same alerts reach.
     await page.getByRole('tab', { name: /^Home/ }).click();
     await expect(
@@ -83,7 +134,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: severity is only a band in the journal list - there are no severity groups with counts, and the Farm desk "Needs you" queue orders alerts by arrival index (urgency 200 + index), so a critical arriving late can sit below routine rows',
+      'gap: severity is only a band in the journal list - there are no severity groups with counts, and the Farm desk "Needs you" queue orders alerts by arrival index (urgency 200 + index), so a critical arriving late can sit below routine rows (results A-02: zone criticality is downgraded to high, so the critical bucket is unreachable)',
     );
     await expect(
       page.getByRole('heading', { name: /^Critical/ }),
@@ -111,7 +162,7 @@ test.describe(prompt.title, () => {
     ).toBe(identities.length);
     test.fail(
       true,
-      'gap: the journal collapses same-id alerts into one row, but no surface shows the merged ids behind a row (no duplicates view, no split), and the farm desk merges by enabling tool with only a "+N more" suffix',
+      'gap: the journal collapses same-id alerts into one row, but no surface shows the merged ids behind a row (no duplicates view, no split), and the farm desk merges by enabling tool with only a "+N more" suffix (results A-01: only the prompt de-duplicates - get_observation concatenates the feeds and can return the same id twice)',
     );
     await expect(page.getByText(/One problem, \d+ reports/)).toBeVisible();
   });
@@ -123,7 +174,7 @@ test.describe(prompt.title, () => {
     await alertsPanel(page);
     test.fail(
       true,
-      'gap: there is no late-domain banner and no per-domain feed grouping, and the seeds cannot activate a new domain mid-run from the Guided Farm UI, so a late critical cannot be distinguished from an early one',
+      'gap: there is no late-domain banner and no per-domain feed grouping, and the seeds cannot activate a new domain mid-run from the Guided Farm UI, so a late critical cannot be distinguished from an early one (results A-04: the inline prompt observation is seedless, so seed- and weather-dependent late-seam alerts differ from the tool result)',
     );
     await expect(page.getByText(/now active - first alert/)).toBeVisible();
   });
@@ -148,9 +199,30 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: a critical row names a tool at best as a raw mono id (or nothing when the feed publishes none), and there is no alert detail sheet with the cause, source feed and resolving action',
+      'gap: a critical row names a tool at best as a raw mono id (or nothing when the feed publishes none), and there is no alert detail sheet with the cause, source feed and resolving action (results A-02: no merged alert can even carry the critical tier; results A-03: an inferred enabling tool is not validated against the registry)',
     );
     await expect(page.getByRole('dialog', { name: /alert/i })).toBeVisible();
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const context = await turnContext(page.request, sessionId);
+    const alerts =
+      (
+        context as unknown as {
+          alerts?: readonly { severity?: string; enablingTool?: string }[];
+        }
+      ).alerts ?? [];
+    const criticalAlerts = alerts.filter(
+      (alert) => alert.severity === 'critical',
+    );
+    expect(
+      criticalAlerts.length,
+      'the merged list can carry a critical alert',
+    ).toBeGreaterThan(0);
+    for (const alert of criticalAlerts) {
+      expect(
+        alert.enablingTool,
+        'a critical alert names its resolving tool',
+      ).toBeTruthy();
+    }
   });
 
   test('Any cap on the merged tray is disclosed with the number and rule of what was cut.', async ({
@@ -166,7 +238,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: the alerts tab caps at 10 and only says "Showing 10 of N alerts." with no rule, the "Needs you" queue caps at 6 with "N more waiting" and no rule, and the merged tray has no footer at all',
+      'gap: the alerts tab caps at 10 and only says "Showing 10 of N alerts." with no rule, the "Needs you" queue caps at 6 with "N more waiting" and no rule, and the merged tray has no footer at all (results A-05: the observation alert list itself is uncapped)',
     );
     await expect(
       page.getByText(/highest severity first|by severity/i),

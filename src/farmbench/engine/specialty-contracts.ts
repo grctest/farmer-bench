@@ -179,6 +179,7 @@ export function withDerivedApiaryStanding(state: FarmState): FarmState {
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Specialty contracts and identity preservation]]
 /** Published maximum specialty discount per bushel, in cents. */
 export const MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU = 40;
 

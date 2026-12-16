@@ -27,6 +27,7 @@ import {
   weatherForStateRead,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-27b]]
 const catalog = await loadCatalogBundle();
 const SEED = 'slice-27b';
 

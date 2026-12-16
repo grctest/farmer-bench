@@ -18,6 +18,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * to it, no herd-health chip beside the machine, and the only honest effect
  * sentence is the engine's generic "held confinement health steady", which
  * never mentions frost even though the rule summary promises frost protection.
+ *
+ * Results (prompt_results/entity-readiness/automation/ventilation-controller):
+ * partially functional; findings 0 critical, 0 high, 5 medium, 6 low - the
+ * `frost_heater` rule has no frost, weather or thermal-stress gate and is a
+ * flat +0.5 health drip for confined herds (VC-M1); service re-bills the annual
+ * fee per wear cycle (VC-M2), labour is credited for worn or unbound assets
+ * (VC-M3), schemas hide `linkedId`/`assetId` (VC-M4) and outage args are
+ * rejected (VC-M5).
  */
 const prompt = loadPrompt('plan-prompt/automation-04-ventilation-controller.md');
 
@@ -63,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(FROST_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no controller purchase or service dialog exists - capital, the 4 kW draw and the 120,000¢ fee are never previewed before confirmation',
+      'gap: no controller purchase or service dialog exists - capital (1,800,000 c), the 4 kW draw and the 120,000¢ fee are never previewed before confirmation; VC-M2 re-bills 120,000 c per ~100-night wear cycle (~558k/year against the advertised 120,000)',
     );
     await expect(office.getByText(/120,000/)).toBeVisible();
   });
@@ -78,7 +86,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the log is empty and no frost-night outcome reaches the inbox - the effect message never says which herd or what changed, and the last-run join can miss a rule night',
+      'gap: the log is empty and no frost-night outcome reaches the inbox - the effect message never says which herd or what changed, and the last-run join can miss a rule night (VC-L1 also omits the last execution from get_automation_status)',
     );
     await expect(office.getByText(/Frost protection/)).toBeVisible();
   });
@@ -93,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('no rule').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the unbound state is only a catalogue badge - there is no controller card reading "No rule - idle", and the only effect line is the vague "held confinement health steady"',
+      'gap: the unbound state is only a catalogue badge - there is no controller card reading "No rule - idle", and the only effect line is the vague "held confinement health steady"; VC-M1 (Medium): the effect reads no weather, frost event, temperature or thermallyStressed value, so the frost-heater rule is a flat +0.5 health drip for confined herds every Night',
     );
     await expect(office.getByText(/No rule - idle/)).toBeVisible();
   });
@@ -106,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: with no controller asset there is no stopped state and no named next action - the power panel reports aggregate load only',
+      'gap: with no controller asset there is no stopped state and no named next action - the power panel reports aggregate load only; the power gate itself is live (4 kW against backup, `power_unavailable` notice)',
     );
     await expect(office.getByText(/Check power/)).toBeVisible();
   });
@@ -119,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no installed controller means no condition gauge with the 10% marker and no service alert on the HUD',
+      'gap: no installed controller means no condition gauge with the 10% marker and no service alert on the HUD; the engine decs one point per executed night and alerts at AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10',
     );
     await expect(
       office.getByRole('progressbar', { name: 'Condition' }),
@@ -134,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the 40-head gate and the asset cap appear only after a refusal; the cap header renders only once an asset exists',
+      'gap: the 40-head gate (SCALE_NOT_MET) and the 20-asset cap (RECORD_CAP_EXCEEDED) appear only after a refusal; the cap header renders only once an asset exists',
     );
     await expect(office.getByText(/40 head/)).toBeVisible();
     await expect(office.getByText(/of 20|asset cap/i)).toBeVisible();
@@ -150,7 +158,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the crew panel carries no automation labour line - 0.75 h saved and 0.25 h kept live only in the Equipment desk header',
+      'gap: the crew panel carries no automation labour line - 0.75 h saved and 0.25 h kept live only in the Equipment desk header; VC-M3 credits the saving and charges 450 c/night upkeep for a worn or rule-unbound controller',
     );
     await expect(page.getByText(/0\.75 h\/day saved/)).toBeVisible();
   });
@@ -163,7 +171,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no controller asset exists, so no resale line, single cash update or NAV removal is shown',
+      'gap: no controller asset exists, so no resale line, single cash update or NAV removal is shown; the engine prices resale at capital x condition and posts once, but VC-L4 leaves the bound rule pointing at the sold asset',
     );
     await expect(office.getByText(/resale/i).first()).toBeVisible();
   });
@@ -177,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(FROST_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: no controller card names a bound barn or herd, shows the 4 kW chip and a condition gauge with the 10% marker - the asset card prints a raw target id and raw rule kind',
+      'gap: no controller card names a bound barn or herd, shows the 4 kW chip and a condition gauge with the 10% marker - the asset card prints a raw target id and raw rule kind; VC-M4 hides `assetId` from the provider schema',
     );
     await expect(office.getByText(/4 kW/)).toBeVisible();
   });
@@ -190,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(FROST_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: the generic tool-index forms preview nothing about cash, power or the exact frost-night effect, and no receipt settles each once',
+      'gap: the generic tool-index forms preview nothing about cash, power or the exact frost-night effect, and no receipt settles each once; VC-L5 also leaves the engine service function without the 100%-condition guard',
     );
     await expect(office.getByText(/cash before/i)).toBeVisible();
     await expect(office.getByText(/health \+\d/)).toBeVisible();
@@ -204,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('no rule').first()).toBeVisible();
     test.fail(
       true,
-      'gap: a capped herd is a silent no-op - the effect returns no notes when health is 100, yet the execution still records asset_executed:ventilation_controller, and no idle-with-reason chip exists',
+      'gap: a capped herd is a silent no-op - the effect returns no notes when health is 100, yet the execution still records asset_executed:ventilation_controller, and no idle-with-reason chip exists (VC-L2 adds no note when no confined herd needs health)',
     );
     await expect(office.getByText(/Idle -/)).toBeVisible();
   });
@@ -217,7 +225,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(FROST_RULE)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no barn climate widget at all - no temperature, humidity or heat index row, and no "not available" state; only the outdoor weather strip and the herd THI exist elsewhere',
+      'gap: there is no barn climate widget at all - no temperature, humidity or heat index row, and no "not available" state; only the outdoor weather strip and the herd THI exist elsewhere, so the widget must say "outdoor" rather than invent a barn sensor',
     );
     await expect(
       office.getByRole('region', { name: /Barn climate/ }),

@@ -16,6 +16,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#admin-fixes-finance]]
 const SEED = 'admin-fixes-finance';
 const catalog = await loadCatalogBundle();
 

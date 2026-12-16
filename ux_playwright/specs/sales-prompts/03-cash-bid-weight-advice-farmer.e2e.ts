@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { createSession, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -19,6 +24,12 @@ import {
  * bid board, no weight-class band, no advice chip and no net preview: the only
  * bid and weight surfaces are fields in the generic manage_markets form, and the
  * sale is a generic action dialog.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/cash-bid-weight-advice-farmer):
+ * partially functional; findings 1 high, 1 medium, 3 low; F03-1 makes the cash
+ * bid advisory noise with no execution path and no non-executable label, F03-2
+ * gives the weight advice no economic channel and F03-4 omits the year index
+ * from the bid draw.
  */
 const prompt = loadPrompt('sales-prompts/03-cash-bid-weight-advice-farmer.md');
 
@@ -32,7 +43,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no bid board row with bid age, spread, unit and buyer together; buyer cards show standing only',
+      'gap: there is no bid board row with bid age, spread, unit and buyer together; buyer cards show standing only, and the bid payload carries no executable flag (F03-1, F03-3)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -52,6 +63,28 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/sell or wait/i).first()).toBeVisible();
+    // Engine authority (stage 3): the advice is a real three-class threshold
+    // function - hog target 120 kg - with a per-class signal, not a constant.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'manage_markets', args: { action: 'weight', species: 'hog' } },
+      ]);
+      expect(turn.ok, `the weight advice should answer: ${turn.code}`).toBe(
+        true,
+      );
+      const details = turn.results[0]?.details as
+        | { cls?: string; advice?: string; targetKg?: number }
+        | undefined;
+      expect(details?.targetKg).toBe(120);
+      expect(details?.cls, 'a class is named').toBeTruthy();
+      expect(
+        ['wait', 'finish', 'sell'],
+        'the advice is one of the documented signals',
+      ).toContain(details?.advice);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The net after hauling, fees and shrink is shown before the sale.', async ({
@@ -74,7 +107,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: bids are not surfaced with an age or weight class, so staleness and lot mismatch cannot be refused in the UI',
+      'gap: bids are not surfaced with an age or weight class, so staleness and lot mismatch cannot be refused in the UI; the cash bid has no execution path at all - a sale settles at the close, never the bid (F03-1)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -87,7 +120,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: no bid or advice record is exposed for a replay comparison',
+      'gap: no bid or advice record is exposed for a replay comparison; the bid draw also uses the day without the year, so the same day repeats every year (F03-4), while limit orders do have a live Night executor (F03-5, premise correction)',
     );
     const request = page.request;
     const first = await createSession(request, { seed: 'ux-cash-bid-replay' });
@@ -148,7 +181,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no anchored bid, bid age or head-count choice in the sale dialog, and the net is only an estimate',
+      'gap: there is no anchored bid, bid age or head-count choice in the sale dialog, and the net is only an estimate; the bid cannot be captured since the sale pays the close (F03-1)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -175,7 +208,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: no advice chip or advice-versus-choice history exists',
+      'gap: no advice chip or advice-versus-choice history exists; the weight advice changes no price or eligibility (F03-2)',
     );
     await startFarm(page);
     await openOffice(page, 'Market');

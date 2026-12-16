@@ -41,6 +41,7 @@ import {
   isKnownToolCode,
 } from '../../../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-farm-lender]]
 type InvokeResult = {
   readonly state: FarmState;
   readonly code: string;

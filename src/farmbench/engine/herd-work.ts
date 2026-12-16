@@ -2,7 +2,6 @@
  * Herd-work days: mustered trimming/weighing/drench sessions and a vaccine
  * fridge cold chain. All state is optional; absent seams are inert.
  */
-// @lat: [[livestock-systems#Herd-work days]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
@@ -32,6 +31,7 @@ import {
 } from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Herd-work days]]
 export { vaccineEfficacy } from './vaccine-efficacy.ts';
 
 /** Published herd-work session kinds. */
@@ -45,8 +45,10 @@ export const HERD_WORK_KINDS = {
 export type HerdWorkKind = keyof typeof HERD_WORK_KINDS;
 
 export const MAX_HERD_SESSIONS = 24;
+// @lat: [[livestock-systems#Livestock systems#Herd-work days#Vaccine efficacy after fridge excursions]]
 export const VACCINE_FRIDGE_TARGET_C = 4;
 export const VACCINE_FRIDGE_EXCURSION_C = 9;
+// @lat: [[scheduler#Work scheduling#Work orders]]
 export const HERD_CHORE_PHASE_CAP = 8;
 export const HERD_CHORE_OVERTIME_HOURS = HERD_WORK_KINDS.weigh.hours;
 

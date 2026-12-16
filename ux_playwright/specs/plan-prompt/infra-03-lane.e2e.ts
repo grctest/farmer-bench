@@ -13,6 +13,7 @@ import {
   submitTurn,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import type { APIRequestContext } from '@playwright/test';
 
 /**
  * Lane - gameplay UX prompt
@@ -28,8 +29,36 @@ import { loadPrompt } from '../../support/prompts.ts';
  * due day and the paused order ids, but there is no per-field access panel, no
  * queue or resume verb, no calendar against harvest, no NAV receipt and no AI
  * watchlist.
+ *
+ * Results (prompt_results/entity-readiness/infrastructure/lane): ready -
+ * technical support Fully functional, economics not established; findings
+ * 0 critical, 0 high, 0 medium, 3 low (INF-01, INF-02, INF-03).
  */
 const prompt = loadPrompt('plan-prompt/infra-03-lane.md');
+
+/** Register one lane in a fresh API session, returning session and asset. */
+async function registerLane(
+  request: APIRequestContext,
+): Promise<{ sessionId: string; assetId: string }> {
+  const { sessionId } = await createSession(request);
+  const registered = await submitTurn(request, sessionId, [
+    {
+      name: 'register_infrastructure_asset',
+      args: {
+        kind: 'lane',
+        conditionPct: 5,
+        dueDay: 1,
+        repairCostCents: 1,
+      },
+    },
+  ]);
+  expect(
+    registered.ok,
+    `the lane should register: ${registered.code}`,
+  ).toBe(true);
+  const details = registered.results[0]?.details ?? {};
+  return { sessionId, assetId: String(details['id']) };
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -45,9 +74,26 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Infrastructure watch', { exact: true }).first(),
     ).toBeVisible();
+    // Stage 1: the due day is fixed at 150 by kind and the status tool
+    // publishes the countdown and the next enabling tool.
+    const request = page.request;
+    const { sessionId, assetId } = await registerLane(request);
+    try {
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_infrastructure_status', args: { assetId } },
+      ]);
+      expect(status.ok).toBe(true);
+      const view = status.results[0]?.details ?? {};
+      expect(view['dueDay'], 'a lane is inspected every 150 days').toBe(150);
+      expect(view['daysUntilDue']).toBe(150);
+      expect(view['overdueDays']).toBe(0);
+      expect(view['enablingTool']).toBe('inspect_infrastructure_asset');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the watch list shows field-access affects as a chip, but nothing explains that a failed lane blocks the field gate and pauses the work order itself',
+      'gap: INF-01 - the watch list shows field-access affects as a chip, but nothing explains that a failed lane blocks the field gate and pauses the work order itself; the overdue clock also disagrees with the due-day gate after a late inspection',
     );
     await expect(office.getByText(/lane.*stops|stops.*field work/i)).toBeVisible({
       timeout: 2_000,
@@ -62,6 +108,27 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/condition \d+%/).first()).toBeVisible();
     await expect(office.getByText(/due day \d+/).first()).toBeVisible();
+    // Stage 1: the state stores the served field on the asset and the status
+    // tool returns it, even though the desk projection drops it.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const registered = await submitTurn(request, sessionId, [
+        {
+          name: 'register_infrastructure_asset',
+          args: { kind: 'lane', fieldId: 'F-001' },
+        },
+      ]);
+      expect(registered.ok).toBe(true);
+      const assetId = registered.results[0]?.details?.['id'];
+      expect(registered.results[0]?.details?.['fieldId']).toBe('F-001');
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_infrastructure_status', args: { assetId } },
+      ]);
+      expect(status.ok).toBe(true);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: infrastructure asset rows carry no fieldId, so no lane card lists the fields it serves - only per-field water rows are shown',
@@ -142,11 +209,30 @@ test.describe(prompt.title, () => {
         JSON.stringify(result),
         'the refusal names the asset it could not find',
       ).toMatch(/UNKNOWN_ID|assetId/);
+      // Stage 5: a repair at full condition is refused with NO_REPAIR_NEEDED
+      // before any cash moves.
+      const registered = await submitTurn(request, sessionId, [
+        { name: 'register_infrastructure_asset', args: { kind: 'lane' } },
+      ]);
+      expect(registered.ok).toBe(true);
+      const assetId = registered.results[0]?.details?.['id'];
+      const cashAfterRegister =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashAfterRegister,
+        'registration posts its published 100,000c cost once',
+      ).toBe(cashBefore - 100_000);
+      const noNeed = await submitTurn(request, sessionId, [
+        { name: 'repair_infrastructure_asset', args: { assetId } },
+      ]);
+      expect(noNeed.ok).toBe(false);
+      expect(noNeed.results[0]?.details?.['code']).toBe('NO_REPAIR_NEEDED');
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents ?? 0,
-        'the refused inspection posts no cash',
-      ).toBe(cashBefore);
+        'the refused inspection and repair post no cash',
+      ).toBe(cashAfterRegister);
     } finally {
       await stopSession(request, sessionId);
     }

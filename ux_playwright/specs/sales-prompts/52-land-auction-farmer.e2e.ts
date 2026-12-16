@@ -1,5 +1,12 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +28,14 @@ import {
  * hints are never surfaced, the exact reserve is shown instead, the auction is
  * picked by typing an id, and a bid has no sealed-bid summary or lasting
  * result card.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/52-land-auction-farmer):
+ * PASS WITH FINDINGS; findings 0 high, 2 medium, 2 low - sale-lot clearing
+ * gates on the catalog reserve while the soil/cycle engine reserve is advisory
+ * (FB-52-01), sealed bids are retriable and neighbour bids are returned so the
+ * auction is effectively open ascending (FB-52-02), per-acre field names carry
+ * total cents for sale lots (FB-52-03) and caller price keys are ignored
+ * (FB-52-04).
  */
 const prompt = loadPrompt('sales-prompts/52-land-auction-farmer.md');
 
@@ -72,7 +87,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/guidance/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the board prints the exact reserve per lot while get_land_auctions already computes a soil/cycle guidance quote and neighbour hints that nothing renders',
+      'gap: FB-52-01 (Medium) - the board prints the exact reserve per lot while get_land_auctions already computes a soil/cycle guidance quote and neighbour hints that nothing renders; for sale lots only the catalog reserve gates',
     );
     await expect(office.getByText(/guidance, not the reserve/i)).toBeVisible();
   });
@@ -86,6 +101,30 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
     // The outcome arrives as a receipt, not as a won/outbid/no-sale card.
     await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
+    // Engine authority (results stage 7): a bid that cannot settle leaves the
+    // farm unchanged and is refused by name.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const cashBefore =
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+        0;
+      const refused = await submitTurn(request, sessionId, [
+        {
+          name: 'bid_on_land_auction',
+          args: { auctionId: 'ux-no-such-auction', bidCents: 1 },
+        },
+      ]);
+      expect(refused.ok, 'an unknown auction is refused').toBe(false);
+      expect(refused.code).toBe('UNKNOWN_AUCTION');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'a refused bid moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the result is a generic receipt of the engine code - there is no won/outbid/reserve-not-met card with the cash effect and no "nothing was charged" line',
@@ -116,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/sealed and final/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the Review step is generic - nothing says the bid is sealed, final and cannot be changed, and no withdraw action exists',
+      'gap: FB-52-02 (Medium) - the Review step is generic, nothing says the bid is sealed and final, no withdraw action exists, and a losing bid can be retried while neighbour bids are returned',
     );
     await expect(action.getByText(/sealed and final/i)).toBeVisible();
   });

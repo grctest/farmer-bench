@@ -26,6 +26,7 @@ import type {
 } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w2-nutrition]]
 const catalog = await loadCatalogBundle();
 const baseState = buildStartingState(catalog);
 

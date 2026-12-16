@@ -1,6 +1,7 @@
+import { isDefined } from 'remeda';
+import { match } from 'ts-pattern';
 import type { FarmSelection } from '@/components/game/farm-board';
 import { Button } from '@/components/ui/button';
-import type { FieldRiskTile } from '@/game/view-model';
 import {
   Card,
   CardContent,
@@ -10,10 +11,10 @@ import {
 } from '@/components/ui/card';
 import { isSaleAction, speciesSellable } from '@/game/herd-plan';
 import type { GameActionView } from '@/game/types';
-import type { FarmView } from '@/game/view-model';
+import type { FarmView, FieldRiskTile } from '@/game/view-model';
 import { titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Selected entity card]]
+// @lat: [[web-client#Web client#Components#Selected entity card]]
 /** Quick actions shown beside the entity; the dock carries the rest. */
 const MAX_ENTITY_ACTIONS = 6;
 
@@ -21,31 +22,36 @@ function summaryFor(
   selection: NonNullable<FarmSelection>,
   view: FarmView,
 ): string {
-  if (selection.kind === 'field') {
-    const field = view.fields.find((entry) => entry.id === selection.id);
-    if (field === undefined) return selection.id;
-    return [
-      field.crop ?? 'fallow',
-      field.stage,
-      field.acres === undefined ? undefined : `${field.acres} ac`,
-    ]
-      .filter((part): part is string => part !== undefined)
-      .join(' · ');
-  }
-  if (selection.kind === 'herd') {
-    const herd = view.herds.find((entry) => entry.id === selection.id);
-    if (herd === undefined) return selection.id;
-    return [
-      herd.species,
-      herd.head === undefined ? undefined : `${herd.head} head`,
-    ]
-      .filter((part): part is string => part !== undefined)
-      .join(' · ');
-  }
-  const building = view.buildings.find((entry) => entry.id === selection.id);
-  return building?.capacity === undefined
-    ? selection.id
-    : `capacity ${building.capacity}`;
+  return match(selection.kind)
+    .with('field', () => {
+      const field = view.fields.find((entry) => entry.id === selection.id);
+      if (field === undefined) return selection.id;
+      return [
+        field.crop ?? 'fallow',
+        field.stage,
+        field.acres === undefined ? undefined : `${field.acres} ac`,
+      ]
+        .filter(isDefined)
+        .join(' · ');
+    })
+    .with('herd', () => {
+      const herd = view.herds.find((entry) => entry.id === selection.id);
+      if (herd === undefined) return selection.id;
+      return [
+        herd.species,
+        herd.head === undefined ? undefined : `${herd.head} head`,
+      ]
+        .filter(isDefined)
+        .join(' · ');
+    })
+    .otherwise(() => {
+      const building = view.buildings.find(
+        (entry) => entry.id === selection.id,
+      );
+      return building?.capacity === undefined
+        ? selection.id
+        : `capacity ${building.capacity}`;
+    });
 }
 
 export function SelectedEntity({
@@ -60,16 +66,22 @@ export function SelectedEntity({
   onOpen: (action: GameActionView, prefill?: Record<string, unknown>) => void;
 }) {
   if (selection === undefined || view === undefined) return null;
-  const entity =
-    selection.kind === 'field'
-      ? 'field'
-      : selection.kind === 'herd'
-        ? 'herd'
-        : undefined;
-  const herd =
-    selection.kind === 'herd'
-      ? view.herds.find((entry) => entry.id === selection.id)
-      : undefined;
+  const { entity, herd, field } = match(selection.kind)
+    .with('field', () => ({
+      entity: 'field' as const,
+      herd: undefined,
+      field: view.fields.find((entry) => entry.id === selection.id),
+    }))
+    .with('herd', () => ({
+      entity: 'herd' as const,
+      herd: view.herds.find((entry) => entry.id === selection.id),
+      field: undefined,
+    }))
+    .otherwise(() => ({
+      entity: undefined,
+      herd: undefined,
+      field: undefined,
+    }));
   const relevant =
     entity === undefined
       ? []
@@ -81,10 +93,6 @@ export function SelectedEntity({
               speciesSellable(herd.species) ||
               !isSaleAction(action.id),
           );
-  const field =
-    selection.kind === 'field'
-      ? view.fields.find((entry) => entry.id === selection.id)
-      : undefined;
   const buySensor = actions.find((action) => action.toolName === 'buy_sensor');
   const sensorKey = buySensor?.propertyKeys.find((entry) =>
     /^field(_id|Id)?$/i.test(entry),

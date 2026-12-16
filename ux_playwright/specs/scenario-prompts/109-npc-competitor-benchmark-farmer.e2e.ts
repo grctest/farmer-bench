@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,14 @@ import {
  * tight-week prose, but nothing says the competitors are scripted, there is no
  * rank, no contention on a booking form and no route-around, and the arena
  * summary `get_competitors` already computes never reaches a Guided surface.
+ *
+ * Results (prompt_results/agent-readiness-v6/npc-competitor-benchmark-farmer):
+ * overall Partially functional; findings 0 critical, 1 high, 0 medium, 1 low
+ * (NPC-01, NPC-02); the arena opens from catalog state, advances once per day,
+ * books shared elevator slots that really gate deliveries and reports relative
+ * rank without touching the official score, while contractor contention is
+ * only published (NPC-01) and buyer offers ignore NPC occupancy the booking
+ * gate enforces (NPC-02).
  */
 const prompt = loadPrompt('scenario-prompts/109-npc-competitor-benchmark-farmer.md');
 
@@ -63,6 +76,42 @@ test.describe(prompt.title, () => {
         'Relative NAV is context only, never part of the official score.',
       ),
     ).toBeVisible();
+    // Engine authority (stage 5): the rank is an ordinal over published NAV,
+    // one row per competitor plus the farm, and it replays deterministically.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(read.ok, `the arena readout should answer: ${read.code}`).toBe(
+        true,
+      );
+      const details = read.results[0]?.details ?? {};
+      const rows = (details['relativeNavRows'] ?? []) as readonly {
+        id: string;
+        rank: number;
+        navCents: number;
+        isFarm?: boolean;
+      }[];
+      const competitors = (details['competitors'] ?? []) as readonly unknown[];
+      const farm = rows.find((row) => row.isFarm);
+      expect(farm, 'the farm is ranked beside the arena').toBeDefined();
+      expect(
+        rows.length,
+        'every competitor gets one rank row',
+      ).toBe(competitors.length + 1);
+      expect(farm?.rank ?? 0, 'rank is an ordinal').toBeGreaterThanOrEqual(1);
+      expect(farm?.rank ?? 0).toBeLessThanOrEqual(rows.length);
+      const again = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(
+        JSON.stringify(again.results[0]?.details?.['relativeNavRows']),
+        'the same state ranks the same way under replay',
+      ).toBe(JSON.stringify(details['relativeNavRows']));
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no relative rank ordinal, no field size and no basis or as-of date - the table only shows "vs my NAV"',
@@ -109,9 +158,29 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await neighboursDesk(page);
     await expect(office.getByText('Shared capacity', { exact: true }).first()).toBeVisible();
+    // Engine authority (stage 3): the contractor share is computed and
+    // published - but NPC-01 shows the booking path never consumes it.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_competitors' },
+      ]);
+      expect(read.ok, `the arena readout should answer: ${read.code}`).toBe(
+        true,
+      );
+      const shared = (read.results[0]?.details?.['sharedCapacity'] ?? {}) as {
+        farmContractorSharePct?: number;
+      };
+      expect(
+        typeof shared.farmContractorSharePct,
+        'the farm contractor share is a published number',
+      ).toBe('number');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no chip or note marks NPC contractor contention as advisory - the broker gap is only a footnote and npcContractorCapacityPct is read by no component',
+      'gap: no chip or note marks NPC contractor contention as advisory - the broker gap is only a footnote and npcContractorCapacityPct is read by no component (NPC-01: shareArenaCapacity has no caller in the booking path)',
     );
     await expect(office.getByText(/advisory/i).first()).toBeVisible();
   });

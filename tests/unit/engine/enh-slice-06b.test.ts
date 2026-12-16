@@ -17,6 +17,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { DailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { replantAssumptionsFor } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-06b]]
 const catalog = await loadCatalogBundle();
 
 function withField(

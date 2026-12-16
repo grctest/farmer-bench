@@ -27,6 +27,13 @@ import { axeClean, noEngineIds, noOverflow360 } from '../../support/probes.ts';
  * in the action catalog, finished goods are booked and priced per kilogram
  * rather than per piece, and no suggestion, tutorial or cockpit view connects
  * stems to finished goods.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer):
+ * works with findings; findings 0 high, 1 medium, 2 low - finished-good outlets
+ * bypass the hold/quarantine/unsound-lot gate (F1), caller price keys are
+ * ignored rather than rejected (F2) and florist finished goods record standing
+ * against the elevator counterparty (F3); the bouquet, wreath and dried lines
+ * already exist and the shelf-life write-down is cash-neutral by design.
  */
 const prompt = loadPrompt('sales-prompts/61-flower-bouquet-value-added-farmer.md');
 
@@ -87,7 +94,7 @@ test.describe(prompt.title, () => {
     await openBatchWizard(page);
     test.fail(
       true,
-      'gap: the inherited grade is not explained and no cull-stem warning or discount appears before the batch - the finished good keeps the source grade silently',
+      'gap: F1 (Medium) - the inherited grade is not explained and no cull-stem warning or discount appears before the batch, and a held, quarantined or unsound finished lot can still be sold because the finished-good outlets skip the shared hold/unsound gate',
     );
     await expect(page.getByText(/cull stems/i).first()).toBeVisible();
   });

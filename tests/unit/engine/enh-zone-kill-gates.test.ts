@@ -14,6 +14,7 @@ import {
 } from '../../../src/farmbench/engine/phenology.ts';
 import { hashCanonical } from '../../../src/farmbench/engine/state/canonical.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-zone-kill-gates]]
 function standFor(
   cropId: string,
   overrides: Partial<CropStand> = {},

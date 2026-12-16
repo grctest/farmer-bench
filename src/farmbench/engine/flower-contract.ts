@@ -3,6 +3,7 @@
 import { FLOWER_CROP_IDS, type FlowerCropId } from '../catalog/schemas.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 
+// @lat: [[flowers#Ornamental flower enterprise#Catalog identity and units]]
 export type { FlowerCropId };
 export { FLOWER_CROP_IDS };
 
@@ -15,7 +16,6 @@ export { FLOWER_CROP_IDS };
  */
 export const FLOWER_HANDLING_CLASS = 'ornamental';
 
-// @lat: [[flowers#Catalog identity and units]]
 /**
  * Canonical sale unit for cut-flower bunches. Purpose: florist sales are count
  * based, not bushel or weight based, while nutrient and residue paths convert

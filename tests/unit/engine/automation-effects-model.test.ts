@@ -11,6 +11,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertManureStorageMassConservation } from '../../../src/farmbench/engine/state/manure-invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#automation-effects-model]]
 const catalog = await loadCatalogBundle();
 
 function opening(): FarmState {

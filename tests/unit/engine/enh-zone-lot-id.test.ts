@@ -12,6 +12,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-zone-lot-id]]
 const catalog = await loadCatalogBundle();
 
 function stripZones(): readonly ZoneWithCrop[] {

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -17,6 +23,14 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * application wizard, and the engine carries the full lifecycle from applying
  * through transition, certification, suspension, revocation and reinstatement,
  * with the premium printed on the elevator ticket.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/23-certification-premium-farmer):
+ * works with gaps; findings 1 high, 2 medium, 4 low - the premium is prorated by
+ * acres over sale units (H1), sell_spot discards the audit consequence on a
+ * later refusal (M1), a skipped Night audit is stamped as failed (M2), the
+ * transitional definition has two divergent authorities (L1), expectedRecords
+ * covers one year (L2), reinstatement rewrites audit history (L3) and the audit
+ * trusts record shape over corroboration (L4).
  */
 const prompt = loadPrompt('sales-prompts/23-certification-premium-farmer.md');
 
@@ -26,6 +40,11 @@ async function certificationDesk(page: Page): Promise<Locator> {
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(office.getByText('Certification programs').first()).toBeVisible();
   return office;
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -42,6 +61,42 @@ test.describe(prompt.title, () => {
       office.getByRole('button', { name: 'Guided application' }),
     ).toBeVisible();
     await plainLanguage(page);
+    // Engine authority (stage 2, stage 3): the transitional programme is
+    // published with its one-season profile - 9% premium, $15/acre fee, 35%
+    // audit chance and two records a year.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_certifications', args: {} },
+      ]);
+      expect(read.ok, `certifications should read: ${read.code}`).toBe(true);
+      const programs = detailsOf(read)['availablePrograms'] as readonly Record<
+        string,
+        unknown
+      >[];
+      const transitional = programs.find(
+        (program) => program['id'] === 'organic_transitional',
+      );
+      expect(
+        transitional,
+        'the transitional organic programme is published',
+      ).toBeDefined();
+      expect(transitional?.['premiumPct'], 'it advertises 9%').toBe(9);
+      expect(
+        transitional?.['feeCentsPerAcre'],
+        'it charges $15 per acre',
+      ).toBe(1500);
+      expect(
+        transitional?.['auditProbabilityPct'],
+        'it audits 35% of claims',
+      ).toBe(35);
+      expect(
+        transitional?.['annualRecordRequirement'],
+        'it needs two records a year',
+      ).toBe(2);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the guided application opens a wizard, but no transition stage, audit dialog or certified-sale path is reachable from the desk, and no readiness score exists',
@@ -63,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the premium resolves only at settlement and prints on the elevator ticket - no pre-sale quote carries a certification line that could be withheld when the certificate is inactive',
+      'gap: the premium resolves only at settlement and prints on the elevator ticket - no pre-sale quote carries a certification line that could be withheld when the certificate is inactive; H1 also prorates the 9% headline by acres over sale units, so the quote cannot predict the paid rate',
     );
     await expect(office.getByText(/certificate revoked/i)).toBeVisible();
   });
@@ -81,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the desk can show a suspension but no audit result revokes a certificate in the UI, and no next sale preview drops its premium',
+      'gap: the desk can show a suspension but no audit result revokes a certificate in the UI, and no next sale preview drops its premium; M1 lets a refused sell_spot discard the suspension, and M2 stamps a skipped Night audit as failed',
     );
     await expect(office.getByText(/revoked/i).first()).toBeVisible();
   });
@@ -105,7 +160,7 @@ test.describe(prompt.title, () => {
     const office = await certificationDesk(page);
     test.fail(
       true,
-      'gap: transitional status is an application option and an alert only - no lot or sale form carries a transitional label, so a transitional lot cannot be told from a certified one at sale',
+      'gap: transitional status is an application option and an alert only - no lot or sale form carries a transitional label, so a transitional lot cannot be told from a certified one at sale; L1 also keeps two divergent authorities for the transitional definition',
     );
     await expect(office.getByText(/transitional/i).first()).toBeVisible();
   });
@@ -129,7 +184,7 @@ test.describe(prompt.title, () => {
     const office = await certificationDesk(page);
     test.fail(
       true,
-      'gap: no audit report with ranked findings and fix links exists - per-record audit fields are parsed but never grouped into a report',
+      'gap: no audit report with ranked findings and fix links exists - per-record audit fields are parsed but never grouped into a report; L4 also lets the audit trust record shape without corroboration',
     );
     await expect(office.getByText(/audit report/i)).toBeVisible();
   });
@@ -155,7 +210,7 @@ test.describe(prompt.title, () => {
     const office = await certificationDesk(page);
     test.fail(
       true,
-      'gap: no sale quote shows a certification multiplier, and no revoked state names the finding beside "no premium"',
+      'gap: no sale quote shows a certification multiplier, and no revoked state names the finding beside "no premium"; H1 makes the settlement rate the headline rate times min(1, acres / saleUnits)',
     );
     await expect(office.getByText(/no premium/i)).toBeVisible();
   });
@@ -207,7 +262,7 @@ test.describe(prompt.title, () => {
     const office = await certificationDesk(page);
     test.fail(
       true,
-      'gap: no next sale preview reflects a failed audit, so the removal cannot be observed',
+      'gap: no next sale preview reflects a failed audit, so the removal cannot be observed; L3 also lets a paid reinstatement rewrite lastAuditPassed to true',
     );
     await expect(office.getByText(/next sale preview/i)).toBeVisible();
   });

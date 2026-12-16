@@ -25,6 +25,10 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * work orders, but there is no top-bar day budget, no assign-yourself flow with
  * an hours preview, no certification-exemption explanation, no owner wellbeing
  * read beyond fatigue, and the span refusal has neither copy nor recovery.
+ *
+ * Results (prompt_results/entity-readiness/workers/farm-owner): overall
+ * partially functional; findings 0 critical, 0 high, 2 medium, 5 low - the
+ * owner is not a WorkerState (OWN-01) and night work is unpenalised (OWN-02).
  */
 const prompt = loadPrompt('plan-prompt/workers-01-farm-owner.md');
 
@@ -118,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the day budget and fatigue are shown, but nothing in the panel enforces the cap - no overtime-band warning at 8 h or 12 h and no stop/delegate prompt appears',
+      'gap: the day budget and fatigue are shown, but nothing in the panel enforces the cap - no overtime-band warning at 8 h or 12 h and no stop/delegate prompt appears; results: night hours never reach owner wellbeing (OWN-02) and activation\'s 12 h cap differs from the Night 18 h band (OWN-05)',
     );
     await expect(office.getByText(/12-hour cap reached/i)).toBeVisible();
   });
@@ -141,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification ledger')).toBeVisible();
     test.fail(
       true,
-      'gap: nothing explains the owner certification exemption or that it stops at the owner - the certification ledger only lists earned certifications and exams, and a hire cannot even declare certifications',
+      'gap: nothing explains the owner certification exemption or that it stops at the owner - the certification ledger only lists earned certifications and exams, and a hire cannot even declare certifications; results: workerSkillFactor is always neutral for the owner because it is not a WorkerState (OWN-04)',
     );
     await expect(office.getByText(/certification exemption/i)).toBeVisible();
   });
@@ -153,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Span \d+ \/ 10/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the span badge is visible, but direct reports are a count with no names, and a full span has no block message or next action (queue with a foreman, release a report) - SPAN_EXCEEDED has no plain copy',
+      'gap: the span badge is visible, but direct reports are a count with no names, and a full span has no block message or next action (queue with a foreman, release a report) - SPAN_EXCEEDED has no plain copy; results: hire_worker caps total headcount at the owner span (10) while direct reports are computed separately (OWN-03)',
     );
     await expect(office.getByText(/Span full/)).toBeVisible();
   });
@@ -208,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Guided task')).toBeVisible();
     test.fail(
       true,
-      'gap: the guided task wizard has no hours before → after or fatigue before → after preview labelled as an estimate - ownerHoursAfterBinding exists but is never projected',
+      'gap: the guided task wizard has no hours before → after or fatigue before → after preview labelled as an estimate - ownerHoursAfterBinding exists but is never projected; results: the two cap authorities also disagree (OWN-05), and the owner\'s exhaustion has no recovery tool (stage-10)',
     );
     await expect(office.getByText(/hours before → after/i)).toBeVisible();
   });
@@ -251,6 +255,13 @@ test.describe(prompt.title, () => {
         { name: 'fire_worker', args: { worker_id: 'W-owner' } },
       ]);
       expect(fired.ok, 'firing the owner is refused').toBe(false);
+      // Engine authority (OWN-01): the owner id is reserved, so it can never
+      // become a second, hired worker.
+      const reserved = await submitAndSettle(page, sessionId, [
+        { name: 'hire_worker', args: { workerId: 'W-owner' } },
+      ]);
+      expect(reserved.ok, 'hiring the owner id is refused').toBe(false);
+      expect(reserved.code).toBe('WORKER_ID_RESERVED');
       const after = await sessionDetail(request, sessionId);
       expect(ownerHours(after), 'a refusal changes no owner hours').toBe(
         hoursBefore,

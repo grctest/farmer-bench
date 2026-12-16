@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,13 @@ import {
  * order, but there is no supplier board, no advertised-versus-capped-versus-
  * delivered preview, no hold card, no substitution card and no order receipt
  * that reconciles what was ordered with what arrived.
+ *
+ * Results (prompt_results/agent-readiness-v6/supplier-standing-shock-hedger-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 1 medium, 0 low
+ * (SUP-02); supplier standing, shock rationing/pricing, substitution recovery
+ * and shock expiry are live and state-derived, while a supplier hold is
+ * enforced on supplier-credit requests but not on input procurement itself
+ * (SUP-02).
  */
 const prompt = loadPrompt('scenario-prompts/119-supplier-standing-shock-hedger-farmer.md');
 
@@ -51,6 +64,47 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Live quotes, discounts and stock come from the input market tool/),
     ).toBeVisible();
+    // Engine authority (stage 2, fully functional): the input market quote
+    // publishes the standing cap, stock cap and available quantity from the
+    // same formula the order path uses (SUP-01 resolved).
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'get_input_market' },
+      ]);
+      expect(read.ok, `the input market should answer: ${read.code}`).toBe(
+        true,
+      );
+      const products =
+        (
+          read.results[0]?.details as {
+            products?: readonly {
+              productId: string;
+              available: number;
+              capUnits: number;
+              unit: string;
+              supplierStandingPriceMultiplier: number;
+              substitutes: readonly unknown[];
+            }[];
+          }
+        ).products ?? [];
+      expect(products.length, 'the market lists products').toBeGreaterThan(0);
+      for (const quote of products) {
+        expect(
+          quote.available,
+          `${quote.productId}: available never exceeds the cap`,
+        ).toBeLessThanOrEqual(quote.capUnits);
+        expect(quote.available).toBeGreaterThanOrEqual(0);
+        expect(
+          quote.supplierStandingPriceMultiplier,
+          `${quote.productId}: standing prices the quote`,
+        ).toBeGreaterThan(0);
+        expect(quote.unit.length, 'each product carries its unit').toBeGreaterThan(0);
+        expect(Array.isArray(quote.substitutes)).toBe(true);
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no quote card - advertised availability, the standing cap, the stock cap and the delivered quantity are computed engine-side but never shown together with a reason',
@@ -67,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Input prices', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the supplier hold is invisible - supplierHold exists in the credit engine but no component reads it, and there is no hold card or clearing action',
+      'gap: the supplier hold is invisible - supplierHold exists in the credit engine but no component reads it, and there is no hold card or clearing action; SUP-02: order_input still sells inputs for cash while the hold is on record, and placeInputOrder has no hold check',
     );
     await expect(office.getByText(/On hold/i).first()).toBeVisible();
     await expect(

@@ -1,3 +1,4 @@
+// @lat: [[finance#Finance and capital#Credit and debt]]
 /**
  * Plan 29 Batch 3 calibrated market, insurance, program, tax, lender and land
  * values. These are Story County / central Iowa values, editions 2024/2025 &
@@ -28,6 +29,7 @@ function calibratedBandMidpoint(minimum: number, maximum: number): number {
 
 // --- Marketing contracts -------------------------------------------------
 
+// @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
 /**
  * Elevator contract fee bands, cents per bushel (Plan 29 §C). Exchange-traded
  * options and futures are out of scope; only forward-family contracts are
@@ -121,6 +123,7 @@ export function deferredPayStorageFeeCents(
 
 // --- Crop insurance ------------------------------------------------------
 
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 /**
  * RMA revenue-protection profiles, Story County 2025/2026: prices in cents/bu,
  * APH in bu/ac, premiums in cents/ac by coverage level, final-planting days as
@@ -270,6 +273,7 @@ export function rmaClaimTimeliness(input: {
 
 // --- FSA ARC/PLC ---------------------------------------------------------
 
+// @lat: [[information-programs#Information, programs, and insurance#Final program readout]]
 /** 2026 FSA effective reference prices, cents per bushel (Plan 29 §C). */
 export const FSA_CALIBRATED_REFERENCE_CENTS = {
   corn: 442,
@@ -387,6 +391,7 @@ export function crpRentalCentsPerAcre(): number {
 
 export const CRP_PAYMENT_DAY = 200;
 
+// @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 export function crpPaymentDay(): number {
   return (
     Math.round(((CALIBRATED_PROGRAMS.crp.paymentMonth - 1) / 12) * 365) + 1
@@ -547,7 +552,6 @@ export interface LenderUnderwritingInputs {
   readonly dscr: number;
 }
 
-// @lat: [[finance#Credit and debt]]
 /** Commercial denial reason, or null when the loan clears the screen. */
 export function commercialDenialReason(
   input: LenderUnderwritingInputs,

@@ -19,6 +19,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * the spray form has no pollinator adjacency, and the bin and sale surfaces do
  * not tie a yield loss to a named cause or a graded ticket to the price the
  * student receives.
+ *
+ * Results (prompt_results/entity-readiness/crops/corn): partially functional;
+ * findings 1 medium, 7 low - green snap cannot occur because `greenSnapFactor`
+ * has no caller (CG-01), the harvest window is advisory rather than enforced
+ * (CG-06) and every corn magnitude carries low-confidence provenance (CG-08);
+ * economic result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-01-corn.md');
 
@@ -56,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Crop guide' })).toBeVisible();
     test.fail(
       true,
-      'gap: the corn guide is a generic crop card - no season ribbon, no likes/struggles chips, no rotation-memory explainer and no "What can go wrong" checklist, so the plant -> tend -> harvest -> store -> sell loop is not taught',
+      'gap: the corn guide is a generic crop card - no season ribbon, no likes/struggles chips, no rotation-memory explainer and no "What can go wrong" checklist, so the plant -> tend -> harvest -> store -> sell loop is not taught. The catalog already carries the season: 1,425 GDD (base 10 / upper 30), Apr 15-Jun 5 planting with Apr 25-May 20 optimum, Sep 20-Nov 10 harvest, 33,500 seeds/ac at 0.955 stand, 220 bu/ac ceiling, 460c/bu spot',
     );
     await expect(office.getByText(/This crop likes/)).toBeVisible();
   });
@@ -72,7 +78,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the preview reads the crop already on the field, so an empty field never shows the planting window, optimum band or 10 °C soil-temperature gauge; the insurance deadline is printed as 'not published to this view'",
+      "gap: the preview reads the crop already on the field, so an empty field never shows the planting window, optimum band or 10 °C soil-temperature gauge; the insurance deadline is printed as 'not published to this view' although the engine knows the RMA final day (151, May 31) and applies FINAL_PLANTING_VOID_FACTOR 0.7 after it",
     );
     await expect(office.getByText(/Insurance deadline/)).toBeVisible();
   });
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: yield-loss causes come only from alert text - a loss with no alert has no named cause and there is no "why this yield" expander on the harvest result',
+      'gap: yield-loss causes come only from alert text - a loss with no alert has no named cause and there is no "why this yield" expander on the harvest result. CG-01: green snap (V8-V12 wind) is a named corn risk whose helper is never called, so that loss cannot even be attributed',
     );
     await expect(office.getByText(/why this yield/i)).toBeVisible();
   });
@@ -105,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the panel shows moisture and reasons only - no shrink, drying cost or storage-risk preview is priced before the combine is booked',
+      'gap: the panel shows moisture and reasons only - no shrink, drying cost or storage-risk preview is priced before the combine is booked. The published bands are 15-20% market, 13-15% safe storage, 22% severe gate and 56 lb/bu test weight, with drying fuel 0.02 gal/bu per moisture point',
     );
     await expect(office.getByText(/Safe storage \d+-\d+%/)).toBeVisible();
     await expect(office.getByText(/drying cost/i)).toBeVisible();
@@ -119,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Bins & dryer' })).toBeVisible();
     test.fail(
       true,
-      'gap: the bin strip is a status board - a lot shows moisture and a heating badge at most, with no spoilage clock, value loss or cost of each option (dry, aerate, sell now, hold)',
+      'gap: the bin strip is a status board - a lot shows moisture and a heating badge at most, with no spoilage clock, value loss or cost of each option (dry, aerate, sell now, hold). Storage is real engine-side: Night decay lowers grade and bushels, heating risk fires above ~20% moisture and 20 C, and a mixed bin spreads spoilage',
     );
     await expect(office.getByText(/spoilage/i).first()).toBeVisible();
   });
@@ -134,7 +140,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the guided sale shows an estimate ladder and the record detail a settlement estimate, but there is no graded ticket (grade, test weight, dockage, shrink) matching what the student receives',
+      'gap: the guided sale shows an estimate ladder and the record detail a settlement estimate, but there is no graded ticket (grade, test weight, dockage, shrink) matching what the student receives. The engine already settles every outlet through one lot-price authority (settledLotPriceCents) with no caller price',
     );
     await expect(office.getByText(/test weight/i).first()).toBeVisible();
   });
@@ -147,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Bins & dryer' })).toBeVisible();
     test.fail(
       true,
-      'gap: the lot card explains nothing when a lot is unsellable - there is no reason, no drying/haircut/feed-diversion choice and no hard stop',
+      'gap: the lot card explains nothing when a lot is unsellable - there is no reason, no drying/haircut/feed-diversion choice and no hard stop. The engine already refuses lots above the 22% severe gate with ELEVATOR_REJECTED and the manage_storage/dry_batch path, prices an unsigned contract at CONTRACT_FALLBACK_FACTOR 0.8, and CG-04 leaves the harvest-mint cleanout gate unwired',
     );
     await expect(office.getByText(/unsellable|rejected/i).first()).toBeVisible();
   });
@@ -162,7 +168,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine prices bee-hazard exposure and the Sprayer care card lists bloom alerts, but the spray decision dialog names neither the hives nor the fields',
+      'gap: the engine prices bee-hazard exposure (beeHazardYieldFactor 0.88 at harvest) and the Sprayer care card lists bloom alerts, but the spray decision dialog names neither the hives nor the fields',
     );
     await expect(office.getByText(/bee hazard/i)).toBeVisible();
   });
@@ -178,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no replay surface or determinism receipt - the same seed is not exposed with the rotation and storage outcomes to compare across runs',
+      'gap: there is no replay surface or determinism receipt - the same seed is not exposed with the rotation and storage outcomes to compare across runs; CG-08 also marks every corn magnitude as low-confidence provenance, so a replay can repeat the wiring but not yet a calibrated result',
     );
     await expect(office.getByText(/same seed/i)).toBeVisible();
   });
@@ -210,7 +216,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByText('More options')).toBeVisible();
     test.fail(
       true,
-      'gap: the plant form has only optional variety, seed lot, population factor and depth - no bounds, no unit labels, no hybrid defaults and no soil-temperature gate before Confirm',
+      'gap: the plant form has only optional variety, seed lot, population factor and depth - no bounds, no unit labels, no hybrid defaults and no soil-temperature gate before Confirm. The engine clamps the chosen variety GDD into the stand, band-checks seed populations per crop, and refuses planting below the calibrated 10 C soil gate',
     );
     await plant.getByText('More options').click();
     await expect(

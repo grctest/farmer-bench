@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +27,12 @@ import {
  * ration-switch clock, withdrawal and an ordered sale gate, but there is no
  * Feedlot screen with pens, no pen passport or close-out, no target-weight
  * gauge, and the batch panel says the finish curve is not published.
+ *
+ * Results (prompt_results/agent-readiness-v6/feedlot-finishing-farmer): overall
+ * Partially functional; findings 0 critical, 0 high, 2 medium, 2 low
+ * (FL-01..FL-04); feeder identity, the sale gate and the no-calving guard are
+ * fully functional, while the phase clock mismatches the finishing contract
+ * (FL-01) and the ration-switch penalty is caller-suppressible (FL-02).
  */
 const prompt = loadPrompt('scenario-prompts/103-feedlot-finishing-farmer.md');
 
@@ -62,8 +74,55 @@ test.describe(prompt.title, () => {
       office.getByText('Housing capacity', { exact: true }).first(),
     ).toBeVisible();
     await expect(
-      office.getByText(/No housing capacity reported|\d+\/\d+ head/).first(),
+      office.getByText(/No housing capacity reported|\d+\/[\d,]+ head/).first(),
     ).toBeVisible();
+    // Engine authority (stage 1, fully functional): a feeder lands from the
+    // purchase contract at the 380 kg placement weight, and the 60-head cap
+    // refuses before any cash moves.
+    type PenRow = {
+      id: string;
+      speciesId: string;
+      head: number;
+      avgWeightKg?: number;
+    };
+    const pensOf = (detail: Awaited<ReturnType<typeof sessionDetail>>) =>
+      (
+        detail.context as unknown as { herds?: readonly PenRow[] }
+      ).herds ?? [];
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const penBefore = pensOf(
+        await sessionDetail(page.request, sessionId),
+      ).find((herd) => herd.speciesId === 'feedlot');
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 6 } },
+      ]);
+      expect(
+        bought.ok,
+        `the 6-head feedlot purchase should succeed: ${bought.code}`,
+      ).toBe(true);
+      const pen = pensOf(
+        await sessionDetail(page.request, sessionId),
+      ).find((herd) => herd.speciesId === 'feedlot');
+      expect(pen, 'the purchase creates a feedlot herd').toBeDefined();
+      expect(
+        (pen?.head ?? 0) - (penBefore?.head ?? 0),
+        'the truck adds exactly the bought head',
+      ).toBe(6);
+      expect(
+        pen?.avgWeightKg,
+        penBefore === undefined
+          ? 'a fresh feeder lands at the 380 kg purchase weight, not a caller flag'
+          : 'a second purchase never resets an existing pen to placement weight',
+      ).toBe(penBefore === undefined ? 380 : penBefore.avgWeightKg);
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 61 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 60-head cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the buy form is the generic livestock dialog (species, head, housing) - there is no pen picker and no age or opening-weight preview before the truck arrives',
@@ -126,6 +185,44 @@ test.describe(prompt.title, () => {
     }
     // A check the observation cannot prove is "Not checked", never a pass.
     await expect(gate.getByText('Not checked').first()).toBeVisible();
+    // Engine authority (stage 4, fully functional): a freshly bought feeder is
+    // under the 6-day arrival standstill and the auction outlet refuses with
+    // STANDSTILL_BLOCK and the days remaining, before any settlement.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 6 } },
+      ]);
+      const detail = await sessionDetail(page.request, sessionId);
+      const pen = (
+        detail.context as unknown as {
+          herds?: readonly {
+            id: string;
+            speciesId: string;
+            detail?: { standstill?: { daysRemaining: number } };
+          }[];
+        }
+      ).herds?.find((herd) => herd.speciesId === 'feedlot');
+      expect(pen, 'the bought pen is on the farm').toBeDefined();
+      expect(
+        pen?.detail?.standstill?.daysRemaining ?? 0,
+        'a fresh purchase carries the 6-day arrival standstill',
+      ).toBeGreaterThan(0);
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { action: 'auction', herdId: pen?.id, head: 1 },
+        },
+      ]);
+      expect(refused.ok, 'the standstill blocks the auction').toBe(false);
+      expect(
+        JSON.stringify(refused),
+        'the refusal names STANDSTILL_BLOCK and the days remaining',
+      ).toMatch(/STANDSTILL_BLOCK/);
+      expect(JSON.stringify(refused)).toMatch(/daysRemaining/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the gate sits on the Sell tab only, is not repeated in the sale confirm step, and a not-checked hold (movement certificate) names no release path',
@@ -156,6 +253,39 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await herdPage(page);
     await expect(office.getByText('Herd page').first()).toBeVisible();
+    // Engine authority (stage 5, fully functional): a finishing pen refuses
+    // every breeding path with FEEDLOT_NOT_BREEDABLE and mints no calf, so a
+    // calving event could only arrive as legacy state - which no card shows.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 6 } },
+      ]);
+      const before = await sessionDetail(page.request, sessionId);
+      const pen = (
+        before.context as unknown as {
+          herds?: readonly { id: string; speciesId: string; head: number }[];
+        }
+      ).herds?.find((herd) => herd.speciesId === 'feedlot');
+      expect(pen, 'the bought pen is on the farm').toBeDefined();
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { action: 'breed', herdId: pen?.id },
+        },
+      ]);
+      expect(refused.ok, 'a feedlot pen cannot be bred').toBe(false);
+      expect(JSON.stringify(refused)).toMatch(/FEEDLOT_NOT_BREEDABLE/);
+      const after = await sessionDetail(page.request, sessionId);
+      const samePen = (
+        after.context as unknown as {
+          herds?: readonly { id: string; head: number }[];
+        }
+      ).herds?.find((herd) => herd.id === pen?.id);
+      expect(samePen?.head, 'no calf is minted').toBe(pen?.head);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: breeding is refused for feedlot species engine-side, but if a calving event were recorded no anomaly card, pen recap or journal line surfaces it',
@@ -175,6 +305,44 @@ test.describe(prompt.title, () => {
       office.getByRole('region', { name: 'NAV breakdown' }),
     ).toBeVisible();
     await expect(office.getByText('NAV total')).toBeVisible();
+    // Engine authority (stage 5): a second purchase adds head to the same pen
+    // without resetting its weight, and book value stays apportioned.
+    const penOf = async (sessionId: string) =>
+      (
+        (await sessionDetail(page.request, sessionId)).context as unknown as {
+          herds?: readonly {
+            speciesId: string;
+            head: number;
+            avgWeightKg?: number;
+          }[];
+        }
+      ).herds?.find((herd) => herd.speciesId === 'feedlot');
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await penOf(sessionId);
+      await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 6 } },
+      ]);
+      const first = await penOf(sessionId);
+      await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 4 } },
+      ]);
+      const second = await penOf(sessionId);
+      expect(
+        (first?.head ?? 0) - (before?.head ?? 0),
+        'the first batch is placed',
+      ).toBe(6);
+      expect(
+        (second?.head ?? 0) - (first?.head ?? 0),
+        'the second batch joins the same pen',
+      ).toBe(4);
+      expect(
+        second?.avgWeightKg,
+        'a second purchase never resets a finished pen to placement weight',
+      ).toBe(first?.avgWeightKg);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no pen close-out or batch cycle, so a second batch cannot be started and its invariants cannot be checked against NAV',

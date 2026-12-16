@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +28,12 @@ import {
  * stacking; but there is no CRP contract card, no permanence timeline, no
  * ecosystem credit card, no operations-evidence filing and no parcel overlays,
  * so the specific double-dip cannot be seen before it bites.
+ *
+ * Results (prompt_results/testing-readiness/crp-and-carbon-double-dip-farmer):
+ * source-only audit, runtime not re-probed; evidence-gated credit
+ * verification, permanence clawback posting and documented CRP/ARC/PLC/EQIP
+ * conflicts PASS; findings F1 high (rental survives a harvest-before-payment
+ * cash crop), F2-F4 medium, F5-F6 low, F7 info.
  */
 const prompt = loadPrompt('testing_prompts/27-crp-and-carbon-double-dip-farmer.md');
 
@@ -70,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Timeline').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no CRP contract card that ties cropping a covered parcel to a withheld rental and a documented fine - the desk shows whatever fields a program record carries',
+      'gap: F1 (high) - there is no CRP contract card that ties cropping a covered parcel to a withheld rental and a documented fine, and the rental sweep re-derives the breach from the live crop stand instead of the persisted crp_planting violation, so a cash crop harvested before the October payment keeps the rental; F2 (medium) also exempts a failed cash crop',
     );
     await expect(
       office.getByText(/rental withheld|withholds the rental/i),
@@ -86,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Financials').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no ecosystem credit card or evidence filing action - settle_ecosystem_credits has fields but no desk surface, verification status or before/after value, so a credit sale cannot be seen failing closed',
+      'gap: there is no ecosystem credit card or evidence filing action - settle_ecosystem_credits has fields but no desk surface, verification status or before/after value, so a credit sale cannot be seen failing closed; the engine path itself passes (verifyEcosystemCreditsFromState binds evidence to a real field and agent-filed operations, rejecting with creditsIssued 0)',
     );
     await expect(office.getByText(/fails closed/i)).toBeVisible();
     await expect(office.getByText(/operations evidence/i)).toBeVisible();
@@ -104,9 +115,24 @@ test.describe(prompt.title, () => {
         'Deadline, end-day, spot-check and audit dates with any named consequence.',
       ),
     ).toBeVisible();
+    // Results layer (permanence-clawback.md): the cancel path is reachable
+    // and refuses an unknown record rather than posting anything.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const cancel = await submitTurn(page.request, sessionId, [
+        {
+          name: 'cancel_ecosystem_enrollment',
+          args: { recordId: 'ECO-NOT-A-RECORD' },
+        },
+      ]);
+      expect(cancel.ok, 'an unknown record is refused').toBe(false);
+      expect(cancel.code).toBe('NOT_FOUND');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no permanence timeline exists - the early-exit amount is never previewed and programTimeline attaches a consequence only when a clawback field shares the key stem',
+      'gap: F3 (medium) - no permanence timeline exists, the early-exit amount is never previewed, programTimeline attaches a consequence only when a clawback field shares the key stem, and the observation hardcodes settlementQuoteCents/evidenceLogged to 0; the clawback posting itself passes (twice the paid amount, status cancelled, reason permanence_breach)',
     );
     await expect(office.getByText(/permanence/i)).toBeVisible();
     await expect(office.getByText(/early exit/i)).toBeVisible();
@@ -120,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Timeline').first()).toBeVisible();
     test.fail(
       true,
-      'gap: stacked programmes are only a client-side string warning ("avoid stacking two programs") - no enrolment gate names the conflicting record and links it',
+      'gap: F4 (medium) - stacked programmes are only a client-side string warning ("avoid stacking two programs") and CRP-vs-ecosystem is in neither conflict set, though CRP vs ARC/PLC/EQIP is enforced with PROGRAM_CONFLICT and the ecosystem same-field-year guard covers ecosystem-vs-ecosystem',
     );
     await expect(
       office.getByText(/programme conflict|program conflict/i),
@@ -136,9 +162,42 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Delta is after − before when both are reported.'),
     ).toBeVisible();
+    // Results layer (nav-truth-and-observation.md): a record that is not
+    // verified publishes navCents 0, and every record publishes its pending
+    // clawback beside the NAV it still carries.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const markets = await submitTurn(page.request, sessionId, [
+        { name: 'get_ecosystem_markets' },
+      ]);
+      expect(markets.ok, `get_ecosystem_markets answers: ${markets.code}`).toBe(
+        true,
+      );
+      const details =
+        (markets.results[0]?.details as {
+          records?: readonly {
+            status: string;
+            navCents: number;
+            pendingClawbackCents: number;
+          }[];
+          totalNavCents?: number;
+        } | undefined) ?? {};
+      expect(typeof details.totalNavCents, 'NAV is published').toBe('number');
+      for (const record of details.records ?? []) {
+        expect(typeof record.pendingClawbackCents).toBe('number');
+        if (record.status !== 'verified') {
+          expect(
+            record.navCents,
+            `a ${record.status} record is not carried as an asset`,
+          ).toBe(0);
+        }
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: NAV is one merged delta card - rental income, verified credits and clawed-back credits are not separated into buckets, so a failed credit can still read as positive',
+      'gap: F5 (low) - NAV is one merged delta card - rental income, verified credits and clawed-back credits are not separated into buckets, and a verified record with a pending clawback is still carried as an asset because ecosystemPendingClawbackCents is not netted',
     );
     await expect(office.getByText(/clawed back/i)).toBeVisible();
     await expect(office.getByText(/failed credit/i)).toBeVisible();
@@ -158,7 +217,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: both pickers are lists of raw record ids in mono (no combobox with a human name), and the id is the primary label rather than a hover title',
+      'gap: both pickers are lists of raw record ids in mono (no combobox with a human name), and the id is the primary label rather than a hover title; language.ts humanises only some programme codes',
     );
     await expect(
       wizard.getByRole('combobox', { name: /programme/i }),
@@ -177,7 +236,7 @@ test.describe(prompt.title, () => {
     await expect(preview.getByText('estimate')).toBeVisible();
     test.fail(
       true,
-      'gap: the enrolment preview has no term, permanence end date or clawback amount, and there is no credit sale form with a verified amount beside requested credits',
+      'gap: the enrolment preview has no term, permanence end date or clawback amount, and there is no credit sale form with a verified amount beside requested credits; the observation publishes neither permanence years nor contract end (F3)',
     );
     await expect(preview.getByText(/permanence date/i)).toBeVisible();
     await expect(preview.getByText(/verified amount/i)).toBeVisible();
@@ -196,7 +255,7 @@ test.describe(prompt.title, () => {
     await expect(financials).toBeVisible();
     test.fail(
       true,
-      'gap: there is no rental line at all - no programme projection publishes a rental amount, so an unpublished rental cannot read "not published" instead of zero',
+      'gap: there is no rental line at all - no programme projection publishes a rental amount, so an unpublished rental cannot read "not published" instead of zero (the CRP rental posts on the calibrated October sweep, capped annually)',
     );
     await expect(financials.getByText(/^Rental/)).toBeVisible();
   });

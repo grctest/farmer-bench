@@ -23,6 +23,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-c-regenerative]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

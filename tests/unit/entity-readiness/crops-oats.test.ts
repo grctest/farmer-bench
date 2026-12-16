@@ -43,6 +43,7 @@ import {
 import { frostPlantingGate } from '../../../src/farmbench/engine/water-rights.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#crops-oats]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 
 beforeAll(async () => {

@@ -19,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/weather.ts';
 import { eventsToolEntries } from '../../../src/farmbench/tools/registry/events.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-18b]]
 /** First seed in a deterministic range satisfying the predicate. */
 function firstSeedWhere(predicate: (seed: string) => boolean): string {
   for (let index = 0; index < 300; index += 1) {

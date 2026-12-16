@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Elevator and freight; `lat.md/events-markets.md` — Markets and prices.
 - `lat.md/finance.md` — Ledger, Night settlement; `lat.md/scoring.md` — NAV and outcomes.
 - `lat.md/tool-catalog.md` — Observation and memory, Markets and logistics; `lat.md/tool-plumbing.md` — Work-order variants, Machinery and operations tools; `lat.md/tool-domains.md` — Schema fallbacks, Result codes.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation map and prior-audit leads only; re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a moisture-managed harvest is supposed to be able to do.
 
@@ -75,5 +75,5 @@ Write results to `prompt_results/agent-readiness-v6/drydown-moisture-farmer/`, n
 
 New/relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`.
 Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/observability.ts`.
-Resolved since audit: none in this re-run - all four drydown findings remain open.
-Still open (Low): V31-01 - `resolveAerationHumidity` has no production caller; V31-04 dryer target/hours are rejected by the schema.
+Resolved since audit: V31-04 is refuted - the dryer `targetMoisturePct`/`availableHours` are in the generated schema and read by the handler.
+Still open (Low): V31-01 - `resolveAerationHumidity` has no production caller.

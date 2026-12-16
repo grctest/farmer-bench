@@ -18,6 +18,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#welfare-certification-livestock]]
 const SEED = 'welfare-certification-livestock';
 const catalog = await loadCatalogBundle();
 const welfareDefinition = catalog.certifications.certifications.find(

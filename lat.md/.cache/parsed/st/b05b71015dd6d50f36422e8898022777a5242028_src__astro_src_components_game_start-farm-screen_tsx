@@ -1,0 +1,2 @@
+v6:8f35c718df60baefdffcb1084c3de504d06f0133
+{"path":"src/_astro/src/components/game/start-farm-screen.tsx","symbols":[{"name":"TURN_STEPS","kind":"const","startLine":16,"endLine":20,"signature":"const TURN_STEPS: readonly (readonly [string, string])[] = ["},{"name":"StartFarmScreen","kind":"function","startLine":26,"endLine":195,"signature":"function StartFarmScreen({"}],"timings":{"readMs":2.4593869999953313,"hashMs":0.02569000000221422,"cacheReadMs":2.2543819999991683,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8648600000014994}}

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -13,13 +13,14 @@ Label every material claim **source-verified**, **committed-artifact**, **runtim
 Focus especially on:
 
 - `lat.md/crops.md` — Crop development; `flowering` stage; Yield and harvest; Crop quality and rotation memory.
+- `lat.md/flowers.md` — Flower enterprise contract; repeat-cut lifecycle; grade ladder; cold chain and florist settlement.
 - `lat.md/crop-operations.md` — Interventions; Quality grading; Specialty post-harvest and protected cultivation.
 - `lat.md/spatial-realism.md` and `lat.md/spatial-internals.md` — Protected structure footprints, zones, and microclimate.
 - `lat.md/precision-agronomy.md` — Irrigation/fertigation, scouting, beneficials, and pest pressure.
 - `lat.md/marketing-channels.md` — Specialty contracts and direct channels; `lat.md/enterprise-economics.md` — Chains and sale paths.
 - `lat.md/finance.md` and `lat.md/finance-night.md` — Capital, Night energy settlement, and payback.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/scoring.md`, `lat.md/navigation.md` — current tool ownership and NAV buckets.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/scoring.md` — current tool ownership and NAV buckets.
+- `lat.md/flowers.md`, `lat.md/validity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a premium input-intensive flower enterprise is supposed to be able to do.
 
@@ -58,7 +59,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-No flower crop id, premium flower grade table, flower pollination contract, or florist contract program exists in current source. **Do not cite invented symbols** such as `premiumStemGrade`, `flowerPollinationContract`, `floristStandingAgreement`, `flowerCoolerLine`, or `manageFlower`. Cite only the nearest-owner symbols below, and record each missing premium-flower capability — crop compatibility, grade table, cooler asset, pollination seam, contract program, and NAV bucket — as a **finding** with the precise file/symbol where it would be implemented. Showing that a generic crop, greenhouse, or apiary path exists does not establish a premium flower loop.
+Flower crop ids, a florist grade ladder (`FLOWER_GRADES`), flower pollination mappings (`CROP_POLLINATION`) and a recurring florist programme (`isFloristProgramme`) now exist in current source. **Do not cite invented symbols** such as `premiumStemGrade`, `flowerPollinationContract`, `floristStandingAgreement`, `flowerCoolerLine`, or `manageFlower`. Cite only the nearest-owner symbols below, and record any remaining missing premium-flower capability or NAV bucket as a **finding** with the precise file/symbol where it would be implemented. Showing that a generic crop, greenhouse, or apiary path exists does not establish a premium flower loop.
 
 Specifically verify:
 

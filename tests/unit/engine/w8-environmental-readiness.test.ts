@@ -43,6 +43,7 @@ import {
 import { storageAirForDay } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#w8-environmental-readiness]]
 const catalog = await loadCatalogBundle();
 
 function activeOrder(

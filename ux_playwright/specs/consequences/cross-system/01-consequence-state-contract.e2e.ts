@@ -15,6 +15,7 @@ import {
 import { loadPrompt } from '../../../support/prompts.ts';
 import {
   axeClean,
+  idempotencyConflict,
   noOverflow360,
   plainLanguage,
 } from '../../../support/probes.ts';
@@ -31,6 +32,10 @@ import {
  * and a year-boundary carryover, but there is no single consequence record
  * that ties cause, basis, timeline, spread, recovery and settlement together,
  * and per-value basis chips are almost entirely missing.
+ *
+ * Results (prompt_results/consequences/cross-system/01-consequence-state-contract):
+ * gates 9/10 pass (4 partial on F1; 7 and 8 pass with caveats); findings
+ * 2 medium (F1, F2), 3 low (F3..F5).
  */
 const prompt = loadPrompt('consequences/cross-system/01-consequence-state-contract.md');
 
@@ -59,10 +64,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('button', { name: 'Copy id' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the record page is a generic field dump of raw camelCase keys and values - no cause, severity, clock or basis summary sits on it',
+      'gap: the record page is a generic field dump of raw camelCase keys and values - no cause, severity, clock or basis summary sits on it; EntityRecordView has no per-field basis and the projection caps fields at 14',
     );
     await expect(office.getByText(/severity/i).first()).toBeVisible();
     await expect(office.getByText(/basis/i).first()).toBeVisible();
+    await expect(office.getByText(/affected/i).first()).toBeVisible();
+    await expect(office.getByText(/clock/i).first()).toBeVisible();
   });
 
   test('Persisted state, notices and advisory projections are visually distinct.', async ({
@@ -82,6 +89,7 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/projection|advisory/i).first(),
     ).toBeVisible();
+    await expect(office.getByText(/^notice$/i).first()).toBeVisible();
   });
 
   test('A retried action shows an "already settled" receipt and never posts twice.', async ({
@@ -104,6 +112,9 @@ test.describe(prompt.title, () => {
         afterReplay.session.phase,
         'the replay did not advance the clock again',
       ).toBe(afterFirst.session.phase);
+      // The same library probe: a reused id with different arguments is
+      // refused rather than silently re-executed.
+      await idempotencyConflict(page);
       test.fail(
         true,
         'gap: a retry shows dedupe words in the outcome strip but no "already settled on day N" receipt linking the original posting',
@@ -123,9 +134,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No carryover is reported yet/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the first-year carryover section is empty and it flattens the carryover into generic rows, so no record page shows which consequence carried',
+      'gap: the first-year carryover section is empty and it flattens the carryover into generic rows, so no record page shows which consequence carried - gate 5 confirms the fields themselves persist',
     );
     await expect(office.getByText(/carried from year/i)).toBeVisible();
+    await expect(office.getByText(/opening nav|closing nav/i).first()).toBeVisible();
   });
 
   test('No field displays a UI-invented number; unavailable values are stated honestly.', async ({
@@ -165,7 +177,7 @@ test.describe(prompt.title, () => {
     await office.locator('ul button').first().click();
     test.fail(
       true,
-      'gap: no recovery card shows a quote, a once-only stamp and residual damage on the record',
+      'gap: no recovery card shows a quote, a once-only stamp and residual damage on the record - the chain break card publishes no quote or action; drying/treatment once-keys exist engine-side',
     );
     await expect(office.getByText(/once-only|residual/i).first()).toBeVisible();
   });
@@ -198,7 +210,7 @@ test.describe(prompt.title, () => {
     const office = await records(page);
     test.fail(
       true,
-      'gap: no duplicate attempt shows an original receipt in a dialog; the API caches silently',
+      'gap: no duplicate attempt shows an original receipt in the dialog; the API caches the replay silently and the outcome strip shows dedupe words only',
     );
     await expect(office.getByText(/already settled/i)).toBeVisible();
   });

@@ -53,6 +53,7 @@ export function coinsurancePayoutCents(
   return Math.max(0, Math.min(coinsured, Math.round(maxRecoveryCents)));
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 /** Published coinsurance requirement: a structure must be carried at ~80%. */
 export const COINSURANCE_REQUIRED_PCT = 0.8;
 
@@ -292,7 +293,6 @@ export function underwriterInspection(
   };
 }
 
-// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 export function nonCropInspectionKey(
   policyId: string,
   yearIndex: number,
@@ -300,7 +300,6 @@ export function nonCropInspectionKey(
   return `noncrop_inspection:${policyId}:${yearIndex}`;
 }
 
-// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 export function inspectNonCropPolicy(
   state: FarmState,
   policy: NonCropPolicyRecord,

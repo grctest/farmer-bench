@@ -126,6 +126,7 @@ export function regulatoryHaulDistanceKm(order: WorkOrderState): number {
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
+// @lat: [[scheduler#Work scheduling#Activation parity]]
 /** Activates an operation's queued work order when its prerequisites are satisfied. */
 export function activateOperationWorkOrder(
   state: FarmState,

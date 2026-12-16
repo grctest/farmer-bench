@@ -19,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/water-rights.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-10]]
 type Field = FarmState['fields'][number];
 
 /** Field without a pivot reading, keeping every other persisted value. */

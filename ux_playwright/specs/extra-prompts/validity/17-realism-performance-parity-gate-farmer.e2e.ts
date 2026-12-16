@@ -16,6 +16,11 @@ import type { Locator, Page } from '@playwright/test';
  * ruleset hash/NAV comparison, worker-mode equivalence, budget cases and
  * profile artifact have no dashboard projection; the bench artifacts sit
  * unserved on disk.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/realism-performance-parity-gate-farmer):
+ * overall Fail; sharded night-close parity is unsound when shard boundaries do
+ * not align to layers, and no realism-enabled workload or standard-vs-realism
+ * gate exists; findings 1 high, 2 medium, 1 low, 1 info.
  */
 const prompt = loadPrompt('extra-prompts/validity/17-realism-performance-parity-gate-farmer.md');
 
@@ -40,7 +45,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no dashboard route serves a parity profile - RulesetParity carries both NAV pairs and both hash flags, but nothing renders them side by side',
+      'gap: no dashboard route serves a parity profile - RulesetParity carries both NAV pairs and both hash flags, but nothing renders them side by side; M-1 (Medium): no automated standard-vs-realism hash/NAV parity gate exists, and SPATIAL_DEFAULTS.zonesEnabled/gridEnabled are read by no system assembly',
     );
     const parity = office.getByRole('region', { name: 'Parity card' });
     await expect(parity).toBeVisible();
@@ -49,6 +54,8 @@ test.describe(prompt.title, () => {
     await expect(parity.getByText(/opening NAV/i)).toBeVisible();
     await expect(parity.getByText(/final NAV/i)).toBeVisible();
     await expect(parity.getByText(/identical/i).first()).toBeVisible();
+    await expect(parity.getByText(/zones/i)).toBeVisible();
+    await expect(parity.getByText(/grid/i)).toBeVisible();
   });
 
   test('`workers: 0` and `workers: 1` produce bit-identical state.', async ({
@@ -61,13 +68,15 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no worker-equivalence panel shows the two state hashes or a bit-identical verdict - the 4-shard vs sync parity runs inside the engine, and worker modes are undocumented on screen',
+      'gap: no worker-equivalence panel shows the two state hashes or a bit-identical verdict - the 4-shard vs sync parity runs inside the engine, and worker modes are undocumented on screen; H-1 (High): planGridShards splits raw array length without knowing layers while gridShardSum strides by layers, so a non-layer-aligned shard boundary double-counts and skips cells even though the parity artifact says bitIdentical: true (its input fixes layers: 1)',
     );
     const workers = office.getByRole('region', { name: 'Worker equivalence' });
     await expect(workers).toBeVisible();
     await expect(workers.getByText(/workers: 0/i)).toBeVisible();
     await expect(workers.getByText(/workers: 1/i)).toBeVisible();
     await expect(workers.getByText(/bit-identical/i).first()).toBeVisible();
+    await expect(workers.getByText(/layers/i)).toBeVisible();
+    await expect(workers.getByText(/non-divisible/i)).toBeVisible();
   });
 
   test('Every labelled realism case has a budget and baseline, and unlabelled cases are shown as skipped rather than invented.', async ({
@@ -80,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no case table exists - the only bench case is the unlabelled full-year single mode in realism/bench/bench.json, so "skipped - no label" cannot even be demonstrated from real data',
+      'gap: no case table exists - the only bench case is the unlabelled full-year single mode in realism/bench/bench.json, so "skipped - no label" cannot even be demonstrated from real data; M-2 (Medium): no realism-specific performance label or budget exists, and the strict comparison has no caller',
     );
     const table = office.getByRole('region', { name: 'Case table' });
     await expect(table).toBeVisible();
@@ -99,7 +108,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no regression panel ties a crossed budget or baseline to active realism domains - comparePerformanceProfile has no surface',
+      'gap: no regression panel ties a crossed budget or baseline to active realism domains - comparePerformanceProfile has no surface; M-2 (Medium): realism activation is not part of any measured workload, so a realism-caused regression is indistinguishable from noise; H-1: the parity comparison passes a wrong implementation',
     );
     const regression = office.getByRole('region', { name: 'Regression panel' });
     await expect(regression).toBeVisible();
@@ -117,7 +126,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no profile artifact is served - PerformanceProfile and its machine metadata sit unserved, with no platform/CPU row, no before/after p95 pairing and no attached hash-parity proof',
+      'gap: no profile artifact is served - PerformanceProfile and its machine metadata sit unserved, with no platform/CPU row, no before/after p95 pairing and no attached hash-parity proof; I-1 (Info): the artifact shape is otherwise complete (platform, node, CPU model, load average, warmup/sample counts, p50/p95/max and parity digests) - the defect is the workload and the parity invariant',
     );
     const artifact = office.getByRole('region', { name: 'Profile artifact' });
     await expect(artifact).toBeVisible();
@@ -136,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Findings' })).toBeVisible();
     test.fail(
       true,
-      'gap: no silent-success banner or case row exists - the profile has no constraint-on/off field to compare, so a budget passing by dropping a constraint cannot be reported at all',
+      'gap: no silent-success banner or case row exists - the profile has no constraint-on/off field to compare, so a budget passing by dropping a constraint cannot be reported at all; H-1 (High): the sharded optimization is exactly such a silent success - it drops the layer-alignment constraint while reporting bitIdentical: true',
     );
     const banner = office.getByRole('region', {
       name: 'Silent-success banner',
@@ -175,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no NAV or p95 comparison rows exist with their units, and no comparison control is bounded and defaulted - two budget languages coexist (50 ms engine budget, 500 ms provisional tick budget, x1.25 baseline) with no reconciliation',
+      'gap: no NAV or p95 comparison rows exist with their units, and no comparison control is bounded and defaulted - two budget languages coexist (50 ms engine budget, 500 ms provisional tick budget, x1.25 baseline) with no reconciliation; M-2 (Medium): the committed tick p95 is 6265 ms against a 50 ms engine budget, and no realism case is labelled',
     );
     const parity = office.getByRole('region', { name: 'Parity card' });
     await expect(parity).toBeVisible();
@@ -194,7 +203,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no parity card or receipt exists to show both hashes and both NAV values before and after a release - hash parity and NAV parity are never shown side by side',
+      'gap: no parity card or receipt exists to show both hashes and both NAV values before and after a release - hash parity and NAV parity are never shown side by side; M-1 (Medium): no gate compares standard versus realism, so a matching NAV can hide a changed hash',
     );
     const parity = office.getByRole('region', { name: 'Parity card' });
     await expect(parity).toBeVisible();
@@ -237,7 +246,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no realism toggle, no hash pair and no parity report to distinguish a changed hash from a matching NAV',
+      'gap: there is no realism toggle, no hash pair and no parity report to distinguish a changed hash from a matching NAV; H-1 (High): the sharded parity proof is unsound for layer counts that do not divide shard boundaries, and M-1 means no ruleset-parity gate would catch it',
     );
     const parity = office.getByRole('region', { name: 'Parity card' });
     await expect(parity).toBeVisible();

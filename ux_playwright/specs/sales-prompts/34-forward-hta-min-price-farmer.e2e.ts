@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * offer board, no four-variant compare with rise/fall outcomes, no pre-signing
  * fee or shortfall confirmation, and the variant cannot be chosen as cards at
  * all.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/34-forward-hta-min-price-farmer):
+ * functional with material defects; findings 0 high, 5 medium, 4 low - HTA and
+ * basis lock fees are published but never charged (P34-01), the shortfall
+ * buyback payable is transient and its lien has no consumer (P34-02), moisture
+ * rejection can zero the delivered quantity (P34-03), sample-grade lots bypass
+ * the contract price (P34-04) and buyer nonpayment is unreachable (P34-05).
  */
 const prompt = loadPrompt('sales-prompts/34-forward-hta-min-price-farmer.md');
 
@@ -140,6 +152,32 @@ test.describe(prompt.title, () => {
       office.getByRole('textbox', { name: /price/i }),
       'no contract price control exists on the Market desk',
     ).toHaveCount(0);
+    // Engine authority (stage 2): a caller price on the signing call is a
+    // validation refusal that says the price is engine-set.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sign_marketing_contract',
+          args: {
+            crop: 'corn',
+            buyer: 'spot_elevator',
+            type: 'forward',
+            quantity: 100,
+            deliveryDay: 2,
+            deliverySlot: 'morning',
+            price: 999,
+          },
+        },
+      ]);
+      expect(refused.ok, 'a caller contract price is refused').toBe(false);
+      expect(refused.results[0]?.code).toBe('VALIDATION_ERROR');
+      expect(refused.results[0]?.details?.['reason']).toBe(
+        'contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The result appears in the journal and inbox and links to the contract and receipt.', async ({

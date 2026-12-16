@@ -41,7 +41,7 @@ const listSensors = implementedTool('get_sensors');
 const getTrialResults = implementedTool('get_trial_results');
 const recordMarketingPlan = implementedTool('record_marketing_plan');
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Information, advice, and read-only diagnostics]]
 /** Shared info value tool entries constant used across info value calculations. */
 export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
   {

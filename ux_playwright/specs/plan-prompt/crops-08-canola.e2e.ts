@@ -18,6 +18,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * tiny-seed story, the pollination badge is hidden because it lives in the
  * produce-only card, the rotation hint can still promise a legume credit canola
  * is excluded from, and hive cost and expected gain are never shown together.
+ *
+ * Results (prompt_results/entity-readiness/crops/canola): partially functional;
+ * findings 4 medium, 3 low - zoned harvest omits the pollination value factor
+ * (CAN-01), hives cannot be rented without an apiary (CAN-02), canola has no
+ * pest/disease profile (CAN-03) and the canola_oil quality spec is not gated
+ * (CAN-04).
  */
 const prompt = loadPrompt('plan-prompt/crops-08-canola.md');
 
@@ -58,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no canola guide page and no exclusion explainer - the rotation hint can still print "legume N credit possible" after alfalfa or a cover mix even though the engine excludes canola from the legume quality credit',
+      'gap: there is no canola guide page and no exclusion explainer - the rotation hint can still print "legume N credit possible" after alfalfa or a cover mix even though the engine excludes canola from the legume quality credit (LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS, legumeNCreditForCrop returns 0, harvest credit is soybean-only)',
     );
     await expect(office.getByText(/Oilseed is not a legume/)).toBeVisible();
   });
@@ -71,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the 0.65 expected stand is priced only in yield - no surface says a thin stand is the plan, and the plant form has no expected-stand line',
+      'gap: the 0.65 expected stand is priced only in yield - no surface says a thin stand is the plan, and the plant form has no expected-stand line. The engine converts 5.5 lb/ac x 110,000 seeds/lb = 605,000 seeds/ac and plans 393,250 plants/ac, with a replant trigger at 270,000.',
     );
     await expect(plant.getByText(/65%|0\.65/)).toBeVisible();
     await expect(plant.getByText(/normal for canola/i)).toBeVisible();
@@ -87,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: hive need and overlap exist, but no hive cost is shown beside the expected gain - the per-hive fee is computed in the contract registry and never rendered',
+      'gap: hive need and overlap exist, but no hive cost is shown beside the expected gain - the per-hive fee is computed in the contract registry and never rendered. CAN-02 adds that a grower without an apiary cannot rent hives at all; the factor is capped at 1.075 (at most ~$47/ac) against $125/ac for 20 hives at catalog value.',
     );
     await expect(office.getByText(/cost per hive/i)).toBeVisible();
   });
@@ -102,7 +108,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the bin strip shows only a generic heating badge - there is no oilseed-specific self-heating meter, no value lost and no drying/aeration/sale recommendation',
+      'gap: the bin strip shows only a generic heating badge - there is no oilseed-specific self-heating meter, no value lost and no drying/aeration/sale recommendation. The engineering is live: oilseed heating gate 15% / 15 C / 12 h versus grain 20/20/24, at 0.2%/day, with bushel drying available for canola.',
     );
     await expect(office.getByText(/self-heating/i).first()).toBeVisible();
   });
@@ -118,7 +124,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the canola oil programme has five defined gates but no programme card lists them or their state - the premium appears potential nowhere',
+      'gap: the canola oil programme has five defined gates but no programme card lists them or their state - the premium appears potential nowhere. CAN-04: the oil_quality_spec document and the oil/FFA band are declared but never read at settlement',
     );
     await expect(
       office.getByRole('heading', { name: 'Contract book' }),

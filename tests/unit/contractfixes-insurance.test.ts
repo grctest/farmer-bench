@@ -8,6 +8,7 @@ import { assertStateInvariants } from '../../src/farmbench/engine/state/invarian
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#contractfixes-insurance]]
 const SEED = 'contractfixes-insurance';
 
 async function base(): Promise<FarmState> {

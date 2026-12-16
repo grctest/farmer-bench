@@ -1,2 +1,2 @@
-v6:a0ed4d62699e736a9ad62bd1e028f1df23924efe
-{"path":"src/farmbench/tools/registry/land-enterprises.ts","symbols":[{"name":"landEnterpriseToolEntries","kind":"const","startLine":19,"endLine":140,"signature":"const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1828979999991134,"hashMs":0.042540000002190936,"cacheReadMs":1.3224470000059227,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.803529000004346}}
+v6:f324521a78fcd2820d85a7259f8bbed271eeb996
+{"path":"src/farmbench/tools/registry/land-enterprises.ts","symbols":[{"name":"landEnterpriseToolEntries","kind":"const","startLine":19,"endLine":140,"signature":"const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4079409999976633,"hashMs":0.0351699999991979,"cacheReadMs":2.7723149999983434,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8320189999976719}}

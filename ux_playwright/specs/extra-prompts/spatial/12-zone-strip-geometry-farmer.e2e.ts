@@ -22,6 +22,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * table, a proportional band bar with headland and a reconciled total, but
  * there is no strip overlay on the farm map and no layout preview or acre
  * editor before Save.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/12-zone-strip-geometry-farmer):
+ * partially ready; findings 1 high, 1 medium, 2 low - zone quality strips split
+ * rows while work-order coverage splits columns (HIGH-1), zero-row zones stay
+ * acres-weighted as quality 1 (MEDIUM-1), a floor can leave a phantom headland
+ * row (LOW-1) and no strip-indexed hash exists (LOW-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/12-zone-strip-geometry-farmer.md');
 
@@ -76,7 +82,7 @@ test.describe(prompt.title, () => {
     ).toBeLessThanOrEqual(1);
     test.fail(
       true,
-      'gap: zone acres cannot be edited in the Guided Farm, so an unequal 70/30 split (where the last zone takes the remainder) cannot be exercised; the 50/50 default only proves equal-share rounding',
+      'gap: HIGH-1 and stage 3 - zone acres cannot be edited in the Guided Farm, so an unequal 70/30 split cannot be exercised; the strips also split rows while coverage splits columns, and the engine deliberately leaves the remainder as headland rather than giving it to the last zone',
     );
     await expect(office.getByRole('spinbutton', { name: /acres/i })).toBeVisible();
   });
@@ -103,6 +109,13 @@ test.describe(prompt.title, () => {
     ).toBe(summed);
     expect(summed, 'the sum is the field height').toBe(fieldRows);
     await expect(office.getByText('no cell counted twice')).toBeVisible();
+    // Stage 4 passes; LOW-1 is only the floor edge case on a fully zoned field.
+    expect(headlandRows, 'headland is the unzoned remainder, never negative').toBeGreaterThanOrEqual(0);
+    const label = await stripLabel(office);
+    expect(
+      [...label.matchAll(/Z-\d+ \d+ rows/g)].length,
+      'the overlay carries one band per zone, not a band for headland',
+    ).toBe(2);
   });
 
   test('A zero-row zone is neutral in rollups and visibly labelled.', async ({
@@ -112,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/zones? across \d+ fields?/)).toBeVisible();
     test.fail(
       true,
-      'gap: both 20-acre zones get cells at 1 m, so no zone is rounded to zero rows and the neutral "no cells" chip cannot be shown',
+      'gap: MEDIUM-1 - both 20-acre zones get cells at 1 m, so no zone is rounded to zero rows and the neutral "no cells" chip cannot be shown; when it does happen the zone mean is 1 and still acres-weighted, skewing the field mean upward',
     );
     await expect(office.getByText('no cells')).toBeVisible();
   });
@@ -127,6 +140,13 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/strips \+ headland = field/).first(),
     ).toBeVisible();
+    // LOW-2: the reconciliation is text; no strip-indexed digest is published,
+    // so a wrong mapping would still pass every raster checksum.
+    test.fail(
+      true,
+      'gap: LOW-2 - no digest is computed over the zone to cell index lists, so a correct raster with a wrong strip mapping passes every checksum and only manual comparison catches it',
+    );
+    await expect(office.getByText(/strip mapping digest/i)).toBeVisible();
   });
 
   test('Strip ranges and covered cells are readable before the end of the phase.', async ({
@@ -149,7 +169,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no evidence card is reachable before the season ends - the Season report only opens when the run completes - so its rows cannot be read as pass, fail or unavailable',
+      'gap: stage 8 finds no runtime evidence for the partition (FAIL), and no evidence card is reachable before the season ends - the Season report only opens when the run completes - so its rows cannot be read as pass, fail or unavailable',
     );
     await expect(office.getByText(/pass, fail or unavailable/i)).toBeVisible();
   });
@@ -229,7 +249,7 @@ test.describe(prompt.title, () => {
     expect(totalRows, 'the total is the field height').toBe(fieldRows);
     test.fail(
       true,
-      'gap: a 70/30 field cannot be created - zone acres are fixed by the starting farm and there is no acre editor - so only the equal 50/50 split can be measured',
+      'gap: HIGH-1 and stage 2 - a 70/30 field cannot be created (zone acres are fixed by the starting farm and there is no acre editor), so only the equal 50/50 split can be measured, and the row-band partition disagrees with the column-slice coverage model',
     );
     await expect(office.getByRole('spinbutton', { name: /acres/i })).toBeVisible();
   });

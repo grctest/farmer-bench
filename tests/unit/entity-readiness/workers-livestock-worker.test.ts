@@ -24,6 +24,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-livestock-worker]]
 const SEED = 'workers-livestock-worker';
 const catalog = await loadCatalogBundle();
 

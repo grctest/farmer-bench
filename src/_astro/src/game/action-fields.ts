@@ -1,6 +1,6 @@
 import type { GameInputKind, GameOption } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Action field metadata]]
+// @lat: [[web-client#Web client#Game logic#Action field metadata]]
 /**
  * Curated form metadata for the guided action dialogs.
  *
@@ -131,7 +131,10 @@ const ENTITY_WORDS: readonly string[] = [
 
 const ENTITY_KIND_ALIASES: readonly (readonly [RegExp, string])[] = [
   [/^(operator|hand|crew|manager|foreman|assignee)/, 'worker'],
-  [/^(spreader|tractor|implement|attachment|combine|planter|sprayer)/, 'machine'],
+  [
+    /^(spreader|tractor|implement|attachment|combine|planter|sprayer)/,
+    'machine',
+  ],
   [/^(sire|dam|donor|recipient|calf|cow|bull|heifer|steer|flock)/, 'herd'],
 ];
 
@@ -318,7 +321,9 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     optional: ['variety', 'seedLotId', 'populationFactor', 'planterDepthIn'],
   },
   spray: { optional: ['waterVolumeLPerAc', 'nozzleId'] },
-  fertilize: { optional: ['growthStageAtApplication', 'incorporation_planned'] },
+  fertilize: {
+    optional: ['growthStageAtApplication', 'incorporation_planned'],
+  },
   lime: { optional: ['spreaderId'] },
   'mow-forage': { optional: ['cropId', 'acres'] },
   'lease-pasture': {
@@ -401,7 +406,10 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     required: ['productId', 'quantity', 'priceCents'],
     optional: ['expiresDay', 'inventoryLotId'],
   },
-  'sample-lot': { required: ['lotId'], optional: ['contractId', 'programmeId'] },
+  'sample-lot': {
+    required: ['lotId'],
+    optional: ['contractId', 'programmeId'],
+  },
   'herd-work-weigh': { required: ['sessionId'] },
   'herd-work-trim': { required: ['sessionId'] },
   'manage-bees': { required: ['action'], optional: ['colonyId'] },
@@ -416,7 +424,10 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     optional: ['pickupDay', 'transportHours', 'transportCondition'],
   },
   negotiate: { required: ['sessionId'], optional: ['lotId', 'quantity'] },
-  'auction-machine': { required: ['machineId'], optional: ['reservePriceCents'] },
+  'auction-machine': {
+    required: ['machineId'],
+    optional: ['reservePriceCents'],
+  },
   'sell-land': { required: ['parcelId'] },
   'eco-credits': { required: ['field_id'], optional: ['recordId'] },
   'sell-forage': {
@@ -472,7 +483,7 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   },
   'hire-contractor': { optional: ['startDay', 'bookOnly'] },
   'buy-livestock': { optional: ['housing', 'housingId'] },
-  'cull': { optional: ['head_count'] },
+  cull: { optional: ['head_count'] },
   'record-farm-plan': {
     required: [
       'plannedRevenueCents',
@@ -632,9 +643,24 @@ const HINT_TABLE: Readonly<
     financed: { kind: 'boolean', label: 'Finance the purchase' },
   },
   hire_worker: {
-    role: { options: FIELD_OPTIONS['hireRole'] ?? [], defaultValue: 'operator' },
-    skill: { kind: 'number', min: 0.3, max: 2, step: 0.1, hint: '0.3 to 2.0; the market band caps it.' },
-    index: { kind: 'number', min: 0, step: 1, integer: true, label: 'Candidate slot' },
+    role: {
+      options: FIELD_OPTIONS['hireRole'] ?? [],
+      defaultValue: 'operator',
+    },
+    skill: {
+      kind: 'number',
+      min: 0.3,
+      max: 2,
+      step: 0.1,
+      hint: '0.3 to 2.0; the market band caps it.',
+    },
+    index: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      label: 'Candidate slot',
+    },
     hourlyWageCents: { kind: 'number', min: 0, unit: 'cents/hour' },
     seasonPhase: {
       options: FIELD_OPTIONS['seasonPhase'] ?? [],
@@ -1106,7 +1132,8 @@ export interface ActionLesson {
 const LESSONS: Readonly<Record<string, ActionLesson>> = {
   'order-input': {
     why: 'Inputs arrive the next morning, so order before the day you mean to use them.',
-    watch: 'Bulk tiers cut the unit price, and cash leaves before the goods arrive.',
+    watch:
+      'Bulk tiers cut the unit price, and cash leaves before the goods arrive.',
   },
   plant: {
     why: 'Seed rate sets the stand; too thin wastes ground and too thick crowds the crop.',
@@ -1118,7 +1145,8 @@ const LESSONS: Readonly<Record<string, ActionLesson>> = {
   },
   fertilize: {
     why: 'The right nutrient at the right rate pays back in yield.',
-    watch: 'Over-applying can run off, and the stage decides how much the crop can use.',
+    watch:
+      'Over-applying can run off, and the stage decides how much the crop can use.',
   },
   spray: {
     why: 'A timely pass protects yield before damage is visible.',
@@ -1138,7 +1166,8 @@ const LESSONS: Readonly<Record<string, ActionLesson>> = {
   },
   lime: {
     why: 'Lime corrects acidity slowly, so it pays over several seasons.',
-    watch: 'You need a lime-capable spreader, and pH above the band is wasted money.',
+    watch:
+      'You need a lime-capable spreader, and pH above the band is wasted money.',
   },
   'buy-livestock': {
     why: 'Head count turns into products, but each animal eats and drinks every day.',
@@ -1174,7 +1203,8 @@ const LESSONS: Readonly<Record<string, ActionLesson>> = {
   },
   'buy-machine': {
     why: 'Machines widen what one round can do.',
-    watch: 'Each purchase carries upkeep, fuel and a lead time before it works.',
+    watch:
+      'Each purchase carries upkeep, fuel and a lead time before it works.',
   },
   refuel: {
     why: 'Fuel keeps machines moving through the round.',
@@ -1186,7 +1216,8 @@ const LESSONS: Readonly<Record<string, ActionLesson>> = {
   },
   'sign-contract': {
     why: 'A contract locks a price you can plan around.',
-    watch: 'You owe the quantity you signed, even if the harvest comes up short.',
+    watch:
+      'You owe the quantity you signed, even if the harvest comes up short.',
   },
   'lease-pasture': {
     why: 'Leased grazing lets the herd grow without buying land.',
@@ -1206,7 +1237,8 @@ const LESSONS: Readonly<Record<string, ActionLesson>> = {
   },
   certification: {
     why: 'Certified production can earn a price premium.',
-    watch: 'Enrollment is gated on real acres and records, and audits are seeded.',
+    watch:
+      'Enrollment is gated on real acres and records, and audits are seeded.',
   },
 };
 
@@ -1294,16 +1326,30 @@ export function argIntent(key: string): ArgIntent {
   }
   for (const word of WHO_WORDS) if (words.has(word)) return 'Who';
   for (const word of WHERE_WORDS) if (words.has(word)) return 'Where';
-  if (/(day|days|date|year|hour|hours|week|month|start|end|from|to)/.test(leaf)) {
+  if (
+    /(day|days|date|year|hour|hours|week|month|start|end|from|to)/.test(leaf)
+  ) {
     return 'When';
   }
-  if (/(cents|price|amount|wage|rent|reserve|cost|value|payment|budget)/.test(leaf)) {
+  if (
+    /(cents|price|amount|wage|rent|reserve|cost|value|payment|budget)/.test(
+      leaf,
+    )
+  ) {
     return 'Money';
   }
-  if (/(rate|pct|percent|factor|fraction|mm|cm|kg|litre|liter|bu|bushel|acres|depth|population|speed|width|pressure|score|quantity|qty|head)/.test(leaf)) {
+  if (
+    /(rate|pct|percent|factor|fraction|mm|cm|kg|litre|liter|bu|bushel|acres|depth|population|speed|width|pressure|score|quantity|qty|head)/.test(
+      leaf,
+    )
+  ) {
     return 'Rates';
   }
-  if (/(enabled|planned|used|only|override|acknowledged|confirmed|safe|legal|contained|winter|frost|replant)/.test(leaf)) {
+  if (
+    /(enabled|planned|used|only|override|acknowledged|confirmed|safe|legal|contained|winter|frost|replant)/.test(
+      leaf,
+    )
+  ) {
     return 'Flags';
   }
   for (const word of WHAT_WORDS) if (words.has(word)) return 'What';

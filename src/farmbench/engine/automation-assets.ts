@@ -23,6 +23,7 @@ import {
 } from './power-system.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Automation and energy entities]]
 export {
   AUTOMATION_ASSET_KINDS,
   AUTOMATION_ASSET_PROFILES,
@@ -141,7 +142,7 @@ export type AutomationResult =
   | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
   | { readonly ok: false; readonly code: string };
 
-// @lat: [[scheduler#Capital automation]]
+// @lat: [[scheduler#Work scheduling#Capital automation]]
 /** Buys and installs one automation asset after scale and cash gates. */
 export function buyAutomationAsset(
   state: FarmState,
@@ -291,6 +292,7 @@ export interface PausedAutomationAsset {
   readonly loadKw: number;
 }
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /**
  * Serviced automation assets whose power dependency is unmet, from the same gate the
  * Night pass uses; assets with no rated draw are never paused.
@@ -311,6 +313,7 @@ export function pausedAutomationAssetsForState(
     }));
 }
 
+// @lat: [[land-water#Land, leases, and water#Farm security]]
 /** Number of serviced security cameras that are installed and powered. */
 export function installedSecurityCameras(state: FarmState): number {
   return (state.extendedSystems?.automationAssets?.assets ?? []).filter(
@@ -390,6 +393,7 @@ export function boundAssetIdsForRules(state: FarmState): ReadonlySet<string> {
   return bound;
 }
 
+// @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
 /**
  * Published labour effect of the installed automation fleet in hours/day: hours saved,
  * hours still required, and the net booked back at the direct-labour rate.
@@ -544,6 +548,7 @@ export function serviceAutomationAsset(
   };
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Reachability and shared authorities]]
 export function sellAutomationAsset(
   state: FarmState,
   assetId: string,

@@ -139,7 +139,6 @@ import {
 import { cropSaleRedirectFor } from './market-sale-redirect.ts';
 import { sellSpotToolEntries } from './markets-tool-sell-spot.ts';
 
-// @lat: [[tool-catalog#Markets and logistics]]
 /** Price-like argument names that finished-good sales never honour. */
 export const FINISHED_GOOD_PRICE_ARGS: ReadonlySet<string> = new Set([
   'price',
@@ -278,6 +277,7 @@ function sellFinishedGoodLot(
   };
 }
 
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Shared markets tool entries constant used across markets calculations. */
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   ...sellSpotToolEntries,

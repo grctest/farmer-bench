@@ -1,5 +1,5 @@
-// @lat: [[core-primitives#Core primitives#Calendar]]
 /** Provides the fixed crop-year calendar and date, season, weekday, and daylight conversions. */
+// @lat: [[core-primitives#Core primitives#Calendar]]
 /**
  * Frozen crop-year length in days (365, no leap day).
  */
@@ -85,7 +85,6 @@ export function absoluteRunDay(yearIndex: number, day: number): number {
   return yearIndex * DAYS_PER_CROP_YEAR + day - 1;
 }
 
-// @lat: [[core-primitives#Core primitives#Calendar]]
 export function monthDayToOrdinal(
   month: number,
   day: number,

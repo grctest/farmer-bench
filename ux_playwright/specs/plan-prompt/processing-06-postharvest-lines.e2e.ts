@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -19,8 +24,28 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * line-picker surface, no Guided Farm hook, and the "7-day window" the prompt
  * treats as the central urgency is in the engine the graded lot's shelf life,
  * which the card itself says is not a processing window.
+ *
+ * Results (prompt_results/entity-readiness/processing/postharvest-lines):
+ * partially functional; findings 0 critical, 3 high, 4 medium, 4 low - PH-01
+ * graded-lot expiry is enforced only at sell_direct/community, not at
+ * spot/elevator/logistics, PH-02 labour divides a per-minute rate by 60, PH-03
+ * expired graded lots are accepted by value-added processing; the capacity
+ * window (7 days) and each graded lot's shelf life (7 days) are distinct concepts.
  */
 const prompt = loadPrompt('plan-prompt/processing-06-postharvest-lines.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Processing desk, where the packhouse card lives. */
 async function processing(page: Page) {
@@ -57,6 +82,27 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await processing(page);
     await expect(office.getByText(/No packhouse lines are installed/)).toBeVisible();
+    // Results layer (stage 01): all four lines are published profiles with
+    // their real daily capacity, and the cap is MAX_POSTHARVEST_LINES = 8.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_postharvest_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      const capacities = [
+        ['wash_pack', 4000],
+        ['hydro_cooler', 6000],
+        ['forced_air_cooler', 5000],
+        ['grader_sizer', 8000],
+      ] as const;
+      for (const [kind, capacityKgPerDay] of capacities) {
+        expect(text, `${kind} is a published profile`).toContain(`"${kind}"`);
+        expect(text, `${kind} runs ${capacityKgPerDay} kg/day`).toContain(
+          `"capacityKgPerDay":${capacityKgPerDay}`,
+        );
+      }
+    });
     test.fail(
       true,
       'gap: no postharvest line is built, so the four line types and the 8-line cap badge are not shown - the empty card names only wash/pack, cooler and grader',
@@ -71,7 +117,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: the "7-day window" the prompt means does not exist - the 7 days is the graded lot\'s shelf life (postharvest.ts:181-186) and the card itself says it is not a processing window; no lot is projected to show a per-step countdown',
+      'gap: the "7-day window" the prompt means does not exist - the 7 days is the graded lot\'s shelf life (POSTHARVEST_GRADED_SHELF_LIFE_DAYS) while POSTHARVEST_PROCESSING_WINDOW_DAYS is only the capacity-ledger retention; the card itself says it is not a processing window, and no lot is projected to show a per-step countdown',
     );
     await expect(
       page.getByText(/processing window, not shelf life/i),
@@ -109,7 +155,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no lot can expire from the fresh chain, so no expired-window report and salvage offer exists',
+      'gap: no lot can expire from the fresh chain, so no expired-window report and salvage offer exists; PH-01 shows that even an expired graded lot is refused only at sell_direct/community, while spot, elevator and logistics still sell it',
     );
     await expect(page.getByText(/no longer be cooled or graded/i)).toBeVisible();
   });
@@ -119,7 +165,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no graded lot exists to sell and no grade-dependent price board is shown - lots funnel to the generic direct sale',
+      'gap: no graded lot exists to sell and no grade-dependent price board is shown - lots funnel to the generic direct sale; PH-01 leaves the graded expiry gate missing at spot/elevator/logistics, so the sale price is not consistently grade-and-expiry dependent',
     );
     await expect(page.getByText(/price by grade|grade-dependent/i)).toBeVisible();
   });
@@ -148,7 +194,7 @@ test.describe(prompt.title, () => {
     const office = await processing(page);
     test.fail(
       true,
-      'gap: no process dialog exists without a fresh lot - the preview block is never shown and the grade before processing is deliberately not published',
+      'gap: no process dialog exists without a fresh lot - the preview block is never shown and the grade before processing is deliberately not published; PH-05 also prices the premium as a percentage of lot value against fixed per-kg labour, so a cheap potato lot loses money at the named rate (PH-02 understates that labour 60x)',
     );
     await expect(office.getByText(/estimated sale-price delta/i)).toBeVisible();
   });

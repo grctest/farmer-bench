@@ -21,6 +21,7 @@ import { observeToolEntries } from '../../../src/farmbench/tools/registry/observ
 import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
+// @lat: [[unit-tools#Tool unit tests#root-crop-disease-fixes]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

@@ -15,6 +15,7 @@ import {
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { structuresToolEntries } from '../../../src/farmbench/tools/registry/structures.ts';
 
+// @lat: [[unit-engine#Engine unit tests#structure-line-lifecycle]]
 const catalog = await loadCatalogBundle();
 
 function wealthy(): FarmState {

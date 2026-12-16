@@ -258,6 +258,7 @@ export const COLD_DANGER_WINDCHILL_C = -12;
 /** Wind speed (m/s) below which wind chill equals the air temperature. */
 const CALM_WIND_MPS = 1.34;
 
+// @lat: [[api-barrels#API barrels#Engine facets]]
 /**
  * Temperature-humidity index (NWS, returned in Fahrenheit-equivalent units)
  * from air temperature C and relative humidity percent. The published

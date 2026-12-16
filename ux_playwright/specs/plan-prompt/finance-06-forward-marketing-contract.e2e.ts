@@ -25,6 +25,13 @@ import {
  * bar, no over-contract warning, no force-majeure action, and the default
  * notice tells the player the buyer defaulted even when the player was the one
  * short.
+ *
+ * Results (prompt_results/entity-readiness/finance/forward-marketing-contract):
+ * partially functional - 2 high (FWD-05, FWD-06), 1 medium (FWD-07), 2 low
+ * (FWD-08, FWD-09); signing, delivery settlement, shortfall penalties, deferred
+ * pay, roll/cancel and force-majeure relief are registered and dispatched, but
+ * the buyer-default cascade has no producer (FWD-05) and a roll re-prices at
+ * spot, overwriting a min-price floor (FWD-06).
  */
 const prompt = loadPrompt('plan-prompt/finance-06-forward-marketing-contract.md');
 
@@ -52,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No signed contracts to compare.')).toBeVisible();
     test.fail(
       true,
-      'gap: the comparison table only aggregates signed contracts - it never explains what a basis or HTA does in one sentence, and the book admits no live per-variant quote is published',
+      'gap: the comparison table only aggregates signed contracts - it never explains what a basis or HTA does in one sentence, and the book admits no live per-variant quote is published (results stage 3: forward = spot × 1.045, basis = spot + basis, min-price = bounded floor, HTA = spot then a locked reference)',
     );
     await expect(
       office.getByRole('region', { name: 'Contract types explained' }),
@@ -82,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no contract has a delivery progress bar, receivable or final payment line on the desk - delivered/contracted is a text line',
+      'gap: no contract has a delivery progress bar, receivable or final payment line on the desk - delivered/contracted is a text line (results: FWD-08 Low - deliveredQuantity can be overwritten above gross delivered)',
     );
     await expect(
       office.getByRole('region', { name: 'Delivery progress' }),
@@ -97,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no default state is modelled, and no receipt explains the fallback price, cash difference or reputation effect - the default marker is a red string list',
+      'gap: no default state is modelled, and no receipt explains the fallback price, cash difference or reputation effect - the default marker is a red string list (results: FWD-05 High - the buyer-default marker has no writer, so the 50% haircut, blacklist and appeal are dead in normal play)',
     );
     await expect(
       office.getByRole('region', { name: 'Default receipt' }),
@@ -112,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no pledged lot exists, and no block names the lien with a release path',
+      'gap: no pledged lot exists, and no block names the lien with a release path (results stage 5: forward delivery does call the lien guard and names pay_off_lien on a blocked lot)',
     );
     await expect(office.getByText(/This lot is pledged/)).toBeVisible();
   });
@@ -155,7 +162,7 @@ test.describe(prompt.title, () => {
     await market(page);
     test.fail(
       true,
-      'gap: no signing wizard exists with a bounded quantity, labelled price or read-only quote',
+      'gap: no signing wizard exists with a bounded quantity, labelled price or read-only quote (results: FWD-07 Medium - buyer capacity is caller-supplied and optional)',
     );
     await unitsOnNumbers(page);
     await expect(
@@ -206,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: neither the over-contract warning nor a pledged-lot block is rendered',
+      'gap: neither the over-contract warning nor a pledged-lot block is rendered (results: FWD-06 High - a roll replaces a min-price floor with spot; the 0.8 fallback factor prices uncontracted crops)',
     );
     await expect(
       office.getByRole('region', { name: 'Over-contract warning' }),

@@ -1,6 +1,7 @@
+import type { JsonValue, UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Tutorial objectives]]
+// @lat: [[web-client#Web client#Game logic#Tutorial objectives]]
 export interface ObjectiveProgress {
   readonly planted: boolean;
   readonly tended: boolean;
@@ -48,9 +49,9 @@ export function readProgress(sessionId: string): ObjectiveProgress {
   try {
     const raw = window.localStorage.getItem(storageKey(sessionId));
     if (raw === null) return EMPTY_PROGRESS;
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: JsonValue = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return EMPTY_PROGRESS;
-    const record = parsed as Record<string, unknown>;
+    const record = parsed as UnknownRecord;
     return {
       planted: record['planted'] === true,
       tended: record['tended'] === true,

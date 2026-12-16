@@ -6,7 +6,7 @@ import { asRecord } from '@/game/format.ts';
 import { CoverageReceipt } from './coverage-receipt';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Work orders desk]]
+// @lat: [[web-client#Web client#Components#Work orders desk]]
 type WorkOrderView = TurnContext['workOrders'][number];
 type CapacityView = NonNullable<TurnContext['capacity']>;
 
@@ -32,8 +32,7 @@ export function pausedOrderRows(carryover: unknown): PausedOrderRow[] {
     if (typeof entry['id'] !== 'string') continue;
     rows.push({
       id: entry['id'],
-      status:
-        typeof entry['status'] === 'string' ? entry['status'] : 'unknown',
+      status: typeof entry['status'] === 'string' ? entry['status'] : 'unknown',
       pausedDays:
         typeof entry['pausedDays'] === 'number' ? entry['pausedDays'] : 0,
       overdueDays:
@@ -202,8 +201,8 @@ function CapacityBoard({
         <span>paused {capacity.paused}</span>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Crew-hour bar and overhead reserve are not published in the
-        observation; schedulable trucks is not reported either.
+        Crew-hour bar and overhead reserve are not published in the observation;
+        schedulable trucks is not reported either.
       </p>
       {hasCapacityTool && onOpenTool !== undefined ? (
         <Button
@@ -254,9 +253,7 @@ export function WorkOrdersDesk({
   );
   const workOrderActions = actions
     .filter((action) =>
-      /work_order|scheduler/.test(
-        `${action.toolName} ${action.domain ?? ''}`,
-      ),
+      /work_order|scheduler/.test(`${action.toolName} ${action.domain ?? ''}`),
     )
     .filter((action) => action.available)
     .slice(0, 6);

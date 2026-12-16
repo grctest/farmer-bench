@@ -28,6 +28,7 @@ import {
   type ToolInvocationResult,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-food-bank]]
 const SEED = 'workers-food-bank';
 const catalog = await loadCatalogBundle();
 

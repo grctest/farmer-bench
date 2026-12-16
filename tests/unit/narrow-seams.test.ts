@@ -14,6 +14,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#narrow-seams]]
 describe('processor payout uses the transport settlement multiplier', () => {
   test('send_to_processing pays from the derived processor transport outcome', async () => {
     const run = await createRun({ seed: 'seam-proc-multiplier' });

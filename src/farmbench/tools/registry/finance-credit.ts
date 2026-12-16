@@ -164,7 +164,8 @@ function creditDenialEnablingTool(reason: string | undefined): string {
   }
 }
 
-// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Finance and credit]]
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
 /** Shared finance-credit tool entries constant. */
 export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -9,6 +9,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { weatherForStateRead } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-runner#Runner unit tests#observe-status-tools]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

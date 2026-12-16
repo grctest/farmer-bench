@@ -185,6 +185,7 @@ function handHarvestCrewCovers(
   );
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Hauling, drying, and harvest intake]]
 /**
  * Harvest horizon (run days) to a crop's harvest window: the single horizon
  * authority harvest planning reads, so winter wheat advertises its 730-day
@@ -227,6 +228,7 @@ function forwardHarvestForecastMinC(
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /** Initializes harvest work order from the supplied inputs, applying required defaults. */
 export function createHarvestWorkOrder(
   state: FarmState,

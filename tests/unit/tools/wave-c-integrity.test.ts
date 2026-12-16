@@ -12,6 +12,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-c-integrity]]
 describe('hidden truth stays inside the engine', () => {
   test('get_advice never publishes the underlying truth', async () => {
     const session = createSession(await createRun({ seed: 'wave-c-advice' }));

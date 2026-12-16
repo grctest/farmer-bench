@@ -26,6 +26,7 @@ import {
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#graded-lot-expiry]]
 const catalog = await loadCatalogBundle();
 const SEED = 'graded-lot-expiry';
 

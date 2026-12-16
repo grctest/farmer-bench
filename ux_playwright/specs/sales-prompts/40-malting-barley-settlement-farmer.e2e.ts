@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +21,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * path, but the dashboard has no malting contract card, no spec bands, no
  * germination read at all, and no claim status; a student meets the specs only
  * as a failed delivery's error details.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/40-malting-barley-settlement-farmer):
+ * partial; findings 3 high, 6 medium, 4 low - the malting receipt reports the
+ * commodity figure rather than the posted settlement (H1), the claim reads
+ * harvest-time seed germination while storage decay updates the lot (H2), two
+ * divergent malting settlement authorities exist (H3) and the claim status is
+ * not exposed before settlement (M3).
  */
 const prompt = loadPrompt('sales-prompts/40-malting-barley-settlement-farmer.md');
 
@@ -70,6 +82,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Price board' }),
     ).toBeVisible();
+    // Engine authority (stage 3): the published malting premium is 150 c/bu
+    // over the market quote, the same constant both malting paths consume.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const schedule = await submitTurn(page.request, sessionId, [
+        { name: 'get_quality_schedule', args: { cropId: 'barley' } },
+      ]);
+      expect(schedule.ok).toBe(true);
+      expect(schedule.results[0]?.details?.['maltingPremiumCentsPerBu']).toBe(
+        150,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the board shows commodity quotes only - the malting premium ($1.50/bu) is reachable only through the quality-schedule tool, so no malting-versus-feed pair sits on the lot',

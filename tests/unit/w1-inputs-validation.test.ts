@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#w1-inputs-validation]]
 function rationShock(shockId: string, rationingPct: number) {
   return {
     id: 'SHOCK-W1',

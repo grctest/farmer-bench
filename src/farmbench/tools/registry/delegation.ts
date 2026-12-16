@@ -20,7 +20,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Delegation and supervision]]
 /** Hierarchy and task-lifecycle tool entries. */
 export const delegationToolEntries: readonly OrderedToolDefinition[] = [
   {

@@ -1,10 +1,15 @@
 import { Elysia } from 'elysia';
+import {
+  DEFAULT_OPERATOR_SESSION_IDLE_MS,
+  OperatorSessionStore,
+} from './auth/operator-sessions.ts';
 import type { ServerContext } from './context.ts';
 import { errorEnvelope, toApiError } from './errors.ts';
 import type { ErrorContext, HandleContext, RequestContext } from './http.ts';
 import { ensureRequestId, requestIdFor } from './ids.ts';
 import { SECURITY_HEADERS, securityPlugin } from './plugins/security.ts';
 import { staticRoutes } from './plugins/static.ts';
+import { createAuthRoutes } from './routes/auth.ts';
 import { createConfigRoutes } from './routes/config.ts';
 import { createJobRoutes } from './routes/jobs.ts';
 import { createLensRoutes } from './routes/lenses.ts';
@@ -13,9 +18,11 @@ import { createRunRoutes } from './routes/runs.ts';
 import { createSeasonRoutes } from './routes/seasons.ts';
 import { createSessionRoutes } from './routes/sessions.ts';
 
-// @lat: [[operator-dashboard#Server composition#App and context]]
+// @lat: [[operator-dashboard#Operator dashboard#Server composition#App and context]]
 export interface ServerAppOptions {
   readonly tokenSecret?: string;
+  readonly sessionIdleTimeoutMs?: number;
+  readonly secureCookies?: boolean;
 }
 
 function applySecurityHeaders(headers: Record<string, string | number>): void {
@@ -28,6 +35,11 @@ export async function createServerApp(
   context: ServerContext,
   options: ServerAppOptions = {},
 ): Promise<Elysia> {
+  const sessionIdleTimeoutMs =
+    options.sessionIdleTimeoutMs ?? DEFAULT_OPERATOR_SESSION_IDLE_MS;
+  const operatorSessions = new OperatorSessionStore({
+    idleTimeoutMs: sessionIdleTimeoutMs,
+  });
   let app = new Elysia({ name: 'farmbench-server' })
     .onRequest(({ request }: RequestContext) => {
       ensureRequestId(request);
@@ -40,6 +52,16 @@ export async function createServerApp(
         ...(options.tokenSecret === undefined
           ? {}
           : { tokenSecret: options.tokenSecret }),
+        sessions: operatorSessions,
+        secureCookies: options.secureCookies === true,
+      }),
+    )
+    .use(
+      createAuthRoutes({
+        sessions: operatorSessions,
+        tokenEnabled: options.tokenSecret !== undefined,
+        idleTimeoutMs: sessionIdleTimeoutMs,
+        secureCookies: options.secureCookies === true,
       }),
     )
     .use(createConfigRoutes(context))

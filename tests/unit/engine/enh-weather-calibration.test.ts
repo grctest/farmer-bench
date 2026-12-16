@@ -54,6 +54,7 @@ import {
   weatherForRunDay,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-weather-calibration]]
 const catalog = await loadCatalogBundle();
 const climateCatalog = await loadClimateCatalog();
 

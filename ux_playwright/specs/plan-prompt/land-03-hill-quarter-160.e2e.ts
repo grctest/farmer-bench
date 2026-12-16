@@ -26,6 +26,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * with cost, effect and lag, no erosion card or overlay even though the engine
  * computes slope, cover, runoff and soil loss, and the C-soil rent band is
  * never explained in words.
+ *
+ * Results (prompt_results/entity-readiness/land/hill-quarter-160): partially
+ * ready; stages 1-12 audited, 9 functional, 2 partially functional (9, 11) and
+ * 1 not verifiable (12); findings 1 medium, 3 low - the rent lot publishes
+ * 28,000¢/ac while the C-class gate is the ~8,922¢/ac engine reserve (HQ-01)
+ * and the C-class penalty is spread across several reads with no single
+ * explanation (HQ-02).
  */
 const prompt = loadPrompt('plan-prompt/land-03-hill-quarter-160.md');
 
@@ -86,6 +93,23 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Field environment' }),
     ).toBeVisible();
+    // Engine authority (stage 5): get_erosion_status already answers with
+    // slope, cover, runoff and soil loss.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const erosion = await submitTurn(page.request, sessionId, [
+        { name: 'get_erosion_status', args: {} },
+      ]);
+      expect(erosion.ok, `get_erosion_status answers: ${erosion.code}`).toBe(
+        true,
+      );
+      const published = JSON.stringify(erosion.results[0]?.details);
+      expect(published, 'slope is published').toMatch(/slope/i);
+      expect(published, 'ground cover is published').toMatch(/cover/i);
+      expect(published, 'soil loss is published').toMatch(/loss|soilLost/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: erosion is computed and never shown - slope, cover, runoff and soil loss exist in the engine (observability.ts:2525-2557) and there is no card, alert or overlay',
@@ -102,6 +126,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Field environment' }),
     ).toBeVisible();
+    // Engine authority (stage 6): the four-season history is on the field
+    // record and survives seasons in state.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: {} },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      expect(
+        JSON.stringify(status.results[0]?.details),
+        'the last four seasons are on the field record',
+      ).toMatch(/fieldHistory/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no field drawer with a History tab and no persisted per-season soil or zone history - crop history lives only in the crop desk and zones only render when published',
@@ -121,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Soil' })).toBeVisible();
     test.fail(
       true,
-      'gap: the C-soil rent band is a number in the parcel table with no words explaining why it is lower (land-desk.tsx:368-450) - no rent-band label or soil multiplier explanation',
+      'gap: the C-soil rent band is a number in the parcel table with no words explaining why it is lower (land-desk.tsx:368-450) - no rent-band label or soil multiplier explanation, and HQ-02 confirms the C penalty is spread across texture, yield multiplier, rent multiplier 0.82 and NAV write-downs with no single explanation',
     );
     await expect(office.getByText(/rent band/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -171,6 +210,15 @@ test.describe(prompt.title, () => {
         after.context?.session.phase,
         'the phase did not advance on a refused batch',
       ).toBe(before.context?.session.phase);
+      // Engine authority (stage 11): a parcel that is not held cannot be sold,
+      // and the refusal is specific and non-destructive.
+      const sell = await submitTurn(request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'hill_quarter_160' } },
+      ]);
+      expect(sell.ok, 'selling a parcel that is not held is refused').toBe(false);
+      expect(JSON.stringify(sell), 'the refusal names the unknown parcel').toMatch(
+        /UNKNOWN_PARCEL/,
+      );
     } finally {
       await stopSession(request, sessionId);
     }

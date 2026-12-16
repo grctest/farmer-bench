@@ -5,7 +5,7 @@
  * comparing two raw day numbers.
  */
 
-// @lat: [[operator-dashboard#Web client#Game logic#Work window]]
+// @lat: [[web-client#Web client#Game logic#Work window]]
 export const DEFAULT_YEAR_DAYS = 365;
 
 export interface WorkWindowSpec {

@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,6 +27,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * page correctly withholds every sale verb, but the yard state, walk freshness,
  * guardian assignment, predator controls and bite liability have no guided
  * card, and manage_predation is Manual-only.
+ *
+ * Results (prompt_results/consequences/animals/08-guardian-dogs): overall
+ * Partially functional; gates 2-3, 5 and 9 pass (1, 4, 6, 7 and 10 with
+ * caveats; 8 partial); findings 1 high, 4 medium, 3 low - a range-housed
+ * guardian with no structure is permanently unprotectable (GD-01), the bite
+ * readout and the Night poster use different triggers (GD-02) and a working dog
+ * can still be sold as live head (GD-05).
  */
 const prompt = loadPrompt('consequences/animals/08-guardian-dogs.md');
 
@@ -57,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fridge .*°C/)).toBeVisible();
     test.fail(
       true,
-      'gap: walk freshness is never projected - the player sees the aggregate protection share without the walk stamp or days of cover, so a stale walk reads as cover',
+      'gap: GD-04/GD-06 - walk freshness is never projected: the player sees the aggregate protection share without the walk stamp or days of cover, one GUARDIAN_WALK_STALE code hides the yard/water prerequisites, and a walk pays no credit unless the dog already has its own predation seam',
     );
     await expect(office.getByText(/stale walk/i)).toBeVisible();
     await expect(office.getByText(/cover/i).first()).toBeVisible();
@@ -71,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Welfare parts:/)).toBeVisible();
     test.fail(
       true,
-      'gap: yardSiting (secured, sheltered, water) is stored on the herd but not published, so a persistently unsecured yard is invisible; only the chore that failed shows',
+      'gap: GD-01 (High) - yardSiting (secured, sheltered, water) is stored on the herd but not published, so a persistently unsecured yard is invisible; a range-housed dog with no structure is permanently unprotectable and only the chore that failed shows',
     );
     await expect(office.getByText(/Secured: /)).toBeVisible();
     await expect(office.getByText(/Sheltered: /)).toBeVisible();
@@ -86,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no assignment picker at all - assign_guardian lives only in the Manual manage_predation form, and even that carries no fitness metadata',
+      'gap: GD-03 and GD-06 - there is no assignment picker at all: assign_guardian lives only in the Manual manage_predation form, even that carries no fitness metadata, and dead guardian ids consume the assignment cap with no unlink tool',
     );
     const picker = office.getByRole('combobox', { name: /dog/i });
     await expect(picker).toBeVisible();
@@ -104,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the no-sale claim is a static note on the guardian Protection tab, which the opening flock does not even offer; no sale attempt can teach it with a refusal receipt and a dispose path',
+      'gap: GD-05 and Gate 8 (partial) - the no-sale claim is a static note on the guardian Protection tab, which the opening flock does not even offer; a working dog can still be sold through the generic live-head outlet and no sale attempt teaches it with a refusal receipt and a dispose path',
     );
     await expect(office.getByText(/no product outlet|retired, not sold/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /dispose/i })).toBeVisible();
@@ -118,7 +130,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: predation risk is not projected per protected herd and no loss reaches a herd sale value; the Protection panel is not in the sheep or opening tab set',
+      'gap: GD-07 and Gate 4 (pass to protected herds and disease/liability; neighbour spread documented as a gap) - predation risk is not projected per protected herd in the desk and the Protection panel is not in the sheep or opening tab set',
     );
     await expect(office.getByText(/predation/i).first()).toBeVisible();
     await expect(office.getByText(/sale value/i)).toBeVisible();
@@ -132,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: bite liability is only a journal notice - no card shows the amount, the incident or that it persists through reassignment',
+      'gap: GD-02 - bite liability is only a journal notice: the readout and the Night poster use different triggers, and no card shows the amount, the incident or that it persists through reassignment',
     );
     await expect(office.getByText(/liability/i).first()).toBeVisible();
     await expect(office.getByText(/\$\d/).first()).toBeVisible();
@@ -221,6 +233,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await herdPage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority: WORKING_DOG_CAP is 4, and an overrun gets its own code
+    // so the agent can tell it from a structure's headroom.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'guardian_dog', head: 5 } },
+      ]);
+      expect(tooMany.ok, 'buying past the working-dog cap is refused').toBe(false);
+      expect(tooMany.code).toBe('WORKING_DOG_LIMIT_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

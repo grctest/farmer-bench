@@ -22,6 +22,7 @@ import {
   HERD_CAPACITY_CAPS,
 } from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit#Unit test suite#animal-fixes-high]]
 const catalog = await loadCatalogBundle();
 const SEED = 'animal-fixes-high';
 

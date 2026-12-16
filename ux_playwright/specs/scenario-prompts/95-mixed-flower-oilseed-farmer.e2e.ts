@@ -20,6 +20,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no channel router that shows which enterprise each buyer accepts, no
  * inventory split and no two-column profit split, so the separation is
  * enforced in the engine and invisible in the interface.
+ *
+ * Results (prompt_results/agent-readiness-v6/flower-farmer): partially
+ * functional; the ornamental and oilseed enterprises are separate engine ids
+ * with separate units and channels, but FL-01 leaves flower economics at
+ * estimate/low provenance, FL-03 has no separate flower NAV line, and FL-04
+ * prices florist sales from the grain elevator counterparty's standing.
  */
 const prompt = loadPrompt('scenario-prompts/95-mixed-flower-oilseed-farmer.md');
 
@@ -37,7 +43,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop desk').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Two-block board - no per-block card with an enterprise name, a unit badge and a lot identity that survive without colour',
+      'gap: there is no Two-block board - no per-block card with an enterprise name, a unit badge and a lot identity that survive without colour; Results stage 7 verifies the flower sale unit is bunch while the oilseed channels take sunflower in lb',
     );
     await expect(
       office.getByRole('heading', { name: /Two-block board/i }),
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: channel rows show id and label only - no unit and no enterprise - so a mismatched lot is not disabled with a reason in the picker',
+      'gap: channel rows show id and label only - no unit and no enterprise - so a mismatched lot is not disabled with a reason in the picker; Results stage 7 verifies florist_direct is crop-scoped to florist_a/b/c bunches and the elevator/crush take sunflower lb',
     );
     await expect(
       office.getByRole('heading', { name: /Channel router/i }),
@@ -69,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine refuses a flower lot at a bushel-only outlet, but the UI never shows the unit on the row nor a "unit not published" state - the refusal is post-hoc',
+      'gap: the engine refuses a flower lot at a bushel-only outlet, but the UI never shows the unit on the row nor a "unit not published" state - the refusal is post-hoc; Results stage 6/7 confirm bunches stay whole through grading and the sale gate blocks expired graded lots',
     );
     await expect(office.getByText(/unit not published/i).first()).toBeVisible();
   });
@@ -84,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Rotation & calendar/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: rotation is field-level, not block-level - the tight sunflower sequence warning is not tied to a block card and no verdict chip pairs the two enterprises',
+      'gap: rotation is field-level, not block-level - the tight sunflower sequence warning is not tied to a block card and no verdict chip pairs the two enterprises; Results stage 7 shows the two enterprises share history through the same field series',
     );
     await expect(
       office.getByRole('heading', { name: /Rotation strip/i }),
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no two-column cash/receivable/inventory/NAV split exists - the Money desk shows farm-wide figures plus planned acreage and a flower budget, with no reconciling total',
+      'gap: no two-column cash/receivable/inventory/NAV split exists - the Money desk shows farm-wide figures plus planned acreage and a flower budget, with no reconciling total; Results FL-03 says flower value rides the shared inventory and growing-crop buckets rather than a separate NAV line',
     );
     await expect(
       office.getByRole('heading', { name: /Profit split/i }),
@@ -133,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: none of the named surfaces (Two-block board, Rotation strip, Shared crew panel, Inventory split, Channel router, Profit split) exists with an enabling action',
+      'gap: none of the named surfaces (Two-block board, Rotation strip, Shared crew panel, Inventory split, Channel router, Profit split) exists with an enabling action; Results stage 1-8 show both enterprises are operable in the engine',
     );
     await expect(
       office.getByRole('heading', { name: /Inventory split/i }),
@@ -149,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: market and inventory records are shown by raw ids in monospace, and no lot picker by product and unit or buyer picker by enterprise exists',
+      'gap: market and inventory records are shown by raw ids in monospace, and no lot picker by product and unit or buyer picker by enterprise exists; Results stage 7 picks channels by crop, grade and unit in the engine',
     );
     await expect(
       office.getByRole('combobox', { name: /lot|buyer/i }),
@@ -183,7 +189,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine separates the two, but no bunch lot or florist channel is reachable from the Guided Farm, so the cross-enterprise refusal cannot be exercised and no surface states the rule',
+      'gap: the engine separates the two, but no bunch lot or florist channel is reachable from the Guided Farm, so the cross-enterprise refusal cannot be exercised and no surface states the rule; Results stage 7 verifies florist_direct accepts only flower bunches and sunflower sells by weight through its own channels',
     );
     await expect(
       office.getByText(/sunflower lot.*florist|florist.*sunflower lot/i).first(),
@@ -199,7 +205,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the generic preview names the action and its estimates but never the enterprise, unit, channel and price together, and the receipt carries no lot prefix',
+      'gap: the generic preview names the action and its estimates but never the enterprise, unit, channel and price together, and the receipt carries no lot prefix; Results FL-01 keeps the price an estimate/low-confidence figure',
     );
     await expect(office.getByText(/Do another on this block/i).first()).toBeVisible();
   });
@@ -213,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no channel row is tied to a lot, so a mismatched channel is never shown disabled with a reason, and no unpublished unit is labelled',
+      'gap: no channel row is tied to a lot, so a mismatched channel is never shown disabled with a reason, and no unpublished unit is labelled; Results stage 7 shows the engine refuses a wrong unit/grade with a rejection code',
     );
     await expect(
       office.getByText(/takes sunflower lb only|flower bunches only/i).first(),

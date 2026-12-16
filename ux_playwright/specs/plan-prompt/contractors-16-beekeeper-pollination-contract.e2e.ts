@@ -19,6 +19,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * sees an offer board, hive-count stepper, accept preview, contract inspector
  * or settlement card, and the accept form does not even carry the offer, hive
  * count, field or crop the engine requires.
+ *
+ * Results (prompt_results/entity-readiness/contractors/beekeeper-pollination-contract):
+ * partially functional; findings 4 medium, 3 low - the offer generator is
+ * module-private (BEE-01), the quoted per-hive fee is an upper bound settled in
+ * two legs (BEE-02), a zero-delivery contract keeps the 25% deposit as income
+ * (BEE-03) and a next-year contract reserves colonies for the current year
+ * (BEE-04).
  */
 const prompt = loadPrompt('plan-prompt/contractors-16-beekeeper-pollination-contract.md');
 
@@ -68,10 +75,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: no offers board renders the per-hive fee, a hive-count control or a fee total, so nothing is shown before accepting',
+      'gap: no offers board renders the per-hive fee, a hive-count control or a fee total, so nothing is shown before accepting; BEE-02 adds that even the quoted feeCentsPerHive is an upper bound - 25% posts as a deposit and Night settles fee x fulfilledColonies x feeFactor (coverage, forage, fallout and settlement-risk factors, all <= 1), so a "Deposit now" / "Balance at settlement" split is required',
     );
     await expect(office.getByText(/\$\d+\/hive/)).toBeVisible();
     await expect(office.getByText(/total/i)).toBeVisible();
+    await expect(office.getByText(/estimated fee/i)).toBeVisible();
+    await expect(office.getByText(/deposit now/i)).toBeVisible();
+    await expect(office.getByText(/balance at settlement/i)).toBeVisible();
     await expect(
       office.getByRole('spinbutton', { name: /hives/i }),
     ).toBeVisible();
@@ -86,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Hives: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hive-count stepper bounded by living unreserved colonies; the form has no hiveCount input at all, so capacity can only be rejected by the engine after submission',
+      'gap: there is no hive-count stepper bounded by living unreserved colonies; the form has no hiveCount input at all, so capacity can only be rejected by the engine after submission as OVER_CAPACITY (BEE-05: maxHives is the living-unreserved count but is not re-capped to the 30-colony rule)',
     );
     const stepper = office.getByRole('spinbutton', { name: /hives/i });
     await expect(stepper).toHaveAttribute('max', /\d+/);
@@ -101,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contracts', { exact: true })).toBeVisible();
     test.fail(
       true,
-      "gap: the one-contract-per-field rule is enforced only as the raw `DUPLICATE_YEAR` code, which has no language.ts copy, no pre-check in a preview and no link to the existing contract",
+      "gap: the one-contract-per-field rule is enforced only as the raw `DUPLICATE_YEAR` code, which has no language.ts copy, no pre-check in a preview and no link to the existing contract (the offer year is bumped past an existing contract instead)",
     );
     await expect(
       office.getByText(/already have a pollination contract for this field/i),
@@ -120,10 +130,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no bloom-confidence string ("Crop in bloom", "Projected bloom", "Calendar estimate", "Nectar-season estimate") exists before acceptance, and no settlement line records the confidence earned',
+      'gap: no bloom-confidence string ("Crop in bloom", "Projected bloom", "Calendar estimate", "Nectar-season estimate") exists before acceptance, and no settlement line records the confidence earned. The engine already classifies the window (crop in bloom / projected bloom from <stage> / projected window elapsed / calendar bloom fallback / nectar season fallback) and prices the settlement risk factor 1.0 / 0.85 / 0.6 / 0.9 / 0.8 (unknown 0.75)',
     );
     await expect(
-      office.getByText(/crop in bloom|projected bloom|calendar estimate/i),
+      office.getByText(
+        /crop in bloom|projected bloom|calendar estimate|nectar-season estimate/i,
+      ),
     ).toBeVisible();
   });
 
@@ -172,7 +184,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contracts', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: contract records are a bare id plus label; there is no fee line, no settlement card, no NAV note and no journal link to inspect the posted fee',
+      'gap: contract records are a bare id plus label; there is no fee line, no settlement card, no NAV note and no journal link to inspect the posted fee. The engine posts a 25% deposit at acceptance and the remainder at Night under settlement once-keys (BEE-02), and a zero-delivery contract keeps the deposit as income (BEE-03)',
     );
     await expect(office.getByText(/fee posted/i)).toBeVisible();
     await expect(office.getByText(/NAV/i)).toBeVisible();
@@ -186,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap')).toBeVisible();
     test.fail(
       true,
-      'gap: cancel_contract exists only in the dropdown and the fee outcome is never stated before confirming; there is no contract card showing the returned colonies or the refunded deposit',
+      'gap: cancel_contract exists only in the dropdown and the fee outcome is never stated before confirming; there is no contract card showing the returned colonies or the refunded deposit. The engine refunds the deposit exactly once under `pollinationDepositRefundOnceKey` and reports `cancellationFeeCents: 0`, `feePolicy` and `refundedCents`, but none of that reaches the player',
     );
     await expect(office.getByText(/colonies return|returned/i)).toBeVisible();
     await expect(
@@ -202,7 +214,7 @@ test.describe(prompt.title, () => {
     await plainLanguage(page);
     test.fail(
       true,
-      'gap: contract records print the raw id in mono as the primary label; there is no offer board and no hover-title or inspector disclosure for ids',
+      'gap: contract records print the raw id in mono as the primary label; there is no offer board and no hover-title or inspector disclosure for ids (offer ids are `POLL-<year>-<field>-<start>-<end>` or `POLL-<year>-<start>-<end>`)',
     );
     const first = page
       .getByRole('dialog', { name: 'Farm office' })

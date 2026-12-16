@@ -12,7 +12,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/validity.md#Independent verifiers` — which verifiers must recompute rather than trust.
 - `lat.md/validity-evidence.md#Automated evidence assembly` — how evidence is gathered and sealed.
 - `lat.md/runner-internals.md#Results and provenance` — result records, fingerprints and field hygiene.
-- `lat.md/code-quality-improvements.md#Determinism and canonical shape` — byte-identical hashing at a fixed seed.
+- `lat.md/provenance-integrity.md#Determinism and canonical shape` — byte-identical hashing at a fixed seed.
 
 From these documents first, understand what each hash covers, which fields are excluded, and where a supplied value could enter a link.
 

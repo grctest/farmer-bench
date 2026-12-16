@@ -19,6 +19,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * fungicide-specific comparison with residue notes, no steady-versus-improved
  * outcome copy or severity history, and a missing severity reading does not
  * block the release.
+ *
+ * Results (prompt_results/entity-readiness/beneficial/predatory-mite):
+ * partially functional; findings 0 critical, 0 high, 1 medium, 4 low - the
+ * release profile actually targets corn_rootworm, not the prompt's gray leaf
+ * spot (identity drift), and settlement applies it only when that profile
+ * settles while the result reports suppression 0.75 (PM-01); the per-acre
+ * charge ignores a consumed per-each lot (PM-02), the window is 29 days and
+ * clamps at year end (PM-04) and no expiry alert fires (PM-05).
  */
 const prompt = loadPrompt('plan-prompt/beneficial-04-predatory-mite.md');
 
@@ -47,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('gray_leaf_spot').first()).toBeVisible();
     test.fail(
       true,
-      'gap: gray leaf spot sits in the same "Pest & scouting records" list and the same "Crop protection" drawer as aphids and rootworm, distinguished only by a small kind badge - there is no disease-pressure card',
+      'gap: gray leaf spot sits in the same "Pest & scouting records" list and the same "Crop protection" drawer as aphids and rootworm, distinguished only by a small kind badge - there is no disease-pressure card; the results also record an identity drift: BENEFICIAL_PROFILES.predatory_mite targets corn_rootworm, not gray_leaf_spot',
     );
     await expect(
       office.getByRole('region', { name: /Gray leaf spot.*disease/i }),
@@ -62,7 +70,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/25% efficacy/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the band is a bare "25% efficacy" with no provisional label, no provenance and no comparison with the fungicide band - the lowest band is not framed as such',
+      'gap: the band is a bare "25% efficacy" with no provisional label, no provenance and no comparison with the fungicide band - the lowest band is not framed as such; the profile is 0.25 efficacy, 2,000 c/acre, 28 days, or a `max(0.4, 0.75) = 0.75` suppression factor',
     );
     await expect(office.getByText(/lower than the fungicide/i)).toBeVisible();
   });
@@ -75,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('$20.00/ac')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner shows the per-acre rate only - no acres x rate total and no 28-day expiry date appear before confirmation',
+      'gap: the planner shows the per-acre rate only - no acres x rate total and no 28-day expiry date appear before confirmation; the engine charges `max(1, round(acres * 2000))`',
     );
     await expect(office.getByText(/expires day \d+/)).toBeVisible();
   });
@@ -90,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the release state cannot carry a target disease, days remaining or suppression, and there is no history table for expired releases',
+      'gap: the release state cannot carry a target disease, days remaining or suppression, and there is no history table for expired releases; the active view exists in the engine but is not projected',
     );
     await expect(office.getByRole('region', { name: /history/i })).toBeVisible();
   });
@@ -103,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/0 of 6/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is farm-wide, and the duplicate, cap and cash refusals read as generic code-to-words copy with no specific field or recovery link',
+      'gap: the cap is farm-wide (the engine cap is MAX_BENEFICIAL_RELEASES_PER_FIELD = 6), and the duplicate, cap and cash refusals read as generic code-to-words copy with no specific field or recovery link',
     );
     await expect(office.getByText(/already released .* today/i)).toBeVisible();
   });
@@ -117,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: there is no severity history and no outcome strings, so a flat result cannot be told apart from an improvement',
+      'gap: there is no severity history and no outcome strings, so a flat result cannot be told apart from an improvement; PM-01 can also make the paid release inert at settlement',
     );
     await expect(turns.getByText(/held steady/i)).toBeVisible();
   });
@@ -131,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: harvest attribution has no release link, so no harvest line names the mite release',
+      'gap: harvest attribution has no release link, so no harvest line names the mite release; the suppression only reaches quality when the target profile settles',
     );
     await expect(turns.getByText(/predatory mite/i)).toBeVisible();
   });
@@ -144,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('gray_leaf_spot').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the release card reads "Release Predatory mites" with no disease wording, and the mite shares the insect pest list - "Living control (disease)" appears nowhere',
+      'gap: the release card reads "Release Predatory mites" with no disease wording, and the mite shares the insect pest list - "Living control (disease)" appears nowhere; source targets a pest (corn_rootworm), so the disease framing cannot be honest until the identity is reconciled',
     );
     await expect(office.getByText(/Living control \(disease\)/)).toBeVisible();
   });
@@ -159,7 +167,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no severity reading is kept, so neither "held steady" nor "improved" can be produced - the flat-result risk is unaddressed',
+      'gap: no severity reading is kept, so neither "held steady" nor "improved" can be produced - the flat-result risk is unaddressed; the history must keep before/after numbers, never round a flat result up',
     );
     await expect(office.getByText(/Severity held steady/)).toBeVisible();
   });
@@ -174,7 +182,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the field picker lists all fields, so a missing severity reading blocks nothing - the refusal only happens at the tool with a generic code',
+      'gap: the field picker lists all fields, so a missing severity reading blocks nothing - the refusal only happens at the tool with a generic code (NO_ACTIVE_CROP or INCOMPATIBLE_BENEFICIAL)',
     );
     await expect(
       office.getByRole('button', { name: /Scout field health/i }),
@@ -205,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/25% efficacy/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no fungicide comparison with the mite band beside it exists, and the 28-day expiry is not shown before confirmation',
+      'gap: no fungicide comparison with the mite band beside it exists, and the 28-day expiry is not shown before confirmation; PM-04 makes the window inclusive (29 days) and clamps it at day 365',
     );
     await expect(office.getByText(/lower than the fungicide/i)).toBeVisible();
     await expect(office.getByText(/expires day \d+/)).toBeVisible();

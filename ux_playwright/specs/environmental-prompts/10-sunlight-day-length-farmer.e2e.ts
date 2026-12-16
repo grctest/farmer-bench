@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { advanceDay, openOffice } from '../../support/flows.ts';
+import {
+  advanceDay,
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { plainLanguage } from '../../support/probes.ts';
 
@@ -16,6 +22,12 @@ import { plainLanguage } from '../../support/probes.ts';
  * solar-driven weather exist, but day length, solar radiation, base
  * temperature, photoperiod and vernalization are published yet invisible, and
  * there is no stage ladder or planting projection.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer):
+ * overall PARTIALLY READY; 7 stages (1 mostly works, 2 works, 3 works with a narrowed
+ * solar path, 4 gate works but the payoff is unreachable in-year, 5 long-day only,
+ * 6 works, 7 not closable in-year); findings 1 critical, 1 high, 2 medium, 1
+ * low-medium, 1 low.
  */
 const prompt = loadPrompt('environmental-prompts/10-sunlight-day-length-farmer.md');
 
@@ -43,9 +55,26 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Field environment' }),
     ).toBeVisible();
+    // Engine authority: day length, base temperature and GDD fraction are
+    // already in the field block; only the card is missing.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = (await turnContext(page.request, sessionId)) as unknown as {
+        fields?: readonly {
+          dayLengthHours?: number;
+          latitudeDeg?: number;
+          gddFraction?: number;
+        }[];
+      };
+      const field = context.fields?.[0];
+      expect(field?.dayLengthHours, 'day length is published').toBeDefined();
+      expect(field?.latitudeDeg, 'latitude is published as provenance').toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: dayLengthHours, solarMj, baseTempC and the per-stage GDD threshold are published (or reachable) but no card shows them - only a GDD percent hint and chip exist',
+      'gap: dayLengthHours, solarMj, baseTempC and the per-stage GDD threshold are published (or reachable) but no card shows them - only a GDD percent hint and chip exist; get_climate, the tool the prompt names, exposes no day length, solar, GDD or base temperature (L-4)',
     );
     await expect(office.getByText(/day length/i).first()).toBeVisible();
     await expect(office.getByText(/base temperature/i).first()).toBeVisible();
@@ -61,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no stage ladder with locked stages - photoperiod and vernalization appear only in the glossary, and the vernalization readout is dropped',
+      'gap: there is no stage ladder with locked stages - photoperiod and vernalization appear only in the glossary, and the vernalization readout is dropped; the observation publishes winter-wheat vernalization and photoperiod numbers for every crop, including day-neutral ones (L-3)',
     );
     await expect(office.getByText(/needs long days/i).first()).toBeVisible();
     await expect(office.getByText(/needs chilling/i).first()).toBeVisible();
@@ -77,7 +106,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the planting preview has no projected stage dates at all, so changing the date cannot update them',
+      'gap: the planting preview has no projected stage dates at all, so changing the date cannot update them; the stand does stamp a predictedFloweringDay from a fixed daily GDD, which is advisory and not weather-updated (stage 2)',
     );
     await expect(office.getByText(/projected stage dates/i)).toBeVisible();
   });
@@ -94,7 +123,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: solar radiation is never rendered, so a missing radiation day has no unavailable state, and no stage projection exists to be unavailable',
+      'gap: solar radiation is never rendered, so a missing radiation day has no unavailable state, and no stage projection exists to be unavailable; solar GDD scaling is passed only for long-day stands, so the published day-neutral sensitivity is unreachable (L-2)',
     );
     await expect(strip.getByText(/radiation not recorded/i)).toBeVisible();
   });
@@ -112,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(recap.getByText('Season rain')).toBeVisible();
     test.fail(
       true,
-      'gap: the recap has no planting-window outcome rows and no statement about what it did not simulate, so the counterfactual promise is untested',
+      'gap: the recap has no planting-window outcome rows and no statement about what it did not simulate, so the counterfactual promise is untested; winter wheat is the only light-gated crop and cannot mature inside the 365-day year, so the recap can never show its harvest (L-1)',
     );
     await expect(recap.getByText(/counterfactual/i)).toBeVisible();
   });
@@ -141,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(strip).toContainText(/\d+\.\d+mm/);
     test.fail(
       true,
-      'gap: day length, radiation in MJ/m² and GDD degree-days are not shown with units and estimate styling anywhere in the Guided Farm',
+      'gap: day length, radiation in MJ/m² and GDD degree-days are not shown with units and estimate styling anywhere in the Guided Farm; GDD reads as a unitless percentage while the prompt asks for degree-days',
     );
     await expect(strip.getByText(/MJ\/m²/).first()).toBeVisible();
     await expect(strip.getByText(/\d+ h \d+ min/).first()).toBeVisible();
@@ -154,7 +183,7 @@ test.describe(prompt.title, () => {
     await cropDesk(page);
     test.fail(
       true,
-      'gap: the plant dialog shows no estimates or gate expectations, so the receipt cannot keep them',
+      'gap: the plant dialog shows no estimates or gate expectations, so the receipt cannot keep them; the only stamped projection is the advisory fixed-rate flowering day (stage 2)',
     );
     await expect(page.getByText(/gate expectation/i).first()).toBeVisible();
   });
@@ -166,7 +195,7 @@ test.describe(prompt.title, () => {
     await cropDesk(page);
     test.fail(
       true,
-      'gap: no stage projection is rendered at all, so a missing one is never stated as unavailable',
+      'gap: no stage projection is rendered at all, so a missing one is never stated as unavailable; photoperiodFactor is capped or uncapped depending on the call site, so the published factor can disagree with the applied one (L-5)',
     );
     await expect(
       page.getByText(/projection unavailable/i).first(),
@@ -180,7 +209,7 @@ test.describe(prompt.title, () => {
     await cropDesk(page);
     test.fail(
       true,
-      'gap: there is no anthesis projection and no photoperiod gate badge to update in the plant dialog',
+      'gap: there is no anthesis projection and no photoperiod gate badge to update in the plant dialog; the only sensitive crop cannot reach harvest in-year (L-1) and solar pacing never reaches a harvestable crop (L-2)',
     );
     await expect(page.getByText(/anthesis/i).first()).toBeVisible();
     await expect(page.getByText(/short-day window/i).first()).toBeVisible();

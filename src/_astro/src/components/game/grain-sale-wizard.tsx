@@ -1,4 +1,5 @@
 import { useReducer, useState } from 'react';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,16 +13,18 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Grain sale wizard]]
+// @lat: [[web-client#Web client#Components#Grain sale wizard]]
 const CHANNEL = /^sell_(spot|direct|product)$/;
 
 /** Names the sale family so a flower or livestock lot is never "Sell grain". */
 function saleFamily(lot: SaleableLotView | undefined): string {
   if (lot === undefined) return 'grain';
   const crop = lot.cropId.toLowerCase();
-  if (/flower|bouquet|tulip|rose|dahlia|lily/.test(crop) || /bunch|stem/.test(lot.unit)) {
+  if (
+    /flower|bouquet|tulip|rose|dahlia|lily/.test(crop) ||
+    /bunch|stem/.test(lot.unit)
+  ) {
     return 'flowers';
   }
   if (
@@ -134,7 +137,11 @@ export function GrainSaleWizard({
               <thead>
                 <tr className="text-left text-muted-foreground">
                   {estimate.ladder.map((row) => (
-                    <th key={row.label} scope="col" className="pr-2 font-medium">
+                    <th
+                      key={row.label}
+                      scope="col"
+                      className="pr-2 font-medium"
+                    >
                       {row.label}
                     </th>
                   ))}

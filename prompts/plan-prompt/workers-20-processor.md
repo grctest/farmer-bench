@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: `pro
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -84,4 +84,4 @@ Resolved in current source (do not re-report as open):
 - Audit resolved items hold: `recordProcessorStanding` has a live clawback writer and `reputationTermsMultiplier` has four live callers.
 - `send_to_processing` books a dated receivable collected on the agreed pickup day.
 - `VALUE_ADDED_PENDING_EXPIRY_DAYS` exposes pending-spoilage state on the alert path.
-Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.
+Remaining caveat: PR-M1 (the catalog per-processor reputation key, e.g. `processor:prairie_processing`, is never seeded or written, so per-processor reads fall back to the base `processor` key) remains open in the matching audit. No runtime probe was performed.

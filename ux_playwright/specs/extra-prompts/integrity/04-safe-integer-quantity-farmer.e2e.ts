@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { noOverflow360, unitsOnNumbers } from '../../../support/probes.ts';
 
@@ -14,6 +20,12 @@ import { noOverflow360, unitsOnNumbers } from '../../../support/probes.ts';
  * money and quantities as safe non-negative integers and many surfaces attach
  * units, but no surface previews exact versus stored values, names a rounding,
  * or offers the season audit the prompt asks for.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/safe-integer-quantity-farmer):
+ * overall Partially functional; 8 stages audited - post-harvest conversion
+ * stores fractional lot quantities (S-01), rate application is partially
+ * guarded (S-02, S-03) and the hub sweep is a partial allowlist (S-04);
+ * findings 1 high (S-01), 3 medium (S-02, S-03, S-04), 1 low (S-05).
  */
 const prompt = loadPrompt('extra-prompts/integrity/04-safe-integer-quantity-farmer.md');
 
@@ -37,6 +49,18 @@ test.describe(prompt.title, () => {
     ).toContainText(/\$[\d,]+\.\d{2}/);
     // Every tabular figure on the books carries a currency unit.
     await unitsOnNumbers(page);
+    // Results (stage 4/6): cash is separately required to be a safe integer
+    // (invariants.ts:1533-1535), so the published money field reads back as a
+    // non-negative whole number.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const detail = await sessionDetail(page.request, sessionId);
+    const cash = detail.context?.finance?.cashCents;
+    expect(cash, 'cash is published').not.toBeUndefined();
+    expect(
+      Number.isSafeInteger(cash ?? Number.NaN),
+      'cash is a safe integer',
+    ).toBe(true);
+    expect(cash ?? -1, 'cash is never negative').toBeGreaterThanOrEqual(0);
     test.fail(
       true,
       'gap: quantities are formatted without their unit in two desks (integrity-desk.tsx:110, programs-desk.tsx:46), so the UI itself drops units',
@@ -71,6 +95,25 @@ test.describe(prompt.title, () => {
       .click();
     const action = page.getByRole('dialog');
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
+    // Results (stages 3 and 5): an impossible application is refused without
+    // posting a cost, but the shared inventory consumers accept any finite
+    // quantity (S-02, S-03) - the engine has no whole-unit suggestion to show.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'irrigate_field', args: { field_id: 'F-999', mm: 12 } },
+      ]);
+      expect(refused.ok, 'an impossible application is refused').toBe(false);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refusal posts no cost',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: integer inputs are clamped and rounded by the control, and the generic refusal "Enter a whole number." never suggests a whole-unit alternative',
@@ -88,6 +131,10 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('columnheader', { name: 'Balance' }),
     ).toBeVisible();
+    // Results (stage 6, S-04): the hub sweep scans inventory quantity, cash,
+    // debt and ledger totals, but it is a hand-maintained allowlist - the
+    // desk's formatted display values are not the stored values an audit
+    // must read.
     test.fail(
       true,
       'gap: there is no whole-number audit; the desk only shows formatted display values',

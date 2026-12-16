@@ -22,6 +22,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-task-bound]]
 const catalog = await loadCatalogBundle();
 
 function ticket(

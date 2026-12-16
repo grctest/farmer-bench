@@ -31,8 +31,8 @@ import { ContractorDesk } from './contractor-desk';
 import { CounterpartyPanel } from './counterparty-panel';
 import { CropDesk } from './crop-desk';
 import { DairyDesk } from './dairy-desk';
-import { DisasterDesk } from './disaster-desk';
 import type { DeskProps } from './desk-types';
+import { DisasterDesk } from './disaster-desk';
 import { EquipmentDesk } from './equipment-desk';
 import { FieldDesk } from './field-desk';
 import { FinanceDesk } from './finance-desk';
@@ -54,7 +54,7 @@ import { SettlementDesk } from './settlement-desk';
 import { StorageDesk } from './storage-desk';
 import { WaterDesk } from './water-desk';
 
-// @lat: [[operator-dashboard#Web client#Components#Farm office dialog]]
+// @lat: [[web-client#Web client#Components#Farm office dialog]]
 interface OfficeTab {
   readonly id: string;
   readonly label: string;

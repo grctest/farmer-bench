@@ -1,2 +1,2 @@
-v6:6f352491d90ef3aae2d2af2c1fa701c4fc3a263f
-{"path":"src/farmbench/tools/registry/clock.ts","symbols":[{"name":"clockToolEntries","kind":"const","startLine":11,"endLine":136,"signature":"const clockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.3835390000022016,"hashMs":0.04199000000517117,"cacheReadMs":1.2185080000053858,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8047179999994114}}
+v6:467c38522623385c9d6c88395ebfc330357f6479
+{"path":"src/farmbench/tools/registry/clock.ts","symbols":[{"name":"clockToolEntries","kind":"const","startLine":11,"endLine":136,"signature":"const clockToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3800049999990733,"hashMs":0.03655100000469247,"cacheReadMs":2.3856739999973797,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7511669999948936}}

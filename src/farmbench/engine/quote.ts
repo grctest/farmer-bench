@@ -13,7 +13,7 @@ import {
 } from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[engine-support#Commerce and friction]]
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 const IGNORED_PRICE_KEYS = [
   'priceCents',
   'price_cents',

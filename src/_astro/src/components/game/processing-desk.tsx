@@ -22,7 +22,7 @@ import type { DeskProps } from './desk-types';
 import { FloristBench } from './florist-bench';
 import { ProcessingBatchWizard } from './processing-batch-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Processing desk]]
+// @lat: [[web-client#Web client#Components#Processing desk]]
 const PROCESSING_KIND =
   /lot|batch|line|processing|product|finished|output|shelf|cheese|butter|canning|freez|curing/i;
 const PROCESSING_TOOL =
@@ -630,7 +630,9 @@ function PackhouseCard({
                   (rung.band !== 'amber' && rung.band !== 'red') ? null : (
                     <p
                       className={`text-[11px] ${
-                        rung.tone === 'danger' ? 'text-destructive' : 'text-warning'
+                        rung.tone === 'danger'
+                          ? 'text-destructive'
+                          : 'text-warning'
                       }`}
                     >
                       {rung.sentence}

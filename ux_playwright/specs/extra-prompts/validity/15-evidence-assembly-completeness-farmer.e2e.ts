@@ -16,6 +16,11 @@ import type { Locator, Page } from '@playwright/test';
  * badge, but no Guided Farm evidence-bundle card exists, the release route
  * attaches no report so the checklist is always empty, and the wiring claim is
  * hard-coded rather than measured.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/evidence-assembly-completeness):
+ * conditional pass; absent sections are omitted and publish refuses an
+ * incomplete bundle, but --base can supply V7 and cannot carry V11/V12;
+ * findings 2 medium, 2 low, 2 info.
  */
 const prompt = loadPrompt('extra-prompts/validity/15-evidence-assembly-completeness-farmer.md');
 
@@ -40,12 +45,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no evidence-bundle card exists in the farm - and the authority has ten mandatory ids (V1-V9 and V13) and thirteen view rows, not nine, while the run report always renders "0 of 10 mandatory sections present" because the release route supplies no report',
+      'gap: no evidence-bundle card exists in the farm - and the authority has ten mandatory ids (V1-V9 and V13) and thirteen view rows, not nine, while the run report always renders "0 of 10 mandatory sections present" because the release route supplies no report; I-2 (Info): the docs\' "nine sections" is the stale legacy count',
     );
     const checklist = office.getByRole('region', { name: 'Evidence bundle' });
     await expect(checklist).toBeVisible();
     await expect(checklist.getByText(/present/i).first()).toBeVisible();
     await expect(checklist.getByText(/passing/i).first()).toBeVisible();
+    await expect(checklist.getByText(/V13/).first()).toBeVisible();
   });
 
   test('An absent section stays absent and is never defaulted to pass.', async ({
@@ -58,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no assembly surface exists - validityEvidenceComplete returns true with requireAllGates: false and at least nine results, exactly the "eight of nine looks complete" failure the prompt warns about',
+      'gap: no assembly surface exists - validityEvidenceComplete returns true with requireAllGates: false and at least nine results, exactly the "eight of nine looks complete" failure the prompt warns about; I-1 (Info): the real assembly does omit absent sections and an absent mandatory section evaluates to missing() with pass = false',
     );
     const assembly = office.getByRole('region', { name: 'Assembly panel' });
     await expect(assembly).toBeVisible();
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no completeness summary reports present and passing counts in the farm; the run report computes complete as publishable and no missing ids, so failing ids are listed but not part of complete',
+      'gap: no completeness summary reports present and passing counts in the farm; the run report computes complete as publishable and no missing ids, so failing ids are listed but not part of complete; L-1 (Low): validityEvidenceComplete is called only by the publish gate while runCollection re-derives publishable, so two implementations of one policy can drift',
     );
     const summary = office.getByRole('region', { name: 'Completeness summary' });
     await expect(summary).toBeVisible();
@@ -91,13 +97,14 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Findings' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no base merge, no removal probe and no release result to block - the assembled bundle is not stored, and the desk\'s probe drawer has six families, none for evidence',
+      'gap: there is no base merge, no removal probe and no release result to block - the assembled bundle is not stored, and the desk\'s probe drawer has six families, none for evidence; stage-6: an absent V1-V5/V8 does block the release, but M-1 (Medium) lets --base supply V7 dominance and M-2 (Medium) means V11/V12 can never enter --base',
     );
     const merge = office.getByRole('region', { name: 'Base merge' });
     await expect(merge).toBeVisible();
     await expect(merge.getByText(/removed/i)).toBeVisible();
     await expect(merge.getByRole('button', { name: /restore/i })).toBeVisible();
     await expect(merge.getByText(/release blocked/i)).toBeVisible();
+    await expect(merge.getByText(/V11|V12/).first()).toBeVisible();
   });
 
   test('The release path consults completeness, or its absence is shown as a finding.', async ({
@@ -108,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Findings' })).toBeVisible();
     test.fail(
       true,
-      'gap: the wiring badge claims "Release consults completeness" unconditionally and is hard-coded - the UI cannot express "Not consulted", and the release route passes no report',
+      'gap: the wiring badge claims "Release consults completeness" unconditionally and is hard-coded - the UI cannot express "Not consulted", and the release route passes no report; stage-7: the release does consult completeness through --collect and publish --evidence, but L-2 (Low): --strict is never parsed, so the strict profile is unreachable',
     );
     const wiring = office.getByRole('region', { name: 'Release wiring' });
     await expect(wiring).toBeVisible();
@@ -126,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no row can read supplied - ValiditySectionRowView.source is only "release report" or "not stored", so a supplied section cannot be distinguished from a collected one or from a missing one',
+      'gap: no row can read supplied - ValiditySectionRowView.source is only "release report" or "not stored", so a supplied section cannot be distinguished from a collected one or from a missing one; M-1 (Medium): a --base file can substitute for the live V7 dominance sweep, and V7 has no production verifier',
     );
     const bundle = office.getByRole('region', { name: 'Evidence bundle' });
     await expect(bundle).toBeVisible();
@@ -143,7 +150,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the state union has no skipped member - only pass, fail, missing and not-evaluated - so a skipped deterministic check can only render as something else',
+      'gap: the state union has no skipped member - only pass, fail, missing and not-evaluated - so a skipped deterministic check can only render as something else; stage-3: with collectDeterministicChecks false the collection returns only the supplied base and the missing gates fail closed downstream',
     );
     const collection = office.getByRole('region', { name: 'Collection panel' });
     await expect(collection).toBeVisible();
@@ -162,7 +169,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: missing and failing ids are bare monospace strings with no plain name beside them and are not copyable - the run report is the only checklist and the desk has none',
+      'gap: missing and failing ids are bare monospace strings with no plain name beside them and are not copyable - the run report is the only checklist and the desk has none; I-2 (Info): the authority set is V1-V9 plus V13, ten ids, not the docs\' nine',
     );
     await noEngineIds(page);
     const bundle = office.getByRole('region', { name: 'Evidence bundle' });
@@ -180,7 +187,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no completeness summary exists in the farm to report present and passing counts separately - there is no filter by state and no per-row detail either',
+      'gap: no completeness summary exists in the farm to report present and passing counts separately - there is no filter by state and no per-row detail either; L-1 (Low): the collection path never calls the shared completeness helper',
     );
     const summary = office.getByRole('region', { name: 'Completeness summary' });
     await expect(summary).toBeVisible();
@@ -200,7 +207,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no removal probe exists for evidence, so no single-id removal, restore or denial naming the missing ids can be shown',
+      'gap: no removal probe exists for evidence, so no single-id removal, restore or denial naming the missing ids can be shown; M-2 (Medium): the --base merge accepts only v1-v10, so the probe cannot express a V11 or V12 removal',
     );
     const merge = office.getByRole('region', { name: 'Base merge' });
     await expect(merge).toBeVisible();
@@ -243,7 +250,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no assembly input or partial-bundle surface, so absent sections cannot be asserted absent - the only completeness surface is the run report and it is always empty',
+      'gap: there is no assembly input or partial-bundle surface, so absent sections cannot be asserted absent - the only completeness surface is the run report and it is always empty; I-1 (Info): buildValidityEvidence preserves absence exactly (no default object for an absent section)',
     );
     const assembly = office.getByRole('region', { name: 'Assembly panel' });
     await expect(assembly).toBeVisible();

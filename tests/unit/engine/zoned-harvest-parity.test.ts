@@ -31,6 +31,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { shatterLossFactor } from '../../../src/farmbench/engine/timing-curves.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#zoned-harvest-parity]]
 const catalog = await loadCatalogBundle();
 const CLOCK = {
   yearIndex: 0,

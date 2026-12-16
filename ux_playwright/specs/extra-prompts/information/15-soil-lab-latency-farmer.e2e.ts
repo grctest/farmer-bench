@@ -16,6 +16,14 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * dashboard shows almost none of it: there is no pending card, no report drawer
  * and no credit line, and the sample form asks for conditions the engine
  * explicitly ignores.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/soil-lab-latency-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 1 high (L1 the
+ * waterlogging sampling warning can never fire - WFPS is bounded below 0.6 by
+ * field capacity while the threshold is 0.9), 3 medium (L2 scouting cannot vary
+ * sampling conditions, L3 the displayed credit is not the applied credit, L4
+ * the credit never changes an applied fertiliser rate), 2 low (L5, L6). The
+ * seeded 1-3 business-day turnaround and the availability gate are real.
  */
 const prompt = loadPrompt('extra-prompts/information/15-soil-lab-latency-farmer.md');
 
@@ -61,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no nitrate credit line is rendered in the fertilise dialog, so it can neither be withheld nor cited',
+      'gap: no nitrate credit line is rendered in the fertilise dialog, so it can neither be withheld nor cited - L3 also shows the displayed credit is the potential one, not the amount Night actually applied',
     );
     await expect(
       office.getByText(/Nitrate credit from the day-\d+ report/i),
@@ -77,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nutrient gauges').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the sample form asks for sampling conditions the engine explicitly ignores and echoes, there is no composite cost preview, and no two reports exist to compare',
+      'gap: the sample form asks for sampling conditions the engine explicitly ignores and echoes, there is no composite cost preview, and no two reports exist to compare - L2 shows scout_field_visit cannot vary conditions, and L1 shows the waterlogging warning is unreachable',
     );
     await expect(office.getByText(/composite cost/i)).toBeVisible();
   });

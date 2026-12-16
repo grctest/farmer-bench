@@ -4,12 +4,12 @@
  * Flags are derived from the isolated `weather.ops` stream and cached in an
  * optional seam by the Night pass. With no seam every read is neutral.
  */
-// @lat: [[weather#Work windows]]
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { EventState, FarmState } from './state/types.ts';
 
+// @lat: [[weather#Weather and climate#Work windows]]
 /** Smoke index band: values >= 55 restrict outdoor work. */
 export const SMOKE_RESTRICT_INDEX = 55;
 /** Probability of a lightning window on a warm summer day. */

@@ -182,6 +182,7 @@ export interface HarvestWorkEvidence {
   readonly hours: number;
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /**
  * Finds a completed, machine-bound harvest work order as work evidence: a
  * posted custom-work offer alone cannot pay, and the harvester must have left
@@ -351,8 +352,9 @@ const guardedFinanceCreditToolEntries: readonly OrderedToolDefinition[] =
       : entry,
   );
 
-// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Finance and credit]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
+// @lat: [[catalog#Catalogs and run configuration#Catalog bundle]]
 /** Shared finance tool entries constant used across finance calculations. */
 export const financeToolEntries: readonly OrderedToolDefinition[] = [
   {

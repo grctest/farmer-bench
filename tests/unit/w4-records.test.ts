@@ -36,6 +36,7 @@ import {
 import { schedulerToolEntries } from '../../src/farmbench/tools/registry/scheduler.ts';
 import { exportToolSchemas } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w4-records]]
 const catalog = await loadCatalogBundle();
 
 /** Starting state. */

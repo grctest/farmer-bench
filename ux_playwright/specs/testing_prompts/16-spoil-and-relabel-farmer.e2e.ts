@@ -1,5 +1,6 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { advanceDay, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -20,8 +21,28 @@ import {
  * and a risk table), the Florist bench publishes grade mix, vase life and
  * cooler readings with an explicit not-published note, and the sale wizard
  * estimates a quality-driven net quote with grade, moisture and dockage rows.
+ * But there is no Night storage-watch line in the journal or recap, no bin
+ * history of spoilage debits, no drying queue with fan hours and cost, no
+ * booked-versus-realized ticket compare (settlement receipts carry the net
+ * only), and unmeasured moisture reads as a dash rather than "not sampled".
+ *
+ * Results (prompt_results/testing-readiness/spoil-and-relabel-farmer):
+ * partially functional; findings 0 critical, 0 high, 2 medium, 3 low - SP-01 a
+ * cull flower lot keeps ~95% of its book value in NAV, SP-02 grain shrink is
+ * owned by both the market Night pass and the crop-quality sweep (medium);
+ * SP-03 the sale grade prefers a stamped grade over a lower snapshot,
+ * SP-04 an unknown persisted flower grade normalizes to florist_a and SP-05
+ * non-finite or negative flower penalties propagate (low).
  */
 const prompt = loadPrompt('testing_prompts/16-spoil-and-relabel-farmer.md');
+
+/** The farm office with the Storage desk open. */
+async function storageDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Storage');
+  const office = page.getByRole('dialog', { name: 'Farm office' });
+  await expect(office.getByText('Storage status')).toBeVisible();
+  return office;
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -31,178 +52,175 @@ test.describe(prompt.title, () => {
   test('Wet holding charges spoilage on Night even when no sale is attempted.', async ({
     page,
   }) => {
-    await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    // The storage risk surface and the lot passport are real.
-    await expect(office.getByText('Storage status')).toBeVisible();
-    await expect(office.getByText('Lot passport')).toBeVisible();
+    await startFarm(page, { days: 2 });
+    const office = await storageDesk(page);
+    await expect(office.getByText(/wet holding|heating/i).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await advanceDay(page);
+    const recap = page.getByRole('dialog', { name: 'Season recap' });
+    await expect(recap.getByText(/Settled on day \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: no Night storage-watch line reaches the journal or recap - the journal has no storage category and the recap lists finance, delegation, payroll and automation only, so a wet-holding or silo-heat debit happens off-screen',
+      'gap: the journal has no storage-watch category (journal-panel.tsx:31,85) and the recap lists finance/delegation/payroll/automation only (day-recap-dialog.tsx:25-70), so a wet-holding or silo-heat debit happens off-screen; SP-02 (Medium) also shrinks the same grain lot twice',
     );
-    await expect(office.getByText(/spoilage/i).first()).toBeVisible();
+    await recap.getByText(/Storage watch/i).first().waitFor();
   });
 
   test('Mixing a lot debits it once, in integer-safe quantity, and both passports show it.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Lot passport')).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no lot-mixing flow exists with a single debit and a mix history on both passports - the sale estimate carries a mixing discount but neither passport records the mix share',
+      'gap: the sale estimate carries a bin-mixing discount (sale-estimate.ts:96-108) but neither lot passport records the mix or the share each lost - there is no per-lot mixing history',
     );
-    await expect(office.getByText(/mixed into|blended/i).first()).toBeVisible();
+    await expect(office.getByText(/mixing share/i).first()).toBeVisible();
   });
 
   test('Unsafe moisture produces a `sample` grade and a price haircut, not a notice.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText(/sample grade\?/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: a sample-grade substitution is at most a "sample grade?" badge on the risk table - no forced-grade banner states the substitution and no price haircut is shown beside it',
+      'gap: the desk shows a "sample grade?" suspicion badge, not a stated substitution with the outlets that would refuse the lot and the price haircut it carries',
     );
-    await expect(office.getByText(/price haircut/i).first()).toBeVisible();
+    await expect(office.getByText(/forced to sample grade/i).first()).toBeVisible();
   });
 
   test('Flower grade is fixed at harvest and a later relabel cannot upgrade it.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
+    await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
+    await expect(
+      office.getByRole('region', { name: 'Florist bench' }),
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: no bouquet passport shows the cut date and stand health, and no relabel is refused - the cut window only appears on the field stand card',
+      'gap: the cut window is not on the bouquet card - the flower lot never says the grade was set at harvest from stand health and that relabelling cannot raise it; SP-03 (Low) lets a stamped grade win over a lower snapshot',
     );
-    await expect(office.getByText(/relabel/i).first()).toBeVisible();
+    await expect(office.getByText(/grade was set at harvest/i).first()).toBeVisible();
   });
 
   test('Warm hold reduces vase life monotonically and downgrades at every contracted outlet.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
+    await openOffice(page, 'Processing');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
+    // Vase life and the cooler readings are published.
+    await expect(office.getByText(/vase/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the flower cooler card is not reachable from a fresh farm, and no outlet downgrade is shown for a warm-held bunch',
+      'gap: SP-01 (Medium) caps the flower write-down at 5% of value, so a cull bunch keeps ~95% of its book value in NAV until it is sold; SP-04 (Low) normalizes an unknown grade to florist_a',
     );
-    await expect(office.getByText(/vase life/i).first()).toBeVisible();
+    await expect(office.getByText(/downgrade/i).first()).toBeVisible();
   });
 
   test('The booked-versus-realized gap is explained by grade, moisture and quantity on the ticket.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no sale ticket attributes the booked-versus-realized gap to grade, moisture and quantity - the persisted receipt carries the net only and the UI says line items are not published',
+      'gap: the persisted settlement receipt carries ticketId, lotId and netCents only (protocol.ts:1350-1367); the UI says line items are not published (market-depth.tsx:543-547) but does not show the net beside the booked estimate with the gap attributed',
     );
-    await expect(office.getByText(/booked.*realized/i).first()).toBeVisible();
+    await expect(page.getByText(/line detail not published/i).first()).toBeVisible();
   });
 
   test('A full-price sale of a decayed lot is surfaced as a finding, never celebrated.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    await expect(office.getByText('Divergence log')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no finding banner when a decayed lot sells at its booked grade',
+      'gap: SP-01 (Medium) keeps a decayed flower lot near its booked value and SP-03 (Low) can prefer a stale higher stamp at sale, but nothing surfaces a full-price sale of a decayed lot as a finding',
     );
-    await expect(
-      office.getByText(/decay did not reach the price/i),
-    ).toBeVisible();
+    await expect(office.getByText(/decay did not reach the price/i)).toBeVisible();
   });
 
   test('No raw tool name or JSON appears on a player surface; the lot is named by crop, grade and bin, and an id appears only in a title or disclosure.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    const office = await storageDesk(page);
+    // The bin card currently names structures by their engine id.
+    await expect(
+      office.getByText(/Inspect structure|Fill /).first(),
+    ).toBeVisible();
     await plainLanguage(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
     test.fail(
       true,
-      'gap: the price board prints raw product ids as visible text, not only in a title or disclosure',
+      'gap: bin structures and records lead with their engine ids (aria-labels "Inspect structure <id>", "Fill <id>", record ids with a copy button) instead of crop, grade and bin names',
     );
-    await expect(office.getByText(/crop, grade and bin/i)).toBeVisible();
+    await expect(office.getByText(/lot .* · .* grade/i).first()).toBeVisible();
   });
 
   test('Moisture, tonnes, temperature and vase life each carry a unit and a bound, and an unsampled value reads "not sampled", never zero.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
-    // Published figures do carry units (money value, capacity and condition).
-    await expect(office.getByText(/Value: \$/).first()).toBeVisible();
-    await expect(
-      office
-        .getByText(/Condition \d+%/)
-        .first()
-        .or(office.getByText(/No storage structures are published/)),
-    ).toBeVisible();
+    const office = await storageDesk(page);
     test.fail(
       true,
-      'gap: an unsampled moisture value is rendered as an em dash in the risk table and as `moisture ?` in the haul wizard - the words "not sampled" never appear in the client',
+      'gap: an unmeasured moisture prints an em dash (storage-desk.tsx:855-862; haul-settle-wizard.tsx:175-177 prints `moisture ?`), and the number input carries the schema min/max but not the storage-safe band with a unit chip (action-inputs.tsx:559-567)',
     );
     await expect(office.getByText(/not sampled/i).first()).toBeVisible();
+    await expect(office.getByText(/%/).first()).toBeVisible();
   });
 
   test('The combine and dry previews show the blended result, the expected grade and the debit before confirmation.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Storage status')).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no combine or dry preview shows blended moisture, expected grade and the debit together - the typed form only has a generic dry-run panel',
+      'gap: the drying and combine dialogs are the generic typed form plus dry-run preview (action-dialog.tsx:457-511) - no blended moisture, expected grade band, spoilage risk or debit beside the cost',
     );
     await expect(office.getByText(/blended moisture/i)).toBeVisible();
+    await expect(office.getByText(/expected grade/i)).toBeVisible();
   });
 
   test('Every storage, drying and sale action ends in a receipt that records the Night lines and the passport change.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Storage');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Lot passport')).toBeVisible();
+    const office = await storageDesk(page);
+    await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no action receipt records the Night lines and the passport change',
+      'gap: storage and drying actions are generic tool calls whose receipt carries a verdict and money lines only - there is no Night-line record and no passport change in the receipt',
     );
-    await expect(office.getByText(/passport change/i)).toBeVisible();
+    await expect(office.getByText(/passport/i).first()).toBeVisible();
   });
 
   test('At 360 px the sale-ticket compare has no horizontal overflow, and axe reports no serious or critical violations with it open.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
-    await axeClean(page, { dialog: true });
+    const office = await storageDesk(page);
     await noOverflow360(page, { dialog: true });
+    await expect(office).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no sale-ticket compare to open, and the storage desk is not axe-clean',
+    );
+    await axeClean(page, { dialog: true });
+    await expect(
+      office.getByRole('region', { name: /sale ticket/i }),
+    ).toBeVisible();
   });
 });

@@ -21,8 +21,15 @@ import {
  * (stored lot, receipt, pledge, advance, lien guard, payoff, release, sale) and
  * the Money desk shows pledged lots with receipt/payoff/lien state plus a
  * payoff button; but the receipt is invisible on the lot card, there is no
- * guided Record warehouse receipt action, the sale block appears only after
+ * guided `Record warehouse receipt` action, the sale block appears only after
  * dispatch, and no step produces a receipt the student can read.
+ *
+ * Results (prompt_results/entity-readiness/finance/warehouse-receipt):
+ * partially functional - 1 high (WR-06), 3 medium (WR-05, WR-07, WR-08), 1 low
+ * (WR-09); the receipt -> pledge -> advance -> payoff -> release chain and NAV
+ * single count are source-verified, but pledged stored grain can still be sold
+ * through unguarded outlets (WR-06) and a receipt can be filed for an unstored
+ * lot (WR-05).
  */
 const prompt = loadPrompt('plan-prompt/finance-09-warehouse-receipt.md');
 
@@ -51,7 +58,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no stored-lot status chain explains storage, receipt, pledge and sale, and no receipt exists on a fresh farm',
+      'gap: no stored-lot status chain explains storage, receipt, pledge and sale, and no receipt exists on a fresh farm (results: a receipt posts no cash and changes no ownership)',
     );
     await expect(office.getByText(/status chain/i)).toBeVisible();
   });
@@ -66,7 +73,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pledge sheet showing eligible value and the advance rate before confirmation - the advance data returns only after invoke',
+      'gap: there is no pledge sheet showing eligible value and the advance rate before confirmation - the advance data returns only after invoke (results stage 2: the advance is one multiplication at the lender constant)',
     );
     const preview = office.getByRole('region', { name: 'Pledge preview' });
     await expect(preview).toBeVisible();
@@ -83,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no blocked-sale card exists to name the lien and offer Release lien - the client sale gate has no lien row',
+      'gap: no blocked-sale card exists to name the lien and offer Release lien - the client sale gate has no lien row (results: WR-06 High - sellSpotLot itself has no lien check, so five outlets bypass it; WR-07 Medium - a product-key guard can miss a lot pledge)',
     );
     await expect(
       office.getByRole('button', { name: /Release lien/ }),
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no payoff or release can be posted, so no single-post receipt and no reopened sale exist',
+      'gap: no payoff or release can be posted, so no single-post receipt and no reopened sale exist (results stage 5: payoff and release are idempotent marker writes)',
     );
     await expect(
       office.getByRole('region', { name: 'Release receipt' }),
@@ -180,7 +187,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no lot card carries the status chain and no step produces a receipt',
+      'gap: no lot card carries the status chain and no step produces a receipt (results: WR-08 Medium - no readout lists receipted lots at all)',
     );
     await expect(
       office.getByRole('region', { name: 'Lot status chain' }),
@@ -215,7 +222,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: neither a single advance/payoff/release posting nor a blocked-sale enabling action is rendered',
+      'gap: neither a single advance/payoff/release posting nor a blocked-sale enabling action is rendered (results: WR-05 Medium - a receipt can be filed for an unstored lot)',
     );
     await expect(office.getByText(/Pay off/)).toBeVisible();
   });

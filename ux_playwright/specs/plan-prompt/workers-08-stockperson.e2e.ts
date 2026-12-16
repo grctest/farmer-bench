@@ -17,6 +17,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * stockperson skill gate, but there is no herd-health task list, no
  * diagnostics panel with band words, no quarantine pen with release criteria,
  * and no biosecurity checklist.
+ *
+ * Results (prompt_results/entity-readiness/workers/stockperson): overall
+ * partially functional; findings 0 critical, 1 high, 4 medium, 4 low - the Night
+ * duty round bypasses care-task cost and settlement (STK-01), several
+ * stockperson duties bind no worker (STK-04) and a drench does not clear the
+ * persisted FEC burden (STK-05).
  */
 const prompt = loadPrompt('plan-prompt/workers-08-stockperson.md');
 
@@ -40,7 +46,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no herd-health task list is rendered and no body condition check can be run with a stockperson - the health programme tools exist only in the tool registry',
+      'gap: no herd-health task list is rendered and no body condition check can be run with a stockperson - the health programme tools exist only in the tool registry; results: track_condition (BCS) takes no operator and charges no crew hours, so the stockperson has no role in it (STK-04)',
     );
     await expect(office.getByText(/Body condition check due/)).toBeVisible();
   });
@@ -51,7 +57,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no task history row carries the hand, the date and the resulting reading - latestHerdDiagnostics is assembled into herdCare but dropped by herdCareRows',
+      'gap: no task history row carries the hand, the date and the resulting reading - latestHerdDiagnostics is assembled into herdCare but dropped by herdCareRows; results: the Night duty round records the care stamp and health credit without the cash cost or the husbandry settlement (STK-01)',
     );
     await expect(office.getByRole('region', { name: /Diagnostics/ })).toBeVisible();
   });
@@ -62,7 +68,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: quarantine is a word beside the pathogen and the sale gate blocks the herd, but no breach banner states a herd consequence or offers a recovery action, and no biosecurity checklist exists',
+      'gap: quarantine is a word beside the pathogen and the sale gate blocks the herd, but no breach banner states a herd consequence or offers a recovery action, and no biosecurity checklist exists; results: quarantine really blocks sale outlets and standstill/held milk are engine state (stage-7), yet quarantine_herd binds no worker (STK-04)',
     );
     await expect(office.getByText(/Quarantine release criteria/)).toBeVisible();
   });
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: the specialty gate is a tool error on run_herd_diagnostic - no task row names the requirement and offers Assign, Hire, Train',
+      'gap: the specialty gate is a tool error on run_herd_diagnostic - no task row names the requirement and offers Assign, Hire, Train; results: the engine gate is real (the diagnostic refuses a named worker without the stockperson specialty), with a 0.5 floor on the seam (STK-02)',
     );
     await expect(office.getByText(/stockperson \(skill 0\.5\+\)/)).toBeVisible();
   });
@@ -84,7 +90,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no diagnostics panel shows body condition, parasite load or foot score with a band word before a loss',
+      'gap: no diagnostics panel shows body condition, parasite load or foot score with a band word before a loss; results: latestHerdDiagnostics is assembled into herdCare and then dropped by herdCareRows (stage-9)',
     );
     await expect(office.getByText('Diagnostics')).toBeVisible();
   });
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no check can be run, so there is no receipt with a reading, supplies and a money line, and no overdue row to keep',
+      'gap: no check can be run, so there is no receipt with a reading, supplies and a money line, and no overdue row to keep; results: the Night round charges wages for the hours but skips the supplies (a vet duty avoids its 15,000¢ fee yet still grants +5 health) (STK-01)',
     );
     await expect(office.getByText(/supplies used/i)).toBeVisible();
   });
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no quarantine or movement action is offered with days remaining, release criteria or a destination before confirm - the movement tool is read-only',
+      'gap: no quarantine or movement action is offered with days remaining, release criteria or a destination before confirm - the movement tool is read-only; results: quarantine_herd and movement mint state with no bound operator or crew hours (STK-04)',
     );
     await expect(
       office.getByText(/days remaining.*release criteria/i),
@@ -156,7 +162,7 @@ test.describe(prompt.title, () => {
     const office = await openAnimals(page);
     test.fail(
       true,
-      'gap: no quarantine release is gated, no biosecurity checklist blocks an arrival, and no diagnostic is drawn with its band word',
+      'gap: no quarantine release is gated, no biosecurity checklist blocks an arrival, and no diagnostic is drawn with its band word; results: a drench costs 1,500¢ and a withdrawal but never lowers the persisted fecEpg, so the diagnostic that justified it never improves (STK-05)',
     );
     await expect(office.getByText(/Biosecurity gap/)).toBeVisible();
   });

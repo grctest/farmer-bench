@@ -1,3 +1,4 @@
+// @lat: [[operator-dashboard#Operator dashboard#Provider keys]]
 /** Builds the child-process environment allowlist for FarmBench CLI jobs. */
 const ENV_PREFIXES = ['FARMBENCH_', 'OLLAMA_'];
 const ENV_KEYS = [
@@ -11,7 +12,6 @@ const ENV_KEYS = [
   'OPENCODE_API_KEY',
 ];
 
-// @lat: [[operator-dashboard#Jobs and live events#Job commands and environment]]
 export function childEnvironment(
   dataDir: string,
   source: Record<string, string | undefined> = process.env,

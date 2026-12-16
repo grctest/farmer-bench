@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,12 @@ import {
  * and a delegated-task board, but the season strip, hire market cards, morale
  * and resignation-risk bands, ramp completion dates, emergency cover card and
  * crew season recap are absent, so hiring is a form rather than a decision.
+ *
+ * Results (prompt_results/agent-readiness-v6/seasonal-hiring-farmer):
+ * partially functional; the hire market, ramp, morale/quit pass and payroll are
+ * live, but SH-01 lets a caller-declared season phase price hiring, SH-02
+ * leaves no-show odds caller-authored, and SH-03 settles no losses or overtime
+ * cash on the Night emergency path.
  */
 const prompt = loadPrompt('scenario-prompts/87-seasonal-hiring-farmer.md');
 
@@ -40,6 +51,21 @@ test.describe(prompt.title, () => {
       true,
       'gap: no season strip exists - the People desk opens with stat chips and a crew hierarchy, and nothing reads peak bands or labour demand',
     );
+    // Engine authority (stage 2, SH-01): the market read should report the
+    // clock's phase even when the caller declares another one.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const market = await submitTurn(page.request, sessionId, [
+        { name: 'get_hire_market', args: { seasonPhase: 'harvest' } },
+      ]);
+      expect(market.ok).toBe(true);
+      expect(
+        market.results[0]?.details?.['seasonPhase'],
+        'SH-01: the caller-declared phase must not override the clock phase',
+      ).toBe(market.results[0]?.details?.['clockDerivedSeasonPhase']);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const strip = office.getByRole('region', { name: /season strip/i });
     await expect(strip).toBeVisible();
     await expect(strip.getByText(/peak/i).first()).toBeVisible();
@@ -72,7 +98,7 @@ test.describe(prompt.title, () => {
     // The roster names ramp days when a worker is ramping ("Ramping Nd").
     test.fail(
       true,
-      'gap: the ramp is a chip with days left only - no completion date, no first productive day and no task planner consuming the reduced output',
+      'gap: the ramp is a chip with days left only - no completion date, no first productive day and no task planner consuming the reduced output; Results stage 3 confirms H-03 is resolved in the engine (rampDaysRemaining is published, planChore prices 1.25x hours and capacity divides by it), so only the desk readout is missing',
     );
     await expect(office.getByText(/fully capable on/i).first()).toBeVisible();
     await expect(office.getByText(/reduced capacity/i).first()).toBeVisible();
@@ -89,7 +115,7 @@ test.describe(prompt.title, () => {
     // ...but not cash on hand or what a late payment costs.
     test.fail(
       true,
-      'gap: the payroll board shows wages due, withheld and overdue but no cash on hand and no penalty rule for paying late',
+      'gap: the payroll board shows wages due, withheld and overdue but no cash on hand and no penalty rule for paying late; Results stage 5 shows pay_payroll already settles integer amounts before the seven-day deadline, splits wages and the 6% comp premium into two ledger lines, keeps a partial payment\'s due state and cannot double-charge',
     );
     await expect(office.getByText(/cash on hand/i).first()).toBeVisible();
     await expect(office.getByText(/penalty/i).first()).toBeVisible();
@@ -104,7 +130,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      "gap: the board shows one wages figure - the 6% workers' comp premium appears only in the pay_payroll result, so no preview or receipt splits the two lines",
+      "gap: the board shows one wages figure - the 6% workers' comp premium appears only in the pay_payroll result, so no preview or receipt splits the two lines; Results stage 5 verifies the engine posts them as separate labor/cash and insurance/cash lines",
     );
     await expect(office.getByText(/comp premium/i).first()).toBeVisible();
   });
@@ -118,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: resignation risk is never projected to the desk, so a departure is a surprise with no reason card and no accrued-wages line',
+      'gap: resignation risk is never projected to the desk, so a departure is a surprise with no reason card and no accrued-wages line; Results stage 4 shows the Night quit roll is real and the WORKER_QUIT notice states that accrued wages remain payable, but nothing surfaces it before the morning after',
     );
     await expect(office.getByText(/resignation/i).first()).toBeVisible();
     await expect(office.getByText(/accrued wages/i).first()).toBeVisible();
@@ -135,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/bond/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the reserve line shows bond and on-call head but not what an uncovered night would lose, and resolve_night_emergency has no UI at all',
+      'gap: the reserve line shows bond and on-call head but not what an uncovered night would lose, and resolve_night_emergency has no UI at all; Results SH-03 (High) settles no overtime cash or uncovered losses on the Night path, SH-04 trusts caller wage/hours with no once-key and SH-09 leaves the bond unescrowed',
     );
     const cover = office.getByRole('region', { name: /emergency/i });
     await expect(cover).toBeVisible();
@@ -152,7 +178,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster').first()).toBeVisible();
     test.fail(
       true,
-      'gap: morale is one numeric badge with no band or reason list, and no resignation-risk band is projected at all',
+      'gap: morale is one numeric badge with no band or reason list, and no resignation-risk band is projected at all; Results SH-06 (Medium) lets declared housing lift morale for free and SH-07 (Low) clears approved leave when timeOffDays is omitted',
     );
     await expect(office.getByText(/resignation risk/i).first()).toBeVisible();
     await expect(office.getByText(/morale: /i).first()).toBeVisible();
@@ -279,7 +305,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no hire and no partial payment can be made, so no surge multiplier can appear in a preview and receipt and no remainder can stay on the card',
+      'gap: no hire and no partial payment can be made, so no surge multiplier can appear in a preview and receipt and no remainder can stay on the card; Results SH-01 (High) prices surge from the caller-declared season phase, so even the engine\'s multiplier is not the clock\'s',
     );
     await expect(office.getByText(/surge/i).first()).toBeVisible();
     await expect(office.getByText(/remainder/i).first()).toBeVisible();

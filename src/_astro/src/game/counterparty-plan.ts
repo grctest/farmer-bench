@@ -1,8 +1,10 @@
+import { groupBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import type { PlanLine, PlanTone } from './season-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Counterparty directory]]
+// @lat: [[web-client#Web client#Game logic#Counterparty directory]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
@@ -350,9 +352,9 @@ export interface CounterpartyCause {
 
 const CAUSE_LIMIT = 12;
 
-function objectOf(value: unknown): Record<string, unknown> {
+function objectOf(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -625,12 +627,8 @@ export interface CounterpartyGroup {
 export function counterpartyGroups(
   rows: readonly CounterpartyRow[],
 ): CounterpartyGroup[] {
-  const buckets = new Map<string, CounterpartyRow[]>();
-  for (const row of rows) {
-    const key = row.role ?? row.kind;
-    buckets.set(key, [...(buckets.get(key) ?? []), row]);
-  }
-  return [...buckets.entries()]
+  const buckets = groupBy(rows, (row) => row.role ?? row.kind);
+  return Object.entries(buckets)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([kind, entries]) => ({ kind, rows: entries }));
 }

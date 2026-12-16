@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,9 +12,8 @@ import {
 } from '@/game/insurance-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Insurance claim wizard]]
+// @lat: [[web-client#Web client#Components#Insurance claim wizard]]
 const CLAIM_ACTION = /insur|claim|adjust|file|apprais/i;
 
 export function InsuranceClaimWizard({

@@ -1,5 +1,4 @@
 /** Tools for worker performance feedback, autonomy policy and conduct readouts. */
-// @lat: [[machinery-labor#Worker performance and coaching]]
 import { failedReviewWithholdingCents } from '../../engine/labor.ts';
 import {
   coachWorker,
@@ -15,6 +14,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 /** Tool entries for the optional worker-performance surface. */
 export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
   {

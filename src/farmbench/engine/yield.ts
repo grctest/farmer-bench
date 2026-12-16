@@ -12,6 +12,7 @@ export interface YieldPotentialInputs {
   readonly populationFactor: number;
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Yield formation and stress]]
 // @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Computes yield potential before daily quality stresses. */
 export function yieldPotential(inputs: YieldPotentialInputs): number {
@@ -85,6 +86,7 @@ export function harvestedYield(
         continuousCornFactorForHistory(rotation.fieldHistory, rotation.cropId);
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /**
  * ADVISORY legacy calculator: no production settlement caller. The live
  * water-stress yield effect is `etDeficitYieldFactor` over `WATER_STRESS_KY`,
@@ -168,6 +170,7 @@ export function waterloggingStressFactor(
   );
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Observation and advisory views]]
 /** Returns a bounded lodging-stress factor for crop yield. */
 export function lodgingStressFactor(lodgingPct: number): number {
   if (!Number.isFinite(lodgingPct) || lodgingPct < 0 || lodgingPct > 100) {
@@ -176,6 +179,7 @@ export function lodgingStressFactor(lodgingPct: number): number {
   return Math.max(0, 1 - lodgingPct / 100);
 }
 
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
 /** Shared water stress constant used across yield calculations. */
 export const waterStress = waterStressFactor;
 /** Shared nitrogen stress constant used across yield calculations. */

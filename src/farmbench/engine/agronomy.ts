@@ -290,7 +290,6 @@ export {
 
 export type CropPhotoperiodResponseClass = 'long_day' | 'day_neutral';
 
-// @lat: [[crops#Crop development]]
 export function photoperiodResponseClassForStand(
   stand: Pick<CropStand, 'cropId' | 'vernalizationIncluded'>,
 ): CropPhotoperiodResponseClass {
@@ -313,7 +312,6 @@ export interface CropSolarInput {
   readonly solarSensitivity?: number;
 }
 
-// @lat: [[crops#Crop development]]
 export function cropSolarForDay(
   seed: string,
   day: number,
@@ -337,7 +335,7 @@ export function cropSolarForDay(
   return { solarMj: realizedSolarMj, baselineSolarMj, sensitivity };
 }
 
-// @lat: [[crops#Crops and soil#Yield and harvest]]
+// @lat: [[crops#Crops and soil#Yield and harvest#Yield formation and stress]]
 export const POLLINATION_FORAGE_OVERRIDE_KEYS = [
   'tMinC',
   'tMaxC',
@@ -580,6 +578,7 @@ export interface PriorYearResistanceAdvisory {
   }[];
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 export function priorYearResistanceAdvisory(
   workOrders: readonly WorkOrderState[],
   fieldId: string,
@@ -613,6 +612,7 @@ export function priorYearResistanceAdvisory(
   };
 }
 
+// @lat: [[tools#Agent tools#Observations]]
 /**
  * Peak per-mode resistance from the consecutive same-mode streak of completed
  * sprays, reduced by completed mechanical weed passes on the same field.
@@ -885,7 +885,6 @@ function driftRecently(
   );
 }
 
-// @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Seeded per-day pest pressure components (weeds/insects/disease). */
 export function pestPressureComponents(
   seed: string,
@@ -1017,6 +1016,7 @@ export function pestWeatherInputFor(
   };
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Beneficial insects]]
 /** Pest quality from seeded pressure, reduced to ~0.55 without spray, 1.0 within 21d of spray. */
 export function fieldPestQuality(
   seed: string,
@@ -1154,13 +1154,13 @@ export function chillingHoursSincePlanting(
   return elapsedDays * 24 * hourlyRate;
 }
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 /**
  * Quarterly GDD for one tick: thermal time times seeded solar, with
  * vernalization and catalog-declared photoperiod gating only for the
  * long-day response class. Callers without a solar input keep plain thermal
  * GDD (winter wheat keeps its gated path). Exported for the maturity sweep.
  */
-// @lat: [[crops#Crop development]]
 export function quarterlyCropGdd(
   stand: CropStand,
   tMinC: number,
@@ -1240,6 +1240,7 @@ export function croppingFractionForField(
   );
 }
 
+// @lat: [[land-water#Land, leases, and water#Reconsidered land enterprises]]
 /** True when an enrolled field has no croppable acres left. */
 export function cropFullyCommittedForField(
   field: FarmState['fields'][number],
@@ -1250,6 +1251,7 @@ export function cropFullyCommittedForField(
   );
 }
 
+// @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /** Agronomy system: soil water/temp, GDD accrual, trafficability. */
 export function createAgronomySystem(
   baseTempC = 10,

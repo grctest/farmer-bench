@@ -15,6 +15,7 @@ import {
   wildlifePressure,
 } from '../../../src/farmbench/engine/wildlife.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-wildlife-pressure]]
 const catalog = await loadCatalogBundle();
 const SEED = 'p1-hidden-pressure';
 

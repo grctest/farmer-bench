@@ -1,4 +1,3 @@
-// @lat: [[error-model#Error model#Error taxonomy]]
 /** Defines stable protocol error codes, messages, and typed error classes.
  *
  * Throw-kind convention: TypeError for wrong shape/type, RangeError for
@@ -6,6 +5,7 @@
  * stable `code`, never the message), FarmBenchValidationError at trust
  * boundaries, and bare Error for internal invariants.
  */
+// @lat: [[error-model#Error model#Error taxonomy]]
 // The closed vocabulary callers branch on via FarmBenchError.code; never parse
 // message text. ERROR_MESSAGES carries one string per code.
 export const ERROR_CODES = [

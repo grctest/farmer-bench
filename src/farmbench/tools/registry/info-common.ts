@@ -4,6 +4,7 @@ import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
+// @lat: [[design-decisions#Design decisions#Cycle-free module graph]]
 /** Network state view shared across info registry modules. */
 export type NetworkState = NonNullable<
   NonNullable<FarmState['extendedSystems']>['infoNetwork']
@@ -14,7 +15,6 @@ export type NetworkState = NonNullable<
 export const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
 
 /** Reads the info-network section from farm state. */
-// @lat: [[design-decisions#Cycle-free module graph]]
 export function readInfo(state: FarmState): NetworkState {
   return (state.extendedSystems?.infoNetwork ?? { rumours: 0 }) as NetworkState;
 }

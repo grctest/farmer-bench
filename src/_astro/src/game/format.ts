@@ -1,9 +1,10 @@
+import type { UnknownRecord } from 'type-fest';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Honest formatting]]
-export function asRecord(value: unknown): Record<string, unknown> {
+// @lat: [[web-client#Web client#Game logic#Honest formatting]]
+export function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -52,7 +53,10 @@ export function basisTag(basis: ValueBasis): string {
   return BASIS_TAGS[basis];
 }
 
-const UNAVAILABLE: HonestValue = { text: 'Not published', basis: 'unavailable' };
+const UNAVAILABLE: HonestValue = {
+  text: 'Not published',
+  basis: 'unavailable',
+};
 
 function isFiniteNumber(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value);

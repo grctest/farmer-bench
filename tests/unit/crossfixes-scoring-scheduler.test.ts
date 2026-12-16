@@ -19,6 +19,7 @@ import {
 } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#crossfixes-scoring-scheduler]]
 const catalog = await loadCatalogBundle();
 
 describe('crossfix infrastructure NAV bucket', () => {

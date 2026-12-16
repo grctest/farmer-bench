@@ -65,3 +65,9 @@ Covers [[tests/unit/season/season-progress.test.ts]] with 2 tests.
 Verifies season resume: reuses completed attempts from the progress journal.
 
 Covers [[tests/unit/season/season-resume.test.ts]] with 1 test.
+
+## board-source
+
+Verifies board source tagging: every row carries the board it was ranked on; a single-source board resolves to its source; a mixed official/neighbour view is refused with a reason.
+
+Covers [[tests/unit/season/board-source.test.ts]] with 5 tests.

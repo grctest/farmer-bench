@@ -24,6 +24,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#commit-catalog-guard]]
 /** Temporarily swaps one registered tool's handler, restoring it afterwards. */
 async function withStubHandler(
   name: string,

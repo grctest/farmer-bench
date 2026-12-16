@@ -23,6 +23,7 @@ import { honeyTradeBlocked } from '../../../src/farmbench/tools/livestock/regist
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-food-safety-residue-lab]]
 const SEED = 'contractors-food-safety-residue-lab';
 const CATALOG = await loadCatalogBundle();
 

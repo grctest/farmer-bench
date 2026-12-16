@@ -1,6 +1,6 @@
 import type { TurnContext } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Desk view types]]
+// @lat: [[web-client#Web client#Game logic#Desk view types]]
 export type DeskViews = NonNullable<TurnContext['desks']>;
 export type SalesDeskView = NonNullable<DeskViews['sales']>;
 export type SaleableLotView = NonNullable<

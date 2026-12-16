@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +27,12 @@ import {
  * and the generic irreversible donate form is reachable; but there is no
  * eligibility list, safety checklist, no-cash preview, "not a sale" receipt or
  * plain-language refusal.
+ *
+ * Results (prompt_results/entity-readiness/workers/food-bank): partially
+ * functional; findings 0 high, 3 medium, 3 low; FB-M1 ignores the
+ * schema-admitted productId alias, FB-M2 lets a donation consume haul or
+ * crop-share reservations, and FB-M3 grows receipts to the 10,000-record
+ * invariant ceiling.
  */
 const prompt = loadPrompt('plan-prompt/workers-15-food-bank.md');
 
@@ -45,9 +57,38 @@ test.describe(prompt.title, () => {
       office.getByPlaceholder('Search counterparties by id, kind, role or band…'),
     ).toBeVisible();
     await expect(office.getByText(/Food bank: accepts donations/i)).toBeVisible();
+    // Engine authority (stage 1): the food bank is a donation outlet, never a
+    // buyer, and the donate schema admits both `product` and `productId`.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const donated = await submitTurn(page.request, sessionId, [
+        {
+          name: 'donate',
+          args: {
+            neighbourId: 'neighbour-foodbank',
+            productId: 'corn',
+            quantity: 10,
+            actingAs: 'owner',
+          },
+        },
+      ]);
+      expect(
+        donated.ok,
+        'the schema-admitted productId alias should donate the lot, not fall into the cash branch',
+      ).toBe(true);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a produce donation moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: there is no donation dialog or eligible-lot list - donate has no catalog entry or tailored fields and opens the generic schema form',
+      'gap: there is no donation dialog or eligible-lot list - donate has no catalog entry or tailored fields and opens the generic schema form; the handler also ignores the productId alias (FB-M1)',
     );
     await expect(
       office.getByRole('button', { name: /^Donate/ }).first(),
@@ -77,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: safety gates are invisible until refusal - residue hold, traceability, soundness and intake phase live in the engine and only their codes come back, with no recovery action beside the block',
+      'gap: safety gates are invisible until refusal - residue hold, traceability, soundness and intake phase live in the engine and only their codes come back (RESIDUE_HOLD_ACTIVE, TRACEABILITY_INCOMPLETE, INTAKE_CAPACITY_EXCEEDED), with no recovery action beside the block',
     );
     await expect(
       office.getByText(/residue hold|trace record is incomplete/i).first(),
@@ -98,7 +139,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: donation history is one cause row inside a mixed list - the transfer id and standing gain are in result details but never rendered as a durable donation receipt',
+      'gap: donation history is one cause row inside a mixed list - the transfer id (donation-<year>-<day>-<neighbour>-<sourceId>) and standing gain are in result details but never rendered as a durable donation receipt',
     );
     await expect(
       office.getByRole('region', { name: /donation receipt/i }),
@@ -115,7 +156,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no donated-lot state is surfaced, so the dashboard cannot show that the lot left inventory without a receivable',
+      'gap: no donated-lot state is surfaced, so the dashboard cannot show that the lot left inventory without a receivable; a lot reserved for a pending haul can still be donated (FB-M2)',
     );
     await expect(office.getByText(/donated, not for sale/i).first()).toBeVisible();
   });
@@ -129,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(intake.or(community).first()).toBeVisible();
     test.fail(
       true,
-      'gap: intake remaining is only a badge - there is no capacity meter, no "120 of 200 accepted today", no accepting state and no bound on the quantity field',
+      'gap: intake remaining is only a badge - there is no capacity meter, no "120 of 200 accepted today", no accepting state and no bound on the quantity field; the engine caps 1,000 units a day and refuses over-cap or out-of-window gifts as INTAKE_CAPACITY_EXCEEDED',
     );
     await expect(
       office.getByText(/of \d+ accepted today/i).first(),
@@ -159,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Relationship board')).toBeVisible();
     test.fail(
       true,
-      'gap: no donation quantity field, intake-room bound or standing estimate exists',
+      'gap: no donation quantity field, intake-room bound or standing estimate exists; the engine pays +8 standing for a product gift, capped by the 100-point donated pool (FB-L3 is silent once the pool is full)',
     );
     await expect(office.getByLabel(/quantity to donate/i)).toBeVisible();
     await expect(
@@ -177,7 +218,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no safety chips are rendered, and a refusal exposes only a code with no recovery action beside it',
+      'gap: no safety chips are rendered, and a refusal exposes only a code with no recovery action beside it (the engine refusal is non-destructive and names an enabling tool)',
     );
     await expect(
       office.getByRole('button', { name: /regrade|dispose/i }).first(),

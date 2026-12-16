@@ -22,8 +22,8 @@ import { FarmDesk } from '@/components/game/farm-desk';
 import { Hud, Objectives } from '@/components/game/farm-summary';
 import { GameTray } from '@/components/game/game-tray';
 import { GlossaryDialog } from '@/components/game/glossary-dialog';
-import { KeyboardHelp } from '@/components/game/keyboard-help';
 import { JournalPanel } from '@/components/game/journal-panel';
+import { KeyboardHelp } from '@/components/game/keyboard-help';
 import { OfficeDialog } from '@/components/game/office-dialog';
 import { OnboardingDialog } from '@/components/game/onboarding-dialog';
 import { PlanTray } from '@/components/game/plan-tray';
@@ -33,11 +33,11 @@ import { SelectedEntity } from '@/components/game/selected-entity';
 import { ShopDialog } from '@/components/game/shop-dialog';
 import { StartFarmScreen } from '@/components/game/start-farm-screen';
 import { SuggestionsPanel } from '@/components/game/suggestions-panel';
-import { WeatherCard } from '@/components/play/weather-card';
 import { TelemetryCard } from '@/components/game/telemetry-card';
 import { ToolIndexDialog } from '@/components/game/tool-index-dialog';
-import { WorkforcePanel } from '@/components/game/workforce-panel';
 import { WorkOrdersDesk } from '@/components/game/work-orders-desk';
+import { WorkforcePanel } from '@/components/game/workforce-panel';
+import { WeatherCard } from '@/components/play/weather-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -66,6 +66,7 @@ import {
 import { apiaryHives, apiarySummary } from '@/game/apiary-plan';
 import { crestTint, seasonRank } from '@/game/cosmetics';
 import { nearestDeadline, urgentDeadlineCount } from '@/game/deadline-pin';
+import { clearDraft, loadDraft, saveDraft } from '@/game/drafts';
 import {
   computeFarmDelta,
   describeFarmDelta,
@@ -84,11 +85,10 @@ import {
 } from '@/game/language';
 import {
   coachVisible,
-  planUnlockHint,
   planUnlocked,
+  planUnlockHint,
   questLadder,
 } from '@/game/learnability';
-import { clearDraft, loadDraft, saveDraft } from '@/game/drafts';
 import { hasSeenOnboarding } from '@/game/onboarding';
 import {
   addPlanEntry,
@@ -103,15 +103,15 @@ import {
 } from '@/game/plan';
 import { pickRecommendation } from '@/game/recommendation';
 import { buildSeasonRecap, seasonRecapDue } from '@/game/season-recap';
-import { appendTelemetry } from '@/game/telemetry';
 import { buildSuggestions } from '@/game/suggestions';
+import { appendTelemetry } from '@/game/telemetry';
+import type { TrayTab } from '@/game/tray-tabs';
 import {
   buildObjectives,
   type ObjectiveProgress,
   readProgress,
   recordProgress,
 } from '@/game/tutorial';
-import type { TrayTab } from '@/game/tray-tabs';
 import type { GameActionView, GameChoice } from '@/game/types';
 import { buildFarmView } from '@/game/view-model';
 import { useEventStream } from '@/hooks/use-event-stream';
@@ -122,7 +122,7 @@ import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
 import { playSfx } from '@/lib/sfx';
 import { devModeStore } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Guided Farm screen]]
+// @lat: [[web-client#Web client#Islands and pages#Guided Farm screen]]
 const FARM_NAME_KEY = 'farmbench:game:farm-name';
 
 const SESSION_EVENTS = [
@@ -1015,11 +1015,7 @@ function GameScreenInner() {
               tab={trayTab}
               onTabChange={(tab) => {
                 setTrayTab(tab);
-                appendTelemetry(
-                  sessionId,
-                  'panel_opened',
-                  context.session.day,
-                );
+                appendTelemetry(sessionId, 'panel_opened', context.session.day);
               }}
               panels={[
                 {
@@ -1047,9 +1043,8 @@ function GameScreenInner() {
                           <CardHeader>
                             <CardTitle>Developer</CardTitle>
                             <CardDescription>
-                              Catalog coverage: {coveredTools.size} action
-                              tools over {availableToolNames.length} available
-                              tools.
+                              Catalog coverage: {coveredTools.size} action tools
+                              over {availableToolNames.length} available tools.
                             </CardDescription>
                           </CardHeader>
                           <CardContent>

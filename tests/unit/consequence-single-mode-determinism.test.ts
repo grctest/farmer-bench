@@ -8,6 +8,7 @@ import {
   type FarmRun,
 } from '../../src/farmbench/engine/facade.ts';
 
+// @lat: [[golden#Golden test suite#initial golden vectors]]
 const TICKS = 6;
 const SEEDS = [
   'consequence-seed-A',

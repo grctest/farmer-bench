@@ -10,6 +10,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-eqip-binding]]
 const catalog = await loadCatalogBundle();
 const PRACTICE = 'cover_crop';
 

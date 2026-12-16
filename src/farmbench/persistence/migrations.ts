@@ -5,7 +5,6 @@
  */
 
 // @lat: [[persistence-formats#Persistence formats#Migrations module]]
-// @lat: [[unit-persistence#Persistence unit tests#migration verification]]
 export const MIGRATIONS = [
   {
     version: 1,

@@ -137,6 +137,7 @@ export interface BoardView {
   readonly rows: readonly TaggedBoardRow[];
 }
 
+// @lat: [[validity#Validity#Publication and validity]]
 /**
  * Tags every row of a leaderboard with its board source.
  * Purpose: a row is only meaningful with the board it was ranked on, so the
@@ -299,6 +300,7 @@ function assertNoAdapterDrift(manifests: readonly AttemptManifest[]): void {
   }
 }
 
+// @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 /** Builds the season report joining leaderboard rank, cost, tokens and failures. */
 export function buildSeasonReport(
   manifests: readonly AttemptManifest[],

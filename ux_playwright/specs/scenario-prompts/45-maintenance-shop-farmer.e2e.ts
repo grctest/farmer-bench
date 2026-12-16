@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -21,6 +26,20 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * banner, no fleet value panel with resale and NAV, no preventive-versus-
  * reactive season summary, and no repair receipt that reconciles the quote to
  * the posting.
+ *
+ * Results (prompt_results/agent-readiness-v6/maintenance-shop-farmer):
+ * partially ready; the shop loop is wired end to end - manage_shop registers
+ * once, orders parts with lead times, gates repair jobs on on-hand parts and bay
+ * hours and completes through the same repairMachine condition write, while
+ * schedule_maintenance is an Evening booking executed by the Night machinery
+ * pass - findings 1 critical, 3 high, 8 medium, 3 low: repair is charged from a
+ * basis below the NAV it restores (MSH-16), preventive service restores 100
+ * condition for a flat fee and overwrites downtime (MSH-15), shop jobs are
+ * never pruned so the shop dies after 12 lifetime jobs (MSH-14), the
+ * provider-visible manage_shop schema drops quantity/machineId/hours (MSH-13),
+ * overlapping jobs overwrite downtime (MSH-17) and shop completion does not
+ * resume paused orders (MSH-18); economics not established and source
+ * arithmetic shows the maintenance economics are exploitable.
  */
 const prompt = loadPrompt('scenario-prompts/45-maintenance-shop-farmer.md');
 
@@ -64,6 +83,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('button', { name: /grounded|service due/i }),
     ).toBeVisible();
+    // Engine authority (stage 1): get_machinery_status is phase-free and
+    // read-only; manage_shop registers once and is phase-gated M/A/E.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const status = context.tools?.find(
+        (tool) => tool.name === 'get_machinery_status',
+      );
+      expect(status, 'the machinery status read is advertised').toBeDefined();
+      expect(status?.readOnly, 'the machinery status only reads').toBe(true);
+      expect(status?.phase, 'the machinery status works in every phase').toBe('*');
+      const shop = context.tools?.find((tool) => tool.name === 'manage_shop');
+      expect(shop, 'manage_shop is advertised').toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Parts show on-hand stock, incoming quantity and ETA before an order is placed.', async ({
@@ -80,6 +115,11 @@ test.describe(prompt.title, () => {
     await expect(
       parts.getByRole('columnheader', { name: /on hand|incoming|ETA/i }),
     ).toBeVisible();
+    // Engine authority (stage 2): the catalog prices and lead times are real,
+    // and a re-order must get its own lead time (MSH-02).
+    await expect(parts.getByText(/drive belt.*4,000.*3 d/i).first()).toBeVisible();
+    await expect(parts.getByText(/bearing.*5,500.*5 d/i).first()).toBeVisible();
+    await expect(parts.getByText(/per order lead time/i).first()).toBeVisible();
   });
 
   test('A repair preview lists the work orders that will pause and the downtime in days.', async ({
@@ -97,6 +137,10 @@ test.describe(prompt.title, () => {
       repair.getByRole('heading', { name: /paused orders/i }),
     ).toBeVisible();
     await expect(repair.getByText(/downtime/i).first()).toBeVisible();
+    // MSH-17: a second job must not overwrite an existing downtime window;
+    // MSH-18: a shop repair must resume the paused operator orders.
+    await expect(repair.getByText(/one job per machine/i).first()).toBeVisible();
+    await expect(repair.getByText(/resumes paused orders/i).first()).toBeVisible();
   });
 
   test('The job ticket reconciles the quote against the posted cash line by line.', async ({
@@ -117,6 +161,10 @@ test.describe(prompt.title, () => {
     await expect(ticket.getByText(/parts/i).first()).toBeVisible();
     await expect(ticket.getByText(/labour/i).first()).toBeVisible();
     await expect(ticket.getByText(/posted/i).first()).toBeVisible();
+    // MSH-16 (Critical): the charge basis must equal the NAV-gain basis, with
+    // a published minimum so a zero-condition repair is not 1 cent.
+    await expect(ticket.getByText(/same basis as NAV/i).first()).toBeVisible();
+    await expect(ticket.getByText(/minimum visit fee/i).first()).toBeVisible();
   });
 
   test('The fleet value panel shows resale and NAV from engine values with their basis.', async ({
@@ -135,6 +183,10 @@ test.describe(prompt.title, () => {
       'gap: resale is one dossier row per machine; there is no fleet value panel and no NAV contribution line with its valuation basis',
     );
     await expect(office.getByRole('region', { name: 'Fleet value' })).toBeVisible();
+    // MSH-24: the published sale quote and the settlement must share one age
+    // basis; MSH-03: a structure damaged by fire must recompute resale.
+    await expect(office.getByText(/one age basis/i).first()).toBeVisible();
+    await expect(office.getByText(/structure resale recomputed/i).first()).toBeVisible();
   });
 
   test('A sale preview names every order that depends on the machine.', async ({
@@ -153,6 +205,9 @@ test.describe(prompt.title, () => {
     await expect(
       auction.getByRole('list', { name: /dependent orders/i }),
     ).toBeVisible();
+    // The sale preview must also show the quote the machine will actually
+    // fetch (MSH-24), not only the dependent work.
+    await expect(auction.getByText(/settles at/i).first()).toBeVisible();
   });
 
   test('Any value the engine does not publish - a future quote, a resale after damage - shows an honest unavailable state.', async ({
@@ -166,6 +221,7 @@ test.describe(prompt.title, () => {
       'gap: unpublished machine values (a resale after damage, a future repair quote) are silently omitted from the dossier instead of being named as unavailable',
     );
     await expect(office.getByText(/resale after damage|future quote/i)).toBeVisible();
+    await expect(office.getByText(/not published.*instead of estimated/i).first()).toBeVisible();
   });
 
   test('Every machine and part is a picker with a human label and its context (condition, hours, on hand, ETA); no raw id or tool name appears in the order, service or repair dialog.', async ({
@@ -186,6 +242,12 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('button', { name: /^Select machine [^_]+ - / }),
     ).toBeVisible();
+    // MSH-13 (High): the provider-visible manage_shop schema must declare the
+    // handler's arguments (quantity, machineId, hours), as the dispatch schema
+    // already does.
+    await expect(
+      office.getByRole('button', { name: /machineId.*quantity.*hours/i }).first(),
+    ).toBeVisible();
   });
 
   test('Parts quantity is a bounded whole number defaulted to the shortfall, and the dialog shows unit cost, total and cash after before confirm.', async ({
@@ -205,6 +267,9 @@ test.describe(prompt.title, () => {
     await expect(quantity).toBeVisible();
     await expect(quantity).toHaveAttribute('max');
     await expect(office.getByText(/cash after/i).first()).toBeVisible();
+    // MSH-13: quantity must be expressible by the provider schema instead of
+    // silently defaulting to one unit.
+    await expect(office.getByText(/quantity is in the published schema/i).first()).toBeVisible();
   });
 
   test('The repair preview lists the paused work orders and downtime next to the quote, and the receipt reconciles each quote line with the posted cash.', async ({
@@ -222,6 +287,8 @@ test.describe(prompt.title, () => {
     await expect(receipt).toBeVisible();
     await expect(receipt.getByText(/quote/i).first()).toBeVisible();
     await expect(receipt.getByText(/posted/i).first()).toBeVisible();
+    // MSH-16: the receipt must reconcile the NAV restored with the cash paid.
+    await expect(receipt.getByText(/NAV restored/i).first()).toBeVisible();
   });
 
   test('A grounded machine says why in words, and the resume path is one action from the banner.', async ({
@@ -241,6 +308,9 @@ test.describe(prompt.title, () => {
     await expect(banner).toBeVisible();
     await expect(banner.getByText(/because|cause/i).first()).toBeVisible();
     await expect(banner.getByRole('button', { name: /resume|repair/i }).first()).toBeVisible();
+    // Stage 5: a breakdown pauses the bound order with the reason "machine
+    // breakdown"; operator pauses are never auto-resumed.
+    await expect(banner.getByText(/operator pause.*never auto-resumes/i).first()).toBeVisible();
   });
 
   test('At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the quote-versus-posting reconciliation.', async ({

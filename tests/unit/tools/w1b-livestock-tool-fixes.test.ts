@@ -9,6 +9,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-tools#Tool unit tests#w1b-livestock-tool-fixes]]
 const catalog = await loadCatalogBundle();
 
 function invoke(name: string, state: FarmState, args: Record<string, unknown>) {

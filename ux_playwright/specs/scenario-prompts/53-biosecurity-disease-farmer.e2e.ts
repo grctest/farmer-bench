@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -26,6 +31,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * wall across outlets, no movement drawer, no outbreak card, no depopulation
  * dialog with indemnity and typed confirmation, no biosecurity checklist and no
  * season recap.
+ *
+ * Results (prompt_results/agent-readiness-v6/biosecurity-disease-farmer):
+ * partially functional; findings 2 medium, 3 low - the containment loop is real
+ * (one sale gate across eight outlets, state-derived certificates, a 6-day
+ * arrival standstill), but a caller can declare most reportable diseases on a
+ * healthy herd and claim a 50% indemnity (F-BD-01) and the ASF/PRRS standstill
+ * radius blocks no neighbouring herd (F-BD-02).
  */
 const prompt = loadPrompt('scenario-prompts/53-biosecurity-disease-farmer.md');
 
@@ -69,6 +81,34 @@ test.describe(prompt.title, () => {
     await expect(gate).toBeVisible();
     await expect(gate.getByText('Movement standstill')).toBeVisible();
     await expect(gate.getByText('Quarantine')).toBeVisible();
+    // Engine authority (stage 3/5): a fresh purchase is blocked at every
+    // outlet by the 6-day arrival standstill, before head or cash moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 1 } },
+      ]);
+      expect(bought.ok, `the purchase should succeed: ${bought.code}`).toBe(
+        true,
+      );
+      const herdId = String(bought.results[0]?.details?.['herdId'] ?? 'H-001');
+      const sell = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { action: 'sell', herd_id: herdId, head: 1 },
+        },
+      ]);
+      expect(sell.ok, 'a quick resale during the standstill is refused').toBe(
+        false,
+      );
+      expect(sell.code).toBe('STANDSTILL_BLOCK');
+      expect(
+        Number(sell.results[0]?.details?.['daysRemaining']),
+        'the 6-day arrival standstill is counted down on the refusal',
+      ).toBe(6);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // ...but there is no outlet wall with one shared reason and end date. The
     // report: "the gate lists checks, not the sale, cull, processing, auction
     // and delivery outlets that are frozen, and it shows days remaining
@@ -137,7 +177,7 @@ test.describe(prompt.title, () => {
     // returned order are not laid out."
     test.fail(
       true,
-      'gap: no outbreak investigation card - there are no observed signs, no plain-language pathogen, no report action and no inspectable order with its standstill length',
+      'gap: no outbreak investigation card - there are no observed signs, no plain-language pathogen, no report action and no inspectable order with its standstill length; F-BD-01 (Medium): only HPAI is gated on a live outbreak or evidence artifact, so every other reportable pathogen can be declared on a healthy herd and unlock the 50% depopulation indemnity',
     );
     await expect(
       office.getByRole('region', { name: 'Outbreak' }),
@@ -156,7 +196,7 @@ test.describe(prompt.title, () => {
     // confirmation."
     test.fail(
       true,
-      'gap: no depopulation dialog - authorization source, head, indemnity estimate with basis, book-value difference, disposal obligation and a typed herd-name confirmation are absent',
+      'gap: no depopulation dialog - authorization source, head, indemnity estimate with basis, book-value difference, disposal obligation and a typed herd-name confirmation are absent; stage 6: indemnity is 50% of removed book value while 100% is written off, and no disposal obligation is actually created (head leaves as culled with a write-off)',
     );
     await expect(
       office.getByRole('region', { name: 'Depopulation' }),

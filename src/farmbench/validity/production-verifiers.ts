@@ -30,6 +30,7 @@ import type {
   ValidityVerifiers,
 } from './gates.ts';
 
+// @lat: [[validity#Validity#Publication and validity]]
 /** Operator inputs needed to recompute published seed and archive commitments. */
 export interface ProductionVerifierInput {
   /** Operator-held season seed; never written to published evidence. */
@@ -75,7 +76,6 @@ export interface ProductionVerifiers {
 }
 
 /** Recomputes seed commitments and archive roots before gates consume them. */
-// @lat: [[validity#Publication and validity]]
 export async function createProductionVerifiers(
   input: ProductionVerifierInput = {},
 ): Promise<ProductionVerifiers> {

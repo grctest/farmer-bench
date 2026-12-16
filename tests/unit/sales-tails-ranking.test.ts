@@ -9,6 +9,7 @@ import {
   rankHaulDestinations,
 } from '../../src/farmbench/tools/registry/logistics.ts';
 
+// @lat: [[unit#Unit test suite#sales-tails-ranking]]
 const catalog = await loadCatalogBundle();
 
 function stateWithPrice(): FarmState {

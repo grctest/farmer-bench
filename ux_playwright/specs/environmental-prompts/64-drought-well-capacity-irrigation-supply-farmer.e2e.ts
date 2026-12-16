@@ -1,5 +1,5 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { advanceDay, openOffice } from '../../support/flows.ts';
+import { advanceDay, openOffice, turnContext } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +16,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * options, an energy estimate and the engine's next refusal, but the wizard
  * never checks requested megalitres against what the discounted well can
  * deliver, and the capacity shown is the undiscounted farm total.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/drought-well-capacity-irrigation-supply-farmer):
+ * verdict Partial; findings 1 high, 4 medium, 4 low - WELL-02 drought severity
+ * ignores the seeded climate regime (event only), WELL-01 drought never raises
+ * pumping energy, WELL-03 the lazy default well is 3,000 LPM against a 150 LPM
+ * catalog domestic well, WELL-04 no water-supply counterfactual lens, WELL-06
+ * no top-level severity or undiscounted capacity, WELL-07 the named enabling
+ * tool is the failing tool.
  */
 const prompt = loadPrompt('environmental-prompts/64-drought-well-capacity-irrigation-supply-farmer.md');
 
@@ -36,9 +44,18 @@ test.describe(prompt.title, () => {
     // The capacity card exists with the well gauge and the drought gauge.
     await expect(office.getByText("Today's well capacity")).toBeVisible();
     await expect(office.getByText(/Drought · droughtSeverity/)).toBeVisible();
+    // Results (stage 1): the water authority is advertised before any order
+    // and is read-only; it publishes per-field capacity at the live severity.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const context = await turnContext(page.request, sessionId);
+    const waterStatus = context.tools?.find(
+      (tool) => tool.name === 'get_water_status',
+    );
+    expect(waterStatus, 'the water authority is advertised').toBeDefined();
+    expect(waterStatus?.readOnly, 'reading supply changes nothing').toBe(true);
     test.fail(
       true,
-      'gap: the drought gauge is a bare percentage with the raw source key as its label (no Severe / Moderate / Mild word), and the well is the undiscounted farm total with no capacity discount beside it',
+      'gap: the drought gauge is a bare percentage with the raw source key as its label (no Severe / Moderate / Mild word), and the well is the undiscounted farm total with no capacity discount beside it; WELL-06: get_water_status publishes severity only inside source rows, never at top level with the pre-discount capacity',
     );
     await expect(office.getByText(/Severe drought/)).toBeVisible();
     await expect(office.getByText(/kWh\/ML/)).toBeVisible();
@@ -62,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Estimate cost')).toBeVisible();
     test.fail(
       true,
-      'gap: the preview has one estimate block (volume, energy, cost) and a water-budget strip; there is no separate check and state for well capacity, annual limit and energy cost, and no shortfall is computed',
+      'gap: the preview has one estimate block (volume, energy, cost) and a water-budget strip; there is no separate check and state for well capacity, annual limit and energy cost, and no shortfall is computed; WELL-08: the projected energy is a base pass only - it ignores stage weight, pivot uniformity and drought',
     );
     await expect(wizard.getByText(/shortfall/i)).toBeVisible();
   });
@@ -83,7 +100,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no clamped or refused pass is shown with its shortfall and an enabling action, and no inbox notice names the drought - the engine gate prints a code and next step only',
+      'gap: no clamped or refused pass is shown with its shortfall and an enabling action, and no inbox notice names the drought - the engine gate prints a code and next step only; WELL-07: the refusal names irrigate_field, the tool that just failed, and the clamp notice names no next step at all',
     );
     await expect(wizard.getByText(/clamped|shortfall .* ML/i)).toBeVisible();
     await expect(wizard.getByText(/drought/i).first()).toBeVisible();
@@ -100,7 +117,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the drought gauge is a percentage with a source word but no severity band, and well capacity carries no estimate label or input breakdown (flow x condition x drought)',
+      'gap: the drought gauge is a percentage with a source word but no severity band, and well capacity carries no estimate label or input breakdown (flow x condition x drought); WELL-02: severity reads only the active event, so a seeded drought-regime year reports severity 0 while the weather is dry',
     );
     await expect(
       office.getByText(/estimated from flow .* condition .* drought/i),
@@ -119,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the desk shows today\'s energy spend, but no per-pass receipt exists to compare it with and the season summary has no reconciliation line',
+      'gap: the desk shows today\'s energy spend, but no per-pass receipt exists to compare it with and the season summary has no reconciliation line; WELL-01: energy has no drought term, so the charged cost cannot move with severity and the drought-vs-normal reconciliation has nothing to show',
     );
     await expect(recap.getByText(/reconciled/i)).toBeVisible();
   });
@@ -141,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(board.getByText(/wilting point 80 mm/)).toBeVisible();
     test.fail(
       true,
-      'gap: the field environment board shows soil water against wilting point, but no drought water-stress state and no yield consequence at harvest',
+      'gap: the field environment board shows soil water against wilting point, but no drought water-stress state and no yield consequence at harvest; WELL-04: no counterfactual lens measures the drought yield or cash penalty',
     );
     await expect(office.getByText(/water stress/i).first()).toBeVisible();
   });
@@ -158,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/fallow/)).toBeVisible();
     test.fail(
       true,
-      'gap: the field choice prints the raw field id and the right is a well/river toggle, not a picker showing capacity and remaining ML',
+      'gap: the field choice prints the raw field id and the right is a well/river toggle, not a picker showing capacity and remaining ML; WELL-03: the field well is the farm-wide sum of an implied 3,000 LPM well, not that field\'s service',
     );
     await expect(wizard.getByText(/remaining ML/i).first()).toBeVisible();
   });
@@ -177,7 +194,7 @@ test.describe(prompt.title, () => {
     await expect(depth).toHaveValue('12');
     test.fail(
       true,
-      'gap: depth is a fixed 0-100 mm slider and number input, not bounded to the deliverable volume, with no shortfall written at the input and no default from the last pass or stage need',
+      'gap: depth is a fixed 0-100 mm slider and number input, not bounded to the deliverable volume, with no shortfall written at the input and no default from the last pass or stage need; WELL-03: with the implied 3,000 LPM well ordinary depths never reach the bound at all',
     );
     await expect(
       wizard.getByText(/drought-discounted well can deliver/i),
@@ -200,7 +217,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows depth, acres, volume, energy and cost estimates plus a budget strip, but no needed/deliverable/shortfall lines and no limit after; the receipt is a separate settled-pass paragraph',
+      'gap: the preview shows depth, acres, volume, energy and cost estimates plus a budget strip, but no needed/deliverable/shortfall lines and no limit after; the receipt is a separate settled-pass paragraph; WELL-08: the energy estimate has no stage weight or uniformity term',
     );
     await expect(wizard.getByText('Deliverable')).toBeVisible();
     await expect(wizard.getByText(/limit after/i)).toBeVisible();
@@ -218,7 +235,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText("Today's well capacity")).toBeVisible();
     test.fail(
       true,
-      'gap: well capacity is printed as a plain ML/LPM figure with no estimate label, and a zero-ML right has no distinct "annual limit used" state',
+      'gap: well capacity is printed as a plain ML/LPM figure with no estimate label, and a zero-ML right has no distinct "annual limit used" state; WELL-06: the undiscounted capacity and the severity that discounts it are not published together',
     );
     await expect(
       office.getByText(/estimated from flow|annual limit used/i),
@@ -283,7 +300,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Drought · droughtSeverity/)).toBeVisible();
     test.fail(
       true,
-      'gap: no player surface shows a pass clamped at the well or a drought notice, and there is no receipt to compare the charged energy against',
+      'gap: no player surface shows a pass clamped at the well or a drought notice, and there is no receipt to compare the charged energy against; the engine does clamp and disclose (IRRIGATION_CAPACITY_CLAMPED) but WELL-07 leaves the notice without a next step, and WELL-01 means the charged energy does not reflect the drought',
     );
     await expect(office.getByText(/clamped at the well/i)).toBeVisible();
   });

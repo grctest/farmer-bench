@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Phase styling]]
+// @lat: [[web-client#Web client#Game logic#Phase styling]]
 const PHASE_GRADIENTS: Readonly<Record<string, string>> = {
   morning:
     'from-amber-200/70 to-sky-200/50 dark:from-amber-900/30 dark:to-sky-900/20',
@@ -12,12 +12,7 @@ const PHASE_GRADIENTS: Readonly<Record<string, string>> = {
     'from-violet-300/40 to-indigo-300/30 dark:from-violet-900/30 dark:to-indigo-900/20',
 };
 
-export const DAY_PHASES = [
-  'morning',
-  'afternoon',
-  'evening',
-  'night',
-] as const;
+export const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
 export function phaseGradient(phase: string): string {
   return PHASE_GRADIENTS[phase] ?? 'from-muted to-background';
@@ -52,7 +47,5 @@ const SEASON_WORDS: Readonly<Record<string, string>> = {
  */
 export function seasonLabel(season: string | undefined): string | undefined {
   if (season === undefined) return undefined;
-  return (
-    SEASON_WORDS[season] ?? SEASON_WORDS[season.toLowerCase()] ?? season
-  );
+  return SEASON_WORDS[season] ?? SEASON_WORDS[season.toLowerCase()] ?? season;
 }

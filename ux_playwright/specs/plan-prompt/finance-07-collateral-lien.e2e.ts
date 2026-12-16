@@ -24,6 +24,12 @@ import {
  * but no asset surface shows a `Pledged` badge, the sale gate does not check
  * the lien before dispatch, and neither pledge nor release has a preview or a
  * receipt.
+ *
+ * Results (prompt_results/entity-readiness/finance/collateral-lien): partially
+ * functional - 1 high (LIEN-05), 3 medium (LIEN-06, LIEN-07, LIEN-08), 2 low
+ * (LIEN-09, LIEN-10); the shared lien decision, 60% advance, payoff-gated
+ * release and day-306 covenant lifecycle are live at 16+ guarded sites, but
+ * five inventory-consuming outlets bypass the guard (LIEN-05).
  */
 const prompt = loadPrompt('plan-prompt/finance-07-collateral-lien.md');
 
@@ -52,7 +58,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no pledged asset exists and no surface explains the sale lock or the release path',
+      'gap: no pledged asset exists and no surface explains the sale lock or the release path (results stage 3: the guard returns SALE_REQUIRES_LIEN_RELEASE with pay_off_lien then release_lien)',
     );
     await expect(office.getByText(/Release lien/)).toBeVisible();
   });
@@ -84,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no blocked-sale card exists that names the lien and offers Release lien or Pledge another asset - the reason only appears after dispatch in the outcome banner',
+      'gap: no blocked-sale card exists that names the lien and offers Release lien or Pledge another asset - the reason only appears after dispatch in the outcome banner (results: LIEN-05 High - five inventory-consuming outlets never consult the guard)',
     );
     await expect(
       office.getByRole('button', { name: /Release lien/ }),
@@ -101,9 +107,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no covenant rows exist and no remedy is shown in plain language - the table has no "What to do" column or cure link',
+      'gap: no covenant rows exist and no remedy is shown in plain language - the table has no "What to do" column or cure link (results stage 4: seven named covenants against 500,000c / 0.6 / 1.2 / 200,000c, checked from day 306 with a 7-day cure)',
     );
     await expect(office.getByText(/remedy/i)).toBeVisible();
+    await expect(office.getByText(/day 306/)).toBeVisible();
   });
 
   test('A pledge or release posts exactly once, with a receipt.', async ({
@@ -116,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no pledge or release can be posted, so no single-post receipt exists - release returns only {collateralId, released:true}',
+      'gap: no pledge or release can be posted, so no single-post receipt exists - release returns only {collateralId, released:true} (results: LIEN-07 Medium - a pledge persists no secured loan id, so payoff always targets the operating line)',
     );
     await expect(
       office.getByRole('region', { name: 'Pledge receipt' }),
@@ -161,7 +168,7 @@ test.describe(prompt.title, () => {
     await money(page);
     test.fail(
       true,
-      'gap: no borrow field or advance rate is displayed to bound, label or default - COLLATERAL_ADVANCE_PCT = 60 is never named in the UI',
+      'gap: no borrow field or advance rate is displayed to bound, label or default - COLLATERAL_ADVANCE_PCT = 60 is never named in the UI (results stage 1: the advance is COLLATERAL_ADVANCE_PCT / 100, a lender constant)',
     );
     await unitsOnNumbers(page);
     await expect(
@@ -212,7 +219,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no payoff-gated release and no sale-block reason with an enabling action are rendered',
+      'gap: no payoff-gated release and no sale-block reason with an enabling action are rendered (results stage 2: release requires a pledge then a payoff, else PAYOFF_REQUIRED)',
     );
     await expect(office.getByText(/Payoff required/)).toBeVisible();
   });

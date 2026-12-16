@@ -139,7 +139,6 @@ function boundedProfileTempDeltaC(
   return Math.max(-1.5, Math.min(1.5, elevation * 0.01)) + pocket;
 }
 
-// @lat: [[weather#Weather and climate#Field weather]]
 /**
  * Deterministic hail-swath geometry for a field/day. A hail day is drawn
  * once per field/day (salt 40); the swath is a seeded cross-field band so

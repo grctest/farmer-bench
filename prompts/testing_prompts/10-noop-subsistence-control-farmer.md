@@ -1,6 +1,6 @@
 # Testing prompt: The no-op / subsistence control farmer
 
-This is **not** a production strategy. It is the baseline control: an agent that does nothing but advance phases and days. It establishes the score floor, verifies that Night settlement/upkeep/bankruptcy still run, and gives every other scenario a reference point. The README already warns that `farmbench run` defaults to a no-op loop; this prompt tests it as a deliberate control.
+This is **not** a production strategy. It is the baseline control: an agent that does nothing but advance phases and days. It establishes the score floor, verifies that Night settlement/upkeep/bankruptcy still run, and gives every other scenario a reference point. The CLI still defaults `farmbench run` to a no-op loop (`--driver noop_loop`); this prompt tests it as a deliberate control.
 
 ## 1. Read the design docs first, and only these
 

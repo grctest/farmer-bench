@@ -456,6 +456,7 @@ export function residueFineOnceKey(fineKey: string): string {
   return `settlement:residue-fine:${fineKey}`;
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /** Sells a livestock product and records the resulting inventory and revenue changes. */
 export function sellLivestockProduct(
   initialState: FarmState,
@@ -1666,6 +1667,7 @@ export const HERD_MIN_CAPACITY_CAPS: Readonly<Record<string, number>> = {
 
 const PURCHASE_STARTER_RESERVE_DAYS = 3;
 
+// @lat: [[livestock-systems#Livestock systems#Advanced reproduction]]
 /** Maps a herd species to its breeding-species tag for gestation. */
 export function breedingSpeciesForHerd(
   speciesId: string,
@@ -1813,6 +1815,7 @@ function migrateRetiredHerdStamps(
   });
 }
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 /** Buys a new herd or adds head to the livestock enterprise, enforcing housing caps. */
 export function buyLivestock(
   state: FarmState,

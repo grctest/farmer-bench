@@ -18,6 +18,16 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * processor-slot card or queue view, no Welfare tab, no weigh-date honesty on
  * an unweighed pen, and carcass delivery versus curing is only distinguished at
  * the tool level.
+ *
+ * Results (prompt_results/agent-readiness-v6/swine-pork-farmer): partially
+ * functional; findings 0 high, 3 medium, 3 low - two farrowing authorities
+ * diverge (SW-02), sowHead is persisted but never consumed (SW-03), every
+ * default outlet pays less per head than the 30,000 c purchase (SW-04), plus
+ * SW-01 (dead feedForGainKg), SW-05 (weight-card rejection without its
+ * enabling tool) and SW-06 (action-list drift). Verified: one shared sale gate
+ * across live/auction/product/carcass with caller price, grade and weight
+ * ignored; the persisted processor slot ledger refuses over-capacity before
+ * head removal; the four-component ration and the curing line are live.
  */
 const prompt = loadPrompt('scenario-prompts/13-swine-pork-farmer.md');
 
@@ -97,11 +107,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sale gate is one livestock gate with a single withdrawal row - there is no pork outlet list (live, auction, carcass, product), so a withdrawal cannot be shown blocking every outlet with days remaining on each',
+      'gap: the sale gate is one livestock gate with a single withdrawal row - there is no pork outlet list (live, auction, carcass, product), so a withdrawal cannot be shown blocking every outlet with days remaining on each; results stage 6 verifies the engine runs one shared livestockSaleGate for all four outlets and refuses with WITHDRAWAL_BLOCKED plus its cause, but publishes no per-outlet days',
     );
     await expect(office.getByText(/pork outlets?/i)).toBeVisible();
     await expect(
       gate.getByText(/\d+ day\(s\) left/).first(),
+    ).toBeVisible();
+    await expect(
+      gate.getByText(/live|auction|carcass|product/i).first(),
     ).toBeVisible();
   });
 
@@ -119,10 +132,11 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Quarantine', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no reportable-disease panel - the Health tab shows withdrawal clocks and the gate has standstill/quarantine rows, while the vet path exists only as an action',
+      'gap: there is no reportable-disease panel - the Health tab shows withdrawal clocks and the gate has standstill/quarantine rows, while the vet path exists only as an action; results stage 4 verifies report_disease orders a 30-day standstill (REPORTABLE_STANDSTILL_DAYS) and standstill_status reads it, with the sale gate refusing as STANDSTILL_BLOCK plus days remaining, but no panel surfaces the record or the vet path',
     );
     await expect(office.getByText(/reportable disease/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /vet/i })).toBeVisible();
+    await expect(office.getByText(/30 days?/).first()).toBeVisible();
   });
 
   test('Welfare band, crowding and heat are visible with the factors that moved them.', async ({
@@ -160,8 +174,9 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: carcass delivery and curing live on different screens with no shared explanation - the Swine screen has no Process tab, and the Processing desk never says why curing is not carcass delivery',
+      'gap: carcass delivery and curing live on different screens with no shared explanation - the Swine screen has no Process tab, and the Processing desk never says why curing is not carcass delivery; results stage 6 confirms send_to_processing is carcass delivery while curing needs the capital line (PROCESSING_LINES.curing: 6,800,000 c capital, 90 kg/day, yield 0.72, 540 c/kg energy, 3,000 c/kg finished) and a raw kg pork lot',
     );
+    await expect(processing.getByText(/yield/i).first()).toBeVisible();
     const office = await herdPage(page);
     await expect(office.getByRole('tab', { name: 'Process' })).toBeVisible();
   });
@@ -174,11 +189,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no processor-slot card and no queue view even though get_processor_queue exists - the player books a slot blind',
+      'gap: there is no processor-slot card and no queue view even though get_processor_queue exists - the player books a slot blind; results stage 6 verifies the persisted slot ledger (processorSlotLedgerKey / withProcessorSlotBooking) refuses over-capacity before head removal and returns NO_DELIVERY_SLOT with a plan, none of which is projected',
     );
     await expect(office.getByText(/processor slot/i)).toBeVisible();
     await expect(office.getByText(/capacity/i).first()).toBeVisible();
     await expect(office.getByText(/delivery status/i)).toBeVisible();
+    await expect(office.getByText(/no delivery slot|open slots?/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or pen/sow/lot id appears on a player surface; pen, sow and slot pickers show human names with head and stage.', async ({
@@ -208,10 +224,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Ration card is read-only, no ration kg, head count, transition day or batch size control exists to bound, label or default, and the batch panel shows avgWeightKg with no weigh date instead of "not weighed this week"',
+      'gap: the Ration card is read-only, no ration kg, head count, transition day or batch size control exists to bound, label or default, and the batch panel shows avgWeightKg with no weigh date instead of "not weighed this week"; results stage 3 confirms the four required components (cattle-grain, soy-meal, fodder-roots, mineral-mix, silage substitute) are catalog-buyable, but the card only reads them',
     );
     await expect(office.getByText(/transition days/i)).toBeVisible();
     await expect(office.getByText(/not weighed/i)).toBeVisible();
+    await expect(office.getByText(/mineral-mix/).first()).toBeVisible();
   });
 
   test('The feed, treat and sale dialogs show current state (pen weight, withdrawal, welfare band) next to the choice and the full deal before commitment.', async ({
@@ -227,11 +244,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no feed, treat or sale dialog shows pen weight, withdrawal and welfare band beside the choice, and no deal block (live price, dressing percentage, product yield, net) precedes confirmation',
+      'gap: no feed, treat or sale dialog shows pen weight, withdrawal and welfare band beside the choice, and no deal block (live price, dressing percentage, product yield, net) precedes confirmation; results SW-04 derives every default outlet below the 30,000 c purchase price - live cull 14,850 c at 100 kg prime, carcass 17,130 c at 140 kg grade A - so the missing deal block hides a loss-making default',
     );
     await expect(office.getByText(/pen weight/i)).toBeVisible();
     await expect(office.getByText(/dressing percentage/i)).toBeVisible();
     await expect(office.getByText(/product yield/i)).toBeVisible();
+    await expect(office.getByText(/net/i).first()).toBeVisible();
   });
 
   test('Each action ends in an in-dialog receipt, and the Swine screen is reachable at 360 px with no horizontal overflow and axe-clean.', async ({
@@ -244,11 +262,12 @@ test.describe(prompt.title, () => {
 
     test.fail(
       true,
-      'gap: the generic action receipt exists but carries money lines only (no gain, slot booked or finished kg), and there is no Swine screen with its own tabs to reach',
+      'gap: the generic action receipt exists but carries money lines only (no gain, slot booked or finished kg), and there is no Swine screen with its own tabs to reach; results stage 6 shows the curing receipt would carry finished kg, grade, yield and expiry from the batch record, none of which the shared receipt (action-dialog.tsx:883-930) prints',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });
     await expect(office.getByText(/in-dialog receipt/i)).toBeVisible();
+    await expect(office.getByText(/slot booked|finished kg/i).first()).toBeVisible();
     await expect(
       office.getByRole('tab', { name: 'Welfare' }),
     ).toBeVisible();
@@ -269,8 +288,9 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no pork outlet list carries a withdrawal with days remaining - the single livestock gate has one withdrawal row and no per-outlet days',
+      'gap: no pork outlet list carries a withdrawal with days remaining - the single livestock gate has one withdrawal row and no per-outlet days; results stage 6 verifies the shared gate refuses all four outlets with caller price/grade/weight ignored (markets.ts:1641-1707), so only the per-outlet presentation is missing',
     );
     await expect(office.getByText(/pork outlets?/i)).toBeVisible();
+    await expect(office.getByText(/day\(s\) left/).first()).toBeVisible();
   });
 });

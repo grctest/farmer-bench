@@ -18,6 +18,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#wave-b-producers]]
 /** Opens a dispatcher session with the supplied seed. */
 async function sessionFor(seed: string): Promise<ToolSession> {
   return createSession(await createRun({ seed }));

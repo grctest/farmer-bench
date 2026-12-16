@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isString } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,7 @@ import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 import { ProgramRecordSections } from './programs-desk';
 
-// @lat: [[operator-dashboard#Web client#Components#Certification desk]]
+// @lat: [[web-client#Web client#Components#Certification desk]]
 const CERT_KIND =
   /certif|audit|organic|welfare|grass|pollinator|csa|inspection|complian|ecosystem/i;
 
@@ -118,40 +119,41 @@ function credentialRows(value: unknown): CredentialRow[] {
   const rows = Array.isArray(credentials['certifications'])
     ? credentials['certifications']
     : [];
-  return rows.map((entry) => asRecord(entry)).flatMap((record) => {
-    const program = record['name'] ?? record['certificationId'];
-    if (typeof program !== 'string') return [];
-    const id =
-      typeof record['id'] === 'string' ? record['id'] : program;
-    const number = (key: string): number | undefined =>
-      typeof record[key] === 'number' ? record[key] : undefined;
-    return [
-      {
-        id,
-        program,
-        status:
-          typeof record['status'] === 'string' ? record['status'] : 'unknown',
-        ...(number('premiumPct') === undefined
-          ? {}
-          : { premiumPct: number('premiumPct') }),
-        ...(number('feeCentsPerAcre') === undefined
-          ? {}
-          : { feeCentsPerAcre: number('feeCentsPerAcre') }),
-        ...(number('recordCount') === undefined
-          ? {}
-          : { recordCount: number('recordCount') }),
-        ...(number('expectedRecords') === undefined
-          ? {}
-          : { expectedRecords: number('expectedRecords') }),
-        ...(number('auditChancePct') === undefined
-          ? {}
-          : { auditChancePct: number('auditChancePct') }),
-        ...(number('transitionYears') === undefined
-          ? {}
-          : { transitionYears: number('transitionYears') }),
-      },
-    ];
-  });
+  return rows
+    .map((entry) => asRecord(entry))
+    .flatMap((record) => {
+      const program = record['name'] ?? record['certificationId'];
+      if (typeof program !== 'string') return [];
+      const id = typeof record['id'] === 'string' ? record['id'] : program;
+      const number = (key: string): number | undefined =>
+        typeof record[key] === 'number' ? record[key] : undefined;
+      return [
+        {
+          id,
+          program,
+          status:
+            typeof record['status'] === 'string' ? record['status'] : 'unknown',
+          ...(number('premiumPct') === undefined
+            ? {}
+            : { premiumPct: number('premiumPct') }),
+          ...(number('feeCentsPerAcre') === undefined
+            ? {}
+            : { feeCentsPerAcre: number('feeCentsPerAcre') }),
+          ...(number('recordCount') === undefined
+            ? {}
+            : { recordCount: number('recordCount') }),
+          ...(number('expectedRecords') === undefined
+            ? {}
+            : { expectedRecords: number('expectedRecords') }),
+          ...(number('auditChancePct') === undefined
+            ? {}
+            : { auditChancePct: number('auditChancePct') }),
+          ...(number('transitionYears') === undefined
+            ? {}
+            : { transitionYears: number('transitionYears') }),
+        },
+      ];
+    });
 }
 
 function prefillFor(
@@ -214,9 +216,7 @@ interface WelfareProgramRow {
 }
 
 function textList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : [];
+  return Array.isArray(value) ? value.filter(isString) : [];
 }
 
 /** Welfare certification card from the published observation projection. */

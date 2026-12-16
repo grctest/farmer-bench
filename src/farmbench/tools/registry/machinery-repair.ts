@@ -47,6 +47,7 @@ const REPAIR_YARD_LABOUR_HOURS = 4;
  */
 const STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25;
 
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 /** Shared repair tool entries constant used across machinery repair calculations. */
 export const repairToolEntries: readonly OrderedToolDefinition[] = [

@@ -18,6 +18,16 @@ import { noEngineIds } from '../../../support/probes.ts';
  * per-order flags, but there is no daylight window on a worker card, no
  * grouped eligible/ineligible assign picker with reasons, no rest verb on the
  * card and no next-up explanation.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/qualification-daylight-gate-farmer):
+ * the gates are live and enforced on both booking and dispatch -
+ * operatorQualifiedForOperation checks fatigue, shift caps, skill, specialty
+ * and certifications, daylight is enforced at the phase level through
+ * phaseCapacity.fieldHours, and selectNextQueuedOrder advances without
+ * skipping eligible orders; findings 4 low - docs claim owner injury gates the
+ * source lacks (F1), the owner wellbeing gate differs between dispatch and
+ * activation (F2), daylight is a boolean per order (F3) and a phase-length
+ * prefilter can exclude short shifts (F4).
  */
 const prompt = loadPrompt('extra-prompts/operations/14-qualification-daylight-gate-farmer.md');
 
@@ -51,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Fatigue \d+\/100/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: worker rows show a numeric skill and fatigue but no eligibility gate, and the assign wizard does not group or refuse an unqualified or exhausted operator',
+      'gap: worker rows show a numeric skill and fatigue but no eligibility gate, and the assign wizard does not group or refuse an unqualified or exhausted operator. The engine gate is enforced on booking and dispatch, but F2 (Low) lets dispatch bind an owner that activate_work_order would refuse (fatigue >= 90 versus ownerWellbeingScore < 30)',
     );
     await expect(page.getByText(/needs .*certificate|too tired/i).first()).toBeVisible();
   });
@@ -63,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('article', { name: /crew card/ }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no daylight window ("available until dusk", "06:10 - 19:40") is shown on the worker cards or in the assignment picker; only an order-level daylight flag exists',
+      'gap: no daylight window ("available until dusk", "06:10 - 19:40") is shown on the worker cards or in the assignment picker; only an order-level daylight flag exists. Daylight is enforced at the phase level through phaseCapacity.fieldHours, but F3 (Low) shows it as one boolean per order with no remaining hours, and F4 (Low) can exclude a short-shift hand from a whole phase',
     );
     await expect(page.getByText(/available until|daylight/i).first()).toBeVisible();
   });
@@ -76,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/^Work orders/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the queue lists orders by priority but has no next-up indicator or per-order waiting reason for a skipped order',
+      'gap: the queue lists orders by priority but has no next-up indicator or per-order waiting reason for a skipped order; the engine selection itself is verified - selectNextQueuedOrder advances without skipping an eligible order (stage 5)',
     );
     await expect(page.getByText(/next up|waiting for/i).first()).toBeVisible();
   });

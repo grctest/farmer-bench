@@ -73,7 +73,8 @@ function seededAuditSchedule(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Compliance, certification, and documents]]
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /** Shared certification tool entries constant used across certification calculations. */
 export const certificationToolEntries: readonly OrderedToolDefinition[] = [
   {

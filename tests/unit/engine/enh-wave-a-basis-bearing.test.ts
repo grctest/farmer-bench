@@ -18,6 +18,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-wave-a-basis-bearing]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 const SEED = 'wave-a-basis';

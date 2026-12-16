@@ -22,6 +22,17 @@ import {
  * rather than the five tabs, and variable-rate zones, paired fertigation,
  * frost arming, sensor advice and a charged-versus-delivered split have no
  * player surface.
+ *
+ * Results (prompt_results/agent-readiness-v6/irrigation-water-rights-farmer):
+ * partially functional; findings 1 high, 0 medium, 0 low - VRI settles
+ * per-zone delivered depth (factor 0.5..1.5) into the soil while the permit
+ * charge and pumping energy use the nominal whole-field depth, so low
+ * multipliers waste paid water and high multipliers deliver uncharged water
+ * (F27-01). Verified: the right purchase price is engine-computed with caller
+ * acres echoed, completion clamps to right and well capacity with a disclosed
+ * clamp, the energy ledger is engine-owned, a repeated completion cannot
+ * double-count, frost arms resolve at Night from actual temperature, and
+ * winterisation is due day 280 at 6,000 c.
  */
 const prompt = loadPrompt('scenario-prompts/27-irrigation-water-rights-farmer.md');
 
@@ -84,12 +95,13 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Estimate energy')).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows one estimated depth with litres, energy and cost - charged millimetres and delivered millimetres per zone are never shown as two figures with the difference explained',
+      'gap: the preview shows one estimated depth with litres, energy and cost - charged millimetres and delivered millimetres per zone are never shown as two figures with the difference explained; results stage 4 verifies the mismatch behind the missing pair: soil receives the acreage-weighted zone effectiveMm = appliedMm x factor, while usedMl and pumping energy are computed from appliedMm over the whole field (F27-01), so equal zones at 0.5 waste half the paid water and equal zones at 1.5 deliver 1.5x for a 1x charge',
     );
     await expect(
       office.getByText(/charged millimetres|charged mm/i),
     ).toBeVisible();
     await expect(office.getByText(/delivered/i).first()).toBeVisible();
+    await expect(office.getByText(/0\.5|1\.5/).first()).toBeVisible();
   });
 
   test('A pump failure leaves a partial-pass receipt that cannot be double-counted.', async ({
@@ -101,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: a pump failure is a Night event and the settled receipt has no partial marker, no remaining-right line and no double-count guard',
+      'gap: a pump failure is a Night event and the settled receipt has no partial marker, no remaining-right line and no double-count guard; results stage 3 verifies each completion appends one IR-<order.id> event and the work order is terminal, so the engine keeps a single record per pass, but no partial marker is projected',
     );
     await expect(office.getByText(/partial pass/i)).toBeVisible();
   });
@@ -134,9 +146,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: schedule_fertigation is not in the frontend catalog - there is no paired order on the desk, so the both-or-neither rollback can neither happen nor be seen',
+      'gap: schedule_fertigation is not in the frontend catalog - there is no paired order on the desk, so the both-or-neither rollback can neither happen nor be seen; results stage 4 verifies the tool creates both orders through the shared creators and commits neither when the fertilizer leg is refused for inventory or cash',
     );
     await expect(office.getByText(/rolled back/i)).toBeVisible();
+    await expect(office.getByText(/both|fertilizer leg/i).first()).toBeVisible();
   });
 
   test('Frost protection shows the freeze forecast, the armed state and the actual Night outcome.', async ({
@@ -279,8 +292,9 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water desk')).toBeVisible();
     test.fail(
       true,
-      'gap: no partial-pass receipt exists, so it can neither keep charged and delivered figures nor prove they are counted once',
+      'gap: no partial-pass receipt exists, so it can neither keep charged and delivered figures nor prove they are counted once; results F27-01 is the reason the two figures disagree - the right is debited the nominal depth while the soil receives the VRI-weighted depth - and the single IRR-<order.id> event is what prevents a double count',
     );
     await expect(office.getByText(/counted twice|double-count/i)).toBeVisible();
+    await expect(office.getByText(/charged/i).first()).toBeVisible();
   });
 });

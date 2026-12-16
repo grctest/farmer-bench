@@ -17,6 +17,12 @@ import { noEngineIds } from '../../../support/probes.ts';
  * projection, but there is no condition picker, no history, no resume or
  * cancel preview on the card, and no attribution of automatic decisions in
  * the morning recap.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/carryover-resume-farmer):
+ * bounds are real and enforced - MACHINE_HOLD_DAYS, AUTO_CANCEL_PAUSED_DAYS,
+ * OVERDUE_AUTO_CANCEL_DAYS and OVERDUE_BUMP_CAP are concrete numbers with live
+ * Night enforcement - while bookkeeping and edge cases diverge; findings
+ * 5 low (FB-07-01..FB-07-05).
  */
 const prompt = loadPrompt('extra-prompts/operations/07-carryover-resume-farmer.md');
 
@@ -45,7 +51,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: the paused card has no condition picker or condition chip - set_resume_conditions exists only as a generic specialist tool form, so a recorded condition is never read back or cleared in place',
+      'gap: the paused card has no condition picker or condition chip - set_resume_conditions exists only as a generic specialist tool form, so a recorded condition is never read back or cleared in place; FB-07-04 (Low): the tool only checks that the order exists, so it can even mutate a complete/cancelled/failed order',
     );
     await expect(page.getByRole('button', { name: /Resume when/ })).toBeVisible();
     await expect(page.getByText(/no condition - wait for me/)).toBeVisible();
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: nothing shows the condition evaluation or the day bounds that allow an auto-resume; the rail only prints counters and the Night recap does not attribute auto-resume decisions',
+      'gap: nothing shows the condition evaluation or the day bounds that allow an auto-resume; the rail only prints counters and the Night recap does not attribute auto-resume decisions. Engine side (stage 3-4) resumeConditionsMet compares each gate against engine-observed values (caller-supplied observed keys are rejected) and autoResumeDecision is used by every resume path, but FB-07-05 (Low) lets a repaired machine auto-resume an operator pause with allowOperatorResume: true, contrary to the documented "operator pauses are never auto-resumed"',
     );
     await expect(page.getByText(/condition (met|not met)/i).first()).toBeVisible();
   });
@@ -74,7 +80,7 @@ test.describe(prompt.title, () => {
     if ((await ttl.count()) > 0) await expect(ttl.first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rail prints "machine held for Nd more" and "auto-cancels in Nd", but the paused card offers no Resume or Cancel action to gate on those bounds',
+      'gap: the rail prints "machine held for Nd more" and "auto-cancels in Nd", but the paused card offers no Resume or Cancel action to gate on those bounds. MACHINE_HOLD_DAYS = 5 and AUTO_CANCEL_PAUSED_DAYS = 21 are enforced by the Night pass (stage 5-6), but FB-07-03 (Low) makes machineHoldRemainingDays off by one: at age 5 it reports 0 while the machine is released only at age 6',
     );
     // The ideal resume control carries the hold reason and remaining days.
     await expect(
@@ -88,7 +94,7 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: the Night recap lists paused work orders but does not announce auto-resume or auto-cancel decisions with the rule that made them (cancelledWorkOrders is projected but unrendered)',
+      'gap: the Night recap lists paused work orders but does not announce auto-resume or auto-cancel decisions with the rule that made them (cancelledWorkOrders is projected but unrendered). FB-07-01 (Low): the Night stale-cancel path compares pausedDays >= AUTO_CANCEL_PAUSED_DAYS inline and calls cancelWorkOrder directly instead of isPastAutoCancelThreshold/applyResumeCancel, so it emits STALE_PAUSED_ORDER rather than the resume path\'s RESUME-CANCEL notice',
     );
     await expect(
       page.getByText(/Auto-(resumed|cancelled).*(condition|overdue)/i).first(),
@@ -113,7 +119,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: pausedDays, overdueDays and overdueBumps default to 0 when the projection omits them (work-orders-desk.tsx:36-41), so a missing stamp reads as "paused 0 days, TTL fresh" instead of an honest pause day',
+      'gap: pausedDays, overdueDays and overdueBumps default to 0 when the projection omits them (work-orders-desk.tsx:36-41), so a missing stamp reads as "paused 0 days, TTL fresh" instead of an honest pause day; the overdue horizon (OVERDUE_AUTO_CANCEL_DAYS) is not published at all and FB-07-03 shows the machine-hold readout is off by one',
     );
     await expect(page.getByText(/paused since day \d+/i)).toBeVisible();
   });
@@ -138,7 +144,7 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: no condition picker exists on the paused card - the engine condition set (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max, lightning_clear) is never offered in plain words and no chip reads a condition back',
+      'gap: no condition picker exists on the paused card - the engine condition set (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max, lightning_clear, parsed strictly by parseResumeConditions) is never offered in plain words and no chip reads a condition back',
     );
     await expect(page.getByRole('combobox', { name: /condition/i })).toBeVisible();
   });
@@ -149,7 +155,7 @@ test.describe(prompt.title, () => {
     await workOrders(page);
     test.fail(
       true,
-      'gap: the paused card has no Resume or Cancel verb, so there is no deal preview (re-bound crew and machine, cost, days released) and no in-card receipt',
+      'gap: the paused card has no Resume or Cancel verb, so there is no deal preview (re-bound crew and machine, cost, days released) and no in-card receipt; FB-07-02 (Low) leaves the priced cancellation inert because sunkCostPerAcre is never supplied, so sunkCostCents is always 0',
     );
     await expect(page.getByText(/days? released/i)).toBeVisible();
   });
@@ -166,7 +172,7 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeVisible();
     test.fail(
       true,
-      'gap: the Night recap reports settled work orders but never attributes an auto-resume or auto-cancel to the night pass that made the decision',
+      'gap: the Night recap reports settled work orders but never attributes an auto-resume or auto-cancel to the night pass that made the decision; stage 8 finds no per-order decision log ({decision, code, daysPaused, overdueDays, cap, tick}) - resumeTelemetry aggregates resumes but not holds or cancels',
     );
     await expect(recap.getByText(/Auto-(resumed|cancelled)/).first()).toBeVisible();
   });

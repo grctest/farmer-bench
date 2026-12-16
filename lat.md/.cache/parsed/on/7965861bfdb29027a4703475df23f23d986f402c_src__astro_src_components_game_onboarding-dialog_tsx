@@ -1,0 +1,2 @@
+v6:8cee3bdb5cb50315a0212c718d1a3648e89bae25
+{"path":"src/_astro/src/components/game/onboarding-dialog.tsx","symbols":[{"name":"OnboardingDialog","kind":"function","startLine":6,"endLine":62,"signature":"function OnboardingDialog({"}],"timings":{"readMs":2.2060200000050827,"hashMs":0.018711000004259404,"cacheReadMs":2.144590000003518,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4235599999956321}}

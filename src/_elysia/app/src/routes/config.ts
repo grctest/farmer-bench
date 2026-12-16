@@ -1,5 +1,6 @@
 import { Value } from '@sinclair/typebox/value';
 import { Elysia } from 'elysia';
+import { countBy, entries, map, pipe, sortBy } from 'remeda';
 import { listTools } from '../benchmark.ts';
 import type { ServerContext } from '../context.ts';
 import { badRequest, notFound, ok } from '../errors.ts';
@@ -15,7 +16,7 @@ import { isProviderKeyId } from '../provider-keys.ts';
 import { catalogView, configView } from '../redact.ts';
 import { readJsonBody } from '../request.ts';
 
-// @lat: [[operator-dashboard#Read-only evidence routes#Configuration and model routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Configuration and model routes]]
 function healthView(context: ServerContext): HealthView {
   const memory = process.memoryUsage();
   return {
@@ -34,13 +35,13 @@ function healthView(context: ServerContext): HealthView {
 }
 
 function domainCounts(tools: readonly CatalogToolView[]): CatalogDomainView[] {
-  const counts = new Map<string, number>();
-  for (const tool of tools) {
-    counts.set(tool.domain, (counts.get(tool.domain) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([domain, count]) => ({ domain, tools: count }))
-    .sort((left, right) => left.domain.localeCompare(right.domain));
+  return pipe(
+    tools,
+    countBy((tool) => tool.domain),
+    entries(),
+    map(([domain, count]) => ({ domain, tools: count })),
+    sortBy((view) => view.domain),
+  );
 }
 
 /** Validates a key update body and returns the credential to store. */
@@ -52,7 +53,6 @@ async function providerKeyFrom(request: Request): Promise<string> {
   return (body as { readonly key: string }).key;
 }
 
-// @lat: [[unit-dashboard-server#Server dashboard tests#provider-keys]]
 export function createConfigRoutes(context: ServerContext) {
   const tools: CatalogToolView[] = listTools().map((tool) => ({
     name: tool.name,

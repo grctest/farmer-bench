@@ -19,6 +19,14 @@ import {
  * action dock lists only two hand-mapped information tools, the tool drawer has
  * no state badges or phase filter and prints raw tool names, and there is no
  * phase banner or dead-tool report.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/registry-visibility-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 1 high (R1
+ * alias tools are published but unresolvable at dispatch, breaking the V9
+ * boundary evidence), 3 medium (R2 placeholder/agentSafe filters are no-ops,
+ * R3 three independent tool-name alias systems, R4 text discovery capped at
+ * 200 names with no coverage assertion), 1 low (R5). For registered tools the
+ * advertised and admitted sets are the same.
  */
 const prompt = loadPrompt('extra-prompts/information/13-registry-visibility-farmer.md');
 
@@ -70,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(index.getByText(/\d+ of \d+ shown/)).toBeVisible();
     test.fail(
       true,
-      "gap: the drawer lists the actions the server advertises, but nothing compares that set with the registry's declared callable tools, so a missing usable tool could not be detected",
+      "gap: the drawer lists the actions the server advertises, but nothing compares that set with the registry's declared callable tools, so a missing usable tool could not be detected - R4 shows the text tool list is capped at 200 names with no assertion that info tools survive, and R1 shows seven alias names are exported but filtered out of the provider view",
     );
     await expect(index.getByText(/every declared tool is listed/i)).toBeVisible();
   });
@@ -107,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(index.locator('ul button').first()).toBeVisible();
     test.fail(
       true,
-      'gap: every drawer row prints the raw tool name in monospace beside the player label, so the registry key is on the player surface',
+      'gap: every drawer row prints the raw tool name in monospace beside the player label, so the registry key is on the player surface - R3 shows tool-name aliasing is split across findTool, enabling-tool hints and perturbation inversion with no single authority',
     );
     await expect(index.locator('li .font-mono')).toHaveCount(0);
   });
@@ -147,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(locked.first()).toBeVisible();
     test.fail(
       true,
-      'gap: a locked chore is simply disabled with a title tooltip - there is no error card, no report path and no suggested working alternative',
+      'gap: a locked chore is simply disabled with a title tooltip - there is no error card, no report path and no suggested working alternative; R1 shows an alias can even be advertised and then rejected at dispatch',
     );
     await expect(page.getByRole('button', { name: /report/i }).first()).toBeVisible();
   });

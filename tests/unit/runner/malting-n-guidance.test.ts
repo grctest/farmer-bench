@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#malting-n-guidance]]
 describe('malting N guidance', () => {
   test('returns the response surface, rate band and derived germination', async () => {
     const run = await createRun({ seed: 'malting-n-guidance' });

@@ -1,6 +1,6 @@
 import { canonicalHash } from './canonical.ts';
 
-// @lat: [[architecture#Module layers]]
+// @lat: [[architecture#Architecture#Module layers]]
 export const LAYER_ORDER = Object.freeze([
   'core',
   'catalog',

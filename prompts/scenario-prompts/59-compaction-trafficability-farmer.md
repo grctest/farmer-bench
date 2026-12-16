@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/weather.md` — Work windows; Field weather.
 - `lat.md/crop-operations.md` — Operation handlers.
 - `lat.md/scheduler.md` — Work orders; Scheduling loop; Carry-over and resume.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a structure-protecting operation is supposed to be able to do.
 
@@ -44,7 +44,7 @@ For each stage record the public tool/action and exact schema, registration and 
 
 1. **Orientation** — use `get_field_status` (`*`), `get_drainage_risk` (`*`), and `get_field_microclimate` (`*`) to read trafficability, reason, texture, water-filled pore space, compaction, tile/outlet condition, and local weather. Verify that the observation and scheduler use the same gate.
 2. **Wait-or-go** — compare `plant_field` and `harvest_field` (`*`, mutations blocked during non-interactive Night), `spray_field` (`M/A/E`), and `start_work_order` (`M/A/E`). Verify default refusal/pause on untrafficable ground, the explicit `trafficOverride:true` path, extra mud wear/fuel, and `activate_work_order`/resume recovery; do not assume every operation shares one gate.
-3. **Drainage assist** — use `install_tile` (`*`, mutation blocked during non-interactive Night), `manage_water_ops` (`M/A/E`) with `outlet`, `block`, or `unblock`, and `repair_tile` (`M/A/E`). Trace installation cost, daily drainage, effective coefficient, trafficability gain, blowout probability/state, repair cost, and waterway/outlet constraints into the next field pass.
+3. **Drainage assist** — use `install_tile` (`M/A/E`, mutation blocked during non-interactive Night), `manage_water_ops` (`M/A/E`) with `outlet`, `block`, or `unblock`, and `repair_tile` (`M/A/E`). Trace installation cost, daily drainage, effective coefficient, trafficability gain, blowout probability/state, repair cost, and waterway/outlet constraints into the next field pass.
 4. **Tillage interaction** — use `set_tillage_system` (`M/A/E`) and `start_work_order operation=till` (`M/A/E`), then bind through `activate_work_order`. Trace `TILLAGE_POLICIES`/`tillagePolicyFor` and `applyFieldOperationCompletion` into residue, erosion, fuel/wear, compaction relief, and no-till refusal; verify the public path rather than inventing a `till_field` tool.
 5. **Compaction pricing** — trace `compactionUplift` from implement weight, tyre pressure, traffic lane, and wetness into persisted compaction, and `compactionYieldFactor` into quality. `compactionUplift` is a state increment, not a price; any cost must come from actual operation/fuel/wear settlement.
 6. **Windows** — use `manage_work_windows action=read|enable` (`M/A/E`) and `get_field_microclimate` (`*`). Trace `workWindowForDay`, `advanceWorkWindowNight`, and `assessWorkWindow` into smoke/lightning/trafficability statuses for spray, harvest, and outdoor work, including default-enabled caching and next-day recovery.

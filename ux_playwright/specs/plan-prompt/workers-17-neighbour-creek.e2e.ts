@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,12 @@ import {
  * not projected to the player, the typed buffer never reaches the applying
  * tool, the client's flat rule can disagree with the engine's water class, and
  * there is no creek card or map band.
+ *
+ * Results (prompt_results/entity-readiness/workers/neighbour-creek): partially
+ * functional; findings 0 high, 3 medium, 2 low; NC-M1 lets a declared field
+ * distance shadow the creek's catalog distance, NC-M2 leaves the 30 m setback
+ * advisory-only, and NC-M3 makes the bare neighbour id report a fabricated
+ * neutral score.
  */
 const prompt = loadPrompt('plan-prompt/workers-17-neighbour-creek.md');
 
@@ -63,6 +74,38 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Water \/ well - 10 m - fail, needs 30 m/).first(),
     ).toBeVisible();
+    // Engine authority (stage 4): the published gate knows the creek at its
+    // catalog 0.4 km and requires 30 m, but it is advisory only.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_drift_risk', args: {} },
+      ]);
+      expect(turn.ok).toBe(true);
+      const details = turn.results[0]?.details as
+        | {
+            waterSetback?: {
+              neighbourId?: string;
+              distanceM?: number;
+              requiredM?: number;
+              enablingTool?: string | null;
+            };
+          }
+        | undefined;
+      expect(details?.waterSetback?.neighbourId).toBe('neighbour-creek');
+      expect(
+        details?.waterSetback?.distanceM,
+        'Cedar Creek is 0.4 km south',
+      ).toBe(400);
+      expect(details?.waterSetback?.requiredM).toBe(30);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
+    test.fail(
+      true,
+      'gap: the typed buffer never reaches apply_manure, which re-checks the field distance from state, and the client flat 30 m rule disagrees with the engine class-aware 60.96 m high-quality / 243.84 m Outstanding Iowa Waters requirement (NC-M1, NC-M2)',
+    );
+    await expect(office.getByText(/high-quality water.*61 m/i).first()).toBeVisible();
   });
 
   test('A blocked application names the creek, the distance and the fix.', async ({
@@ -77,7 +120,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the setback row is generic ("Water / well"), never names Cedar Creek, and the fix does not distinguish a field change from a buffer change',
+      'gap: the setback row is generic ("Water / well"), never names Cedar Creek, and the fix does not distinguish a field change from a buffer change; NC-M2 finds the 30 m gate has no enforcing consumer',
     );
     await expect(office.getByText(/Cedar Creek/).first()).toBeVisible();
   });
@@ -93,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: causes are a flat per-event list with no change history or reason line beside the creek, and the complaint id is never offered for a response',
+      'gap: causes are a flat per-event list with no change history or reason line beside the creek, and the complaint id is never offered for a response; NC-M3 returns a fabricated neutral score for the bare neighbour id and NC-L2 reports the default complaint magnitude rather than the applied delta',
     );
     await expect(
       office.getByText(/standing (fell|dropped|rose)/i).first(),
@@ -110,6 +153,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/wife|husband|children|birthday|home life/i),
     ).toHaveCount(0);
+    // Engine authority (stage 1): the catalog identity is a water body,
+    // 0.4 km south, and it is the named setback neighbour.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_community', args: {} },
+      ]);
+      expect(turn.ok).toBe(true);
+      const community = JSON.stringify(turn.results[0]?.details ?? {});
+      expect(community).toContain('Cedar Creek');
+      expect(community).toMatch(/"waterBody":true/);
+      expect(community).toMatch(/"distanceKm":0\.4/);
+      expect(community).toMatch(/"bearing":"south"/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('No application near water can bypass the gate.', async ({ page }) => {
@@ -121,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard offers "Apply anyway" after a blocked gate, and the engine commits the breach with reduced efficacy and a violation - there is no hard no-bypass gate',
+      'gap: the wizard offers "Apply anyway" after a blocked gate, and the engine commits the breach with reduced efficacy and a violation - there is no hard no-bypass gate; NC-M2 leaves the 30 m setback advisory-only while NC-M1 lets a declared field distance shadow the creek',
     );
     await expect(office.getByText(/Apply anyway/i)).toHaveCount(0);
   });
@@ -162,7 +221,7 @@ test.describe(prompt.title, () => {
     await openSpreadGates(page);
     test.fail(
       true,
-      'gap: the wizard preview has no summary block with field, rate, buffer, distance and gate result, and a blocked application has no in-dialog receipt',
+      'gap: the wizard preview has no summary block with field, rate, buffer, distance and gate result, and a blocked application has no in-dialog receipt naming the creek, the distance and the required setback',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/No inputs used/i)).toBeVisible();
@@ -194,7 +253,7 @@ test.describe(prompt.title, () => {
     await axeClean(page, { dialog: true });
     test.fail(
       true,
-      'gap: the setback check is an advisory row, not a named gate block with a refusal receipt',
+      'gap: the setback check is an advisory row, not a named gate block with a refusal receipt; NC-M2 shows no spray or application path enforces WATER_SETBACK_MIN_DISTANCE_M = 30',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/No inputs used/i)).toBeVisible();

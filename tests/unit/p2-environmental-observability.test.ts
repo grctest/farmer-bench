@@ -9,6 +9,7 @@ import {
 } from '../../src/farmbench/engine/observe-views.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#p2-environmental-observability]]
 const run = await createRun({ seed: 'e03-observation-derived' });
 const base: FarmState = run.state;
 

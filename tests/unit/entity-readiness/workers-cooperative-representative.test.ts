@@ -41,6 +41,7 @@ import { haulDistanceKm } from '../../../src/farmbench/tools/registry/logistics.
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-cooperative-representative]]
 const catalog = await loadCatalogBundle();
 const SEED = 'workers-cooperative-representative';
 const LOT_ID = 'L-COOP-REP';

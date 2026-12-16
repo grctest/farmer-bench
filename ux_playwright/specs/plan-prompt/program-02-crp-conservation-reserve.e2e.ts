@@ -19,6 +19,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * never renders the eligible parcels, contract terms or payment rate, the
  * enrolment form asks for a typed parcel id with no picker, and the planting
  * prohibition reaches the player only as a generic alert after a $250 fine.
+ *
+ * Results (prompt_results/entity-readiness/programs/crp): partially functional;
+ * findings 0 critical, 1 high, 4 medium, 4 low - CR-01 one planting records a
+ * permanent violation that blocks unrelated programs, CR-02 the 10-15-year term
+ * is never persisted so unenrolling is free, CR-05 observation is
+ * post-enrolment only; the only program-eligible parcel is crp_ready_strip_35
+ * (35 ac), sold at auction day 120-135.
  */
 const prompt = loadPrompt('plan-prompt/program-02-crp-conservation-reserve.md');
 
@@ -58,7 +65,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no commitment card exists - the multi-year contract and its lock are invisible until an unenroll_crp row exists, and there is no second confirmation',
+      'gap: no commitment card exists - the multi-year contract and its lock are invisible until an unenroll_crp row exists, and there is no second confirmation; CR-02 shows the 10-15-year term is metadata only: no start/end day or expiry is persisted and unenroll_crp is free',
     );
     await expect(office.getByText(/commitment/i).first()).toBeVisible();
     await expect(office.getByText(/not undoable/i)).toBeVisible();
@@ -71,7 +78,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: the planting prohibition is a $250 fine, not a guard - the planting picker does not exclude CRP parcels and the player only sees a generic alert, never a named violation card',
+      'gap: the planting prohibition is a 25,000c fine, not a guard - the planting picker does not exclude CRP parcels and the player only sees a generic alert, never a named violation card; CR-01 shows a single planting (even of conforming cover_mix) records a violation that is never cleared and permanently blocks ARC/PLC and EQIP eligibility',
     );
     await expect(office.getByText(/program violation/i)).toBeVisible();
   });
@@ -97,7 +104,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: only the rental pin appears, and only after enrolment - day 30, day 137 and day 215 are not shown with consequences',
+      'gap: only the rental pin appears, and only after enrolment - day 30, day 137 and day 215 are not shown with consequences; CR-05 confirms the CRP readout is post-enrolment only and the rental alert points at enroll_crp even when already enrolled',
     );
     await expect(office.getByText(/acreage report due/i)).toBeVisible();
   });
@@ -109,7 +116,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no CRP acreage record exists to be spot-checked, and the generic card shows no tolerance, variance or consequence',
+      'gap: no CRP acreage record exists to be spot-checked, and the generic card shows no tolerance, variance or consequence; CR-06 also sets the crp_paid:<year> marker even when nothing was paid, so a late enrolment silently forfeits the year',
     );
     await expect(office.getByText(/spot check/i).first()).toBeVisible();
   });
@@ -119,7 +126,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no CRP payment is posted and no statement with posting day and ledger link exists, so the once-only guard cannot be seen',
+      'gap: no CRP payment is posted and no statement with posting day and ledger link exists, so the once-only guard cannot be seen; CR-06 skips missing/leased/zero parcels silently, and CR-09 posts the rental gross with no sequestration or day proration',
     );
     await expect(office.getByText(/paid once this year/i)).toBeVisible();
     await expect(office.getByText(/View ledger/i)).toBeVisible();
@@ -165,7 +172,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the application wizard is program-agnostic and previews no acres, annual payment, contract years or planting prohibition for CRP',
+      'gap: the application wizard is program-agnostic and previews no acres, annual payment, contract years or planting prohibition for CRP; CR-03 also reports rent relief and a standing loss in enrollmentEffects that are never actually applied',
     );
     await expect(office.getByText(/contract years/i)).toBeVisible();
   });
@@ -189,7 +196,7 @@ test.describe(prompt.title, () => {
     const office = await programs(page);
     test.fail(
       true,
-      'gap: no parcel picker exists, so an ineligible row has no reason and an unset rate is never labelled "rate not published"',
+      'gap: no parcel picker exists, so an ineligible row has no reason and an unset rate is never labelled "rate not published"; CR-04 notes the stacking conflicts are farm-wide even though CRP is parcel-scoped, so an existing ARC/PLC election can block CRP entirely',
     );
     await expect(office.getByText(/rate not published/i)).toBeVisible();
   });

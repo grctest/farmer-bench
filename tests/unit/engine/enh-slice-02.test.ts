@@ -59,6 +59,7 @@ import {
   weatherForField,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-02]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-02';
 

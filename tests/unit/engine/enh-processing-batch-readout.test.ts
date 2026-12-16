@@ -13,6 +13,7 @@ import {
 import { valueAddedToolEntries } from '../../../src/farmbench/tools/registry/value-added-processing.ts';
 import type { OrderedToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-processing-batch-readout]]
 const catalog = await loadCatalogBundle();
 
 function invoke(

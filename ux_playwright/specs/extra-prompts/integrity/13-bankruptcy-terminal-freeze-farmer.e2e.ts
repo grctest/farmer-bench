@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 
 /**
@@ -17,6 +22,13 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * a generic status and a recap titled "Season complete" with a rank fanfare -
  * there is no terminal banner, plain-language reason, blocked-action card,
  * three-way outcome table, override probe or terminal report.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze):
+ * Partial pass; the bankruptcy decision has one shared authority and a
+ * caller-supplied completed outcome is overridden, but the terminated-call
+ * guard is bypassable by get_advice (BF-01); findings 1 high (BF-01),
+ * 2 medium (BF-02 snapshot NAV, BF-03 reason hidden), 2 low (BF-04 guard
+ * precedence, BF-05 credit/lender views).
  */
 const prompt = loadPrompt('extra-prompts/integrity/13-bankruptcy-terminal-freeze-farmer.md');
 
@@ -52,6 +64,9 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('tab', { name: 'Money' }).click();
     await expect(office.getByText('Ledger & trial balance')).toBeVisible();
+    // Results (stage 3): the engine freezes a bankrupt run (facade.ts:340-342)
+    // - but BF-01 shows the paid get_advice tool slips past the name-prefix
+    // terminated-call guard and can still move cash in M/A/E.
     test.fail(
       true,
       'gap: no terminal state is reachable in this run, so the post-bankruptcy settlement guard cannot be observed; no disabled control carries a reason',
@@ -84,6 +99,8 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('tab', { name: 'Money' }).click();
     await expect(office.getByText('Bankruptcy', { exact: true })).toBeVisible();
+    // Results (stage 6): scoreFarmRun forces bankrupt over any caller outcome
+    // (scoring.ts:1326-1329; tests/unit/scoring/nav-basis.test.ts:44-56).
     test.fail(
       true,
       'gap: there is no override probe, so a supplied "completed" outcome is never shown beside the resolved one',
@@ -170,6 +187,23 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stage 1): get_insolvency_status is the dedicated read of the
+    // shared bankruptcy authority and stays callable while solvent.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_insolvency_status', args: {} },
+      ]);
+      expect(status.ok, 'the insolvency read is available while solvent').toBe(
+        true,
+      );
+      expect(
+        JSON.stringify(status),
+        'the read publishes the insolvency verdict',
+      ).toMatch(/insolvent/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();

@@ -327,7 +327,6 @@ export interface FeedCompositionProfile {
   };
 }
 
-// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 export const FEED_COMPOSITION_CATALOG: Readonly<
   Record<string, FeedCompositionProfile>
 > = {
@@ -522,6 +521,7 @@ export const SEMEN_FEES_CENTS: Readonly<Record<SemenSku, number>> = {
   premium: 6000,
 };
 
+// @lat: [[livestock-systems#Livestock systems#Advanced reproduction]]
 /**
  * Conception probability for one AI service: semen SKU baseline scaled by
  * heat-detection quality and nitrogen-tank state. Dead tanks (0%) kill
@@ -825,7 +825,6 @@ export function priceByproductAgainstRation(input: {
   };
 }
 
-// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
 export const HEAT_BANDS = {
   intakeOnsetC: 32,
   intakeFloorC: 38,
@@ -872,6 +871,7 @@ export function certifiedMitigationFactor(certified: boolean): number {
   return certified ? CERTIFIED_ERGONOMIC_MITIGATION : 1;
 }
 
+// @lat: [[api-barrels#API barrels#Engine facets]]
 export function heatFertilityFactor(tMaxC: number): number {
   if (!Number.isFinite(tMaxC) || tMaxC <= HEAT_BANDS.fertilityOnsetC) return 1;
   if (tMaxC >= HEAT_BANDS.fertilityFloorC) return HEAT_FERTILITY_FLOOR;
@@ -1412,6 +1412,7 @@ export type CullClass =
   | 'lame_ewe'
   | 'prime';
 
+// @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables#Herd-state settlement: grades, slots and tank temperature]]
 /**
  * Cull price curve: open (barren) cows, spent hens and lame ewes discount
  * against prime on a condition/age curve. Culling on time beats culling

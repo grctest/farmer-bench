@@ -1,6 +1,7 @@
+import type { JsonValue } from 'type-fest';
 import { ApiError } from './errors.ts';
 
-// @lat: [[operator-dashboard#Protocol and errors#Request parsing and ids]]
+// @lat: [[operator-dashboard#Operator dashboard#Protocol and errors#Request parsing and ids#Request parsing]]
 export const MAX_BODY_BYTES = 1_048_576;
 
 export function assertJsonContentType(request: Request): void {
@@ -16,7 +17,7 @@ export function assertJsonContentType(request: Request): void {
 export async function readJsonBody(
   request: Request,
   maxBytes = MAX_BODY_BYTES,
-): Promise<unknown> {
+): Promise<JsonValue | undefined> {
   assertJsonContentType(request);
   const declared = request.headers.get('content-length');
   if (declared !== null && Number(declared) > maxBytes) {

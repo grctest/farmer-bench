@@ -286,6 +286,7 @@ export function elevatorScaleShrink(
   };
 }
 
+// @lat: [[api-barrels#API barrels#Engine facets]]
 /**
  * Calculates the net elevator payment after applying the delivery terms and
  * deductions. The numeric form is the published legacy calculator and is kept
@@ -322,6 +323,7 @@ export function canonicalGradeDiscountRate(grade: string): number {
   return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /** Calculates the price reduction associated with a grain grade. */
 export function gradeDiscountTableCents(
   grade: string,
@@ -1124,6 +1126,7 @@ export interface HarvestIntakeCeiling {
   readonly detail: string;
 }
 
+// @lat: [[catalog-domains#Catalog domains#Operations catalogs]]
 /**
  * Harvest-outruns-drying ceiling (07 §3): inflow above (dryer rate +
  * elevator intake + free wet-bin space) cannot be stored. Arithmetic on
@@ -1296,6 +1299,7 @@ export function destinationRealizedPriceCents(
   };
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /**
  * Applies counterparty terms to an already-floored settlement price. The price
  * floor stays authoritative; terms only scale it and never lift a zero bid.

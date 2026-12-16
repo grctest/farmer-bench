@@ -1,5 +1,4 @@
 /** Agent tool for frost nights, stock water, pivot service and drainage. */
-// @lat: [[land-water#Water operations]]
 
 import type { FarmState } from '../../engine/state/types.ts';
 import { setOutletBlocked } from '../../engine/tile-drainage.ts';
@@ -31,6 +30,7 @@ import {
 import { createWinteriseIrrigationWorkOrder } from '../registry-work-orders.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 const WATER_OPS_ACTIONS = [
   'frost',
   'trough',

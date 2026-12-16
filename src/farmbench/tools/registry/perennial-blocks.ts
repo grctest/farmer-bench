@@ -1,5 +1,4 @@
 /** Tools for establishing and managing orchard and vineyard blocks. */
-// @lat: [[crops#Orchard and perennial husbandry]]
 
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
@@ -27,6 +26,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Block profiles and paid care]]
 /** Published owner hours charged by each paid perennial action. */
 export const PERENNIAL_OWNER_HOURS: Readonly<
   Record<'establish' | 'prune' | 'thin' | 'harvest' | 'remove', number>
@@ -133,6 +133,7 @@ function careWindowData(
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Crop and animal expansion]]
 /** Tool entries for the perennial-block surface. */
 export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
   {

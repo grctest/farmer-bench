@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { SettlementTicket } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,8 @@ import {
   workerChoices,
 } from '@/game/worker-plan';
 import { money } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Worker task wizard]]
+// @lat: [[web-client#Web client#Components#Worker task wizard]]
 const CHORES = [
   ['night_check', 'Night check', 'Walk stock and water at night.'],
   ['lambing_watch', 'Lambing watch', 'Watch expectant ewes.'],

@@ -26,6 +26,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * never reaches the farm map, there is no lease calendar or notice-day
  * countdown, the renegotiation request and its deadline are invisible, and the
  * engine's purchase and sale quotes are unread.
+ *
+ * Results (prompt_results/entity-readiness/land/home-place-40): partially
+ * ready; stages 1-12 audited, 7 functional, 3 partially functional (2, 9, 11)
+ * and 1 not verifiable (12); findings 2 medium, 3 low - the starting-lease
+ * buyout is priced from another parcel's catalog minimum (HP-01) and a rent
+ * lot can publish a rent that is not the bid gate (HP-02).
  */
 const prompt = loadPrompt('plan-prompt/land-01-home-place-40.md');
 
@@ -73,6 +79,20 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     // A lease file does publish its notice-days badge and term end.
     await expect(office.getByText(/Notice \d+d/).first()).toBeVisible();
+    // Engine authority (stage 3): notice day 185 and installments [1, 215]
+    // are live in get_lease_status, not just constants.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_lease_status', args: {} },
+      ]);
+      expect(status.ok, `get_lease_status answers: ${status.code}`).toBe(true);
+      const published = JSON.stringify(status);
+      expect(published, 'the notice day is published').toMatch(/185/);
+      expect(published, 'both installment days are published').toMatch(/215/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no lease calendar - notice day (185) and the two installments are engine constants (lease-shared.ts:14, lease-engine.ts:40-45) shown nowhere as dates, only a term-end badge and a notice-days number',
@@ -92,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no rollover consequence or next-step message exists - a missed notice day is a plain deadline row with no explained next chance',
+      'gap: no rollover consequence or next-step message exists - a missed notice day is a plain deadline row with no explained next chance, even though the engine really charges it (stage 3: MISSED_NOTICE_RENT_UPLIFT_PCT = 5 and missedNoticeRecurrenceDay)',
     );
     await expect(
       office.getByText(/rolled over|next chance to give notice/i),
@@ -109,7 +129,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the renegotiation loop is dead-ended - the request, proposed rent and decision deadline are persisted but no card shows them, and the decision tool has no player entry point',
+      'gap: the renegotiation loop is dead-ended - the request, proposed rent and decision deadline are persisted but no card shows them, and the decision tool has no player entry point (stage 3: RENT_RENEGOTIATION_EXPIRY_DAYS = 14 and expireRentRenegotiations are live)',
     );
     await expect(
       office.getByText(/renegotiation.*(deadline|expires)|decision due/i),
@@ -130,6 +150,25 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Field environment' }),
     ).toBeVisible();
     await expect(office.getByRole('heading', { name: 'Zone board' })).toBeVisible();
+    // Engine authority (stage 6): field status publishes the bounded
+    // last-four-season history that the History tab would read.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: {} },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      const fields = ((status.results[0]?.details ?? {}) as Record<string, unknown>)[
+        'fields'
+      ] as readonly Record<string, unknown>[] | undefined;
+      expect(fields?.length ?? 0, 'the farm has fields').toBeGreaterThan(0);
+      expect(
+        JSON.stringify(fields?.[0]),
+        'the last four seasons are on the field record',
+      ).toMatch(/fieldHistory/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no single field drawer with Soil / Water / History / Zones tabs - zones render only when the observation publishes zone rows, history lives in the crop desk and drainage is on the Water desk',
@@ -184,6 +223,21 @@ test.describe(prompt.title, () => {
         after.context?.session.phase,
         'the phase did not advance on a refused batch',
       ).toBe(before.context?.session.phase);
+      // Engine authority (stage 11): a leased parcel is not sellable, and the
+      // refusal is specific and moves no cash.
+      const sell = await submitTurn(request, sessionId, [
+        { name: 'sell_land', args: { parcelId: 'home_place_40' } },
+      ]);
+      expect(sell.ok, 'a leased parcel cannot be sold').toBe(false);
+      expect(
+        JSON.stringify(sell),
+        'the refusal says only owned parcels can be sold',
+      ).toMatch(/only owned parcels can be sold/i);
+      const afterSell = await sessionDetail(request, sessionId);
+      expect(
+        afterSell.context?.finance?.cashCents ?? 0,
+        'a refused sale moves no cash',
+      ).toBe(before.context?.finance?.cashCents ?? 0);
     } finally {
       await stopSession(request, sessionId);
     }

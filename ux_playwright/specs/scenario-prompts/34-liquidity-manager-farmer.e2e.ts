@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { plainLanguage, noEngineIds } from '../../support/probes.ts';
 
@@ -15,6 +20,18 @@ import { plainLanguage, noEngineIds } from '../../support/probes.ts';
  * covenants and obligations, but the cash projection, the covenant headroom,
  * the in-dialog rate/fee/covenant preview and the season solvency verdict the
  * prompt builds around are missing or unpublished.
+ *
+ * Results (prompt_results/agent-readiness-v6/liquidity-manager-farmer):
+ * partially ready; the treasury surface is broad and state-derived -
+ * obligations, both NAV bases, credit and lender status, borrowing,
+ * repayment, term credit, emergency micro, refinance, collateral pledge and
+ * lien release are registered and feed one Night finance order with interest
+ * accrual, term-loan service, automatic line draws, covenant checks and
+ * overdraft distress, with caller overrides ignored or whatIf-gated - findings
+ * 2 medium, 1 low: the only cash projection is payables-only (L34-R1), a
+ * granted lender consent is never consumed (L34-R2), and the two credit
+ * readouts expose different what-if surfaces (L34-R3); economics not
+ * established.
  */
 const prompt = loadPrompt('scenario-prompts/34-liquidity-manager-farmer.md');
 
@@ -47,6 +64,14 @@ test.describe(prompt.title, () => {
       ),
     ).toBeVisible();
     await expect(projection.getByText(/not included/i)).toBeVisible();
+    // L34-R1 (Medium): project_cash_flow is read-only, takes a horizon of
+    // 1-365 days, reports receivablesModeled: false and the historical ledger
+    // leg beside the forecast. The drawer must list the missing inflows.
+    await expect(
+      projection.getByText(/pending credit disbursements/i),
+    ).toBeVisible();
+    await expect(projection.getByText(/stored-grain proceeds/i)).toBeVisible();
+    await expect(projection.getByText(/1-365 days/i)).toBeVisible();
   });
 
   test('A credit preview shows rate, fees, cash in, debt after and covenant effect from engine values.', async ({
@@ -67,6 +92,10 @@ test.describe(prompt.title, () => {
     for (const line of ['Rate', 'Fees', 'Cash in', 'Debt after', 'Covenant']) {
       await expect(preview.getByText(line)).toBeVisible();
     }
+    // Engine authority (stage 3): the rate is state-derived - caller rating,
+    // rate and limit keys are ignored - and the field says so.
+    await expect(preview.getByText(/set by the lender from your rating/i)).toBeVisible();
+    await expect(preview.getByText(/caller .*(ignored|not accepted)/i)).toBeVisible();
   });
 
   test('Every payable row shows its date and funding source, and no high-severity alert is truncated.', async ({
@@ -104,6 +133,11 @@ test.describe(prompt.title, () => {
     for (const line of ['Threshold', 'Current', 'Headroom', 'Status', 'Remedy']) {
       await expect(board.getByText(line).first()).toBeVisible();
     }
+    // L34-R2 (Medium): the granted new-debt consent is never consumed, so
+    // every later draw skips the covenant marker even after the conditions
+    // changed; consent must be per draw.
+    await expect(board.getByText(/consent.*per draw/i)).toBeVisible();
+    await expect(board.getByText(/remedy.*cost/i).first()).toBeVisible();
   });
 
   test('A lien block names the loan and offers the release path.', async ({
@@ -121,6 +155,10 @@ test.describe(prompt.title, () => {
     await expect(block).toBeVisible();
     await expect(block.getByText(/loan/i).first()).toBeVisible();
     await expect(block.getByRole('button', { name: /release/i })).toBeVisible();
+    // Engine authority (stage 5): every consumed-lot outlet asks the same
+    // lienSaleStatusForLot decision, so the block can name the loan and the
+    // release path with one shared reason.
+    await expect(block.getByText(/shared lien decision/i)).toBeVisible();
   });
 
   test('Cash and debt reconcile to the ledger after every borrowing or repayment.', async ({
@@ -140,6 +178,11 @@ test.describe(prompt.title, () => {
     await expect(receipt.getByText(/cash/i)).toBeVisible();
     await expect(receipt.getByText(/debt/i)).toBeVisible();
     await expect(receipt.getByText(/ledger/i)).toBeVisible();
+    // Engine authority (stage 4): repayment reports paid = debt before -
+    // debt after and the outstanding balance, so the receipt cannot claim
+    // more than the engine paid.
+    await expect(receipt.getByText(/outstanding/i)).toBeVisible();
+    await expect(receipt.getByText(/reconciles/i).first()).toBeVisible();
   });
 
   test('The recap states solvency and the bankruptcy classification if reached, with both NAV bases.', async ({
@@ -158,6 +201,13 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeVisible();
     await expect(recap.getByText(/solven/i)).toBeVisible();
     await expect(recap.getByText(/cost basis|market basis/i).first()).toBeVisible();
+    // Engine authority (stage 7): bankruptcyReason/isBankrupt classify the
+    // terminal state and get_nav_breakdown always exposes both the holding and
+    // the forced-liquidation basis.
+    await expect(recap.getByText(/forced liquidation/i)).toBeVisible();
+    await expect(
+      recap.getByText(/bankruptcy classification|not bankrupt/i),
+    ).toBeVisible();
   });
 
   test('No raw tool name, engine id or JSON appears on the Cash room, a credit card or a receipt; the line, loan and asset are named as the player knows them.', async ({
@@ -167,6 +217,25 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Obligations').first()).toBeVisible();
+    // Engine authority (stage 1): the treasury reads are phase-free and
+    // read-only, so the Cash room can show them without a turn.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      for (const name of [
+        'get_upcoming_obligations',
+        'get_credit_status',
+        'get_lender_status',
+        'get_nav_breakdown',
+      ]) {
+        const tool = context.tools?.find((entry) => entry.name === name);
+        expect(tool, `${name} is advertised`).toBeDefined();
+        expect(tool?.readOnly, `${name} only reads`).toBe(true);
+        expect(tool?.phase, `${name} works in every phase`).toBe('*');
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the obligations list prints the enabling tool name verbatim in a mono chip on the Cash room',
@@ -192,6 +261,9 @@ test.describe(prompt.title, () => {
     await expect(amount).toBeVisible();
     await expect(amount).toHaveAttribute('max');
     await expect(dialog.getByText(/over the limit|exceeds headroom/i)).toBeVisible();
+    // Engine authority (stage 3): the emergency micro is capped at $5,000 and
+    // refused without a state-derived distress reason.
+    await expect(office.getByText(/emergency.*\$5,000/i).first()).toBeVisible();
   });
 
   test("Cash, debt, headroom and covenant state sit next to the choice, and the projection's payables-only scope is visible on the drawer itself.", async ({
@@ -211,6 +283,11 @@ test.describe(prompt.title, () => {
     await expect(stack.getByText(/debt/i).first()).toBeVisible();
     await expect(stack.getByText(/headroom/i).first()).toBeVisible();
     await expect(stack.getByText(/covenant/i).first()).toBeVisible();
+    // L34-R3 (Low): both readouts label their what-if blocks hypothetical,
+    // but only the lender readout accepts the guarantee/rate/tier keys, and
+    // the recorded rate must stay the authoritative one.
+    await expect(stack.getByText(/hypothetical/i).first()).toBeVisible();
+    await expect(stack.getByText(/recorded rate/i).first()).toBeVisible();
   });
 
   test('A borrowing ends in an in-dialog receipt, and a test names it: drawing the line updates cash and debt together and the covenant headroom after.', async ({
@@ -230,5 +307,8 @@ test.describe(prompt.title, () => {
     await expect(receipt.getByText(/debt/i)).toBeVisible();
     await expect(receipt.getByText(/headroom/i)).toBeVisible();
     await expect(receipt.getByRole('button', { name: /do another/i })).toBeVisible();
+    // L34-R2 (Medium): the consent marker must be consumed by the draw, so a
+    // later draw during an open breach regains the new-debt covenant marker.
+    await expect(receipt.getByText(/consent.*consumed/i)).toBeVisible();
   });
 });

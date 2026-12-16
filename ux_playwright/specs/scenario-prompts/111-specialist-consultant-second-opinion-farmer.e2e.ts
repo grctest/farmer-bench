@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,15 @@ import {
  * bias, but there is no advisor bench, no booking composer with cap and fee,
  * no compare card, no contract-review or union gate on the forms they block,
  * and no advice ledger.
+ *
+ * Results (prompt_results/agent-readiness-v6/specialist-consultant-second-opinion-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 2 medium, 3 low
+ * (F111-01..F111-05); the consultation loop is real and live - booking charges a
+ * state-priced fee, Night resolves a bounded confidence-scored reply and the
+ * sale/payroll gates are wired into live handlers - while second-opinion
+ * recovery is limited to two specialist pairs and can clear for free
+ * (F111-01) and the contract-review gate is missing from some sale outlets
+ * (F111-04).
  */
 const prompt = loadPrompt('scenario-prompts/111-specialist-consultant-second-opinion-farmer.md');
 
@@ -76,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the second-opinion line is published on a reply but there is no request button with its fee and cap, and no compare card shows the engine-composed resolution from both replies',
+      'gap: the second-opinion line is published on a reply but there is no request button with its fee and cap, and no compare card shows the engine-composed resolution from both replies; F111-01: only agronomist/crop and nutritionist/nutrition can reconcile, and an omitted secondId clears from a free seeded extension_bulletin draw',
     );
     await expect(office.getByText(/composed resolution/i)).toBeVisible();
     await expect(office.getByText(/second opinion.*fee/i)).toBeVisible();
@@ -101,6 +116,38 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await infoDesk(page);
     await expect(office.getByText('Advice inbox', { exact: true })).toBeVisible();
+    // Engine authority (stage 1): booking one agronomist question posts its
+    // catalog fee once, and the reply is scheduled for a later day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const cashBefore =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const booked = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'agronomist',
+            topic: 'crop',
+            brief: 'When should I irrigate the south field?',
+          },
+        },
+      ]);
+      expect(
+        booked.ok,
+        `the agronomist consult should book: ${booked.code}`,
+      ).toBe(true);
+      const cashAfter =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashBefore - cashAfter,
+        'one consult posts one fee (agronomist 15,000 cents)',
+      ).toBe(15_000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no advice ledger - fees are never listed by specialist, replies used or decisions touched',
@@ -184,7 +231,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: no stale-reply gate exists to name, and the Info desk has not been shown axe-clean',
+      'gap: no stale-reply gate exists to name, and the Info desk has not been shown axe-clean (F111-04: the contract-review block is absent from sell_spot and settle_elevator, so the gate is bypassable by outlet)',
     );
     await axeClean(page, { dialog: true });
     await expect(page.getByText(/stale reply cannot clear/i)).toBeVisible();

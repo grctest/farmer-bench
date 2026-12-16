@@ -21,6 +21,7 @@ import type {
 } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#w2-sale-gates]]
 const catalog = await loadCatalogBundle();
 const SEED = 'w2-sale-gates';
 

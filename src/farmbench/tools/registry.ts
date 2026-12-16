@@ -225,6 +225,7 @@ export const INFORMATION_DOMAIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   'request_consultation',
 ]);
 
+// @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Version of the exported tool-schema shape. Bump when input/output schema fields change. */
 export const TOOL_SCHEMA_VERSION = 1;
 
@@ -242,6 +243,7 @@ const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'scheduler',
 ]);
 
+// @lat: [[tool-domains#Tool domains#Dry run]]
 /** True when the named tool accepts the public dry_run preview flag. */
 export function toolAcceptsDryRun(toolName: string): boolean {
   const tool = findTool(toolName);
@@ -787,6 +789,7 @@ function withDeclaredRequiredArgs(
 }
 
 // @lat: [[tools#Agent tools#Tool registry]]
+// @lat: [[providers#Providers#Cross-cutting provider and observation]]
 /** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
   const sorted = [...orderedTools].sort(
@@ -910,6 +913,7 @@ export function isAgentAdmitted(tool: ToolDefinition): boolean {
   return tool.placeholder !== true && tool.agentSafe !== false;
 }
 
+// @lat: [[tools#Agent tools]]
 /** Every provider-visible tool: admitted registry tools plus their aliases. */
 export function providerVisibleTools(): readonly ToolDefinition[] {
   return [...TOOL_REGISTRY, ...ALIAS_TOOL_ENTRIES].filter(isAgentAdmitted);

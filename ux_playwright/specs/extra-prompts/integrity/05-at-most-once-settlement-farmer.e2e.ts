@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import {
   idempotencyConflict,
@@ -18,6 +24,12 @@ import {
  * ecosystem credit at most once through a typed marker, a shared ledger
  * once-key and a stable notice id, but the dashboard never shows the marker,
  * the receipt, the Night skip or a dual-path proof to the player.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/at-most-once-settlement):
+ * overall Functional for the lens; 8 stages audited - the completion marker is
+ * checked before posting on all three payment paths and no double-credit was
+ * found; findings 0 medium, 3 low (E-01 marker shape, E-02 status readout,
+ * E-03 Night pricing and notice id).
  */
 const prompt = loadPrompt('extra-prompts/integrity/05-at-most-once-settlement-farmer.md');
 
@@ -37,6 +49,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/Not published as a per-obligation receipt/),
     ).toBeVisible();
+    // Results (stages 3 and 7): whichever Night pass reaches the record first
+    // posts once; the second sees the marker and only expires it, and cash is
+    // re-read from the ledger after each ecosystem posting.
     test.fail(
       true,
       'gap: there is no ecosystem credit card or settle action, and the Night settlement card publishes no per-obligation receipt to count one cash credit and one other_income posting',
@@ -65,6 +80,9 @@ test.describe(prompt.title, () => {
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('tab', { name: 'Money' }).click();
     await expect(office.getByText('Bankruptcy', { exact: true })).toBeVisible();
+    // Results (stage 4): the 'credits settled' marker is the shared guard read
+    // by the explicit tool and both Night passes, and it is written in the
+    // same state transition as the posting - but no component renders it.
     test.fail(
       true,
       'gap: no settlement receipt exists, so the "credits settled" completion marker is never shown',
@@ -155,6 +173,31 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stage 2): the explicit tool resolves the record first and
+    // refuses an unknown id with UNKNOWN_RECORD without moving cash.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'settle_ecosystem_credits',
+          args: { recordId: 'ux-no-such-record' },
+        },
+      ]);
+      expect(refused.ok, 'an unknown credit record is refused').toBe(false);
+      expect(
+        JSON.stringify(refused),
+        'the refusal names the unknown record',
+      ).toMatch(/UNKNOWN_RECORD/);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refusal moves no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // The engine's once-key half of the rule: a reused call id is refused,
     // never replayed as a second settlement.
     await idempotencyConflict(page);

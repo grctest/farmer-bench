@@ -36,6 +36,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-tmr-mixer]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 const DAIRY_ID = 'H-TMR-DAIRY';

@@ -1,5 +1,12 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, runAction } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  runAction,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,8 +23,26 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * weather surface, leaf-wetness hours and infection pressure are projected and
  * unread, and there is no canopy card, pressure band or rainfast treatment
  * preview.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/humidity-leaf-wetness-disease-farmer):
+ * PASS WITH RESIDUALS - the humidity -> wetness -> pressure chain is live end to
+ * end; findings 5 medium, 5 low (HL-01..HL-10), incl. HL-05 latched stand
+ * telemetry and HL-08 humidity omitted from the microclimate readout.
  */
 const prompt = loadPrompt('environmental-prompts/17-humidity-leaf-wetness-disease-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -36,9 +61,29 @@ test.describe(prompt.title, () => {
     await expect(field).toBeVisible();
     // The field card already publishes rain exposure as an engine value.
     await expect(field).toContainText(/rain/i);
+    // Results layer: humidity is a seeded engine value clamped to 30..98, not
+    // a neutral default (NEUTRAL_RELATIVE_HUMIDITY_PCT = 65 is only a fallback).
+    await engineSession(page, async (sessionId) => {
+      const observed = await submitTurn(page.request, sessionId, [
+        { name: 'get_observation' },
+      ]);
+      expect(observed.ok).toBe(true);
+      const text = JSON.stringify(observed);
+      const humidity = [...text.matchAll(/"relativeHumidityPct":([\d.]+)/g)].map(
+        (match) => Number(match[1]),
+      );
+      expect(
+        humidity.length,
+        'the weather view publishes relative humidity',
+      ).toBeGreaterThan(0);
+      for (const value of humidity) {
+        expect(value, 'humidity is clamped to 30..98').toBeGreaterThanOrEqual(30);
+        expect(value, 'humidity is clamped to 30..98').toBeLessThanOrEqual(98);
+      }
+    });
     test.fail(
       true,
-      'gap: leafWetnessHours and infectionPressure are projected and unread by the frontend, and relativeHumidityPct is missing from the Guided weather strip even though the payload carries it - so the field card shows no humidity and no wetness hours',
+      'gap: no Guided surface reads leafWetnessHours or infectionPressure, and relativeHumidityPct is missing from the Guided weather strip even though the payload carries it; HL-05 shows the stand wetness pair latches and HL-08 shows even the microclimate readout drops relative humidity, so the field card shows no humidity and no wetness hours',
     );
     await expect(field, 'the humidity reading is missing').toContainText(
       /humidity/i,
@@ -59,9 +104,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Crop protection' }).first(),
     ).toBeVisible();
+    // Results layer: the stand really publishes an infection pressure (clamped
+    // 0..1) and the scout publishes an economic threshold to treat on.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(
+        JSON.stringify(status),
+        'field status publishes the infection pressure',
+      ).toContain('infectionPressure');
+    });
     test.fail(
       true,
-      'gap: the Pest desk meter is a single record\'s pressure against its threshold, not a stand-wide infection-pressure estimate with a driver sentence; infectionPressure is published by the engine but no frontend module reads it, and no scout confirmation is offered from a band',
+      'gap: the pressure is a real stand-wide engine value (diseaseInfectionPressure, clamped 0..1) but the Pest desk meter is a single record\'s pressure against its threshold, not a labelled estimate with a driver sentence and an opening date; infectionPressure is published and no frontend module reads it, so no band offers a scout confirmation (HL-09 also pools guilds in the alert path)',
     );
     await expect(
       office.getByText(/infection pressure/i).first(),
@@ -77,9 +134,17 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     await page.getByRole('textbox', { name: 'Search chores' }).fill('Spray');
     const spray = page.locator('button[data-game-action="spray"]');
+    // Results layer: the spray-window authority answers even though the dialog
+    // does not show it.
+    await engineSession(page, async (sessionId) => {
+      const window = await submitTurn(page.request, sessionId, [
+        { name: 'get_spray_stop_status' },
+      ]);
+      expect(window.ok, 'the spray-window authority answers').toBe(true);
+    });
     test.fail(
       true,
-      'gap: the spray dialog is the generic action dialog - it previews engine dry-run output but no rainfast interval and no expected pressure reduction, because infection pressure is not modelled on the surface and action-fields.ts has no rainfast or re-entry line',
+      'gap: the spray dialog is the generic action dialog - it previews engine dry-run output but no rainfast interval and no expected pressure reduction, because infection pressure is not modelled on the surface and action-fields.ts has no rainfast or re-entry line; the engine does suppress pressure to 30% for 21 days after a completed fungicide, but none of that is previewed',
     );
     await expect(spray).toBeVisible();
     await spray.click({ timeout: 5_000 }).catch(() => undefined);
@@ -105,7 +170,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: GreenhouseBoard exists but renders only when a covered crop does, and its air levers depend on a greenhouse action in the session list; there is no dedicated air panel previewing a humidity change',
+      'gap: GreenhouseBoard exists but renders only when a covered crop does, and its air levers depend on a greenhouse action in the session list; there is no dedicated air panel previewing a humidity change, and HL-04 shows the greenhouse humidity helpers bypass the regime-aware weather resolver',
     );
     await expect(
       office.getByRole('region', { name: /greenhouse climate/i }),
@@ -126,7 +191,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: attribution accepts disease records in the engine, but the Crop desk summary lists lots and alert text only - no harvest summary attributes quality or yield loss to disease',
+      'gap: attribution accepts disease records in the engine and harvest prices the persisted pressure into quantity, grade and lot price, but the Crop desk summary lists lots and alert text only - no harvest summary attributes quality or yield loss to disease (HL-05 prices a latched pressure)',
     );
     await expect(office.getByText(/disease.attributed/i).first()).toBeVisible({
       timeout: 2_000,
@@ -145,7 +210,7 @@ test.describe(prompt.title, () => {
     await expect(field).toBeVisible();
     test.fail(
       true,
-      'gap: wetness has no published field at all, so no unavailable state can render - the shared NotPublished component is used for other values but never for humidity, wetness or pressure',
+      'gap: wetness has no published field on the Guided surface at all, so no unavailable state can render - the shared NotPublished component is used for other values but never for humidity, wetness or pressure; HL-05 means a latched wet-day pair can even read as fresh, and HL-08 omits humidity from the microclimate readout entirely',
     );
     // "not reported" must render distinctly from a measured 0 hours.
     await expect(
@@ -163,7 +228,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: the generic receipt reports the tool result - it names no field, no wetness hours, no pressure band before -> after and no posted spray cost',
+      'gap: the generic receipt reports the tool result - it names no field, no wetness hours, no pressure band before -> after and no posted spray cost, even though the engine persists both values on the stand (HL-05)',
     );
     expect(receipt, 'the receipt should repeat the wetness hours').toMatch(
       /wetness hours/i,
@@ -224,7 +289,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no wetness-hours value renders at all - the field card has no wetness field, so "not reported" cannot be distinguished from 0 hours and no last-measured day is kept',
+      'gap: no wetness-hours value renders at all - the field card has no wetness field, so "not reported" cannot be distinguished from 0 hours and no last-measured day is kept; HL-05 makes it worse because a stale pair survives a dry spell',
     );
     await expect(
       office.getByText(/wetness hours not reported/i),

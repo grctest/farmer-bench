@@ -1,8 +1,9 @@
+import { sort } from 'remeda';
 import { money } from '@/lib/format';
 import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Automation plan]]
+// @lat: [[web-client#Web client#Game logic#Automation plan]]
 export type AutomationScalar = string | number | boolean;
 export type AutomationFields = Readonly<Record<string, AutomationScalar>>;
 
@@ -413,7 +414,8 @@ export function automationLogEntries(
         : {}),
     });
   });
-  return entries.sort(
+  return sort(
+    entries,
     (left, right) => right.day - left.day || left.id.localeCompare(right.id),
   );
 }
@@ -503,9 +505,7 @@ function fieldNumber(
  * rule binding, rated load, labour effect and last Night outcome. Malformed
  * rows are dropped; absent fields stay absent.
  */
-export function automationStatusSlice(
-  raw: unknown,
-): AutomationStatusSlice {
+export function automationStatusSlice(raw: unknown): AutomationStatusSlice {
   const record = asRecord(raw);
   const assetsRaw = Array.isArray(record['assets']) ? record['assets'] : [];
   const assets = assetsRaw.flatMap((entry): AutomationAssetCard[] => {
@@ -562,9 +562,7 @@ export function automationStatusSlice(
         ...(hoursStillRequiredPerDay === undefined
           ? {}
           : { hoursStillRequiredPerDay }),
-        ...(typeof applied === 'boolean'
-          ? { lastRunApplied: applied }
-          : {}),
+        ...(typeof applied === 'boolean' ? { lastRunApplied: applied } : {}),
         ...(typeof reason === 'string' && reason.length > 0
           ? { lastRunReason: reason }
           : {}),

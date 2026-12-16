@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * reply and the gated spray/fertilize actions all exist, but there is no
  * crop-health entry point for the agronomist, no action plan, and the two
  * surfaces that publish her price disagree on her reply lag.
+ *
+ * Results (prompt_results/entity-readiness/contractors/crop-consultant-agronomist):
+ * partially functional; findings 3 medium, 5 low - AGR-01 the global 24-consult
+ * cap is lifetime, AGR-02 cancelling always forfeits the 15,000c fee, AGR-03 a
+ * declared conflict does not always force verification (only treat/change_plan,
+ * and the hold covers spraying only); AGR-04 the same expert has a 3-day
+ * specialist lag but a 1-day information-source lag.
  */
 const prompt = loadPrompt('plan-prompt/contractors-11-crop-consultant-agronomist.md');
 
@@ -49,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice reads')).toBeVisible();
     test.fail(
       true,
-      'gap: with no consult on the desk no advice-only banner or conflict ribbon is rendered; the conflict is never shown before an action',
+      'gap: with no consult on the desk no advice-only banner or conflict ribbon is rendered; the conflict is never shown before an action - AGR-03: the declared conflict only forces verification for treat/change_plan, and the hold covers spraying only',
     );
     await expect(office.getByText(/Advisor may profit from this\./)).toBeVisible();
   });
@@ -83,9 +96,44 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: the crop consult posts its exact 15,000c fee once and
+    // carries the three-day reply lag.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const day = before.context?.session.day ?? 0;
+      const result = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'agronomist',
+            topic: 'crop',
+            brief: 'Corn leaves are yellowing in patches; what should I check first?',
+          },
+        },
+      ]);
+      expect(
+        result.ok,
+        `the agronomist consult should book: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBe(15000);
+      expect(details?.arrivalDay, 'a three-day reply lag').toBe(day + 3);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the fee posts exactly once',
+      ).toBe(15000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no consult fee or treatment cost lines are inspectable on the desk, so single and separate posting cannot be seen',
+      'gap: no consult fee or treatment cost lines are inspectable on the desk, so single and separate posting cannot be seen (AGR-01: the global cap is lifetime, AGR-02: cancelling forfeits the fee)',
     );
     await expect(office.getByText(/treatment cost/i)).toBeVisible();
   });

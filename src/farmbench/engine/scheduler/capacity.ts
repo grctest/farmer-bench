@@ -76,6 +76,7 @@ export interface CapacityResources {
   readonly overheadReserveHours?: number;
 }
 
+// @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
 /** Shared default capacity resources constant used across capacity calculations. */
 export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
   crew: 2,
@@ -247,6 +248,7 @@ export function isTruckOperation(operation: string): boolean {
   return (TRUCK_OPERATIONS as readonly string[]).includes(operation);
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
  * Refusal code when a caller binds a truck that already hauls another order.
  * Purpose: binding refusal (not single-binding) is the chosen capacity rule:
@@ -333,6 +335,7 @@ export function nightLightsForState(state: FarmState): boolean {
   );
 }
 
+// @lat: [[scheduler#Work scheduling#Economy, information and capacity]]
 /**
  * Derives live field capacity from farm state: crew from headcount, machines and
  * trucks from the serviceable fleet, night lights from installed state.
@@ -541,6 +544,7 @@ export function overheadReserveHoursForState(
   );
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
 /** Owner daily-hours readout derived from wellbeing and the catalog band, never caller input. */
 export function ownerHoursForState(state: FarmState): {
   readonly ownerHoursBudget: number;
@@ -797,6 +801,7 @@ export function capacityWithChoreReserve(
   };
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Scheduler capacity and state invariants]]
 /** Resolves the daily reserve: explicit override or the published farm figure. */
 export function resolveOverheadReserveHours(
   state: FarmState,

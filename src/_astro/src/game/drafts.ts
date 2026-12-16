@@ -1,8 +1,10 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Action drafts]]
 /**
  * Per-action form drafts. A dialog that closes or reloads keeps what the
  * player typed until they submit, start fresh, or clear the draft.
  */
+import type { JsonValue } from 'type-fest';
+
+// @lat: [[web-client#Web client#Game logic#Action drafts]]
 export interface ActionDraft {
   readonly targetId?: string;
   readonly values: Record<string, unknown>;
@@ -21,7 +23,7 @@ export function loadDraft(
   try {
     const raw = storage.getItem(draftKey(actionId));
     if (raw === null) return undefined;
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: JsonValue = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return undefined;
     const record = parsed as Record<string, unknown>;
     const values =

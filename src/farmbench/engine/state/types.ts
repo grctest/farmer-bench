@@ -204,6 +204,7 @@ export type {
   WellCapacityState,
 } from './water-state.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry#Disposal compounding and pen recovery actions]]
 /** Optional farm-management systems integrated after the core simulation. */
 export interface ExtendedSystemsState {
   readonly wellbeing?: OwnerWellbeingState & {
@@ -570,7 +571,7 @@ export interface DryerAssetState {
   readonly fullResaleValueCents?: number;
 }
 
-// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[architecture#Architecture#Run lifecycle#Run creation and phase ticking]]
 // @lat: [[design-decisions#Design decisions#Immutable state]]
 // @lat: [[design-decisions#Design decisions#Realism behind data presence]]
 // @lat: [[simulation#Simulation core#Farm state and invariants]]

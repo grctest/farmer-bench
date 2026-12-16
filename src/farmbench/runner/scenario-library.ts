@@ -506,6 +506,7 @@ export function scenarioFamily(id: string): ScenarioFamily | undefined {
   return SCENARIO_FAMILIES.find((family) => family.id === id);
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Scenario library validation]]
 /** Validates that every family references shipped scenarios only. */
 export function assertScenarioFamilies(
   families: readonly ScenarioFamily[] = SCENARIO_FAMILIES,
@@ -545,6 +546,7 @@ export interface FamilyFidelityReport {
   readonly duplicates: readonly FamilyFidelityDuplicate[];
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Quality and disclosure helpers]]
 export function familyFidelityReport(
   families: readonly ScenarioFamily[] = SCENARIO_FAMILIES,
   scenarios: readonly ScenarioDef[] = SCENARIOS,
@@ -757,6 +759,7 @@ export interface ScenarioRunResult {
   readonly pairedWith?: string;
 }
 
+// @lat: [[providers#Providers#Fidelity and perturbation]]
 /** Runs one scenario with its real difficulty, observation and driver physics. */
 export async function runScenario(
   scenarioId: string,
@@ -818,6 +821,7 @@ import {
 } from './lifecycle-drivers-environmental.ts';
 import { runScriptedFarmYears } from './scripted.ts';
 
+// @lat: [[scoring#Scoring and benchmark#NAV and counterfactual evidence]]
 /** Published counterfactual seeds ordered by verified profitability. */
 export const LENS_COUNTERFACTUAL_SEEDS: readonly string[] = ['2', '3', '1'];
 

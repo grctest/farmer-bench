@@ -7,6 +7,7 @@ import {
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 
+// @lat: [[unit-engine#Engine unit tests#coverage-mask-note]]
 const catalog = await loadCatalogBundle();
 
 function orderWith(maskDetail: string | undefined): WorkOrderState {

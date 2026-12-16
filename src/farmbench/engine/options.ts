@@ -116,6 +116,7 @@ export function quoteOptionPremiumCents(input: {
   );
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
 /**
  * Standing-driven premium spread. Neutral (50) is exactly 1.0; a blacklisted
  * broker pays up to 10% more and a top-rated one up to 10% less. The caller

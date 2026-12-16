@@ -10,6 +10,7 @@ import { assertStateInvariants } from '../../src/farmbench/engine/state/invarian
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-contract-insurance]]
 const SEED = 'midfixes-contract-insurance';
 const catalog = await loadCatalogBundle();
 

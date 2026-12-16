@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 import {
   absoluteRunDay,
   acquireRunLock,
@@ -63,18 +65,27 @@ import { previewDetails } from './preview-details.ts';
 import { collectEntityRecords } from './records.ts';
 import { TurnQueue } from './turn-queue.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Session manager]]
 const SESSION_META_FILE = 'session-meta.json';
+const SESSION_MODES: ReadonlySet<unknown> = new Set([
+  'manual',
+  'advisor',
+  'copilot',
+]);
 const MAX_EVENTS = 500;
 const MAX_HISTORY = 200;
 const DEFAULT_DAYS = 365;
 const DEFAULT_SEASON_ID = 'human-play';
+const TERMINAL_SESSION_STATUSES: ReadonlySet<SessionView['status']> = new Set([
+  'completed',
+  'failed',
+  'stopped',
+]);
 
 type GridSnapshots = NonNullable<
   Parameters<typeof createSession>[3]
 >['gridSnapshots'];
 
-interface HumanSessionMeta {
+type HumanSessionMeta = {
   readonly schemaVersion: 1;
   readonly participant: string;
   readonly mode: AutonomyMode;
@@ -86,7 +97,7 @@ interface HumanSessionMeta {
   readonly maxRoundsPerPhase?: number;
   readonly observability?: ObservabilityLevel;
   readonly stance?: Stance;
-}
+};
 
 interface BranchSource {
   readonly state: FarmState;
@@ -147,21 +158,14 @@ function humanRunId(now = new Date()): string {
 }
 
 function dayOutcomeToFarmOutcome(outcome: DayOutcome): FarmOutcome {
-  switch (outcome) {
-    case 'completed':
-      return 'completed';
-    case 'provider_failure':
-      return 'provider_failure';
-    case 'bankrupt':
-      return 'bankrupt';
-    case 'round_budget':
-      return 'interrupted';
-    case 'agent_failure':
-    case 'context_overflow':
-      return 'agent_failure';
-    case 'interrupted':
-      return 'interrupted';
-  }
+  return match(outcome)
+    .with('completed', () => 'completed' as const)
+    .with('provider_failure', () => 'provider_failure' as const)
+    .with('bankrupt', () => 'bankrupt' as const)
+    .with('round_budget', () => 'interrupted' as const)
+    .with('agent_failure', 'context_overflow', () => 'agent_failure' as const)
+    .with('interrupted', () => 'interrupted' as const)
+    .exhaustive();
 }
 
 /**
@@ -172,16 +176,11 @@ function dayOutcomeToFarmOutcome(outcome: DayOutcome): FarmOutcome {
 export function sessionStatusForOutcome(
   outcome: FarmOutcome,
 ): SessionView['status'] {
-  switch (outcome) {
-    case 'completed':
-    case 'bankrupt':
-      return 'completed';
-    case 'interrupted':
-      return 'stopped';
-    case 'provider_failure':
-    case 'agent_failure':
-      return 'failed';
-  }
+  return match(outcome)
+    .with('completed', 'bankrupt', () => 'completed' as const)
+    .with('interrupted', () => 'stopped' as const)
+    .with('provider_failure', 'agent_failure', () => 'failed' as const)
+    .exhaustive();
 }
 
 function errorMessage(error: unknown): string {
@@ -258,9 +257,9 @@ function entityRefsFor(
   return refs.length === 0 ? undefined : refs;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -362,21 +361,25 @@ async function writeSessionMeta(
   );
 }
 
+function isInboxEntryView(value: unknown): value is InboxEntryView {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = asRecord(value);
+  return (
+    typeof record['id'] === 'string' &&
+    typeof record['tool'] === 'string' &&
+    typeof record['code'] === 'string' &&
+    typeof record['text'] === 'string' &&
+    typeof record['at'] === 'string'
+  );
+}
+
 async function readInboxFile(directory: string): Promise<InboxEntryView[]> {
   try {
     const raw = await readJsonFile(join(directory, 'inbox.json'));
     if (!Array.isArray(raw)) return [];
-    return raw.filter((entry): entry is InboxEntryView => {
-      if (typeof entry !== 'object' || entry === null) return false;
-      const record = entry as Record<string, unknown>;
-      return (
-        typeof record['id'] === 'string' &&
-        typeof record['tool'] === 'string' &&
-        typeof record['code'] === 'string' &&
-        typeof record['text'] === 'string' &&
-        typeof record['at'] === 'string'
-      );
-    });
+    return raw.flatMap((entry): InboxEntryView[] =>
+      isInboxEntryView(entry) ? [entry] : [],
+    );
   } catch {
     return [];
   }
@@ -388,13 +391,11 @@ async function readSessionMeta(
   try {
     const raw = await readJsonFile(join(directory, SESSION_META_FILE));
     if (typeof raw !== 'object' || raw === null) return undefined;
-    const record = raw as Record<string, unknown>;
+    const record = asRecord(raw);
     if (
       record['schemaVersion'] !== 1 ||
       typeof record['participant'] !== 'string' ||
-      (record['mode'] !== 'manual' &&
-        record['mode'] !== 'advisor' &&
-        record['mode'] !== 'copilot') ||
+      !SESSION_MODES.has(record['mode']) ||
       typeof record['practice'] !== 'boolean' ||
       typeof record['days'] !== 'number' ||
       typeof record['seedVisible'] !== 'boolean' ||
@@ -476,6 +477,7 @@ function callErrors(
   return errors;
 }
 
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Session manager]]
 export class HumanSession {
   readonly sessionId: string;
   readonly identity: RunRefIdentity;
@@ -609,11 +611,7 @@ export class HumanSession {
     if (this.drivePromise === undefined) {
       // A finished season keeps its outcome: DELETE on a completed or failed
       // session is a no-op, not a relabel to stopped.
-      if (
-        this.status === 'completed' ||
-        this.status === 'failed' ||
-        this.status === 'stopped'
-      ) {
+      if (TERMINAL_SESSION_STATUSES.has(this.status)) {
         return;
       }
       this.status = 'stopped';
@@ -1049,9 +1047,11 @@ export class HumanSession {
           ...(typeof stateHashBefore === 'string' ? { stateHashBefore } : {}),
           ...(typeof navCents === 'number' ? { navCents } : {}),
           ...(typeof navCentsBefore === 'number' ? { navCentsBefore } : {}),
-          ...(dedupe === 'fresh' || dedupe === 'cached' || dedupe === 'conflict'
-            ? { dedupeOutcome: dedupe }
-            : {}),
+          ...match(dedupe)
+            .with('fresh', 'cached', 'conflict', (outcome) => ({
+              dedupeOutcome: outcome,
+            }))
+            .otherwise(() => ({})),
           ...(rolledBack === true ? { rolledBack: true } : {}),
           ...(typeof failedIndex === 'number' ? { failedIndex } : {}),
           ...(details === undefined ? {} : { details }),
@@ -1168,33 +1168,35 @@ export class HumanSession {
       );
       const provenance = this.buildProvenance(toolSession.run.state);
       const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-      if (outcome === 'completed' || outcome === 'bankrupt') {
-        if (opened.store.readRunScore(this.identity.runId) === null) {
-          opened.store.scoreRunAtStop(this.identity.runId, outcome);
-        }
-        await finishManagedRun(
-          { dataDir: this.context.dataDir },
-          opened,
-          this.seasonId,
-          provenance,
-          { usage },
-        );
-      } else {
-        const failureOutcome =
-          outcome === 'interrupted'
-            ? 'interrupted'
-            : outcome === 'provider_failure'
-              ? 'provider_failure'
-              : 'agent_failure';
-        await failManagedRun(
-          { dataDir: this.context.dataDir },
-          opened,
-          this.seasonId,
-          failureOutcome,
-          provenance,
-          { usage },
-        );
-      }
+      await match(outcome)
+        .with('completed', 'bankrupt', async (finishedOutcome) => {
+          if (opened.store.readRunScore(this.identity.runId) === null) {
+            opened.store.scoreRunAtStop(this.identity.runId, finishedOutcome);
+          }
+          await finishManagedRun(
+            { dataDir: this.context.dataDir },
+            opened,
+            this.seasonId,
+            provenance,
+            { usage },
+          );
+        })
+        .with(
+          'interrupted',
+          'provider_failure',
+          'agent_failure',
+          async (failureOutcome) => {
+            await failManagedRun(
+              { dataDir: this.context.dataDir },
+              opened,
+              this.seasonId,
+              failureOutcome,
+              provenance,
+              { usage },
+            );
+          },
+        )
+        .exhaustive();
       // Seal the manifest with the run's own catalog pin, never the catalog
       // this process happens to have loaded.
       await writeRunManifest(
@@ -1209,7 +1211,9 @@ export class HumanSession {
     } finally {
       await opened.close().catch(() => undefined);
       this.status =
-        failureReason !== undefined ? 'failed' : sessionStatusForOutcome(outcome);
+        failureReason !== undefined
+          ? 'failed'
+          : sessionStatusForOutcome(outcome);
       this.resumable = false;
       this.touch();
       if (this.status === 'completed') {
@@ -1716,14 +1720,9 @@ export class SessionManager {
   private activeCount(): number {
     let count = 0;
     for (const session of this.sessions.values()) {
-      if (
-        session.status !== 'paused' &&
-        session.status !== 'completed' &&
-        session.status !== 'failed' &&
-        session.status !== 'stopped'
-      ) {
-        count += 1;
-      }
+      count += match(session.status)
+        .with('paused', 'completed', 'failed', 'stopped', () => 0)
+        .otherwise(() => 1);
     }
     return count;
   }

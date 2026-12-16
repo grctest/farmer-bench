@@ -64,10 +64,8 @@ const BASE_LAG_DAYS: Readonly<Record<CreditProduct, number>> = {
   supplier_credit: 1,
 };
 
-// @lat: [[finance#Credit and debt]]
 export const CREDIT_FALLBACK_ADVISORY_LAG_DAYS = 14;
 
-// @lat: [[finance#Credit and debt]]
 export const CREDIT_RATE_TENOR_ARG_KEYS = [
   'rateBps',
   'baseRateBps',
@@ -129,7 +127,6 @@ export const EMERGENCY_MICRO_PERIOD_PCT = 0.08;
 /** Published length of one emergency micro-loan charge period, in days. */
 export const EMERGENCY_MICRO_PERIOD_DAYS = 10;
 
-// @lat: [[finance#Credit and debt]]
 /**
  * Annual equivalent of the flat period charge, in percent. The charge repeats
  * every ten days, so 8% per period is about 292% a year, not 8% a year.
@@ -659,6 +656,7 @@ export function applyCreditRatingEvent(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Finance, certification and program authority]]
 /**
  * Records the cross-domain memory of a loan default: one rating band down and
  * one reputation hit against the lender counterparty. Purpose: the next
@@ -899,11 +897,13 @@ export function creditRateBps(
   return Math.round(creditRatePct(product, rating, primePct) * 100);
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 export function lenderStandingTermFactor(state: FarmState): number {
   const score = getReputationScore(state, LENDER_REPUTATION_KEY);
   return Math.round((2 - reputationTermsMultiplier(score)) * 1000) / 1000;
 }
 
+// @lat: [[finance-night#Night finance internals#Lending and covenants]]
 /** Provisional default prime rate (pct) when the caller states none. */
 export const DEFAULT_PRIME_PCT = 8.0;
 
@@ -956,6 +956,7 @@ export function collateralValueKey(collateralId: string): string {
 /** Advance rate applied to pledged collateral when sizing the borrowing base. */
 export const COLLATERAL_ADVANCE_PCT = 60;
 
+// @lat: [[finance#Finance and capital#Lender covenants and collateral]]
 /** Sum of stated values for pledged collateral whose lien is still active. */
 export function pledgedCollateralValueCents(
   funds: Readonly<Record<string, number>> | undefined,
@@ -1034,7 +1035,6 @@ export function creditYearAndDay(absolute: number): {
   };
 }
 
-// @lat: [[finance#Credit and debt]]
 export function creditLastApplicationDay(
   product: CreditProduct,
   rating: CreditRating,
@@ -1042,7 +1042,6 @@ export function creditLastApplicationDay(
   return DAYS_PER_CROP_YEAR - creditProcessingLagDays(product, rating);
 }
 
-// @lat: [[finance#Credit and debt]]
 export function creditSettlementDay(
   yearIndex: number,
   day: number,
@@ -1060,6 +1059,7 @@ export function creditSettlementDay(
 export const COVENANT_CAPEX_FUNDS_KEY = 'capex_cents';
 /** Application marker watched by the published `no_new_debt` covenant. */
 export const COVENANT_NEW_DEBT_MARKER = 'new_debt_without_consent';
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#sell_structure sale path]]
 /** Application marker watched by the `no_collateral_sale_without_consent` covenant. */
 export const COVENANT_COLLATERAL_SALE_MARKER =
   'collateral_sold_without_consent';

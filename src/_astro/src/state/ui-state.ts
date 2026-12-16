@@ -1,6 +1,8 @@
 import { persistentAtom } from '@nanostores/persistent';
+import { isString } from 'remeda';
+import type { JsonValue } from 'type-fest';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Stores and hooks]]
+// @lat: [[web-client#Web client#API client and state#Stores and hooks#Persisted UI preferences]]
 type Theme = 'light' | 'dark' | 'system';
 export type LaunchMode = 'none' | 'human' | 'ai' | 'game';
 type Density = 'comfortable' | 'compact';
@@ -17,10 +19,8 @@ function stringArrayCodec() {
     encode: (value: readonly string[]) => JSON.stringify(value),
     decode: (value: string) => {
       try {
-        const parsed: unknown = JSON.parse(value);
-        return Array.isArray(parsed)
-          ? parsed.filter((entry): entry is string => typeof entry === 'string')
-          : [];
+        const parsed: JsonValue = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.filter(isString) : [];
       } catch {
         return [];
       }

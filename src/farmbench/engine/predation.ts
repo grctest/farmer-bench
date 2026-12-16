@@ -4,7 +4,6 @@
  * The seam is per-herd and optional. Herds without `predation` keep the
  * existing fox-raid and hygiene behavior exactly as before.
  */
-// @lat: [[livestock-systems#Predation and barn hygiene]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -36,6 +35,7 @@ import {
   deadStockDeadlineHours,
 } from './waste-system.ts';
 
+// @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
 /** Published predators with seasonal risk and legal status. */
 export const PREDATOR_PROFILES = {
   coyote: {
@@ -540,6 +540,7 @@ export interface PredationRecoveryView {
   readonly steps: readonly PredationRecoveryStep[];
 }
 
+// @lat: [[livestock#Livestock and apiary#Lifecycle verbs and recovery]]
 /**
  * Builds the recovery path from persisted state: a kill or injury leaves a
  * next-action list, and restocking is always the paid purchase tool.

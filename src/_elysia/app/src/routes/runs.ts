@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import { Elysia } from 'elysia';
+import { pipe, sort, sortBy, take, unique } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -66,7 +68,7 @@ import {
   buildValiditySummary,
 } from '../validity-summary.ts';
 
-// @lat: [[operator-dashboard#Read-only evidence routes#Run, season and lens routes]]
+// @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Run, season and lens routes]]
 const MAX_RUNS_PAGE = 200;
 const MAX_REPLAY_PAGE = 500;
 const MAX_TRANSCRIPT_PAGE = 200;
@@ -90,7 +92,7 @@ async function resultRecords(
 async function readManifest(directory: string) {
   const raw = await readJsonFile(join(directory, 'manifest.json'));
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const record = raw as Record<string, unknown>;
+  const record = raw as UnknownRecord;
   if (
     typeof record['runId'] !== 'string' ||
     typeof record['stateHash'] !== 'string' ||
@@ -199,7 +201,7 @@ function atOrBeforeTick(rows: readonly unknown[], tick: number): unknown[] {
   return rows
     .filter((row) => {
       if (typeof row !== 'object' || row === null) return false;
-      const rowTick = (row as Record<string, unknown>)['tick'];
+      const rowTick = (row as UnknownRecord)['tick'];
       return typeof rowTick !== 'number' || rowTick <= tick;
     })
     .slice(-MAX_EVIDENCE_ROWS);
@@ -210,7 +212,7 @@ function summarizePayload(payload: string): string {
     const parsed: unknown = JSON.parse(payload);
     if (typeof parsed !== 'object' || parsed === null)
       return payload.slice(0, 200);
-    const record = parsed as Record<string, unknown>;
+    const record = parsed as UnknownRecord;
     for (const key of ['kind', 'summary', 'message', 'phase']) {
       const value = record[key];
       if (typeof value === 'string') return value.slice(0, 200);
@@ -349,6 +351,7 @@ async function loadCompareSide(
   }
 }
 
+// @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes]]
 export function createRunRoutes(context: ServerContext) {
   return new Elysia({ name: 'run-routes' })
     .get('/api/runs', async ({ request }: RequestContext) => {
@@ -390,16 +393,14 @@ export function createRunRoutes(context: ServerContext) {
           createdAt: manifest?.createdAt ?? '',
         });
       }
-      items.sort((left, right) =>
-        left.createdAt < right.createdAt
-          ? 1
-          : left.createdAt > right.createdAt
-            ? -1
-            : left.item.runId.localeCompare(right.item.runId),
+      const sorted = sortBy(
+        items,
+        [(entry) => entry.createdAt, 'desc'],
+        (entry) => entry.item.runId,
       );
       return ok(request, {
-        items: items.slice(offset, offset + limit).map((entry) => entry.item),
-        total: items.length,
+        items: sorted.slice(offset, offset + limit).map((entry) => entry.item),
+        total: sorted.length,
       });
     })
     .get('/api/runs/:runRef', async ({ request, params }: RouteContext) => {
@@ -605,7 +606,7 @@ export function createRunRoutes(context: ServerContext) {
           }
           for (const row of store.listEventEvidenceWithSeq?.(identity.runId) ??
             []) {
-            const event = row.event as unknown as Record<string, unknown>;
+            const event = row.event as unknown as UnknownRecord;
             const tick = event['tick'];
             entries.push({
               seq: row.seq,
@@ -890,11 +891,12 @@ export function createRunRoutes(context: ServerContext) {
         loadCompareSide(context, left),
         loadCompareSide(context, right),
       ]);
-      const days = [
-        ...new Set([...leftSide.byDay.keys(), ...rightSide.byDay.keys()]),
-      ]
-        .sort((a, b) => a - b)
-        .slice(0, 3_650);
+      const days = pipe(
+        [...leftSide.byDay.keys(), ...rightSide.byDay.keys()],
+        unique(),
+        sort((a, b) => a - b),
+        take(3_650),
+      );
       const series: CompareSeriesPoint[] = days.map((day) => {
         const leftPoint = leftSide.byDay.get(day);
         const rightPoint = rightSide.byDay.get(day);

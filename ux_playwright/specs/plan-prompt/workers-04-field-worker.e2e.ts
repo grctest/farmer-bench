@@ -24,6 +24,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * long days, but the work-order wizard cannot capture an instruction, the
  * preview hides the ramp multiplier and fatigue afterwards, and a soil sample
  * has no visible home while the lab waits.
+ *
+ * Results (prompt_results/entity-readiness/workers/field-worker): overall
+ * partially functional; findings 0 critical, 0 high, 1 medium, 5 low - the
+ * soil_test enabling tool is inverted (FW-01), and vague instructions are
+ * penalised twice (FW-04).
  */
 const prompt = loadPrompt('plan-prompt/workers-04-field-worker.md');
 
@@ -109,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows base wage only - the onboarding multiplier (1.25x for 14 days) is never written into an hours breakdown before Confirm',
+      'gap: the preview shows base wage only - the onboarding multiplier (1.25x for 14 days) is never written into an hours breakdown before Confirm; results: the ramp is ONBOARDING_RAMP_DAYS = 14 at 1.25x (+2 days in peak seasons), skipped at skill >= 0.8, and a sub-0.5 hire cannot do field work at all (FW-02)',
     );
     await expect(office.getByText(/onboarding multiplier/i)).toBeVisible();
   });
@@ -121,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crew roster')).toBeVisible();
     test.fail(
       true,
-      'gap: the lab wait is invisible - availableAt and turnaroundBusinessDays are stored on the record but no field chip or pending card shows the sample or its expected day, and no inbox entry announces the result',
+      'gap: the lab wait is invisible - availableAt and turnaroundBusinessDays are stored on the record but no field chip or pending card shows the sample or its expected day, and no inbox entry announces the result; results: the latency is a real 1-3 business-day draw, the record persists on the field even if the hand quits (stage-9), and FW-01 swaps the OPERATOR_EXHAUSTED enabling tool between hire_worker and set_worker_schedule',
     );
     await expect(office.getByText(/Results in 1-3 days/i)).toBeVisible();
   });
@@ -132,7 +137,7 @@ test.describe(prompt.title, () => {
     const office = await openPeople(page);
     test.fail(
       true,
-      'gap: no preview shows the fatigue consequence of an over-eight-hour assignment (only a base-wage warning), and no overnight recovery (12 points) is reported',
+      'gap: no preview shows the fatigue consequence of an over-eight-hour assignment (only a base-wage warning), and no overnight recovery (12 points) is reported; results: fatigue is 5 x max(0, hours - 8) with 12 points recovered at Night (stage-4)',
     );
     await expect(office.getByText(/Fatigue \d+ → \d+/)).toBeVisible();
   });
@@ -218,7 +223,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Reassignment hints')).toBeVisible();
     test.fail(
       true,
-      'gap: instructions are not part of any assignment here, no tired hand is blocked, and the task board has no no-show card (TASK_VAGUE and TASK_NO_SHOW have no player text)',
+      'gap: instructions are not part of any assignment here, no tired hand is blocked, and the task board has no no-show card (TASK_VAGUE and TASK_NO_SHOW have no player text); results: VAGUE_HOURS_MULTIPLIER is 1.5 and is charged both on the chore hours and on crew capacity (FW-04)',
     );
     await expect(office.getByText(/vague instructions add/i)).toBeVisible();
   });

@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,8 +29,27 @@ import {
  * treats as the ending does not exist for soybean, an uninspected lot reads as
  * an ordinary lot, and the canopy/wetness driver is only a threshold
  * sentence.
+ *
+ * Results (prompt_results/entity-readiness/pests/white-mould): partially
+ * functional; findings 0 critical, 0 high, 3 medium, 5 low - M1 no soybean
+ * fungicide window, M2 infection pressure is last-tick (zeroed at maturity) so
+ * harvest can book no disease loss, M3 harvest can fall back to the 0.25
+ * default instead of white mould's 0.22 max loss.
  */
 const prompt = loadPrompt('plan-prompt/pest-04-white-mould.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Pests desk, where the canopy risk card and fungicide pass live. */
 async function pests(page: Page) {
@@ -62,9 +86,25 @@ test.describe(prompt.title, () => {
   test('Cool wet canopy conditions visibly raise risk.', async ({ page }) => {
     await startFarm(page);
     const pestsDesk = await pests(page);
+    // Results layer (stages 02 and 09): the engine derives the white-mould
+    // infection pressure from wetness, canopy and 380 degree-days and persists
+    // it with the wetness hours on the stand; the status publishes both keys.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'field status publishes wetness hours').toContain(
+        'leafWetnessHours',
+      );
+      expect(text, 'field status publishes infection pressure').toContain(
+        'infectionPressure',
+      );
+    });
     test.fail(
       true,
-      'gap: the canopy driver is prose only - no canopy density is projected anywhere and wetness hours are never shown, so "cool, wet canopy - white mould risk is rising" has no surface',
+      'gap: the canopy driver is prose only - no canopy density is projected anywhere and wetness hours are never shown, so "cool, wet canopy - white mould risk is rising" has no surface; scouting also records a generic max-of-guilds scalar, not the persisted white-mould pressure (WLD-WM-M2), and the pressure is a one-day closed form (WLD-WM-L5)',
     );
     await expect(
       pestsDesk.getByText(/canopy (risk|density)|wetness hours/i).first(),
@@ -80,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: no fungicide preview exists without a standing crop - no cost x acres line, no window, PHI or resistance before confirmation, and there is no soybean spray-window rule',
+      'gap: no fungicide preview exists without a standing crop - no cost x acres line, no window, PHI or resistance before confirmation, and there is no soybean spray-window rule (WLD-WM-M1); the 2,800c/acre profile cost is advisory, not the ledger charge (WLD-WM-L3)',
     );
     await expect(
       pestsDesk.getByText(/\$\d+\s*\/\s*acre\s*[x×]\s*\d+/i),
@@ -95,7 +135,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: the harvest inspection is missing - no soybean harvest path grades sclerotinia timing (only dry bean and sunflower do), so no "found / not found" card exists and no sale price carries the grade loss',
+      'gap: the harvest inspection is missing - no soybean harvest path grades sclerotinia timing (only dry bean and sunflower do), so no "found / not found" card exists and no sale price carries the grade loss; WLD-WM-M2 zeroes the persisted pressure at maturity so harvest can book no disease factor at all, and WLD-WM-M3 can fall back to the 0.25 default instead of 0.22',
     );
     await expect(page.getByText(/white mould (reduced|found)/i)).toBeVisible();
   });

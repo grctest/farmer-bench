@@ -84,7 +84,7 @@ declare module './state/record-state.ts' {
   }
 }
 
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /** Persists the equilibrium target and air used by an aeration run. */
 export function withAerationMetadata(
@@ -315,7 +315,6 @@ export function storageAirForDay(
   };
 }
 
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
 export function selectStorageLotsForAir(
   inventory: readonly InventoryLotState[],
   requestedLotIds: readonly string[],
@@ -362,6 +361,7 @@ export const STORAGE_PEST_WET_GROWTH_BONUS = 2;
 /** Population at which pests spread to every co-stored lot. */
 export const STORAGE_PEST_SPREAD_THRESHOLD = 40;
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Integer-cent price of a paid bait/clean recovery visit. */
 export const STORAGE_PEST_BAIT_COST_CENTS = 4_000;
 
@@ -638,7 +638,6 @@ function assertPrepMultiplier(value: number, label: string): void {
   }
 }
 
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
 export function binPrepStampMatchesYear(
   structure:
     | Pick<StructureState, 'lastBinPrepYearIndex' | 'lastBinPrepDay'>
@@ -863,6 +862,7 @@ export function haulLoads(quantity: number, truckCapacity: number): number {
   return Math.ceil(quantity / truckCapacity);
 }
 
+// @lat: [[crop-operations#Crop operations#Value-added processing]]
 /**
  * Decrements an inventory lot by a settled quantity, pro-rating its value.
  *
@@ -1034,6 +1034,7 @@ export const SILO_HEATING_OILSEED_THRESHOLDS = {
   holdingHoursAbove: 12,
 } as const;
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Reports whether warm, moist grain or oilseed is at risk of silo heating. */
 export function siloHeatingRisk(
   moisturePct: number,

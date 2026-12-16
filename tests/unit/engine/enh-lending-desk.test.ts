@@ -29,6 +29,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { parsePersistedState } from '../../../src/farmbench/persistence/persisted-json.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-lending-desk]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-lending-desk';
 const toolContext = { seed: SEED, catalog };

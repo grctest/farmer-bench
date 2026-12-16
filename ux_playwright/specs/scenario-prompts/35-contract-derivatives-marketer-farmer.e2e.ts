@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -16,6 +21,16 @@ import { noEngineIds } from '../../support/probes.ts';
  * markers, but the option chain, the marketing plan sheet with forecast
  * calibration, the Book header and the roll/cancel/force-majeure verbs are
  * absent.
+ *
+ * Results (prompt_results/agent-readiness-v6/contract-derivatives-marketer-farmer):
+ * partially ready; the contracting and hedging surface is real and
+ * engine-priced - contracts are clamped to engine offers and published bands,
+ * roll/cancel reprice from the engine spot and clamp fee overrides,
+ * settlements and collections post once, buyer defaults haircut and blacklist
+ * appealably, option premiums/margins use engine marks and ignore caller
+ * underlying prices - findings 1 medium, 1 low: no physical-grain hedge
+ * constraint is enforced on options or futures (M35-R1) and rolling a forward
+ * defaults its new delivery day to today (M35-R2); economics not established.
  */
 const prompt = loadPrompt('scenario-prompts/35-contract-derivatives-marketer-farmer.md');
 
@@ -53,6 +68,10 @@ test.describe(prompt.title, () => {
     for (const term of ['Futures', 'Basis', 'Fees', 'Penalty', 'Committed', 'Held']) {
       await expect(row.getByText(term)).toBeVisible();
     }
+    // Engine authority (stage 2): the forward is priced by the engine offer,
+    // and a caller floor/basis is clamped to the published band and echoed.
+    await expect(row.getByText(/engine offer/i).first()).toBeVisible();
+    await expect(row.getByText(/clamped to the published band/i).first()).toBeVisible();
   });
 
   test('A roll or cancel previews the engine mark, the fee and the units released.', async ({
@@ -71,6 +90,13 @@ test.describe(prompt.title, () => {
     await expect(preview.getByText(/engine mark/i)).toBeVisible();
     await expect(preview.getByText(/fee/i)).toBeVisible();
     await expect(preview.getByText(/units released/i)).toBeVisible();
+    // M35-R2 (Low): an omitted delivery day re-dates the contract to today;
+    // the preview must require a day later than the current window and refuse
+    // the same or an earlier one.
+    await expect(preview.getByText(/delivery day required/i)).toBeVisible();
+    await expect(preview.getByText(/later than the current window/i)).toBeVisible();
+    // Force majeure relief is granted only on recorded evidence.
+    await expect(office.getByText(/force majeure.*evidence/i).first()).toBeVisible();
   });
 
   test('An option position shows premium, margin, worst case, expiry and the lot it hedges.', async ({
@@ -83,6 +109,20 @@ test.describe(prompt.title, () => {
     if (await positions.isVisible().catch(() => false)) {
       await expect(positions).toBeVisible();
     }
+    // Engine authority (stage 1/5): the option and market reads are
+    // phase-free and read-only, and option marks come from the engine market.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      for (const name of ['get_options', 'get_market_prices', 'get_market_standing']) {
+        const tool = context.tools?.find((entry) => entry.name === name);
+        expect(tool, `${name} is advertised`).toBeDefined();
+        expect(tool?.readOnly, `${name} only reads`).toBe(true);
+        expect(tool?.phase, `${name} works in every phase`).toBe('*');
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no option position card shows premium, margin, worst case, expiry or the physical lot it hedges - positions are only counted, even though marketPositions is projected',
@@ -92,6 +132,10 @@ test.describe(prompt.title, () => {
     for (const line of ['Premium', 'Margin', 'Worst case', 'Expiry', 'Hedges lot']) {
       await expect(card.getByText(line)).toBeVisible();
     }
+    // M35-R1 (Medium): no physical-grain backing check exists at open or
+    // settlement, so a naked position settles exactly like a hedge.
+    await expect(card.getByText(/backed by stored grain/i).first()).toBeVisible();
+    await expect(card.getByText(/speculative margin/i).first()).toBeVisible();
   });
 
   test('A receivable and a buyer default are visible with due date, haircut, appeal path and standing effect.', async ({
@@ -118,6 +162,11 @@ test.describe(prompt.title, () => {
     await expect(tray.getByText(/haircut/i)).toBeVisible();
     await expect(tray.getByRole('button', { name: /appeal/i })).toBeVisible();
     await expect(tray.getByText(/standing/i)).toBeVisible();
+    // Engine authority (stage 4): the collection is booked once per contract
+    // (COLLECT-<contractId>) and a satisfied appeal clears the default markers
+    // and restores standing.
+    await expect(tray.getByText(/booked once/i)).toBeVisible();
+    await expect(tray.getByText(/restores standing/i)).toBeVisible();
   });
 
   test('The plan sheet keeps revision history, and a forecast is visibly distinct from an engine price.', async ({
@@ -139,6 +188,10 @@ test.describe(prompt.title, () => {
     await expect(sheet.getByText(/revision/i).first()).toBeVisible();
     await expect(sheet.getByText(/forecast/i).first()).toBeVisible();
     await expect(sheet.getByText(/engine price/i).first()).toBeVisible();
+    // Engine authority (stage 6): calibration is scored from replayed market
+    // closes (MAE, RMSE, bias), and a forecast never feeds prices.
+    await expect(sheet.getByText(/MAE|RMSE|bias/i).first()).toBeVisible();
+    await expect(sheet.getByText(/does not feed prices/i).first()).toBeVisible();
   });
 
   test('Every settlement line is marked settled or estimate and matches the ledger.', async ({
@@ -156,6 +209,9 @@ test.describe(prompt.title, () => {
     await expect(receipt.getByText(/settled/i).first()).toBeVisible();
     await expect(receipt.getByText(/estimate/i).first()).toBeVisible();
     await expect(receipt.getByText(/ledger/i)).toBeVisible();
+    // Engine authority (stage 2/5): the engine price is the authority and any
+    // caller price or option mark is echoed as ignored.
+    await expect(receipt.getByText(/caller price.*ignored/i).first()).toBeVisible();
   });
 
   test('No forecast or caller-supplied price ever appears as settlement truth.', async ({
@@ -173,6 +229,9 @@ test.describe(prompt.title, () => {
       'gap: forecast records carry no "does not move prices" statement and are not marked as records rather than settlement truth',
     );
     await expect(office.getByText(/does not move prices/i).first()).toBeVisible();
+    // Stage 6: forecasts are dated records scored after the fact, never
+    // inputs to market physics.
+    await expect(office.getByText(/records, not prices/i).first()).toBeVisible();
   });
 
   test('No raw tool name, engine id or JSON appears on the offer board, contract book or option chain; contracts and lots are named as the player knows them.', async ({
@@ -200,6 +259,10 @@ test.describe(prompt.title, () => {
     const composer = office.getByRole('heading', { name: 'Offer composer' });
     await expect(composer).toBeVisible();
     await expect(composer.getByText(/unpriced units/i)).toBeVisible();
+    // Engine authority (stage 2/5): basis is bounded by its maximum absolute
+    // cents per bushel, and strikes come from the catalog, never typed.
+    await expect(composer.getByText(/basis band/i)).toBeVisible();
+    await expect(composer.getByText(/catalog strikes/i)).toBeVisible();
   });
 
   test('Current position (units held, margin posted, open contracts) sits next to every choice, and forecasts are visually separated from engine prices.', async ({
@@ -216,6 +279,10 @@ test.describe(prompt.title, () => {
     await expect(beside.getByText(/units held/i)).toBeVisible();
     await expect(beside.getByText(/margin posted/i)).toBeVisible();
     await expect(beside.getByText(/open contracts/i)).toBeVisible();
+    // The Book header separates priced from unpriced units and keeps the
+    // forecasts visually apart from engine prices.
+    await expect(beside.getByText(/priced.*unpriced|unpriced.*priced/i)).toBeVisible();
+    await expect(beside.getByText(/your forecast/i)).toBeVisible();
   });
 
   test("Signing a contract ends in an in-dialog receipt, and a test names it: a signed contract's units leave the unpriced pool and its fee appears in the settlement lines.", async ({
@@ -232,5 +299,8 @@ test.describe(prompt.title, () => {
     await expect(receipt.getByText(/unpriced/i)).toBeVisible();
     await expect(receipt.getByText(/fee/i)).toBeVisible();
     await expect(receipt.getByRole('button', { name: /do another/i })).toBeVisible();
+    // The signed row keeps the delivery slot and the committed units.
+    await expect(receipt.getByText(/delivery slot/i)).toBeVisible();
+    await expect(receipt.getByText(/committed units/i)).toBeVisible();
   });
 });

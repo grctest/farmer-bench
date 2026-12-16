@@ -22,6 +22,9 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * but the clock is a number without a horizon, and there is no dryer queue,
  * cooler-room panel, shelf-life meter, outlet matrix, drying receipt or year
  * memory for a lot.
+ *
+ * Results (prompt_results/consequences/cross-system/05-storage-cold-chain-and-quality-cascade):
+ * gates 10/10 pass; findings 1 medium (F1), 2 low (F2, F3).
  */
 const prompt = loadPrompt('consequences/cross-system/05-storage-cold-chain-and-quality-cascade.md');
 
@@ -52,6 +55,8 @@ test.describe(prompt.title, () => {
       'gap: the passport rows carry no hold, source herd or stored day together with grade and moisture - StorageLotView has no holdReason, sourceHerdId or storedDay',
     );
     await expect(office.getByText(/shelf life/i)).toBeVisible();
+    await expect(office.getByText(/source/i).first()).toBeVisible();
+    await expect(office.getByText(/age|stored/i).first()).toBeVisible();
   });
 
   test('The wet clock never resets without a real drying action.', async ({
@@ -60,9 +65,10 @@ test.describe(prompt.title, () => {
     const office = await storage(page);
     test.fail(
       true,
-      'gap: the wet clock is only a per-lot cell with wet hours/limit in the at-risk table; no card shows it persisting across a day without drying, and no second-run statement exists',
+      'gap: the wet clock is only a per-lot cell with wet hours/limit in the at-risk table; no card shows it persisting across a day without drying, and no second-run statement exists - clearWetClockIfDry only clears once the lot is actually dry',
     );
     await expect(office.getByText(/wet clock/i)).toBeVisible();
+    await expect(office.getByText(/heat damage/i).first()).toBeVisible();
   });
 
   test('Every outlet applies the same grade, hold and unit truth.', async ({
@@ -82,7 +88,7 @@ test.describe(prompt.title, () => {
     const office = await storage(page);
     test.fail(
       true,
-      'gap: no outlet picker is filtered by the lot unit; a bunch lot is never stopped before a bushel outlet with the valid outlet named',
+      'gap: no outlet picker is filtered by the lot unit; a bunch lot is never stopped before a bushel outlet with the valid outlet named - the engine does refuse NON_BUSHEL_LOT at spot, elevator, futures and insurance',
     );
     await expect(office.getByText(/bushel outlet/i)).toBeVisible();
   });
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     const office = await storage(page);
     test.fail(
       true,
-      'gap: no drying receipt shows that a second run will not restore the lost grade - there is no dryer queue and no duplicate-drying message',
+      'gap: no drying receipt shows that a second run will not restore the lost grade - there is no dryer queue and no duplicate-drying message, although the engine stamps heatDamageApplied so a retry cannot double-haircut',
     );
     await expect(office.getByText(/already dried/i)).toBeVisible();
   });
@@ -102,9 +108,10 @@ test.describe(prompt.title, () => {
     const office = await storage(page);
     test.fail(
       true,
-      'gap: no lot split or year-boundary carryover of grade, hold or residue is shown - desks.carryover is unknown and flattened generically',
+      'gap: no lot split or year-boundary carryover of grade, hold or residue is shown - desks.carryover is unknown and flattened generically, while gate 5 confirms a split copies quality/heat/hold fields',
     );
     await expect(office.getByText(/lot split/i)).toBeVisible();
+    await expect(office.getByText(/residue/i).first()).toBeVisible();
   });
 
   test("Storage, room and outlet fields are pickers over the farm's own entities; no raw bin, room or outlet id is typed.", async ({
@@ -116,7 +123,7 @@ test.describe(prompt.title, () => {
       'gap: the storage quick actions use generic property inputs and no room or outlet picker is offered',
     );
     await expect(
-      office.getByRole('combobox', { name: /outlet|room/i }),
+      office.getByRole('combobox', { name: /outlet|room|bin/i }),
     ).toBeVisible();
   });
 
@@ -126,9 +133,10 @@ test.describe(prompt.title, () => {
     const office = await storage(page);
     test.fail(
       true,
-      'gap: no lot card pairs the current moisture with a bounded target moisture; the moisture judgement is a UI-side flat 15% band, not the engine safe band',
+      'gap: no lot card pairs the current moisture with a bounded target moisture; the moisture judgement is a UI-side flat 15% band, not the engine safe band (safeStorageMoisture)',
     );
     await expect(office.getByText(/target moisture/i)).toBeVisible();
+    await expect(office.getByText(/safe band/i).first()).toBeVisible();
   });
 
   test('The dry or cool dialog shows cost, time, expected grade and residual loss before confirm, and the same lines on its receipt.', async ({

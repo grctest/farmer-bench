@@ -1,7 +1,7 @@
 import { dismissToast, toasts } from '@/components/common/toast-store';
 import { useStore } from '@/hooks/use-store';
 
-// @lat: [[operator-dashboard#Web client#Components#Toaster]]
+// @lat: [[web-client#Web client#Components#Toaster]]
 const VARIANT_CLASSES: Record<string, string> = {
   default: 'border-border bg-card text-card-foreground',
   success: 'border-success/40 bg-success/10 text-foreground',

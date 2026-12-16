@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,12 @@ import {
  * names, but canopy status and days to closure never appear, the injury warning
  * ignores the chosen operator's skill, and booked injury is invisible
  * afterwards.
+ *
+ * Results (prompt_results/entity-readiness/equipment/row-hoe): partially
+ * functional; the inter-row loop is source-verified end to end and economics
+ * are not established; findings 3 medium (WEED-01 cultivation does not move
+ * herbicide-resistance state, COLD-EXPOSURE-CAP, USED-BASIS) and 3 low
+ * (HOE-01-PARTIAL, COLD-WEAR-VALUE, LAYUP-DEAD-BRANCH).
  */
 const prompt = loadPrompt('plan-prompt/equipment-26-row-hoe.md');
 
@@ -89,7 +101,7 @@ test.describe(prompt.title, () => {
     const office = await crops(page);
     test.fail(
       true,
-      'gap: canopy is not measured, so a closed canopy cannot be refused; the broadcast-crop refusal only exists for a surveyed weed row, with its next step in plain text above the buttons',
+      'gap: the engine refuses at activation with CANOPY_CLOSED, HOE_NON_ROW_CROP and ROW_SPACING_MISMATCH (row spacing below 0.3 m), but the desk never shows canopy status, days to closure or the refusal next step; HOE-01-PARTIAL means the row-spacing test is a generic floor, not the hoe\'s own row match',
     );
     await expect(office.getByText(/canopy is closed/i)).toBeVisible();
   });
@@ -102,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Operator')).toBeVisible();
     test.fail(
       true,
-      'gap: the injury warning ignores the chosen operator - hoeInjuryRisk uses stage and spacing only, while the engine multiplies by a low-skill penalty at settlement',
+      'gap: the injury warning ignores the chosen operator - hoeInjuryRisk uses stage and spacing only, while weedPassTimingOutcome applies late canopy 0.75 (0.6 with low skill), low skill 0.85, and books injury up to 0.15 as sprayDamage',
     );
     await expect(action.getByText(/Operator skill is low/)).toBeVisible();
   });
@@ -111,6 +123,37 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await crops(page);
+    // Engine authority (stage 2): the hoe is 400,000 c with a zero-day lead,
+    // and a second purchase is refused without a cash move.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const first = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'row_hoe' } },
+      ]);
+      expect(first.ok, `the row hoe should be orderable: ${first.code}`).toBe(
+        true,
+      );
+      expect(first.results[0]?.details?.['purchasePriceCents']).toBe(400_000);
+      expect(first.results[0]?.details?.['delivered']).toBe(true);
+      const afterFirst = await sessionDetail(request, sessionId);
+      const cashAfterFirst = afterFirst.context?.finance?.cashCents ?? 0;
+      expect(cashBefore - cashAfterFirst).toBe(400_000);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'row_hoe' } },
+      ]);
+      expect(second.ok, 'a second hoe is refused').toBe(false);
+      expect(second.code).toBe('DUPLICATE_EQUIPMENT');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+          0,
+        'the refused retry posts no cash',
+      ).toBe(cashAfterFirst);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: no hoe receipt shows fuel, hours, condition and cash settling exactly once',

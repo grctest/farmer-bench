@@ -101,6 +101,7 @@ export function isPriceForecastSubject(
     : (market.pricesCents[crop] ?? 0) > 0;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Advice and rumours]]
 /** Resolves a crop's realized close on a target day from market-price helpers. */
 export function realizedMarketPriceCents(
   subjectId: string,

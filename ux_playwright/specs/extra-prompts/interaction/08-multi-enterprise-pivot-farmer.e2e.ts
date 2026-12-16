@@ -1,10 +1,16 @@
+import type { Page } from '@playwright/test';
 import {
   expect,
   sharedChecks,
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -22,8 +28,29 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * version list or compare/restore, and the variance answer is only the generic
  * receipt; the update form edits three money intents, not an enterprise
  * checklist.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/multi-enterprise-pivot-farmer):
+ * PARTIAL PASS - the pivot tools and the plan re-baseline are live and the
+ * tick-system set is invariant, but the active-domain projection does not
+ * reflect the pivot (no land domain, and the systems list is state-derived);
+ * findings 0 critical, 0 high, 2 medium, 5 low (MP-01..MP-07).
  */
 const prompt = loadPrompt('extra-prompts/interaction/08-multi-enterprise-pivot-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-pivot-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -42,9 +69,20 @@ test.describe(prompt.title, () => {
     await expect(shop.getByRole('button', { name: 'equipment', exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: purchases settle, but no pivot recap or activation marker appears and the Farm plan card never lists the newly activated enterprises',
+      'gap: purchases settle, but no pivot recap or activation marker appears and the Farm plan card never lists the newly activated enterprises; MP-01 (medium) - the land leg cannot change any domain because there is no land domain, and MP-02 (medium) - Observation.systems is state-derived, so the bee pivot makes the system set look changed when it is not',
     );
     await expect(shop.getByText(/pivot recap/i)).toBeVisible();
+    await engineSession(page, async (sessionId) => {
+      const observed = await submitTurn(page.request, sessionId, [
+        { name: 'get_observation' },
+      ]);
+      expect(observed.ok, 'the observation answers').toBe(true);
+      const text = JSON.stringify(observed);
+      expect(text, 'the active domains are published').toContain('"domains"');
+      expect(text, 'the domain capabilities are published').toContain(
+        '"capabilities"',
+      );
+    });
   });
 
   test('A recorded plan is never silently invalidated; after a pivot the player sees a stale warning and an explicit update action.', async ({
@@ -60,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Farm plan card shows the filed plan and a record/amend button, but no stale-coverage warning and no Update plan chip that persists after a purchase',
+      'gap: the Farm plan card shows the filed plan and a record/amend button, but no stale-coverage warning and no Update plan chip that persists after a purchase (the panel never reads farmPlanAlerts)',
     );
     await expect(office.getByText(/plan needs updating|stale plan|plan.*stale/i)).toBeVisible();
   });
@@ -72,6 +110,46 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Farm plan').first()).toBeVisible();
+    // Results layer (stage 7): the engine persists a baseline and an
+    // amend:true revision supersedes it; get_farm_plan_status lists both.
+    await engineSession(page, async (sessionId) => {
+      const first = await submitTurn(page.request, sessionId, [
+        {
+          name: 'record_farm_plan',
+          args: {
+            plannedRevenueCents: 5_000_000,
+            plannedExpenseCents: 3_000_000,
+            capitalIntentCents: 1_000_000,
+            acreageByEnterprise: { livestock: 40 },
+          },
+        },
+      ]);
+      expect(first.ok, `the first plan files: ${first.code}`).toBe(true);
+      const amended = await submitTurn(page.request, sessionId, [
+        {
+          name: 'record_farm_plan',
+          args: {
+            plannedRevenueCents: 6_000_000,
+            plannedExpenseCents: 3_000_000,
+            capitalIntentCents: 1_000_000,
+            acreageByEnterprise: { livestock: 40, apiary: 2 },
+            amend: true,
+          },
+        },
+      ]);
+      expect(amended.ok, `the amendment files: ${amended.code}`).toBe(true);
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_farm_plan_status' },
+      ]);
+      expect(status.ok, 'the plan status answers').toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'the supersedes link is persisted').toContain('supersedes');
+      const ids = [...text.matchAll(/"id":"([^"]+)"/g)].map((match) => match[1]);
+      expect(
+        new Set(ids).size,
+        'both the old and the new plan stay in the record',
+      ).toBeGreaterThan(1);
+    });
     test.fail(
       true,
       'gap: the card can print "Revision N · supersedes X" but keeps no version list, so the old plan is neither inspectable nor restorable',
@@ -88,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Farm plan').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no pivot recap exists; nothing states that the season length and the four phases are unchanged by a purchase',
+      'gap: no pivot recap exists; nothing states that the season length and the four phases are unchanged by a purchase (the tick set is in fact invariant - assertSameSystemSet runs every tick)',
     );
     await expect(office.getByText(/same \d+ days|season still runs/i)).toBeVisible();
   });
@@ -106,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no setup checklist for an incomplete enterprise (pen, hive site, delivery), and no card distinguishes incomplete from working',
+      'gap: there is no setup checklist for an incomplete enterprise (pen, hive site, delivery), and no card distinguishes incomplete from working; MP-04 (low) - buy_land creates a field without zones, gridRef or microclimate',
     );
     await expect(shop.getByText(/needs a (pen|hive site)/i)).toBeVisible();
   });
@@ -169,7 +247,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Farm plan').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pivot-to-plan flow to drive; the plan card cannot show a stale state or a superseded version',
+      'gap: there is no pivot-to-plan flow to drive; the plan card cannot show a stale state or a superseded version; MP-05 (low) - the same-year re-plan refusal carries no amend hint',
     );
     await expect(office.getByText(/superseded/i)).toBeVisible();
   });

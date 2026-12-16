@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * payoff), but the UI exposes only a parcel-id text field for buying and an
  * auction action with no inputs at all, so the biggest purchase in the game
  * cannot be previewed, financed or bid on from the dashboard.
+ *
+ * Results (prompt_results/entity-readiness/land/dads-place-240): partially
+ * ready; stages 1-12 audited, 7 functional, 3 partially functional (2, 4, 9)
+ * and 1 not verifiable (12); findings 1 high, 3 medium, 3 low - the mortgage
+ * obligation is a stale snapshot so capitalized interest is invisible to NAV
+ * (DP-03), ownership is out of reach in season (DP-01) and B+ never reaches the
+ * soil profile or NAV factor (DP-02).
  */
 const prompt = loadPrompt('plan-prompt/land-06-dads-place-240.md');
 
@@ -45,6 +58,24 @@ test.describe(prompt.title, () => {
       office.getByRole('heading', { name: 'Land auctions' }),
     ).toBeVisible();
     await expect(office.getByRole('heading', { name: 'Parcels' })).toBeVisible();
+    // Engine authority (stages 1 and 9): the sale lot publishes 240 ac, B+,
+    // a 189,600,000¢ reserve (790,000¢/ac) and the day 120-135 window.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const lots = await submitTurn(page.request, sessionId, [
+        { name: 'get_land_auctions', args: {} },
+      ]);
+      expect(lots.ok, `get_land_auctions answers: ${lots.code}`).toBe(true);
+      const published = JSON.stringify(lots);
+      expect(published, "Dad's place is listed").toMatch(/dad/i);
+      expect(published, 'its 240 acres are published').toMatch(/240/);
+      expect(published, 'its B+ class is published').toMatch(/B\+/);
+      expect(published, 'its per-acre reserve is published').toMatch(
+        /790[,.]?000/,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       "gap: the listing is a parcel row - there is no deal sheet that compares, finances and closes Dad's place in one flow, and the map draws no parcel card (farm-board.tsx:481-578)",
@@ -118,9 +149,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no closing receipt posts cash, mortgage and NAV together and links the journal line',
+      'gap: no closing receipt posts cash, mortgage and NAV together and links the journal line; DP-03 (High) shows the parcel mortgage balance is a one-time snapshot while capitalized interest only grows the term-loan twin that NAV excludes',
     );
     await expect(buy.getByText(/NAV after/i)).toBeVisible({ timeout: 2_000 });
+    await expect(buy.getByText(/mortgage balance/i)).toBeVisible({
+      timeout: 2_000,
+    });
   });
 
   test('A lien-blocked sale and an under-reserve bid each have a clear next step.', async ({
@@ -130,6 +164,27 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Land auctions' }),
     ).toBeVisible();
+    // Engine authority (stage 2): a financed bid below the LTV floor is
+    // refused with the cash gap and the enabling tool named, not silently.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const short = await submitTurn(page.request, sessionId, [
+        {
+          name: 'buy_land',
+          args: { parcelId: 'dads_place_240', financed: true, amountCents: 1 },
+        },
+      ]);
+      expect(short.ok, 'an unaffordable down payment is refused').toBe(false);
+      expect(JSON.stringify(short), 'the refusal names the funding gap').toMatch(
+        /INSUFFICIENT_FUNDS/,
+      );
+      expect(
+        JSON.stringify(short),
+        'the refusal names the next step',
+      ).toMatch(/borrow_operating_line/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: failure recovery dead-ends - the engine names borrow_operating_line when cash is short (leases.ts:895-905) and language.ts has the lien copy, but the dialog prints a reason string with no View loan options, Raise bid or Walk away path',
@@ -149,7 +204,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the parcel detail has no drainage, zones or history tabs - it shows only the reported record fields, and zones/history live on other desks",
+      "gap: the parcel detail has no drainage, zones or history tabs - it shows only the reported record fields, and zones/history live on other desks; DP-02 adds that B+ maps to the same loam profile as B and the NAV soil-quality factor reads nutrients only, so a fresh field books about -847,158¢",
     );
     await expect(
       office.getByRole('tab', { name: /drainage|zones|history/i }),

@@ -20,6 +20,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no stage sentence or closing warning, the amount slider is unbounded and not
  * stage-defaulted, the energy estimate omits pump efficiency, and there is no
  * month-to-date energy meter.
+ *
+ * Results (prompt_results/entity-readiness/water/irrigation-window-and-energy):
+ * partially ready (Partially functional; economics not verifiable); findings 0
+ * high, 1 medium, 2 low - IEW-01 the source-specific drought cut (surface
+ * cutoff 0.475) does not reach feasibility or settlement, IEW-02 the energy
+ * term is negligible at the published rates (well ~33c/ML, surface ~15c/ML).
+ * Stage weights are corn flowering 1.5, grain fill 1.25, soybean fill 1.4,
+ * emergence 0.7 and mature 0.5.
  */
 const prompt = loadPrompt('plan-prompt/water-04-irrigation-window-and-energy.md');
 
@@ -44,7 +52,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Irrigation planner')).toBeVisible();
     test.fail(
       true,
-      'gap: the planner ranks fields by stage weight then driest soil, but nothing marks the most valuable pass for today and no pass can be completed from it here',
+      'gap: stage-01 (Functional) - the planner ranks fields by stage weight then driest soil, but nothing marks the most valuable pass for today and no pass can be completed from it here; the weight itself is already authoritative (corn flowering 1.5, soybean fill 1.4, emergence 0.7, mature 0.5)',
     );
     await expect(office.getByText(/peak window/i).first()).toBeVisible();
   });
@@ -59,7 +67,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stage column shows a crop stage and a multiplier badge, but nothing explains the importance in a sentence before the pass - there is no "Flowering - water now protects the most yield" line',
+      'gap: stage-01 - the stage column shows a crop stage and a multiplier badge, but nothing explains the importance in a sentence before the pass - there is no "Flowering - water now protects the most yield" line, though irrigationWindowAdvice already returns the weight, peak flag and peak stages',
     );
     await expect(office.getByText(/protects the most yield/i)).toBeVisible();
   });
@@ -72,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the pass form shows no energy cost in cents before confirmation and no single posted charge after - the estimate also omits pump efficiency, understating kWh by roughly 1/0.65',
+      'gap: IEW-02 (Low) - the pass form shows no energy cost in cents before confirmation and no single posted charge after: the estimate also omits pump efficiency, understating kWh by roughly 1/0.65, and at the published 1.8/0.9 kWh/ML and 12/11c/kWh the settled energy is only ~33/15c per ML',
     );
     await expect(action.getByText(/kWh/).first()).toBeVisible();
   });
@@ -87,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the source table reports a drought factor per source but no live drought state is shown that the comparison could visibly update from',
+      'gap: IEW-01 (Medium, Effective: Partial) - the source table reports a drought factor per source but no live drought state is shown that the comparison could visibly update from; selection uses the source-specific cut, while a held right is checked and settled with only the 25% well cut',
     );
     await expect(office.getByText(/below cutoff/i).first()).toBeVisible();
   });
@@ -100,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pivot panel')).toBeVisible();
     test.fail(
       true,
-      'gap: the pivot panel shows uniformity when reported, but no yield cost is explained for low uniformity',
+      'gap: stage-06 - the pivot panel shows uniformity when reported, but no yield cost is explained for low uniformity; the engine already applies the uniformity factor (>=85% is 1, else max(0.5, 0.55 + pct/200)) to delivered depth.',
     );
     await expect(office.getByText(/yield loss|costs yield/i).first()).toBeVisible();
   });
@@ -116,7 +124,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the honesty line is there, but no advice read carries a High/Medium/Low confidence chip or the reading age',
+      'gap: stage-06 - the honesty line is there, but no advice read carries a High/Medium/Low confidence chip or the reading age; the engine advice is a bounded seeded estimate, never hidden moisture',
     );
     await expect(
       office.getByText(/Confidence: (High|Medium|Low)/).first(),
@@ -132,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water service')).toBeVisible();
     test.fail(
       true,
-      'gap: a bound-limit refusal with its next action is only printed when the engine publishes a next refusal; nothing explains which limit binds in the planner',
+      'gap: stage-03 (Functional) - a bound-limit refusal with its next action is only printed when the engine publishes a next refusal; nothing explains which limit binds in the planner, though the engine already refuses each named limit specifically and non-destructively',
     );
     await expect(office.getByText(/next action/i).first()).toBeVisible();
   });
@@ -145,7 +153,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water & infrastructure records')).toBeVisible();
     test.fail(
       true,
-      'gap: no irrigation pass entry or inbox receipt is rendered for inspection',
+      'gap: stage-11 - no irrigation pass entry or inbox receipt is rendered for inspection; the settled event already carries integer litres, kWh and cents once',
     );
     await expect(office.getByText(/inbox receipt/i).first()).toBeVisible();
   });
@@ -156,7 +164,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no refused-pass state with unchanged cash, soil water and right volume is shown',
+      'gap: stage-03 and stage-11 - no refused-pass state with unchanged cash, soil water and right volume is shown; the engine returns the state untouched and posts nothing on refusal',
     );
     await expect(action.getByText(/nothing was applied/i).first()).toBeVisible();
   });
@@ -168,7 +176,7 @@ test.describe(prompt.title, () => {
     const office = await openDesk(page);
     test.fail(
       true,
-      'gap: the planner prints raw field ids in mono and no id is confined to a hover title',
+      'gap: IEW-03 (Low) - the planner prints raw field ids in mono and no id is confined to a hover title; the docs also still call two live advisory readers dead',
     );
     expect(
       await office.locator('span.font-mono[title]').count(),
@@ -184,7 +192,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the millimetre field is a fixed 0-100 slider defaulted to 12, with no deliverable maximum, no suggested default marker and no clamp explanation',
+      'gap: IEW-01 (Medium) - the millimetre field is a fixed 0-100 slider defaulted to 12, with no deliverable maximum, no suggested default marker and no clamp explanation; the deliverable capacity it should clamp against uses the well cut for every source',
     );
     await expect(action.getByText(/Apply \d+ mm instead/)).toBeVisible();
   });
@@ -197,7 +205,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the confirm button carries no deal line before commitment and no announced receipt stage shows the settled numbers - the wizard closes into the generic form',
+      'gap: stage-11 - the confirm button carries no deal line before commitment and no announced receipt stage shows the settled numbers - the wizard closes into the generic form, though settlement already meters the pumped mm and posts the energy once',
     );
     await expect(action.getByText(/soil \d+% after/i)).toBeVisible();
   });
@@ -212,7 +220,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no confidence chip and no low-confidence state, so certainty is all the surface can express',
+      'gap: stage-06 - there is no confidence chip and no low-confidence state, so certainty is all the surface can express; the engine advice is noisy by construction and never presents itself as truth',
     );
     await expect(office.getByText(/low confidence/i).first()).toBeVisible();
   });

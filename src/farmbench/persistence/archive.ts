@@ -59,6 +59,7 @@ export interface ArchiveLimits {
 }
 
 // @lat: [[persistence-formats#Persistence formats#Archives and bundles]]
+// @lat: [[unit-persistence#Persistence unit tests#archives are complete and bounded]]
 /** Default limits: generous for real runs, bounded so a hostile bundle fails. */
 export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxEntries: 10_000,
@@ -67,6 +68,7 @@ export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxBundleBytes: 8 * 1024 * 1024 * 1024,
 };
 
+// @lat: [[persistence-formats#Persistence formats#Run lifecycle helpers]]
 /** Explicit failure for archive size limits (never silent truncation). */
 export class ArchiveLimitError extends Error {
   readonly code = 'ARCHIVE_TOO_LARGE' as const;
@@ -206,7 +208,7 @@ async function walk(
   }
 }
 
-// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[architecture#Architecture#Run lifecycle#Run persistence and archival]]
 // @lat: [[persistence#Persistence#Manifests and archives]]
 /** Writes a checksum manifest for a finalized run directory. */
 export async function writeRunArchiveManifest(

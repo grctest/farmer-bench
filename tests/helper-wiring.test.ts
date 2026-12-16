@@ -26,6 +26,7 @@ import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { sprayerHygieneToolEntries } from '../src/farmbench/tools/registry/sprayer-hygiene.ts';
 import type { ToolInvocationContext } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#helper-wiring]]
 function stateFixture(): FarmState {
   return {
     clock: { yearIndex: 2, day: 120, phase: 'night', ticks: 1000 },

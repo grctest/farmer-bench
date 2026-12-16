@@ -6,6 +6,7 @@
  * calibrated targets used by the band tests and scenario toggles.
  */
 import { gamma } from '../core/rng.ts';
+// @lat: [[weather#Weather and climate#Daily weather]]
 export const CALIBRATED_WEATHER_SOURCE = {
   source: 'NOAA NCEI USW00014933 / IEM AMW as supplied in Plan 29',
   edition: '1991-2020 normals; 2024/2025 & 2025/2026 calibrated build',
@@ -13,7 +14,7 @@ export const CALIBRATED_WEATHER_SOURCE = {
   tolerancePct: 10,
 } as const;
 
-// @lat: [[weather#Daily weather]]
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards]]
 /** Ames/ISU Agronomy Farm station anchor (Plan 29 §D). */
 export const AMES_ANCHOR = {
   stationIds: ['USW00014933', 'AMW'],
@@ -148,6 +149,7 @@ export const WET_DRY_MARKOV: Readonly<
   DJF: { wetAfterWet: 0.15, wetAfterDry: 0.35 },
 };
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 export const WET_REGIME_PROBABILITY_MULTIPLIER: Readonly<
   Record<WeatherRegime, number>
 > = {
@@ -246,6 +248,7 @@ export function gammaPrecipMm(
 
 // --- Spatial correlation --------------------------------------------------
 
+// @lat: [[weather#Weather and climate#Field weather]]
 /** Countywide spatial correlation targets (Plan 29 §D). */
 export const SPATIAL_WEATHER_CORRELATION = {
   minimumTemperatureCorrelation: 0.98,
@@ -305,6 +308,7 @@ export interface CalibratedExtreme {
   readonly aspirational?: true;
 }
 
+// @lat: [[events-markets#Markets and risks#Events]]
 /**
  * Calibrated extremes and impact bands (Plan 29 §D). Return intervals are
  * 1-in-N years; severity bands are fractional yield/loss/mortality impacts.
@@ -483,6 +487,7 @@ export function majorFloodDurationTicks(ticksPerDay = 4): number {
 
 // --- Harvest moisture and drydown ---------------------------------------
 
+// @lat: [[crop-operations#Crop operations#Valuation and moisture]]
 /** Crop moisture targets, typical harvest ranges and drydown bands. */
 export const CALIBRATED_DRYDOWN = {
   corn: {

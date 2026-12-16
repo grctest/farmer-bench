@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -19,6 +25,12 @@ import {
  * events and rumours; but there is no Milltown card, no donation dialog that
  * names the destination or checks its reach, no non-cash preview, and the
  * town's events are not connected to the town's relationship.
+ *
+ * Results (prompt_results/entity-readiness/workers/neighbour-farmer):
+ * partially functional; findings 0 high, 2 medium, 4 low; NF-03 leaves the
+ * neighbour unclassified as a counterparty, NF-04 refuses no trade on standing,
+ * and NF-05 makes a farm neighbour ineligible for donations while the town
+ * stays eligible.
  */
 const prompt = loadPrompt('plan-prompt/workers-18-neighbour-town.md');
 
@@ -52,6 +64,35 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await desk(page, 'Neighbours');
     await expect(office.getByText('Milltown').first()).toBeVisible();
+    // Engine authority (stage 1): the published rules carry the town's
+    // distance and the 5 km reach the dialog never shows.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_community', args: {} },
+      ]);
+      expect(turn.ok).toBe(true);
+      const details = turn.results[0]?.details as
+        | {
+            donationRules?: { townMaxDistanceKm?: number };
+            neighbours?: readonly {
+              name?: string;
+              kind?: string;
+              distanceKm?: number;
+              bearing?: string;
+            }[];
+          }
+        | undefined;
+      expect(details?.donationRules?.townMaxDistanceKm).toBe(5);
+      const town = details?.neighbours?.find((entry) =>
+        entry.name?.includes('Milltown'),
+      );
+      expect(town?.kind).toBe('town');
+      expect(town?.distanceKm).toBe(2.5);
+      expect(town?.bearing).toBe('south');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the reach check is invisible until refusal - the dialog never shows Milltown 2.5 km within the 5 km reach, and the refusal sentence does not mention distance',
@@ -70,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the standing strip lists a current band and a flat causes list, with no donation timeline that persists the changes',
+      'gap: the standing strip lists a current band and a flat causes list, with no donation timeline that persists the changes; NF-04 keeps standing a bounded +/-5% price band with no hostile refusal',
     );
     await expect(
       office.getByRole('region', { name: /standing history/i }),
@@ -87,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Food bank: accepts donations/i)).toBeVisible();
     test.fail(
       true,
-      'gap: destinations are only free-text record descriptions - there is no donation flow that names the town, the food bank and a sale side by side',
+      'gap: destinations are only free-text record descriptions - there is no donation flow that names the town, the food bank and a sale side by side; NF-05 confirms the outlets are food bank and town only, never a sale',
     );
     await expect(
       office.getByRole('heading', { name: /Donate to Milltown/i }),
@@ -98,6 +139,32 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await desk(page, 'Market');
     await expect(office.getByRole('heading', { name: 'Inventory' })).toBeVisible();
+    // Engine authority (NF-05): a donation to a farm neighbour is refused
+    // before any cash move; only food bank and town are outlets.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'donate',
+          args: {
+            neighbourId: 'neighbour-hansen',
+            amountCents: 100,
+            actingAs: 'owner',
+          },
+        },
+      ]);
+      expect(refused.ok, 'a farm neighbour is not a donation outlet').toBe(false);
+      expect(refused.code).toBe('INVALID_COUNTERPARTY');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused donation posts nothing',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no donation can be attempted from the UI, so no rejection or inventory guarantee is exercised or shown',

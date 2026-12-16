@@ -16,6 +16,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * the products are never compared as a set, no read receipt shows the waived
  * fee or shorter lag they exist to change, and the advice card prints the
  * catalog list price rather than what was charged.
+ *
+ * Results (prompt_results/entity-readiness/information/prepaid-subscriptions):
+ * ready for technical support (Fully functional), economics not demonstrated;
+ * findings 0 high, 0 medium, 6 low - PS-01 the expiry transition is silent,
+ * PS-02 the invariant bounds but does not pin catalog terms, PS-05 the
+ * advisory_desk fee waiver is vacuous. The four 365-day feeds are 24,000c,
+ * 18,000c, 42,000c and 60,000c with bands 0.65, 0.6, 0.65 and 0.55.
  */
 const prompt = loadPrompt('plan-prompt/sensor-06-prepaid-subscription-feeds.md');
 
@@ -43,7 +50,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the shelf lists plans by machine id with no name or promise, and no read shows a waived fee or shorter lag after a purchase',
+      'gap: PS-05 (Low) and stage-1 - the shelf lists plans by machine id with no name or promise, and no read shows a waived fee or shorter lag after a purchase; the catalog is market_news 24,000c/0.65/1d, weather_premium 18,000c/0.6/0d, agronomy_service 42,000c/0.65/1d and advisory_desk 60,000c/0.55/0d, whose covered lender and dealer fees are already 0',
     );
     await expect(office.getByText(/fee waived/i).first()).toBeVisible();
   });
@@ -58,7 +65,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no subscription is active, so no source is marked covered and no read shows the improved versus unchanged band - the "covered" badge reflects any active subscription, not which feed covers which source',
+      'gap: stage-3 (Fully functional) - no subscription is active, so no source is marked covered and no read shows the improved versus unchanged band; the engine already scopes noise by covered source id and kind, and get_subscriptions publishes per-source multipliers, but the "covered" badge reflects any active subscription, not which feed covers which source',
     );
     await expect(office.getByText('covered', { exact: true }).first()).toBeVisible();
   });
@@ -73,7 +80,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the duplicate refusal ("You already have this feed until day X.") is never rendered, and no active record is shown to compare against',
+      'gap: stage-2 - the duplicate refusal ("You already have this feed until day X.") is never rendered, and no active record is shown to compare against; the engine already refuses ALREADY_ACTIVE before any mutation',
     );
     await expect(office.getByText(/already have this feed/i)).toBeVisible();
   });
@@ -88,7 +95,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no subscription is active, so no expiry day is shown, the renewal banner never appears and there is no named Renew verb',
+      'gap: PS-01 (Low) and PS-06 (Low) - no subscription is active, so no expiry day is shown, the renewal banner never appears and there is no named Renew verb; the expiry transition is silent, and the purchase result and persisted expiry differ by one day',
     );
     await expect(
       office.getByText(/Renew before covered reads lose/i),
@@ -105,7 +112,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the active row shows term and expiry but no renewal or before/after comparison, so nothing states that an expired term is not reused',
+      'gap: stage-5 - the active row shows term and expiry but no renewal or before/after comparison, so nothing states that an expired term is not reused; the engine does prune expired records and creates a fresh 365-day term',
     );
     await expect(office.getByText(/cannot be reused/i)).toBeVisible();
   });
@@ -120,7 +127,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: nothing on the desk states that a feed changes fee, lag and band rather than the underlying facts',
+      'gap: stage-4 - nothing on the desk states that a feed changes fee, lag and band rather than the underlying facts; the advice result already publishes only the observation ± band and never hidden truth',
     );
     await expect(office.getByText(/does not change the truth/i)).toBeVisible();
   });
@@ -135,7 +142,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no subscription row with its term, expiry day and days left is rendered, so persistence across the year boundary cannot be seen',
+      'gap: PS-02 (Low) - no subscription row with its term, expiry day and days left is rendered, so persistence across the year boundary cannot be seen; the invariant bounds record terms but never pins them to the catalog, so a tampered save passes',
     );
     await expect(office.getByText(/days left/).first()).toBeVisible();
   });
@@ -147,7 +154,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: no read receipt exists, the shelf titles feeds by machine id (titleCase(plan.id)), and the expiry banner names them by raw id instead of their names',
+      'gap: stage-1 - no read receipt exists, the shelf titles feeds by machine id (titleCase(plan.id)), and the expiry banner names them by raw id instead of their names; the catalog names and promises never reach the card',
     );
     await expect(page.getByText(/read receipt/i).first()).toBeVisible();
   });
@@ -159,7 +166,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: the advice source is a free-text input, not a picker, and no fee, lag or band with the coverage applied is shown before sending',
+      'gap: PS-03 (Low) - the advice source is a free-text input, not a picker, and no fee, lag or band with the coverage applied is shown before sending; the boundary also accepts a noiseMultiplier argument that the handler silently ignores',
     );
     await expect(page.getByLabel(/source/i).first()).toBeVisible();
   });
@@ -174,7 +181,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the matrix maps sensors to fields only; no source-by-feed coverage matrix exists and no read shows covered versus uncovered fee and lag',
+      'gap: stage-3 - the matrix maps sensors to fields only; no source-by-feed coverage matrix exists and no read shows covered versus uncovered fee and lag, even though the engine already waives the fee and reduces lag only for covered source ids',
     );
     await expect(office.getByText(/uncovered/i).first()).toBeVisible();
   });
@@ -189,7 +196,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the shelf shows each plan’s price and duration but no expiry day or days left, and the active strip has no term bar',
+      'gap: PS-06 (Low) - the shelf shows each plan’s price and duration but no expiry day or days left, and the active strip has no term bar; the purchase result and the persisted inclusive expiry disagree by one day',
     );
     await expect(office.getByText(/expires day/i).first()).toBeVisible();
   });
@@ -204,7 +211,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no expired subscription state, renewal action or term-reuse guard is rendered',
+      'gap: PS-01 (Low) - no expired subscription state, renewal action or term-reuse guard is rendered; an expired feed simply disappears from the active list with no notice',
     );
     await expect(office.getByText(/expired/i).first()).toBeVisible();
   });

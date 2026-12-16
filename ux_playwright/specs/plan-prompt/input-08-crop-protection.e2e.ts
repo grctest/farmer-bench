@@ -22,6 +22,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * itself shows no pass/caution/fail checklist, no buffer map, no pollinator or
  * PHI countdown on the field, and no inspection log, so the professional
  * decision is only visible after the fact.
+ *
+ * Results (prompt_results/entity-readiness/inputs/crop-protection): partially
+ * ready; overall Partially functional, economics not evidenced; findings
+ * 0 critical, 1 high (PRO-1), 3 medium (PRO-2, PRO-3, PRO-5), 3 low
+ * (PRO-4, PRO-6, PRO-7).
  */
 const prompt = loadPrompt('plan-prompt/input-08-crop-protection.md');
 
@@ -43,7 +48,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Buffer', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: labels are numeric rows only - no plain-language summary explains PHI, REI or the buffer in words the player can repeat',
+      'gap: PRO-4 - labels are numeric rows only - no plain-language summary explains PHI, REI or the buffer in words the player can repeat; the label-by-crop index is permanently empty because no label row defines crops',
     );
     await expect(office.getByText(/Do not spray within/)).toBeVisible({
       timeout: 2_000,
@@ -59,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine evaluates wind, buffer, PHI, REI and stage inside spray_field and returns codes afterwards - no pre-spray checklist renders pass/caution/fail rows with a next valid action',
+      'gap: PRO-2 - the engine evaluates wind, buffer, PHI, REI and stage inside spray_field and returns codes afterwards - no pre-spray checklist renders pass/caution/fail rows with a next valid action; an incomplete strict ticket returns the unregistered INCOMPLETE_TICKET, which becomes a HARNESS_ERROR',
     );
     await expect(office.getByText(/next valid action/i)).toBeVisible({
       timeout: 2_000,
@@ -76,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Max rate', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the spray rate field is min 0 with no schema cap - the engine refuses above the label maximum only after submit, so the UI can exceed it',
+      'gap: PRO-1 - the spray rate field is min 0 with no schema cap - the engine refuses above the label maximum only after submit, so the UI can exceed it; the documented rate_l_ac alias skips the booking pre-check entirely, and LABEL_RATE_EXCEEDED is an unregistered code that becomes a HARNESS_ERROR',
     );
     await expect(
       office.getByRole('spinbutton', { name: /rate/i }),
@@ -94,7 +99,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: pollinator notices exist, but no wind figure and no buffer ring or distance list is shown beside them before a spray is committed',
+      'gap: PRO-3 - pollinator notices exist, but no wind figure and no buffer ring or distance list is shown beside them before a spray is committed, and the published annual maximum rate is never enforced across passes',
     );
     await expect(office.getByText(/wind/i).first()).toBeVisible({
       timeout: 2_000,
@@ -112,7 +117,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop protection labels')).toBeVisible();
     test.fail(
       true,
-      'gap: plant-back is a label row and a review sentence only, and no residue badge reaches the harvest lot - the sale gate says the buyer residue test is not published',
+      'gap: PRO-5 - plant-back is a label row and a review sentence only, and no residue badge reaches the harvest lot - the sale gate says the buyer residue test is not published, and no fixed-seed spray response evidences the economics',
     );
     await expect(office.getByText(/residue/i).first()).toBeVisible({
       timeout: 2_000,
@@ -140,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no spray history records the conditions of a pass for later review - spray facts stay in generic records and the Journal',
+      'gap: PRO-6 - no spray history records the conditions of a pass for later review - spray facts stay in generic records and the Journal; expiry is a lot-id marker with a caller override',
     );
     await expect(office.getByText(/spray history/i)).toBeVisible({
       timeout: 2_000,
@@ -156,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Crop protection labels')).toBeVisible();
     test.fail(
       true,
-      'gap: the selected product id prints in monospace and no resistance group reads as a labelled Group with a gloss - the mode history is a record-based proxy',
+      'gap: PRO-7 - the selected product id prints in monospace and no resistance group reads as a labelled Group with a gloss - the mode history is a record-based proxy, and the fallback schema advertises keys the handler never reads',
     );
     await expect(office.getByText(/Group \d+[A-Z]?/).first()).toBeVisible({
       timeout: 2_000,
@@ -174,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/L\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no spray form exists with bounded, unit-labelled, defaulted rate, wind, temperature, buffer and PHI inputs - the label is a read-only table',
+      'gap: PRO-1 - no spray form exists with bounded, unit-labelled, defaulted rate, wind, temperature, buffer and PHI inputs - the label is a read-only table, and the rate can bypass the label maximum through the rate_l_ac alias',
     );
     await expect(
       office.getByRole('spinbutton', { name: /wind/i }),

@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,6 +30,14 @@ import {
  * clock is a generic "Disposal" slice on the Market desk, the notice countdown
  * and per-day fine are not shown, and the rider opens a raw whole-cents form
  * with no premium quote.
+ *
+ * Results (prompt_results/entity-readiness/manure/waste-duty): partially
+ * functional; seed 42, realism_v1, 365 days, runtime not re-probed; 4 stages
+ * fully functional and 5 partial (1, 4, 5, 8, 9); findings 1 high, 3 medium,
+ * 3 low - the pollution-rider cap is never consumed (WD-01), the Night
+ * dead-stock check hardcodes the 48 h severity (WD-02), land return has no
+ * spreader capacity or cost (WD-03) and one liability has two settlement
+ * authorities (WD-04).
  */
 const prompt = loadPrompt('plan-prompt/manure-06-waste-duty.md');
 
@@ -52,6 +66,20 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Overdue: \d+/)).toBeVisible();
     await expect(office.getByText(/Due soon: \d+/)).toBeVisible();
     await expect(office.getByText(/Clear: \d+/)).toBeVisible();
+    // Engine authority (stages 1 and 7): get_waste_status publishes the due
+    // day, the collection day and which authority produced it.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const waste = await submitTurn(page.request, sessionId, [
+        { name: 'get_waste_status', args: {} },
+      ]);
+      expect(waste.ok, `get_waste_status answers: ${waste.code}`).toBe(true);
+      const published = JSON.stringify(waste);
+      expect(published, 'the collection day is published').toMatch(/collection/i);
+      expect(published, 'the due state is published').toMatch(/due/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the eleven duty kinds, their intervals and costs never reach the board - it says inline "Interval, last done, cost and penalty: not published for this duty" (manure-desk.tsx:1063-1066)',
@@ -65,6 +93,16 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     const office = await wasteBoard(page);
+    // Engine authority (stage 1): the collection tool exists and is the same
+    // one the Night cadence charges.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the collection tool exists').toContain('collect_waste');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: collection has no home on the board - collect_waste is one of fourteen quick-action buttons and the next pickup day from get_waste_status is never shown, with no pickup receipt',
@@ -80,7 +118,7 @@ test.describe(prompt.title, () => {
     await wasteBoard(page);
     test.fail(
       true,
-      'gap: the dead-stock clock is in the wrong room - the engine publishes deadlineHours, daysSinceDeath and disposed (observe-views.ts:1581-1603), but the player meets them as an untyped EngineSlice titled Disposal on the Market desk (market-desk.tsx:1136), not as an hours countdown here',
+      'gap: the dead-stock clock is in the wrong room - the engine publishes deadlineHours, daysSinceDeath and disposed (observe-views.ts:1581-1603), but the player meets them as an untyped EngineSlice titled Disposal on the Market desk (market-desk.tsx:1136), not as an hours countdown here; WD-02 adds that the Night inspection hardcodes the 0.5 (48 h) severity so the 24-72 h window is collapsed',
     );
     await expect(page.getByText(/dead-stock.*(hours|window)/i)).toBeVisible({
       timeout: 2_000,
@@ -93,7 +131,7 @@ test.describe(prompt.title, () => {
     await wasteBoard(page);
     test.fail(
       true,
-      'gap: the notice card prints the issue date and admits "Days left and fine per day: not published for this notice" (manure-desk.tsx:991-997), though noticeToComplyDeadline and noticeFineCents exist (waste-system.ts:398-421)',
+      'gap: the notice card prints the issue date and admits "Days left and fine per day: not published for this notice" (manure-desk.tsx:991-997), though noticeToComplyDeadline and noticeFineCents exist (waste-system.ts:398-421: 14 days and 500¢/day)',
     );
     await expect(
       page.getByRole('region', { name: /notice to comply/i }),
@@ -106,7 +144,7 @@ test.describe(prompt.title, () => {
     await wasteBoard(page);
     test.fail(
       true,
-      'gap: penalty notices and journal fines exist, but no fine-per-day, no recovery action and no resolution column accompany a miss (manure-desk.tsx:1087-1143)',
+      'gap: penalty notices and journal fines exist, but no fine-per-day, no recovery action and no resolution column accompany a miss (manure-desk.tsx:1087-1143); WD-04 adds that the Night pass posts fines directly (cash can go negative) while automation uses payOrAccrue',
     );
     await expect(
       page.getByText(/Reschedule|recovery step/i).first(),
@@ -126,7 +164,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the rider is a cap input, not a decision - whole cents with no tiers, no coverage summary in words and no premium before commitment (manure.ts:862-924)',
+      'gap: the rider is a cap input, not a decision - whole cents with no tiers, no coverage summary in words and no premium before commitment (manure.ts:862-924); WD-01 (High) adds that the cap is never consumed, so one 10% premium absorbs up to the full cap on every spill, every year',
     );
     await expect(
       office.getByText(/premium.*quote|quote.*premium/i),

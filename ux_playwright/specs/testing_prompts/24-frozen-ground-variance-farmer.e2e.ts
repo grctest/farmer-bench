@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  openOffice,
+  previewCalls,
+  sessionDetail,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -20,6 +25,11 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * variance state is not shown anywhere, the preview has no credited column,
  * incorporation is fixed rather than scheduled, and the only violation
  * visibility is one line on the last application.
+ *
+ * Results (prompt_results/testing-readiness/frozen-ground-variance-farmer):
+ * source-only audit, runtime not re-probed; caller gating, setback,
+ * incorporation and no-free-nutrient PASS; findings F1-F2 medium (variance
+ * unreachable, stacked violations), F3-F5 low, F6 info.
  */
 const prompt = loadPrompt('testing_prompts/24-frozen-ground-variance-farmer.md');
 
@@ -27,6 +37,13 @@ const prompt = loadPrompt('testing_prompts/24-frozen-ground-variance-farmer.md')
 async function manureDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Manure');
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The session behind the open farm page, for engine-authority checks. */
+function sessionIdOf(page: Page): string {
+  const id = new URL(page.url()).searchParams.get('session');
+  expect(id, 'the farm page is bound to a session').not.toBeNull();
+  return id as string;
 }
 
 /** Open the guided spread wizard and land on its Amount step. */
@@ -61,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Winter status:/)).toBeVisible();
     test.fail(
       true,
-      'gap: the recorded variance state is not shown anywhere - no observation slice publishes manureVariances and the wizard offers no variance input at all, so a caller note can neither be seen nor separated from the recorded state',
+      'gap: F1 (medium) - the recorded variance state is not shown anywhere and has no producer: extendedSystems.manureVariances has no writer in src/, so even a compliant player can never obtain the documented exemption and the wizard offers no variance input at all (the caller boolean is only echoed as ignored)',
     );
     await expect(
       wizard.getByText(/Variance for this crop year/i),
@@ -115,7 +132,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: incorporation is pre-filled as incorporated_within_1_to_4_days with no hours stepper, deadline or efficacy-at-delay preview, so a late-incorporation lesson cannot be practised',
+      'gap: incorporation is pre-filled as incorporated_within_1_to_4_days with no hours stepper, deadline or efficacy-at-delay preview, so the late-incorporation lesson cannot be practised (the engine gate itself bites: manureIncorporationTiming cuts efficacy to 0.7 past 96 h and records it)',
     );
     await expect(office.getByText(/incorporation delay/i).first()).toBeVisible();
   });
@@ -131,7 +148,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the only breach visibility is one line on the latest application - there is no violation record card, no count, and the journal has no entry, so "once" cannot be checked',
+      'gap: F2 (medium) - the only breach visibility is one line on the latest application, and the engine itself can append several violations for one spread: manure_window and manure_frozen both fire on frozen ground (0.5 x 0.5 efficacy), up to four manure_runoff rows can be recorded in one call, and the repeat test counts this call\'s own records so a first spread can escalate to community_complaint',
     );
     await expect(
       office.getByText(/Violation record/i).first(),
@@ -146,9 +163,39 @@ test.describe(prompt.title, () => {
     const preview = wizard.getByRole('region', { name: 'Preview' });
     await expect(preview.getByText('Amount')).toBeVisible();
     await expect(preview.getByText(/estimate/i).first()).toBeVisible();
+    // Results layer (stage-nutrient-settlement, PASS): the application history
+    // is a read-only ledger - previewing and reading it moves no cash, and the
+    // record keeps the gross nutrients with the efficacy factor beside them.
+    const request = page.request;
+    const sessionId = sessionIdOf(page);
+    const before = await sessionDetail(request, sessionId);
+    const cashBefore = before.context?.finance?.cashCents ?? 0;
+    const previews = await previewCalls(request, sessionId, [
+      { name: 'get_manure_applications', args: {} },
+    ]);
+    expect(previews.length, 'the history read previews').toBeGreaterThan(0);
+    for (const read of previews) {
+      expect(read.stateChanged, 'reading history changes nothing').toBe(false);
+    }
+    const history = await submitTurn(request, sessionId, [
+      { name: 'get_manure_applications', args: {} },
+    ]);
+    expect(history.ok, `the history read answers: ${history.code}`).toBe(true);
+    expect(
+      Array.isArray(
+        (history.results[0]?.details as { applications?: unknown } | undefined)
+          ?.applications,
+      ),
+      'the ledger publishes its application rows',
+    ).toBe(true);
+    const after = await sessionDetail(request, sessionId);
+    expect(
+      after.context?.finance?.cashCents ?? 0,
+      'reading the ledger posts no cash',
+    ).toBe(cashBefore);
     test.fail(
       true,
-      'gap: no applied-versus-credited comparison exists - the preview shows raw rate x tonnes as an estimate and the efficacy factor, setback cut and incorporation cut are never folded into a credited N/P/K figure',
+      'gap: no applied-versus-credited comparison exists - the preview shows raw rate x tonnes as an estimate and the efficacy factor, setback cut and incorporation cut are never folded into a credited N/P/K figure, even though settlement already scales the soil nutrients by efficacy once (scaleNutrientsByEfficacy) and MRTN applies the factor once',
     );
     await expect(preview.getByText(/credited/i).first()).toBeVisible();
   });
@@ -163,7 +210,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Manure desk')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard field picker prints the raw field id in mono beside the crop and acres, and there is no variance card to separate a caller note from a recorded state',
+      'gap: the wizard field picker prints the raw field id in mono beside the crop and acres, and there is no variance card to separate a caller note from a recorded state; F5 (low) also leaves the persisted efficacyFactor and manureVariances seam unvalidated by the invariant hub',
     );
     await expect(wizard.getByText(/^F-\d+$/)).toHaveCount(0);
   });
@@ -188,7 +235,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no credited value to label and no hours control - N/P/K carry only the raw rate, and incorporation has no bounded stepper',
+      'gap: there is no credited value to label and no hours control - N/P/K carry only the raw rate, and incorporation has no bounded stepper; F3 (low) also makes the snow-covered branch unreachable because the tool\'s 5 cm snow proxy never reaches the 10 cm rule',
     );
     await expect(wizard.getByText(/credited/i).first()).toBeVisible();
   });
@@ -219,7 +266,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no application receipt with tonnes, credited nutrients and the violation count, and no violation record that the field card and journal could agree on',
+      'gap: there is no application receipt with tonnes, credited nutrients and the violation count, and no violation record that the field card and journal could agree on; a breach does leave a schema-valid state (the gross record keeps the factor beside it), but the count itself is not deduplicated (F2)',
     );
     await expect(wizard.getByText(/one violation/i)).toBeVisible();
   });

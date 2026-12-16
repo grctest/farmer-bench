@@ -1,5 +1,6 @@
 /** Exposes human play routes: briefings, calls, and phase advancement. */
 
+import { match } from 'ts-pattern';
 import { createRun } from '../engine/facade.ts';
 import {
   MEMORY_SECTIONS,
@@ -323,8 +324,9 @@ export function playPromptParityReport(
     options.stance ?? DEFAULT_STANCE,
     promptOptions,
   );
-  const match = /^Available tools: (.*)\.$/m.exec(prompt);
-  const promptTools = match?.[1] === undefined ? [] : match[1].split(', ');
+  const toolsMatch = /^Available tools: (.*)\.$/m.exec(prompt);
+  const promptTools =
+    toolsMatch?.[1] === undefined ? [] : toolsMatch[1].split(', ');
   const playSet = new Set(playTools);
   const promptSet = new Set(promptTools);
   const missing = promptTools.filter((name) => !playSet.has(name));
@@ -420,21 +422,19 @@ export async function runPlayCommand(
   line: string,
 ): Promise<PlayCommandOutcome> {
   const command = parsePlayCommand(line);
-  switch (command.kind) {
-    case 'brief':
-      return {
-        play,
-        lines: [playBriefing(play)],
-        done: false,
-      };
-    case 'tools':
-      return {
-        play,
-        lines: [`Tools: ${playToolNames(play, play.options).join(', ')}.`],
-        done: false,
-      };
-    case 'calls': {
-      const submitted = await submitPlayCalls(play, command.calls);
+  return match(command)
+    .with({ kind: 'brief' }, () => ({
+      play,
+      lines: [playBriefing(play)],
+      done: false,
+    }))
+    .with({ kind: 'tools' }, () => ({
+      play,
+      lines: [`Tools: ${playToolNames(play, play.options).join(', ')}.`],
+      done: false,
+    }))
+    .with({ kind: 'calls' }, async (submittedCommand) => {
+      const submitted = await submitPlayCalls(play, submittedCommand.calls);
       const lines = submitted.results.map((result) =>
         JSON.stringify({
           ok: result.ok,
@@ -445,36 +445,38 @@ export async function runPlayCommand(
         }),
       );
       return { play: submitted.play, lines, done: false };
-    }
-    case 'phase':
-      return {
-        play: await advancePlayPhase(play),
-        lines: [`Advanced to ${play.session.run.state.clock.phase}.`],
-        done: false,
-      };
-    case 'day':
-      return {
-        play: await advancePlayDay(play),
-        lines: [`Advanced to day ${play.session.run.state.clock.day}.`],
-        done: false,
-      };
-    case 'reflect': {
+    })
+    .with({ kind: 'phase' }, async () => ({
+      play: await advancePlayPhase(play),
+      lines: [`Advanced to ${play.session.run.state.clock.phase}.`],
+      done: false,
+    }))
+    .with({ kind: 'day' }, async () => ({
+      play: await advancePlayDay(play),
+      lines: [`Advanced to day ${play.session.run.state.clock.day}.`],
+      done: false,
+    }))
+    .with({ kind: 'reflect' }, async () => {
       const reflected = await advancePlayReflection(play);
       return {
         play: reflected,
         lines: [`Advanced to day ${reflected.session.run.state.clock.day}.`],
         done: false,
       };
-    }
-    case 'help':
-      return { play, lines: [PLAY_HELP], done: false };
-    case 'quit':
-      return { play, lines: ['Leaving play mode.'], done: true };
-    case 'empty':
-      return { play, lines: [], done: false };
-    case 'invalid':
-      return { play, lines: [`Error: ${command.message}`], done: false };
-  }
+    })
+    .with({ kind: 'help' }, () => ({ play, lines: [PLAY_HELP], done: false }))
+    .with({ kind: 'quit' }, () => ({
+      play,
+      lines: ['Leaving play mode.'],
+      done: true,
+    }))
+    .with({ kind: 'empty' }, () => ({ play, lines: [], done: false }))
+    .with({ kind: 'invalid' }, (invalidCommand) => ({
+      play,
+      lines: [`Error: ${invalidCommand.message}`],
+      done: false,
+    }))
+    .exhaustive();
 }
 
 /** Runs a human-play command loop from any line source (CLI, tests, pipes). */

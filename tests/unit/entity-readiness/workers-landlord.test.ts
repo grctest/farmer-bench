@@ -39,6 +39,7 @@ import { negotiationToolEntries } from '../../../src/farmbench/tools/registry/ad
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#workers-landlord]]
 const SEED = 'landlord-regression';
 const catalog = await loadCatalogBundle();
 

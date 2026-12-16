@@ -19,6 +19,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-16]]
 const catalog = await loadCatalogBundle();
 
 async function sessionAtDay(seed: string, day: number) {

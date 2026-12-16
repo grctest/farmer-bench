@@ -22,6 +22,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * wizard covers fish lots, but there is no Pond desk, no aerate/treat/repair
  * one-taps, no water-shortage readout, no mortality debt, and the harvest form
  * asks for a work order the pond card does not pick.
+ *
+ * Results (prompt_results/consequences/animals/10-fish-pond): overall
+ * Partially functional; findings 0 critical, 0 high, 5 medium, 6 low - the
+ * refusal readout omits harvested grade-C lots (F2), grade-C lots have no
+ * lawful outlet (F3), pond structure condition never gates production
+ * (FISH-N1) and the status readout reports water demand as delivered (F5).
  */
 const prompt = loadPrompt('consequences/animals/10-fish-pond.md');
 
@@ -44,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: with no ponds the pond section renders nothing at all, so no stocking form or coded cap refusal is reachable from the desk',
+      'gap: verification #2 proves the engine refuses overstock with FINGERLING_CAP_EXCEEDED, but with no ponds the pond section renders nothing at all, so no stocking form or coded cap refusal is reachable from the desk',
     );
     await expect(
       office.getByRole('region', { name: /pond/i }).first(),
@@ -60,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: delivered water and the shortage share are not in the pond projection at all - the pond card itself admits delivered water is not published',
+      'gap: F5 - delivered water and the shortage share are not in the pond projection at all: the status readout reports water demand as if it were delivered (verification #14: waterLPerAcreToday is a constant) and the pond card itself admits delivered water is not published',
     );
     await expect(office.getByText(/water shortage/i)).toBeVisible();
   });
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: the oxygen fact has no Aerate button - aeration is buried behind the action field of the single manage_fish_pond form, and no notice is shown',
+      'gap: verification #6/#8 prove the oxygen alert fires below 60 and aeration is bounded at +30 once per day (ALREADY_AERATED), but the oxygen fact has no Aerate button - aeration is buried behind the action field of the single manage_fish_pond form, and no notice is shown',
     );
     await expect(
       office.getByRole('button', { name: /Aerate/i }),
@@ -88,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: disease is a bare fact coloured at a UI-invented 30% while the engine alerts at 50%, with no Treat button and no notice',
+      'gap: verification #7/#9 prove the engine alerts at disease >= 50 and treatment is bounded at -50 disease/+5 health once per day (ALREADY_TREATED), but the desk colours a UI-invented 30% with no Treat button and no notice',
     );
     await expect(
       office.getByRole('button', { name: /Treat/i }),
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      "gap: the harvest form accepts an optional work order the pond card does not pick, and the dead-stock sale refusal is text-only with no pond sale gate",
+      "gap: F2 and verification #4 - the harvest form accepts an optional work order the pond card does not pick (WORK_ORDER_REQUIRED/WORK_ORDER_NOT_ACTIVE in the engine), and the dead-stock sale refusal is text-only with no pond sale gate; the refusal readout omits harvested grade-C lots",
     );
     await expect(office.getByText(/work order/i).first()).toBeVisible();
     await expect(office.getByText(/dead/i).first()).toBeVisible();
@@ -117,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: a fish lot is titled "Sell livestock" in the generic wizard, its grade basis is unread, and no outlet list applies the multiplier',
+      'gap: F3 - a fish lot is titled "Sell livestock" in the generic wizard, its grade basis is unread, no outlet list applies the multiplier, and grade-C lots have no lawful outlet (verification #11: A >= 85, B >= 70, else C)',
     );
     await expect(office.getByText(/grade multiplier/i)).toBeVisible();
   });
@@ -130,7 +136,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: pond residue and mortality/disposal debt have no projection and no year-boundary record is read',
+      'gap: NEW-01 - pond residue and mortality/disposal debt have no projection, the stocking basis is never relieved at mortality, harvest or sale, and no year-boundary record is read',
     );
     await expect(office.getByText(/year boundary/i)).toBeVisible();
   });
@@ -143,7 +149,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pond card or stocking control, so the season window cannot be shown beside a disabled Stock button',
+      'gap: verification #3 proves the engine refuses out-of-season stocking (pondActionInSeason), but there is no pond card or stocking control, so the season window cannot be shown beside a disabled Stock button',
     );
     await expect(office.getByText(/season window/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /^Stock/ })).toBeDisabled();
@@ -157,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: the ration is a read-only fact; the three-way choice exists only inside the manage_fish_pond tool form, and no pond-build picker prices the capital cost',
+      'gap: the ration is a read-only fact; the three-way choice (plan/under/over) exists only inside the manage_fish_pond tool form, and no pond-build picker prices the capital cost; FISH-N1 means pond condition never gates production',
     );
     const ration = office.getByRole('group', { name: /ration/i });
     await expect(ration).toBeVisible();
@@ -174,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no pond harvest surface exists, so its receipt cannot show kg and grade, and the dead-stock refusal offers no Dispose action',
+      'gap: no pond harvest surface exists, so its receipt cannot show kg and grade, and the dead-stock refusal offers no Dispose action; F6 leaves the stocking stamps on the pond after harvest',
     );
     await expect(office.getByText(/\d+ kg/).first()).toBeVisible();
     await expect(office.getByText(/grade/i).first()).toBeVisible();

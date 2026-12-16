@@ -10,6 +10,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-labor-review]]
 const catalog = await loadCatalogBundle();
 
 function worker(overrides: Partial<WorkerState> = {}): WorkerState {

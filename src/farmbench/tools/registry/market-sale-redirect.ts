@@ -3,6 +3,7 @@
 import { rootAwareSaleRedirect } from '../../engine/application-constraints.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Unit-aware crop sale routing#Crop sale redirect]]
 /** Redirect payload for a harvest lot, including the lot the caller named. */
 export interface CropSaleRedirect {
   readonly code: 'OK' | 'NO_SUCH_LOT';
@@ -13,7 +14,6 @@ export interface CropSaleRedirect {
   readonly unit?: string;
 }
 
-// @lat: [[marketing-channels#Unit-aware crop sale routing#Crop sale redirect]]
 /**
  * Route a crop product to sale tools that can actually accept its unit.
  * Bushel grain can reach the elevator; weight-unit lots (roots, hay, produce)

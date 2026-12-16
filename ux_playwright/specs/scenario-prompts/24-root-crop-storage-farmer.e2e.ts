@@ -21,6 +21,16 @@ import {
  * storage loss - but there is no Root card or desk, no Guided action stores or
  * configures a root lot, and Night shrink and grade change are never posted as
  * visible lines.
+ *
+ * Results (prompt_results/agent-readiness-v6/root-crop-storage-farmer):
+ * partially functional; findings 1 high, 0 medium, 0 low - store_root_crop
+ * persists a caller clampCondition/frostProtection (defaulting to protected)
+ * without requiring the paid protect-clamp path, so the best decay multiplier
+ * is free (F24-01; ventilation is a free flag too). Verified: harvest stamps
+ * storageQuality on the lot, root lots stay in cwt/t weight units, one Night
+ * writer applies decay while the market system skips root lots, root lots
+ * never use grain drying, and sale applies the grade/storage adjustment with
+ * lien and withdrawal gates.
  */
 const prompt = loadPrompt('scenario-prompts/24-root-crop-storage-farmer.md');
 
@@ -54,9 +64,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Capacity', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      "gap: the opening structures report bushels, not cwt - rootCapacityEquivalent exists but no root lot or cwt structure exercises it, so a lot's occupancy cannot be converted or compared",
+      "gap: the opening structures report bushels, not cwt - rootCapacityEquivalent exists but no root lot or cwt structure exercises it, so a lot's occupancy cannot be converted or compared; results stage 5 verifies occupancy is summed in cwt (excluding the lot being placed), overflow returns CAPACITY_EXCEEDED with the cwt shortfall and a bushel-equivalent display, and rootQuantityCwt is the conversion authority",
     );
     await expect(office.getByText(/cwt/).first()).toBeVisible();
+    await expect(office.getByText(/shortfall/i).first()).toBeVisible();
   });
 
   test('Grain bin preparation and drying are never required for root curing.', async ({
@@ -65,7 +76,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: there is no root curing path at all - the only Guided storage verb is "Dry stored grain", and the root guidance that says to skip grain-style drying is buried in a hints drawer',
+      'gap: there is no root curing path at all - the only Guided storage verb is "Dry stored grain", and the root guidance that says to skip grain-style drying is buried in a hints drawer; results stage 5 verifies store_root_crop never consults safeStorageMoisture or binPrepSpoilageMultiplier - a root lot cures by its storability record, not dryer moisture',
     );
     // The only storage verb in the Guided catalog is the wrong one for roots.
     const action = await openAction(page, 'dry-grain');
@@ -82,9 +93,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: clamp condition is a read-only fact only when a lot exists - no screen shows it as a property chosen by the structure, and configure_root_store (which decides clampCondition and hold days) has no Guided form',
+      'gap: clamp condition is a read-only fact only when a lot exists - no screen shows it as a property chosen by the structure, and configure_root_store (which decides clampCondition and hold days) has no Guided form; results F24-01 verifies store_root_crop takes clampCondition (or frostProtection: true) from the caller, defaults it to protected, and persists it free, while the intended path manage_storage protect-clamp charges PROTECT_CLAMP_COST_CENTS = 1,200 and raises storability by 0.1 to a 0.95 cap. The Night loss multiplier is protected 1, warm 1.8, wet 2.4, frozen 3',
     );
     await expect(office.getByText(/clamp/i).first()).toBeVisible();
+    await expect(office.getByText(/1,200/).first()).toBeVisible();
   });
 
   test('Night shrink and grade change appear with a cause.', async ({
@@ -96,10 +108,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: the passport shows a cumulative storageLossPct with no date, cause or rate, and no grade-change line is posted anywhere - a student cannot tell storage loss from a sale discount',
+      'gap: the passport shows a cumulative storageLossPct with no date, cause or rate, and no grade-change line is posted anywhere - a student cannot tell storage loss from a sale discount; results stage 7 verifies advanceStoredCropQuality is the single Night writer (called from agronomy), the market system explicitly skips root weight lots, loss scales with storability, clamp, ventilation and temperature/RH and is capped at 0.95, and storage dates use absolute ordinals across the year boundary',
     );
     await expect(office.getByText(/shrink/i).first()).toBeVisible();
     await expect(office.getByText(/grade change/i).first()).toBeVisible();
+    await expect(office.getByText(/rate|cause/i).first()).toBeVisible();
   });
 
   test('Sale applies the grade and storage adjustment, freight, lien and withdrawal gates, and rejects a caller price.', async ({

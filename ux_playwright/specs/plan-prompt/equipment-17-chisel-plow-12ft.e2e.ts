@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,12 @@ import {
  * generic `till` form: there is no planner, no before/after soil view, no
  * no-till card and no per-field tillage log, so the player cannot see what the
  * pass did or why a field refused it.
+ *
+ * Results (prompt_results/entity-readiness/equipment/chisel-plow-12ft):
+ * partially functional; the till loop is source-verified end to end and
+ * economics are not established; findings include COMMON-01 (a second buy of a
+ * starting-fleet id is not refused), COLD-EXPOSURE-CAP, USED-BASIS and the low
+ * COLD-WEAR-VALUE, TRAFFIC-REFUSAL-VS-QUEUE and RESIDUE-HISTORY-NUANCE.
  */
 const prompt = loadPrompt('plan-prompt/equipment-17-chisel-plow-12ft.md');
 
@@ -145,7 +157,7 @@ test.describe(prompt.title, () => {
     await chiselDesk(page);
     test.fail(
       true,
-      'gap: no tillage receipt shows fuel, hours, condition and cash settling exactly once',
+      'gap: no tillage receipt shows fuel, hours, condition and cash settling exactly once; the engine settles per order (stage 11) but the previous COLD-EXPOSURE-CAP and per-night exposure decay have no surface',
     );
     await expect(
       page.getByRole('region', { name: 'Settled tillage receipt' }),
@@ -167,10 +179,26 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    test.fail(
-      true,
-      'gap: a failed batch is not rolled back for the player - no receipt carries the rolledBack flag, so a retry cannot be shown to avoid a double post',
-    );
+    // Engine authority (stage 11): a refused order changes nothing, and a
+    // rejected purchase posts no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const rejected = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'not_a_real_implement' } },
+      ]);
+      expect(rejected.ok, 'an unknown implement is refused').toBe(false);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused order posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
+    // And a batch with one bad call rolls the good one back.
     await batchRollsBack(page);
   });
 

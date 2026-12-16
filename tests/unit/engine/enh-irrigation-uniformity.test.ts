@@ -16,6 +16,7 @@ import {
   resolveIrrigationAuthority,
 } from '../../../src/farmbench/engine/water-rights.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-irrigation-uniformity]]
 /** Corn stand parked at one stage, mirroring the engine test fixtures. */
 function cornStandAt(stage: CropStand['stage']): CropStand {
   return {

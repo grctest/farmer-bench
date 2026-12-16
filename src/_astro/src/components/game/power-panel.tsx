@@ -1,3 +1,4 @@
+import { match } from 'ts-pattern';
 import {
   MetricGauge,
   RiskBadge,
@@ -21,7 +22,7 @@ import {
   powerSummary,
 } from '@/game/power-plan';
 
-// @lat: [[operator-dashboard#Web client#Components#Power panel]]
+// @lat: [[web-client#Web client#Components#Power panel]]
 /** Minimal guided-action shape the power card needs to offer a verb. */
 export interface PowerVerbAction {
   readonly id: string;
@@ -69,20 +70,23 @@ function riskLine(
       severityLevel(alert.severity) === 'high' ||
       severityLevel(alert.severity) === 'critical',
   );
-  if (risk === 'risk') {
-    return highAlert
-      ? 'A high-severity power alert is open; check the alerts below before the next night run.'
-      : 'Fuel on hand is a small share of reported tank capacity; refuel before an outage strands automation.';
-  }
-  if (risk === 'watch') {
-    if (summary.fuelPct !== undefined && summary.fuelPct < LOW_FUEL_PCT) {
-      return `Fuel reserve is under ${LOW_FUEL_PCT}% of reported tank capacity; plan a refuel.`;
-    }
-    return 'Power assets are reported but no backup generator or transfer switch is, so an outage has nothing to fall back on.';
-  }
-  return summary.fuelPct === undefined
-    ? 'No fuel reserve or backup gap is reported; outage risk cannot be assessed further.'
-    : 'Fuel reserve and backup look adequate for the reported load.';
+  return match(risk)
+    .with('risk', () =>
+      highAlert
+        ? 'A high-severity power alert is open; check the alerts below before the next night run.'
+        : 'Fuel on hand is a small share of reported tank capacity; refuel before an outage strands automation.',
+    )
+    .with('watch', () => {
+      if (summary.fuelPct !== undefined && summary.fuelPct < LOW_FUEL_PCT) {
+        return `Fuel reserve is under ${LOW_FUEL_PCT}% of reported tank capacity; plan a refuel.`;
+      }
+      return 'Power assets are reported but no backup generator or transfer switch is, so an outage has nothing to fall back on.';
+    })
+    .otherwise(() =>
+      summary.fuelPct === undefined
+        ? 'No fuel reserve or backup gap is reported; outage risk cannot be assessed further.'
+        : 'Fuel reserve and backup look adequate for the reported load.',
+    );
 }
 
 function fuelTone(pct: number): 'success' | 'warning' | 'danger' {
@@ -251,12 +255,20 @@ function PowerSeamBlock({
       {refuel === undefined && reportOutage === undefined ? null : (
         <div className="flex flex-wrap gap-2">
           {refuel === undefined || onOpenAction === undefined ? null : (
-            <Button size="sm" variant="outline" onClick={() => onOpenAction(refuel.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onOpenAction(refuel.id)}
+            >
               Refuel generator
             </Button>
           )}
           {reportOutage === undefined || onOpenAction === undefined ? null : (
-            <Button size="sm" variant="outline" onClick={() => onOpenAction(reportOutage.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onOpenAction(reportOutage.id)}
+            >
               Report outage
             </Button>
           )}
@@ -363,10 +375,10 @@ export function PowerPanel({
           <div>
             <h4 className={HEADING}>Backup & transfer</h4>
             <p className={`mb-1 text-[11px] ${MUTED}`}>
-              The generator makes the power; the transfer switch decides
-              whether it reaches the farm. A generator without a transfer
-              switch cannot carry the load, and a switch without a generator
-              has nothing to switch to.
+              The generator makes the power; the transfer switch decides whether
+              it reaches the farm. A generator without a transfer switch cannot
+              carry the load, and a switch without a generator has nothing to
+              switch to.
             </p>
             {backups.length === 0 ? (
               <p className={`text-xs ${MUTED}`}>

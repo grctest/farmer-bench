@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import {
   growthBand,
   growthBarClass,
@@ -15,7 +16,7 @@ import type {
   HerdTile,
 } from '@/game/view-model';
 
-// @lat: [[operator-dashboard#Web client#Components#Farmstead board]]
+// @lat: [[web-client#Web client#Components#Farmstead board]]
 export type FarmSelection =
   | { readonly kind: 'field' | 'herd' | 'building'; readonly id: string }
   | undefined;
@@ -104,9 +105,7 @@ function riskChips(risk: readonly FieldRiskTile[] | undefined) {
 function StageBar({ stage }: { stage: string }) {
   const band = growthBand(stage);
   if (band === undefined) {
-    return (
-      <p className="truncate text-xs text-muted-foreground">{stage}</p>
-    );
+    return <p className="truncate text-xs text-muted-foreground">{stage}</p>;
   }
   return (
     <div className="space-y-0.5">
@@ -136,8 +135,7 @@ function FieldCard({
   onInspect: (key: string | undefined) => void;
 }) {
   const fallow = field.crop === undefined;
-  const selected =
-    selection?.kind === 'field' && selection.id === field.id;
+  const selected = selection?.kind === 'field' && selection.id === field.id;
   const sensors = field.sensors?.length ?? 0;
   const expired =
     field.sensors?.some((sensor) => sensor.expired === true) ?? false;
@@ -146,10 +144,12 @@ function FieldCard({
     field.crop ?? 'fallow',
     field.stage,
     field.acres === undefined ? undefined : `${field.acres} acres`,
-    sensors === 0 ? 'no sensors' : `${sensors} sensors${expired ? ', expired' : ''}`,
+    sensors === 0
+      ? 'no sensors'
+      : `${sensors} sensors${expired ? ', expired' : ''}`,
     'Click to select.',
   ]
-    .filter((part): part is string => part !== undefined)
+    .filter(isDefined)
     .join(' · ');
   return (
     <button
@@ -223,10 +223,8 @@ function HerdCard({
     herd.calvingDueDay === undefined
       ? undefined
       : `calving day ${herd.calvingDueDay}`,
-    herd.welfareBand === undefined
-      ? undefined
-      : `welfare ${herd.welfareBand}`,
-  ].filter((entry): entry is string => entry !== undefined);
+    herd.welfareBand === undefined ? undefined : `welfare ${herd.welfareBand}`,
+  ].filter(isDefined);
   const title = [
     `Herd ${herd.id}`,
     species,
@@ -237,7 +235,7 @@ function HerdCard({
     alerts.length === 0 ? undefined : alerts.join(', '),
     'Click to select.',
   ]
-    .filter((part): part is string => part !== undefined)
+    .filter(isDefined)
     .join(' · ');
   return (
     <button
@@ -312,7 +310,7 @@ function BuildingCard({
       : `condition ${building.condition}%`,
     'Click to select.',
   ]
-    .filter((part): part is string => part !== undefined)
+    .filter(isDefined)
     .join(' · ');
   return (
     <button
@@ -405,9 +403,7 @@ function ApiaryCard({
 }
 
 function joined(parts: readonly (string | undefined)[]): string {
-  return parts
-    .filter((part): part is string => part !== undefined)
-    .join(' · ');
+  return parts.filter(isDefined).join(' · ');
 }
 
 /** One-line inspector for the hovered or focused card, in plain words. */
@@ -444,7 +440,9 @@ function inspectLine(
         ? undefined
         : `health ${HEALTH_BAND_LABELS[herd.healthBand]}`,
       herd.healthPct === undefined ? undefined : `${herd.healthPct}%`,
-      herd.welfareBand === undefined ? undefined : `welfare ${herd.welfareBand}`,
+      herd.welfareBand === undefined
+        ? undefined
+        : `welfare ${herd.welfareBand}`,
       ...herdAlerts(herd),
     ]);
   }
@@ -524,8 +522,8 @@ export function FarmBoard({
         </h2>
         <p className="text-xs text-muted-foreground">
           {fields.length} field{fields.length === 1 ? '' : 's'} · {acres} ac ·{' '}
-          {herds.length} herd{herds.length === 1 ? '' : 's'} · {buildings.length}{' '}
-          building{buildings.length === 1 ? '' : 's'}
+          {herds.length} herd{herds.length === 1 ? '' : 's'} ·{' '}
+          {buildings.length} building{buildings.length === 1 ? '' : 's'}
         </p>
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

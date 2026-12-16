@@ -17,6 +17,7 @@ import {
 } from '../../src/farmbench/engine/waste-system.ts';
 import { operationsToolEntries } from '../../src/farmbench/tools/registry/operations.ts';
 
+// @lat: [[unit#Unit test suite#final-pest-manure-waste]]
 const catalog = await loadCatalogBundle();
 
 function operation(name: string) {

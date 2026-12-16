@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import { NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +19,7 @@ import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
 
-// @lat: [[operator-dashboard#Web client#Components#Florist bench]]
+// @lat: [[web-client#Web client#Components#Florist bench]]
 const MUTED = 'text-muted-foreground';
 const LABEL =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
@@ -87,18 +88,14 @@ export function FloristBench({
       lot.vaseLifeDaysRemaining <= 2,
   );
   // Cooler readings the storage slice already publishes per held lot.
-  const coolerTemps = lots
-    .map((lot) => lot.holdingTempC)
-    .filter((temp): temp is number => temp !== undefined);
+  const coolerTemps = lots.map((lot) => lot.holdingTempC).filter(isDefined);
   const coolerTemperatures =
     coolerTemps.length === 0
       ? undefined
       : {
           minC: Math.min(...coolerTemps),
           maxC: Math.max(...coolerTemps),
-          rh: lots
-            .map((lot) => lot.holdingRhPct)
-            .filter((rh): rh is number => rh !== undefined),
+          rh: lots.map((lot) => lot.holdingRhPct).filter(isDefined),
         };
   const minVaseLife = lots.reduce<number | undefined>((min, lot) => {
     const days = lot.vaseLifeDaysRemaining;
@@ -114,9 +111,7 @@ export function FloristBench({
     /cooler/i.test(`${alert.id} ${alert.message ?? ''}`),
   );
   const hasCooler =
-    coolerTemperatures !== undefined ||
-    coolerRecords.length > 0 ||
-    coolerAlert;
+    coolerTemperatures !== undefined || coolerRecords.length > 0 || coolerAlert;
   const coolerAction = actions.find((action) =>
     /cooler/i.test(`${action.toolName} ${action.label} ${action.description}`),
   );
@@ -236,7 +231,7 @@ export function FloristBench({
               lot.damagePct === undefined || lot.damagePct === null
                 ? undefined
                 : `damage ${lot.damagePct}%`,
-            ].filter((entry): entry is string => entry !== undefined);
+            ].filter(isDefined);
             return (
               <li key={lot.lotId} className="rounded border p-1.5">
                 <div className="flex flex-wrap items-baseline gap-2">

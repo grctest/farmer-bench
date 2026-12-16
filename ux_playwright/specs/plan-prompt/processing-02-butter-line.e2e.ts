@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -16,8 +21,28 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * shows the dramatic input-to-output ratio, but the desk hides most batches,
  * does not discount a near-stale lot's shown value, and offers no hold or
  * settled churn receipt.
+ *
+ * Results (prompt_results/entity-readiness/processing/butter-line): partially
+ * functional; findings 0 critical, 2 high, 6 medium, 4 low - BL-01 labour
+ * divides a per-minute rate by 60, BL-02 the direct channel is capped at book
+ * value (butter's book is below the register, so it returns exactly cost),
+ * BL-04 raw milk quality is discarded, BL-05 no batch idempotency guard; the
+ * shelf-life/spoilage loop and the NAV structure are complete.
  */
 const prompt = loadPrompt('plan-prompt/processing-02-butter-line.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Processing desk, where the butter line and batch wizard live. */
 async function processing(page: Page) {
@@ -85,6 +110,27 @@ test.describe(prompt.title, () => {
     await expect(butter.getByText(/180 kg\/day/)).toBeVisible();
     await expect(butter.getByText(/45-day shelf/)).toBeVisible();
     await expect(butter.getByText(/sells near \$95/)).toBeVisible();
+    // Results layer (stage 01): the engine profile is the authority - 4,500,000c
+    // capital, 180 kg/day, 0.045 yield, 45-day shelf, 9,500c/kg - published by
+    // get_value_added_status from state.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      const profile = /"butter":\{[^}]*\}/.exec(text)?.[0] ?? '';
+      expect(profile, 'the butter profile is published').not.toBe('');
+      expect(profile, 'capital 4,500,000c').toContain('"capitalCents":4500000');
+      expect(profile, 'capacity 180 kg/day').toContain(
+        '"capacityKgPerDay":180',
+      );
+      expect(profile, 'yield 0.045').toContain('"yieldRatio":0.045');
+      expect(profile, 'shelf life 45 days').toContain('"shelfLifeDays":45');
+      expect(profile, 'register 9,500c/kg').toContain(
+        '"salePriceCentsPerKg":9500',
+      );
+    });
     test.fail(
       true,
       'gap: the yield is only the rounded "5% yield" and the prompt\'s ratio sentence "about 4.5 kg butter per 100 kg milk" is never stated, so the dramatic input-to-output story is not taught up front',
@@ -116,7 +162,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no butter lot exists to sell, so no read-only $95/kg price is shown and no outlet is compared - the engine ignores a caller price but the UI never says so on screen',
+      'gap: no butter lot exists to sell, so no read-only $95/kg price is shown and no outlet is compared - the engine ignores a caller price but the UI never says so on screen; one register authority (9,500c/kg) exists, but BL-02 caps the direct channel at book value and BL-03 applies a 5% haircut because artisan is not in GRADE_DISCOUNTS',
     );
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
     await expect(page.getByText(/\$95(\.00)?\/kg/).first()).toBeVisible();
@@ -138,7 +184,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: the preview uses the line profile only and the output grade is never compared with the input grade, so no quality is carried from a raw lot into a finished butter lot',
+      'gap: the preview uses the line profile only and the output grade is never compared with the input grade, so no quality is carried from a raw lot into a finished butter lot; BL-04 confirms grade, fat, protein, SCC and net multiplier are all discarded and the finished lot is always artisan at a flat price',
     );
     await expect(page.getByText(/quality carried/i)).toBeVisible();
   });
@@ -148,7 +194,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no butter line or butter stock exists, so no NAV contribution is shown in the desk, let alone counted once',
+      'gap: no butter line or butter stock exists, so no NAV contribution is shown in the desk, let alone counted once; the structure is counted once in the structures bucket, but BL-12 lets sell_structure decapitalise a live line while the line keeps producing',
     );
     await expect(page.getByText(/NAV/).first()).toBeVisible();
   });
@@ -158,7 +204,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no butter failure can be triggered, and the desk shows no refusal-with-recovery pattern for a duplicate batch, capacity or a lien',
+      'gap: no butter failure can be triggered, and the desk shows no refusal-with-recovery pattern for a duplicate batch, capacity or a lien; the engine rejects capacity, cash, withdrawal and expiry specifically, but BL-05 has no duplicate-batch guard, BL-06 blocks on the first matching lot and BL-07 turns an oversized direct sale into a HARNESS_ERROR',
     );
     await expect(page.getByText(/no double mint/i)).toBeVisible();
   });

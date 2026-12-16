@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * and the CLI prints resumedMatches; but no dashboard surface names a codec or
  * reports a chunk count, and the only chunk-level view is the raw
  * get_grid_status tool.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/15-field-delta-codec-farmer):
+ * partially ready; findings 0 high, 3 medium, 2 low - encodeFieldDelta has no
+ * live caller (MEDIUM-1), session resume never applies the replay codec
+ * (MEDIUM-2), the deltas are redundant over a full base snapshot (MEDIUM-3),
+ * the delta header is unauthenticated (LOW-1) and the tool does not expose the
+ * codec geometry (LOW-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/15-field-delta-codec-farmer.md');
 
@@ -50,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/Save cursor: snapshot \d+/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the snapshot detail publishes no codec name, version or chunk count - only day, phase, tick and a state hash',
+      'gap: LOW-2 and stage 1 - the snapshot detail publishes no codec name, version or chunk count (only day, phase, tick and a state hash), and get_grid_status exposes neither cellsPerChunk, chunkLens nor the record hash',
     );
     await expect(snapshots.getByText(/codec/i).first()).toBeVisible();
   });
@@ -62,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/Branching is a practice-run action/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no replay action and no persisted codec is displayed, so writer and reader cannot be compared',
+      'gap: MEDIUM-2 and MEDIUM-3 - there is no replay action and no persisted codec is displayed; session resume restores the base with restoreFieldGrid and never applies the delta overlay, so writer and reader cannot be compared',
     );
     await expect(snapshots.getByText(/written with|reader codec/i).first()).toBeVisible();
   });
@@ -74,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/Branching is a practice-run action/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no restore runs from this card, so a geometry mismatch or missing chunk cannot abort one or keep the original branch selected',
+      'gap: LOW-1 - no restore runs from this card, so a geometry mismatch or missing chunk cannot abort one or keep the original branch selected; the header (gridChunks, chunkLens) is also unauthenticated and the decoded float count is never checked against the chunk spans',
     );
     await expect(snapshots.getByText(/geometry mismatch/)).toBeVisible();
   });
@@ -86,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/committed snapshot/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no restore receipt exists - nothing reports n of total chunks restored',
+      'gap: stage 7 - no restore receipt exists - nothing reports n of total chunks restored',
     );
     await expect(snapshots.getByText(/\d+\/\d+ chunks restored/)).toBeVisible();
   });
@@ -102,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no codec is named at all, so the bench helper (snapshot-delta.ts, described as worker-transfer deltas) cannot be labelled as separate from the persistence path',
+      'gap: MEDIUM-1 and stage 6 - no codec is named at all; the bench-only piece is computeDirtyChunks (the shared encodeDelta/decodeDelta are live), and encodeFieldDelta, the encoder the docs name, has no caller outside tests',
     );
     await expect(snapshots.getByText(/bench/i).first()).toBeVisible();
   });
@@ -124,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/Save cursor/)).toBeVisible();
     test.fail(
       true,
-      'gap: no codec and no chunk count are shown anywhere - the snapshot row is a state hash and the save cursor',
+      'gap: LOW-2 - no codec and no chunk count are shown anywhere - the snapshot row is a state hash and the save cursor, and the tool omits the per-chunk geometry',
     );
     await expect(snapshots.getByText(/chunk count|chunks\b/i).first()).toBeVisible();
   });
@@ -148,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/Branching is a practice-run action/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no receipt reports restored chunks or a fingerprint comparison, and there is no link to a branch',
+      'gap: MEDIUM-3 - no receipt reports restored chunks or a fingerprint comparison, and there is no link to a branch; because the full base is stored, a replay would round-trip even if the delta were wrong',
     );
     await expect(snapshots.getByText(/fingerprint .* matches/i)).toBeVisible();
   });
@@ -173,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(snapshots.getByText(/committed snapshot/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no codec is exposed and no replay can be run, so a byte-identical raster round-trip cannot be exercised from the Guided Farm',
+      'gap: MEDIUM-2 and MEDIUM-3 - no codec is exposed and no replay can be run from the Guided Farm, and the stored base makes the round-trip self-referential, so a byte-identical raster test cannot prove the delta reconstructs it',
     );
     await expect(snapshots.getByText(/byte-identical/)).toBeVisible();
   });

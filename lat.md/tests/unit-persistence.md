@@ -118,6 +118,10 @@ The shipped list is contiguous, duplicated or skipped versions are rejected, leg
 
 Covers [[tests/unit/persistence/migration-verification.test.ts]] with 7 tests.
 
+The migration table integrity and legacy-store cases run in [[tests/unit/persistence/migration-verification.test.ts]].
+
+Defined in [[src/farmbench/persistence/migrations.ts#MIGRATIONS]].
+
 ## P0 persistence invariants
 
 Verifies P0 persistence invariants: retries deduplicate snapshot and timeline ids while keeping the final tick row as the authoritative replay state.

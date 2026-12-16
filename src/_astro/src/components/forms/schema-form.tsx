@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import type { JsonObject, UnknownRecord } from 'type-fest';
 import { EntityPicker } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import { isEntityKey } from '@/lib/tool-schema';
 
-// @lat: [[operator-dashboard#Web client#Components#Schema Form]]
+// @lat: [[web-client#Web client#Components#Schema Form]]
 export interface EntityOption {
   readonly value: string;
   readonly label: string;
@@ -13,9 +14,9 @@ export interface EntityOption {
 }
 
 export interface SchemaFormProps {
-  readonly schema: Record<string, unknown>;
-  readonly value: Record<string, unknown>;
-  readonly onChange: (value: Record<string, unknown>) => void;
+  readonly schema: JsonObject;
+  readonly value: UnknownRecord;
+  readonly onChange: (value: UnknownRecord) => void;
   readonly entityOptions?: Record<string, readonly EntityOption[]>;
   readonly disabled?: boolean;
 }
@@ -56,9 +57,9 @@ const NUMERIC_LAST_WORDS = new Set([
   'offset',
 ]);
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -117,10 +118,7 @@ function parseLoose(text: string): unknown {
   return text;
 }
 
-function normalizeSchema(
-  schema: Record<string, unknown>,
-  depth = 0,
-): Record<string, unknown> {
+function normalizeSchema(schema: JsonObject, depth = 0): JsonObject {
   if (depth > 4) return schema;
   const allOf = Array.isArray(schema['allOf']) ? schema['allOf'] : [];
   if (allOf.length === 0) return schema;
@@ -133,7 +131,7 @@ function normalizeSchema(
       : [],
   );
   for (const entry of allOf) {
-    const part = normalizeSchema(asRecord(entry), depth + 1);
+    const part = normalizeSchema(asRecord(entry) as JsonObject, depth + 1);
     properties = { ...properties, ...asRecord(part['properties']) };
     if (Array.isArray(part['required'])) {
       for (const key of part['required']) {
@@ -146,7 +144,7 @@ function normalizeSchema(
     ...rest,
     properties,
     ...(required.size === 0 ? {} : { required: [...required] }),
-  };
+  } as JsonObject;
 }
 
 function applyDefaults(
@@ -316,7 +314,7 @@ function Field({
   onChange,
 }: {
   name: string;
-  schema: Record<string, unknown>;
+  schema: JsonObject;
   value: unknown;
   required: boolean;
   disabled?: boolean;
@@ -348,7 +346,9 @@ function Field({
       ? schema['anyOf']
       : undefined;
   if (variants !== undefined && variants.length > 0) {
-    const variant = normalizeSchema(asRecord(variants[variantIndex]));
+    const variant = normalizeSchema(
+      asRecord(variants[variantIndex]) as JsonObject,
+    );
     return (
       <div className="space-y-2 rounded border p-2">
         {label}
@@ -488,7 +488,7 @@ function Field({
                 </button>
               </div>
               <SchemaForm
-                schema={items}
+                schema={items as JsonObject}
                 value={asRecord(item)}
                 onChange={(next) => {
                   const copy = [...list];
@@ -857,7 +857,7 @@ export function SchemaForm({
     <Field
       key={key}
       name={key}
-      schema={asRecord(rawSchema)}
+      schema={asRecord(rawSchema) as JsonObject}
       value={value[key]}
       required={required.has(key)}
       disabled={disabled}

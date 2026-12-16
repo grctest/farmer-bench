@@ -47,6 +47,7 @@ const WELL_TEST_COST_CENTS = 25_000;
  */
 export const MAX_WATER_RIGHT_YEARS = 10;
 
+// @lat: [[land-water#Land, leases, and water#Water rights]]
 /**
  * Catalog-derived capacity baseline for a field with no recorded well.
  * Purpose: a domestic well bought on a home_yard field must not be reported as
@@ -106,6 +107,7 @@ function sourceToEngine(source: {
   };
 }
 
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Water and advanced systems]]
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared water tool entries constant used across water calculations. */
 export const waterToolEntries: readonly OrderedToolDefinition[] = [

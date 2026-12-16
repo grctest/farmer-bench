@@ -19,6 +19,7 @@ import { QUALITY_CHANNELS } from '../../../src/farmbench/engine/spatial/layers.t
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
+// @lat: [[unit-engine#Engine unit tests#grid-day-close-receipt]]
 const catalog = await loadCatalogBundle();
 const SEED = 'grid-day-close-receipt-1';
 

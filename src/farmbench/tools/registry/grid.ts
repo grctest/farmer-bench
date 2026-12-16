@@ -25,6 +25,7 @@ import {
   type ToolInvocationContext,
 } from '../registry-types.ts';
 
+// @lat: [[tool-plumbing#Tool plumbing#Grid observability tool]]
 export interface GridToolContext extends ToolInvocationContext {
   readonly db?: Database;
   readonly runId?: string;
@@ -130,7 +131,6 @@ function liveGridSummary(
   };
 }
 
-// @lat: [[tool-plumbing#Grid observability tool#get_grid_status entry]]
 export const gridToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 1.7,

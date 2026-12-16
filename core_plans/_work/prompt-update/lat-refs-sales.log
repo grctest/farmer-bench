@@ -1,0 +1,17 @@
+# lat.md reference uplift - prompts/sales-prompts
+
+Date: 2026-12-15
+Scope: all .md files under prompts/sales-prompts/ except README.md (72 files)
+Map: core_plans/_work/prompt-update/LAT_REF_UPLIFT_MAP.md
+
+Files changed: 0
+Files verified with no change needed: 71
+Files skipped: 1 (prompts/sales-prompts/01-seasonal-price-path-farmer.md - modified by another session)
+
+No stale lat.md references were present: no references to agent-readiness.md,
+remediation-state.md, code-quality-improvements.md, navigation.md, plan-prompts.md,
+testing-readiness.md or entity-readiness-implementation.md, no "(absent from this
+checkout)" annotations, and no renamed-section refs from the map (all 70 distinct
+lat.md references resolve to existing current docs and headings).
+
+Remaining occurrences: 0

@@ -15,6 +15,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * speaker and age, and shows events and knowledge flags, but there is no
  * measured track record, no confirm/contradict action, and a knowledge flag
  * cannot change a field risk or a work order.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/rumour-reliability-farmer):
+ * 8 stages audited, 4 work (one only on the surface: the truth draw is
+ * bypassable via the published seed), 4 partial; findings 2 medium (RR-01
+ * flags feed advice precision only, RR-02 price-rumour truth draw recomputable
+ * from the seed), 3 low.
  */
 const prompt = loadPrompt('extra-prompts/information/02-rumour-reliability-farmer.md');
 
@@ -50,6 +56,23 @@ test.describe(prompt.title, () => {
           .first(),
         'the reliability tag is a word, not a colour',
       ).toBeVisible();
+      // Results (stage 1): every RumourItem publishes reliability and the
+      // calibratedReliability alias plus observedDay/claimDay (info-network.ts
+      // RumourItem 192-217), with claimDay 1-4 days behind observation
+      // (357-372). The row must show the band as a published band and the age
+      // in words, never the draw.
+      await expect(
+        row.getByText(/\d+% published band|reliability not published/),
+        'the numeric band is labelled as published, not measured',
+      ).toBeVisible();
+      await expect(
+        row.getByText(/claim (is fresh|about \d+ days old)|age not published/),
+        'the age chip states the claim age in words',
+      ).toBeVisible();
+      await expect(
+        row,
+        'the evidence draw behind the band is never shown',
+      ).not.toContainText(/evidenceStrength|evidence strength/i);
     }
   });
 
@@ -70,10 +93,22 @@ test.describe(prompt.title, () => {
       events.first().getByText(/Grants (the .* flag|no knowledge flag)/),
       'the event card names the flag it grants',
     ).toBeVisible();
+    // Results (stage 5): FARM_EVENT_OFFERS carries a phase, owner hours and a
+    // fee per event (info-network.ts:595-631); the card publishes all three.
+    await expect(
+      events.first().getByText(/morning|afternoon|evening/),
+      'the event card names the phase it needs',
+    ).toBeVisible();
+    await expect(events.first().getByText(/\d+ h/)).toBeVisible();
+    await expect(events.first().getByText(/free|\$\d/)).toBeVisible();
     await expect(board.getByText('Knowledge-flag shelf')).toBeVisible();
+    await expect(
+      board.getByText(/No knowledge flags yet\. Attend an event to earn one\./),
+      'the shelf is an honest empty state before any event',
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: a knowledge flag only tightens the published error band of advice reads; the Field risk section says "No knowledge flag changes these bands today" and no work-order recommendation reads a flag',
+      'gap: RR-01 - knowledgeFlagReduction only feeds advice fidelity (info-advice.ts:566); the Field risk section says "No knowledge flag changes these bands today" and no work-order recommendation reads a flag',
     );
     await expect(board.getByText(/because you know/i)).toBeVisible();
   });
@@ -92,6 +127,10 @@ test.describe(prompt.title, () => {
     await expect(
       board.getByText(/No outcome has been recorded for this speaker yet/).first(),
     ).toBeVisible();
+    // Report: the projection hard-sets trackRecord 'not-recorded' and
+    // reliabilityBasis 'published-tag-band' (info-network.ts:799-800); the
+    // board must say that instead of inventing a hit rate.
+    await expect(board.getByText('hit rate not published').first()).toBeVisible();
     test.fail(
       true,
       "gap: no rumour-outcome tool exists - every town-board row publishes trackRecord 'not-recorded' and the board has no confirmed/contradicted control",
@@ -124,6 +163,14 @@ test.describe(prompt.title, () => {
         'a rumour row never carries the seeded pressure or pest draw',
       ).not.toMatch(/hidden draw|raw pressure|seeded draw|true pressure/i);
     }
+    // Results (stage 3, RR-02): the price-claim truth draw is a stateless hash
+    // of the published run seed, so the one thing the surface must not leak is
+    // the seed or the draw itself.
+    const boardText = await board.innerText();
+    expect(
+      boardText,
+      'the board never publishes the run seed or the truth draw',
+    ).not.toMatch(/seed\s*[:=]?\s*\d|evidence strength|truth draw/i);
   });
 
   test('No speaker, rumour, flag or event id appears on a player surface; cards read by name, claim and tag.', async ({
@@ -175,9 +222,13 @@ test.describe(prompt.title, () => {
       event.getByText(/free|\$\d/),
       'the cash cost carries its currency unit',
     ).toBeVisible();
+    await expect(
+      event.getByText(/morning|afternoon|evening/),
+      'the event card names the phase the hours and fee buy',
+    ).toBeVisible();
     test.fail(
       true,
-      "gap: the event card shows hours and fee, but the attend action has no deal block in its preview and no receipt names the granted flag afterwards ('evening spent' or 'no new knowledge' is never rendered)",
+      "gap: the event card shows hours and fee, but the attend action has no deal block in its preview (action-summary.ts:470-487 has no attend_event case) and no receipt names the granted flag afterwards ('evening spent' or 'no new knowledge' is never rendered)",
     );
     await expect(office.getByText(/evening spent|no new knowledge/i).first()).toBeVisible();
   });
@@ -193,9 +244,15 @@ test.describe(prompt.title, () => {
       .filter({ hasText: 'Town board' })
       .first();
     await expect(board.getByText('Knowledge-flag shelf')).toBeVisible();
+    // Results (stage 6, RR-01): a held flag has exactly one live consumer,
+    // advice fidelity; the field risk card says so instead of faking an effect.
+    await expect(
+      board.getByText(/No knowledge flag changes these bands today/),
+      'the field risk card states that a flag-adjusted band is not published',
+    ).toBeVisible();
     test.fail(
       true,
-      'gap: the knowledge-flag shelf is a read-only list - there is no field picker for applying a flag, so no field can be offered or greyed with a reason',
+      'gap: RR-01 - the knowledge-flag shelf is a read-only list with no field picker, and adjustedRiskRate is only read by advice fidelity, so no field can be offered or greyed with a reason',
     );
     await expect(board.getByRole('combobox', { name: /field/i }).first()).toBeVisible();
   });
@@ -214,11 +271,17 @@ test.describe(prompt.title, () => {
     await expect(
       board.getByText(/the tag is the published band for this kind of tip/).first(),
     ).toBeVisible();
-    // A missing rate is never dressed up as a measured one.
+    // Results (stage 3): a band is a published reliability, and `confidence`
+    // is the band times a draw (info-network.ts:235-262) - neither may be
+    // dressed up as a measured hit rate or a certainty.
     const boardText = await board.innerText();
     expect(boardText, 'a missing truth rate is never printed as 100%').not.toMatch(
       /100% (published band|hit rate)/,
     );
+    expect(
+      boardText,
+      'the draw-based confidence field is never shown as a hit rate',
+    ).not.toMatch(/confidence|calibrated reliability|evidence strength/i);
   });
 
   test('At 360 px the board and event dialog have no horizontal overflow, targets are 44 px, and axe is clean.', async ({

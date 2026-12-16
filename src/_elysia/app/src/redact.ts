@@ -1,3 +1,5 @@
+import { only, unique } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type {
   AttemptManifest,
   FarmBenchSettings,
@@ -19,7 +21,7 @@ import type {
 } from './protocol.ts';
 import { encodeRunRef } from './run-ref.ts';
 
-// @lat: [[operator-dashboard#Path safety and redaction#Redaction]]
+// @lat: [[operator-dashboard#Operator dashboard#Path safety and redaction#Redaction]]
 const PROVENANCE_FIELDS = [
   'rulesHash',
   'catalogHash',
@@ -128,7 +130,7 @@ export function provenanceView(
 ): Record<string, string | number | boolean> | undefined {
   const provenance = record.provenance;
   if (provenance === undefined) return undefined;
-  const source = provenance as Record<string, unknown>;
+  const source = provenance as UnknownRecord;
   const view: Record<string, string | number | boolean> = {};
   for (const field of PROVENANCE_FIELDS) {
     const value = source[field];
@@ -208,10 +210,10 @@ export function seasonAttemptView(attempt: AttemptManifest): SeasonAttemptView {
 export function sharedSessionSpanDays(
   attempts: readonly AttemptManifest[],
 ): number | undefined {
-  const spans = new Set(
-    attempts.map((attempt) => attempt.modelSettings?.sessionSpanDays ?? 1),
+  const spans = attempts.map(
+    (attempt) => attempt.modelSettings?.sessionSpanDays ?? 1,
   );
-  return spans.size === 1 ? [...spans][0] : undefined;
+  return only(unique(spans));
 }
 
 export function seasonListItem(input: {

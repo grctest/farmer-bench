@@ -5,6 +5,9 @@ import {
   openOffice,
   sessionDetail,
   stopSession,
+  submitTurn,
+  turnContext,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -22,6 +25,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * price build-up, no SCC tier or price adjustment, no cold-chain hours or
  * spoilage share, and no milk-versus-block route; the engine's SCC price
  * adjustment never reaches the dashboard.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/18-milk-components-scc-farmer):
+ * Ready with defects; findings 2 medium, 3 low - two cold-chain gates disagree
+ * so the graded tank-dump discount is unreachable (F-18-01), milk components
+ * and the settlement multiplier are invisible before sale (F-18-02), milk grade
+ * labels sit in lot.grade (F-18-03), spoilage prices whole days not warm hours
+ * (F-18-04), and milkAndBlock is a gate, not a product pair (F-18-05).
  */
 const prompt = loadPrompt('sales-prompts/18-milk-components-scc-farmer.md');
 
@@ -32,6 +42,11 @@ async function dairyDesk(page: Page): Promise<Locator> {
   await expect(office.getByText('Milk room').first()).toBeVisible();
   await expect(office.getByText(/No milking herd yet/)).toBeVisible();
   return office;
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -48,9 +63,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/the milk grade and component price are settled at the outlet/i),
     ).toBeVisible();
+    // Engine authority (stage 1): the dairy status and milk test tools exist,
+    // but the persisted component/multiplier truth is not projected.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(
+        names,
+        'the dairy status and milk test tools are exposed',
+      ).toEqual(expect.arrayContaining(['manage_dairy', 'milk_test']));
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no milk check preview exists - the desk stops at components and SCC and never itemizes grade, hauling or net per cwt (the engine SCC price adjustment is not projected)',
+      'gap: no milk check preview exists - the desk stops at components and SCC and never itemizes grade, hauling or net per cwt (the engine SCC price adjustment is not projected); F-18-02 leaves the lot fat, protein and netPriceMultiplier unreadable before the sale',
     );
     await expect(office.getByText(/milk check/i)).toBeVisible();
   });
@@ -62,7 +90,7 @@ test.describe(prompt.title, () => {
     const office = await dairyDesk(page);
     test.fail(
       true,
-      'gap: no hours out of range and no spoilage estimate are projected - the tank gauge and dump share have no costed dump-versus-sell choice before the fact',
+      'gap: no hours out of range and no spoilage estimate are projected - the tank gauge and dump share have no costed dump-versus-sell choice before the fact; F-18-01 makes the two cold-chain gates contradict, so the graded dump discount never runs at sale',
     );
     await expect(office.getByText(/spoilage/i).first()).toBeVisible();
   });
@@ -86,7 +114,7 @@ test.describe(prompt.title, () => {
     const office = await dairyDesk(page);
     test.fail(
       true,
-      'gap: there is no milk-versus-block comparison and no block production route with its processing time, fees and storage risk',
+      'gap: there is no milk-versus-block comparison and no block production route with its processing time, fees and storage risk; F-18-05 records that milkAndBlock is a milking gate and that cheese/butter are the real second outputs',
     );
     await expect(office.getByText(/make block/i)).toBeVisible();
   });
@@ -96,7 +124,7 @@ test.describe(prompt.title, () => {
     await dairyDesk(page);
     test.fail(
       true,
-      'gap: the dump share is a readout with no price consequence - no spoilage share reduces the published milk value, and dumping happens automatically at Night with no loss preview',
+      'gap: the dump share is a readout with no price consequence - no spoilage share reduces the published milk value, and dumping happens automatically at Night with no loss preview; F-18-04 prices spoilage from whole days uncollected rather than warm-tank hours',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/spoiled load/i)).toBeVisible();
@@ -144,6 +172,26 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await dairyDesk(page);
+    // Engine authority (stage 4, F-18-03): the grade table is the generic
+    // price authority, so the three milk grade labels must be neutral in it.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const schedule = await submitTurn(page.request, sessionId, [
+        { name: 'get_quality_schedule', args: { crop: 'corn' } },
+      ]);
+      const discounts = detailsOf(schedule)['gradeDiscounts'] as Record<
+        string,
+        number
+      >;
+      for (const label of ['premium', 'standard', 'utility']) {
+        expect(
+          discounts[label],
+          `the milk grade label "${label}" takes no generic haircut`,
+        ).toBe(0);
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       "gap: there is no bounded milk-volume stepper labelled in lb/cwt with a $/cwt price, and nothing defaults it to the tank's actual contents",

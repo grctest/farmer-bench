@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { plainLanguage } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { plainLanguage } from '../../support/probes.ts';
  * apiary rather than livestock; but the varroa clock, the winter 15 kg line,
  * treatment withdrawal, harvest grading, move stress and contract detail are
  * missing or only published as raw engine fields.
+ *
+ * Results (prompt_results/entity-readiness/animals/honey-bees): partially
+ * functional; findings 1 high, 5 medium, 10 low - the wildflower bloom calendar
+ * is compared on a January-based month scale (HB-01), contract settlement,
+ * deposit posting and fallback offers are inconsistent (HB-02 to HB-04),
+ * split recovery has no writer (HB-05) and bee chores never spend labour
+ * (HB-06).
  */
 const prompt = loadPrompt('plan-prompt/animals-09-honey-bees.md');
 
@@ -101,6 +114,23 @@ test.describe(prompt.title, () => {
     await expect(
       shop.getByRole('button', { name: /^Buy Bees/ }),
     ).toHaveCount(0);
+    test.fail(
+      true,
+      'gap: HB-08 (Low) - the `buy_livestock` species union filters `bees` out, so the specific USE_APIARY_TOOL redirect is unreachable and a caller gets generic argument validation instead',
+    );
+    // Engine authority: the livestock path must redirect, never create a hive.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'bees', head: 1 } },
+      ]);
+      expect(result.ok, 'the livestock path cannot buy bees').toBe(false);
+      expect(result.code, 'the refusal points at the apiary').toBe(
+        'USE_APIARY_TOOL',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The mite treatment due date and withdrawal window are visible and enforced.', async ({
@@ -112,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Withdrawals', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the desk shows a withdrawal tally but no mite-treatment due date (day 42), no treatment calendar and no withdrawal end day blocking honey sale - predictedThresholdDay is hard-coded null',
+      'gap: the desk shows a withdrawal tally but no mite-treatment due date, no treatment calendar and no withdrawal end day blocking honey sale - `VARROA_BROOD_PEAK_DAY = 190` exists but `predictedThresholdDay` is hard-coded null; 42 is the treatment course length and 42 + 14 = 56 is the calibrated withdrawal, which the engine enforces through `apiarySaleBlocked`/`honeyTradeBlocked` while the UI shows only one chip',
     );
     await expect(office.getByText(/mite treatment due/i)).toBeVisible();
     await expect(office.getByText(/honey sale blocked/i)).toBeVisible();
@@ -129,7 +159,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the header counts winter-high-risk hives but never shows stores against the 15 kg winter line (DEFAULT_WINTER_FEED_TARGET_KG is engine-only), and there is no checklist',
+      'gap: the header counts winter-high-risk hives but never shows stores against the 15 kg winter line (`DEFAULT_WINTER_FEED_TARGET_KG = 15` is engine-only and the desk shows only `winterFeedDeficitKg` and the risk chip), and there is no winter-prep checklist',
     );
     await expect(office.getByText(/15 kg/)).toBeVisible();
   });
@@ -191,7 +221,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contracts', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: contracts are a bare id/label list with no hives assigned, expected fee, crop yield effect or spray-breach warning',
+      'gap: contracts are a bare id/label list with no hives assigned, expected fee, crop yield effect or spray-breach warning - the engine settles `fee * fulfilled * (1-dock) * forage * coverage * risk` and docks 25% for uncoordinated bloom spray, and HB-02 to HB-04 under-pay delivered service, gate a receipt on cash, and make calendar-fallback offers undeliverable',
     );
     await expect(office.getByText(/yield effect/i)).toBeVisible();
     await expect(office.getByText(/breach/i)).toBeVisible();
@@ -223,7 +253,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Honey (kg)')).toBeVisible();
     test.fail(
       true,
-      'gap: the hive count is unbounded in the UI (the cap of 30 is never shown) and there is no grade band or multiplier estimate for a honey lot',
+      'gap: the hive count is unbounded in the UI (the catalog cap is 30, the 31st colony returns `CAPACITY_EXCEEDED`, and the header only says "Hives: N") and there is no grade band or multiplier estimate for a honey lot (grades A/B/C/processing at 1.0/0.9/0.72/0.4 exist only in the receipt)',
     );
     await expect(office.getByText(/of 30/)).toBeVisible();
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
@@ -287,7 +317,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Withdrawals', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: neither the mite treatment due date nor a honey-sale withdrawal block is rendered, so neither could disappear - the tally is a bare count',
+      'gap: neither the mite treatment due date nor a honey-sale withdrawal block is rendered, so neither could disappear - the tally is a bare count, while the engine blocks every honey outlet for the 56-day withdrawal via `honeyTradeBlocked`',
     );
     await expect(office.getByText(/mite treatment due/i)).toBeVisible();
     await expect(office.getByText(/honey cannot be sold/i)).toBeVisible();

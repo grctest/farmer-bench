@@ -23,6 +23,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * weather strip cover the basic inputs, but there is no planner that disables
  * illegal or expired products, no drift gauge with buffers and neighbours, no
  * REI/PHI countdown strip, no tank-mix verdict and no resistance record.
+ *
+ * Results (prompt_results/consequences/equipment/03-sprayers-and-application):
+ * overall Partially functional; gates 4 PASS, 5/7/8/9/10 PARTIAL, 1/2/6 FAIL
+ * for the boom spill and the residue refusal at outlets; findings 2 high
+ * (P3-01 residue refusal unconsumed, P3-02 boom-spill seam unreachable),
+ * 6 medium, 2 low.
  */
 const prompt = loadPrompt('consequences/equipment/03-sprayers-and-application.md');
 
@@ -48,7 +54,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pre-flight names label block reasons but no REI or PHI dates or countdowns are stated before dispatch, it covers only the first field, and no violation names the crop, stage and product together',
+      'gap: the pre-flight names label block reasons but no REI or PHI dates or countdowns are stated before dispatch, it covers only the first field, and no violation names the crop, stage and product together (report; V5 proves the label gate refuses at booking, but P3-03: a never-calibrated sprayer skips the over-apply notice)',
     );
     await expect(office.getByText(/re-entry/i).first()).toBeVisible();
     await expect(office.getByText(/earliest sale/i).first()).toBeVisible();
@@ -69,9 +75,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: residue is tracked per registered machine, but no surface states in words that a cleanout leaves the sibling sprayer or the contaminated field untouched',
+      'gap: residue is tracked per registered machine, but no surface states in words that a cleanout leaves the sibling sprayer or the contaminated field untouched (report; V14 proves cleanSprayer clears only the named machine, gate 3 keeps the field maximum from the remaining machines)',
     );
     await expect(office.getByText(/cleans this machine only/i)).toBeVisible();
+    await expect(office.getByText(/other sprayer|sibling/i).first()).toBeVisible();
   });
 
   test('Drift, buffer and neighbour exposure are visible before the pass and the complaint persists after it.', async ({
@@ -90,7 +97,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no drift gauge with a numeric readout, buffer distance or sensitive neighbour, water and pollinator icons, and no drift complaint record persists after a pass; wind is one warning line on the machine dossier',
+      'gap: there is no drift gauge with a numeric readout, buffer distance or sensitive neighbour, water and pollinator icons, and no drift complaint record persists after a pass; wind is one warning line on the machine dossier (report; V6 proves the complaint reaches neighbour standing engine-side)',
     );
     await expect(office.getByText(/drift gauge/i).first()).toBeVisible();
     await expect(office.getByText(/buffer/i).first()).toBeVisible();
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no sprayer is registered at the start, so the rinsate drawer is unreachable; once registered the card quotes legal disposal and the illegal-dump fine, but keeps no per-record receipt proving the waste fee posted once',
+      'gap: no sprayer is registered at the start, so the rinsate drawer is unreachable; once registered the card quotes legal disposal and the illegal-dump fine, but keeps no per-record receipt proving the waste fee posted once (report; V15 proves the RINSE-<year>-<day>-<machine> id is idempotent)',
     );
     await expect(office.getByText(/Legal disposal costs/)).toBeVisible();
     await expect(office.getByText(/No rinsate disposal record yet\.|cost \$/).first()).toBeVisible();
@@ -128,9 +135,12 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the price board lists outlets and prices but carries no residue refusal or discount consistently across every outlet; the sale gate lives in the grain wizard',
+      'gap: the price board lists outlets and prices but carries no residue refusal or discount consistently across every outlet; the sale gate lives in the grain wizard (report; P3-01: sprayResidueRefusal is consumed by no outlet, so residue-stamped grain sells normally)',
     );
     await expect(office.getByText(/every outlet/i).first()).toBeVisible();
+    await expect(
+      office.getByText(/residue refusal|refused for residue/i).first(),
+    ).toBeVisible();
   });
 
   test('Product and field are pickers; an illegal or expired product is disabled with the crop, stage or date reason visible.', async ({
@@ -148,7 +158,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: stored product rows can show an expiry badge, but there is no product picker in a spray planner and nothing is disabled with a crop, stage or date reason before submission',
+      'gap: stored product rows can show an expiry badge, but there is no product picker in a spray planner and nothing is disabled with a crop, stage or date reason before submission (report; P3-06: applied expiry is only a lot-id substring, not persisted lot truth)',
     );
     await expect(office.getByText(/label rate/i).first()).toBeVisible();
   });
@@ -168,7 +178,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: rate_l_ac has a minimum of 0 only - no label range, no carrier default from the tank and no product-needed-versus-store line exists in the UI',
+      'gap: rate_l_ac has a minimum of 0 only - no label range, no carrier default from the tank and no product-needed-versus-store line exists in the UI (report; gate 3 bounds over-apply at UNCALIBRATED_SPRAY_OVERAPPLY_PCT = 15% and overlap waste at 7.5%)',
     );
     await expect(office.getByText(/carrier/i).first()).toBeVisible();
   });
@@ -188,7 +198,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no spray planner preview combines efficacy, drift, REI/PHI and cost, and no receipt repeats them with a settled product delta; the engine dry run is the only preview',
+      'gap: no spray planner preview combines efficacy, drift, REI/PHI and cost, and no receipt repeats them with a settled product delta; the engine dry run is the only preview (report; gate 2 settles REI, plant-back, carryover and residue on completion)',
     );
     await expect(office.getByText(/REI\/PHI/i).first()).toBeVisible();
   });
@@ -219,7 +229,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care')).toBeVisible();
     test.fail(
       true,
-      "gap: the card tracks residue per registered machine, but no second sprayer is ever registered and nothing demonstrates that a cleanout on one leaves another sprayer's residue on screen",
+      "gap: the card tracks residue per registered machine, but no second sprayer is ever registered and nothing demonstrates that a cleanout on one leaves another sprayer's residue on screen (report; V14 passes cleanSprayer isolation, but P3-04: an unclean override rewrites the residue record and erases the prior mode)",
     );
     await expect(office.getByText(/another sprayer/i).first()).toBeVisible();
   });

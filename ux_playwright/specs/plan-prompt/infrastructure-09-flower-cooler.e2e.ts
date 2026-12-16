@@ -4,7 +4,7 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { createSession, openOffice, sessionDetail, stopSession, submitTurn } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -24,6 +24,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * engine has no setter), no grade forecast, no nightly decay line, no capacity
  * readout on the bench, and the bench's "cooler action" can match the dairy
  * bulk-tank cooler instead of the flower cooler.
+ *
+ * Results (prompt_results/entity-readiness/infrastructure/flower-cooler):
+ * partially ready; overall Partially functional, economics Not verifiable;
+ * findings 2 critical (FC-C1, FC-C2), 3 high (FC-H1, H-01, H-02), 0 medium,
+ * 3 low (L-01, FC-L1, FC-L2).
  */
 const prompt = loadPrompt('plan-prompt/infrastructure-09-flower-cooler.md');
 
@@ -82,7 +87,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: holding values are structure fields with no writing tool and hold_flowers ignores caller setpoints, so no setpoint control or grade forecast can exist - the card must state the hold is fixed',
+      'gap: FC-L2 - holding values are structure fields with no writing tool and hold_flowers ignores caller setpoints, so no setpoint control or grade forecast can exist - the card must state the hold (3.5 °C / 92.5% RH) is fixed and repair is the only correction',
     );
     await expect(office.getByText(/grade forecast/i)).toBeVisible({
       timeout: 2_000,
@@ -100,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no cooler exists to fail, so neither the sale block nor the doubled spoilage appears, and the bench\'s cooler action can bind the dairy bulk-tank cooler instead',
+      'gap: FC-H1 - no cooler exists to fail, so neither the sale block nor the doubled spoilage appears, and the bench\'s cooler action can bind the dairy bulk-tank cooler instead; a failed asset at condition 85 does not accelerate spoilage because the decay path reads structure condition only',
     );
     await expect(office.getByText(/spoilage/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -134,7 +139,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: nightly energy and handling post to the ledger, but the flower panel lists no $/day cooler cost and the season summary has no energy line',
+      'gap: FC-L1 - nightly energy and handling post to the ledger, but the flower panel lists no $/day cooler cost and the season summary has no energy line; the charge is posted even for a failed or empty cooler',
     );
     await expect(office.getByText(/energy cost/i)).toBeVisible({
       timeout: 2_000,
@@ -150,9 +155,31 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Flower enterprise', { exact: true }).first(),
     ).toBeVisible();
+    // Stage 2: the build is priced once in cash and is unique; the second
+    // build is refused rather than conjuring another cooler.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const cashBefore = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      const built = await submitTurn(request, sessionId, [
+        { name: 'build_structure', args: { structureKind: 'flower_cooler' } },
+      ]);
+      expect(built.ok, `the cooler should build: ${built.code}`).toBe(true);
+      const cashAfter = (await sessionDetail(request, sessionId)).context
+        ?.finance?.cashCents;
+      expect((cashAfter ?? 0) - (cashBefore ?? 0)).toBe(-400_000);
+      const again = await submitTurn(request, sessionId, [
+        { name: 'build_structure', args: { structureKind: 'flower_cooler' } },
+      ]);
+      expect(again.ok, 'a second cooler is refused').toBe(false);
+      expect(again.results[0]?.details?.['code']).toBe('DUPLICATE_STRUCTURE');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: there is no cooler path at all, so neither bunch conservation nor the $4,000 paid build can be observed',
+      'gap: FC-C1/FC-C2 - the build appends both a 500,000c structure and a 400,000c asset against 400,000c cash (a NAV mint), and selling the structure strands the linked asset, retains its NAV and crashes the next build',
     );
     await expect(office.getByText(/bunches accounted/i)).toBeVisible({
       timeout: 2_000,

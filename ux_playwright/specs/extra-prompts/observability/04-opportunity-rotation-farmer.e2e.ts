@@ -5,6 +5,11 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
+import {
+  createSession,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -23,8 +28,28 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * board is buried in a collapsed details, has no "new since" marker,
  * per-domain quiet state, sort or filter, detail sheet or full-candidate view,
  * and the AI job view shows nothing about the candidate set.
+ *
+ * Results (prompt_results/agent-extra-readiness/observability/opportunity-rotation-farmer):
+ * PASS WITH FINDINGS - the feed is live, relevance-ranked and state-driven and
+ * the documented count (eight) is accurate, but rotation is neither guaranteed
+ * nor tested; findings 1 medium, 4 low (O-01..O-05).
  */
 const prompt = loadPrompt('extra-prompts/observability/04-opportunity-rotation-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, {
+    seed: 'ux-opportunity-results',
+  });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Farm Desk's collapsible Opportunity board. */
 async function openBoard(page: Page): Promise<void> {
@@ -48,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Opportunity board')).toBeVisible();
     test.fail(
       true,
-      'gap: the board lists the engine relevance slice but no pivot scenario activates a domain, and no "new since" marker is shown',
+      'gap: the board lists the engine relevance slice but no pivot scenario activates a domain, and no "new since" marker is shown; O-01 (medium) - rotation is possible but neither guaranteed nor tested, and O-03 (low) - domains is not the rotation trigger',
     );
     await expect(page.getByText(/new since day/i)).toBeVisible();
   });
@@ -72,6 +97,19 @@ test.describe(prompt.title, () => {
     await expect(
       page.getByText(/The board shows more cards than the engine counts/),
     ).toHaveCount(0);
+    // Results layer (stage 5): the full report behind the footer is served by
+    // get_profit_levers, so the count has an engine authority to reconcile to.
+    await engineSession(page, async (sessionId) => {
+      const report = await submitTurn(page.request, sessionId, [
+        { name: 'get_profit_levers' },
+      ]);
+      expect(report.ok, `get_profit_levers answers: ${report.code}`).toBe(true);
+      const text = JSON.stringify(report);
+      expect(text, 'the full lever list is published').toContain('"levers"');
+      expect(text, 'the opportunity report is published').toContain(
+        'opportunityReport',
+      );
+    });
   });
 
   test('The visible list is not a fixed leading slice: sorting and filtering can surface cards from every active domain.', async ({
@@ -80,7 +118,7 @@ test.describe(prompt.title, () => {
     await openBoard(page);
     test.fail(
       true,
-      'gap: there is no sort or domain filter control; the board is the engine relevance slice as served',
+      'gap: there is no sort or domain filter control; the board is the engine relevance slice as served; O-01 - a newly active domain\'s lever can stay below the permanently high-relevance levers for a whole season',
     );
     await expect(page.getByLabel(/sort/i)).toBeVisible();
   });
@@ -170,7 +208,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Opportunity board')).toBeVisible();
     test.fail(
       true,
-      'gap: no mid-run domain activation is driven, and no count-mismatch state is displayed or asserted',
+      'gap: no mid-run domain activation is driven, and no count-mismatch state is displayed or asserted; O-01 - no test asserts rotation, O-04 (low) - zero-relevance levers fill unused slots and O-05 (low) - levers with unvalidated tools are dropped silently',
     );
     await expect(page.getByText(/candidate count/i)).toBeVisible();
   });

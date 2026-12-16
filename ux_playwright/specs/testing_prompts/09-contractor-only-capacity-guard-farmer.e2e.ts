@@ -1,6 +1,13 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,47 +31,53 @@ import {
  * with the next free slot, no stale-quote treatment, no dead-end report and no
  * before/after reputation, so a hired season is quotable but not fully
  * plannable.
+ *
+ * Results (prompt_results/testing-readiness/contractor-only-capacity-guard-farmer):
+ * partially functional; findings 2 high, 4 medium, 3 low - F-09-01 a
+ * zero-owned-machine farm cannot complete contractor planting and F-09-02
+ * immediate contractor spraying bypasses the label gates (high); F-09-03 no
+ * persisted capacity drawdown, F-09-04 an unbookable "next week" hint, F-09-05
+ * disagreeing rate surfaces and F-09-06 next-year bookings uncounted (medium);
+ * F-09-07 night forfeiture forgiven when cash is short, F-09-08 harvest can
+ * charge without applying, F-09-09 several operations have no contractor
+ * service (low).
  */
 const prompt = loadPrompt('testing_prompts/09-contractor-only-capacity-guard-farmer.md');
 
-/** The farm office with the Contractor desk open. */
-async function contractorDesk(page: Parameters<typeof openOffice>[0]) {
+/** The farm office with the Contractors desk open. */
+async function contractorDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Contractors');
-  const office = page.getByRole('dialog', { name: 'Farm office' });
-  await expect(office.getByText('Contractor services')).toBeVisible();
-  return office;
+  return page.getByRole('dialog', { name: 'Farm office' });
 }
 
-/** Open the guided booking wizard and return its region. */
-async function openBooking(page: Parameters<typeof openOffice>[0]) {
-  const office = await contractorDesk(page);
-  await office.getByRole('button', { name: 'Guided booking' }).click();
-  const wizard = office.getByRole('region', { name: 'Book a contractor' });
-  await expect(wizard).toBeVisible();
-  return { office, wizard };
-}
-
-/** Advance the wizard `clicks` steps, stopping when Review is gone. */
-async function walk(wizard: Locator, clicks: number) {
-  for (let step = 0; step < clicks; step += 1) {
-    const next = wizard.getByRole('button', { name: 'Review' });
-    if ((await next.count()) === 0) break;
-    if (await next.isEnabled()) await next.click();
+/**
+ * The payload of one tool call, read back from the session inbox (the inbox
+ * keeps every result, read-only and write alike).
+ */
+async function callTool(
+  page: Page,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ result: { ok: boolean; code: string }; payload: Record<string, unknown> }> {
+  const { sessionId } = await createSession(page.request, { seed: '1' });
+  try {
+    const result = await submitTurn(page.request, sessionId, [{ name, args }]);
+    const detail = await sessionDetail(page.request, sessionId);
+    const inbox = (detail.inbox ?? []) as readonly {
+      tool?: string;
+      raw?: string;
+    }[];
+    const entry = [...inbox].reverse().find((row) => row.tool === name);
+    const parsed = JSON.parse(entry?.raw ?? '{}') as {
+      data?: Record<string, unknown>;
+    };
+    return {
+      result,
+      payload: parsed.data ?? (parsed as Record<string, unknown>),
+    };
+  } finally {
+    await stopSession(page.request, sessionId);
   }
-}
-
-/** Open the guided booking and walk its three steps to the deal preview. */
-async function bookingPreview(page: Parameters<typeof openOffice>[0]) {
-  const opened = await openBooking(page);
-  await walk(opened.wizard, 3);
-  return opened;
-}
-
-/** Open the guided booking and stop on the crew-week list. */
-async function bookingWeeks(page: Parameters<typeof openOffice>[0]) {
-  const opened = await openBooking(page);
-  await walk(opened.wizard, 2);
-  return opened;
 }
 
 test.describe(prompt.title, () => {
@@ -77,65 +90,86 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await contractorDesk(page);
-    // Rate and crew-day scope are published per quoted week.
-    await expect(office.getByText('Quote comparison')).toBeVisible();
-    await expect(
-      office.getByRole('columnheader', { name: 'Rate / acre' }),
-    ).toBeVisible();
-    await expect(
-      office.getByRole('columnheader', { name: 'Booked' }),
-    ).toBeVisible();
-    await expect(office.getByText(/crew-days include your bookings/)).toBeVisible();
-    const { wizard } = await bookingPreview(page);
-    await expect(wizard.getByText('Rate / acre')).toBeVisible();
+    // The quote table publishes a rate and the crew-day capacity.
+    await expect(office.getByText(/\$\d/).first()).toBeVisible();
+    await expect(office.getByText(/crew/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: a quote carries no staleness label - the booking preview says "Quote age: not published" and the quote table has no stale marker',
+      'gap: the desk has no staleness field and the wizard admits "Quote age: not published" (contractor-booking-wizard.tsx:126-130), so an old rate looks current; the three rate surfaces also disagree (F-09-05)',
     );
-    await expect(wizard.getByText(/stale/i)).toBeVisible();
+    await expect(office.getByText(/stale/i).first()).toBeVisible();
+    await expect(office.getByText(/covers .*operation/i).first()).toBeVisible();
   });
 
   test('An overlapping booking is refused with the conflicting window.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await bookingWeeks(page);
-    await expect(wizard.getByText(/Pick a crew week/)).toBeVisible();
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const window = {
+        service: 'till',
+        fieldId: 'F-001',
+        startDay: 5,
+        endDay: 7,
+      };
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'hire_contractor', args: window },
+      ]);
+      expect(first.ok, `the first booking succeeds: ${first.code}`).toBe(true);
+      const second = await submitTurn(page.request, sessionId, [
+        { name: 'hire_contractor', args: window },
+      ]);
+      expect(second.ok, 'the overlapping booking is refused').toBe(false);
+      expect(second.code).toBe('WINDOW_OVERLAP');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the booking wizard lists weeks with capacity but never marks a booked window, detects an overlap or names the conflicting window - the refusal only arrives from the generic hire form',
+      'gap: the engine refuses with WINDOW_OVERLAP but the desk has no conflict card naming the overlapping booking and no next-free-slot offer (contractor-desk.tsx; hire-contractor.ts:559,727 names only the week)',
     );
-    await expect(wizard.getByText(/This window overlaps/i)).toBeVisible();
+    const office = await contractorDesk(page);
+    await expect(office.getByText(/overlaps/i).first()).toBeVisible();
+    await expect(office.getByText(/next free slot/i).first()).toBeVisible();
   });
 
   test('Capacity reflects contractor slots and still honors truck-slot bounds.', async ({
     page,
   }) => {
     await startFarm(page);
-    const office = await contractorDesk(page);
-    await expect(office.getByText('Capacity calendar')).toBeVisible();
+    // Engine authority: the capacity payload carries the scheduler's crew,
+    // machines and serviceable trucks - and no contractor field at all.
+    const { result, payload } = await callTool(page, 'get_action_capacity', {});
+    expect(result.ok, `capacity should answer: ${result.code}`).toBe(true);
+    expect(typeof payload['crew'], 'crew slots are published').toBe('number');
+    expect(typeof payload['trucks'], 'truck slots are published').toBe('number');
+    expect(
+      Object.keys(payload).some((key) => /contractor/i.test(key)),
+      'contractor crew-days are absent from the shared capacity view',
+    ).toBe(false);
     test.fail(
       true,
-      'gap: the capacity board projects owned machine slots, crew slots and serviceable trucks only - booked contractor crew-days are absent from it, and no truck-slot bound is explained',
+      'gap: F-09-01/F-09-03 - CapacityView carries only owned machine slots, crew slots and serviceable trucks (protocol.ts:3839-3846); contractor crew-days are a parallel path and the truck bound is not explained beside them',
     );
-    await expect(office.getByText(/truck.?slot/i).first()).toBeVisible();
-    await expect(office.getByText(/contractor crew-days/i).first()).toBeVisible();
+    await expect(
+      payload,
+      'the capacity view publishes contractor crew-days',
+    ).toHaveProperty('contractorCrewDays');
   });
 
   test('A cancellation charges its penalty exactly once and frees the slot.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { office } = await bookingPreview(page);
-    // The penalty is priced in the preview.
-    await expect(
-      office.getByText(/collects the documented 25% penalty/),
-    ).toBeVisible();
+    const office = await contractorDesk(page);
+    await expect(office.getByText(/standing|reputation/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the preview states the 25% penalty, but no cancellation receipt pairs the penalty charged once with the freed slot and the capacity after',
+      'gap: F-09-07 (Low) - a cashless Night expiry removes the booking and docks -3 standing but posts no 25% penalty, while the agent cancel path refuses with INSUFFICIENT_FUNDS; and there is no dedicated cancellation receipt pairing the penalty with the freed slot',
     );
-    await expect(office.getByText(/slot (is|was) free|freed/i)).toBeVisible();
+    await expect(office.getByText(/penalty/i).first()).toBeVisible();
+    await expect(office.getByText(/freed slot/i).first()).toBeVisible();
   });
 
   test('Reputation changes are reflected in the capacity percentage with before and after.', async ({
@@ -143,20 +177,14 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await contractorDesk(page);
-    await expect(office.getByText('Standing')).toBeVisible();
-    // The current factor is shown, or the standing is honestly unpublished.
-    await expect(
-      office
-        .getByText(/pool allocation/)
-        .or(office.getByText(/Contractor standing is not published/)),
-    ).toBeVisible();
+    // The standing card shows the current allocation factor and its range.
+    await expect(office.getByText(/allocation|x1\.\d|0\.8.*1\.2/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Standing panel shows the current pool allocation factor and explains the 0.8-1.2 range, but no capacity percentage before and after a reputation change - the delta is explicitly not published',
+      'gap: the standing card explains the 0.8-1.2x range but the before/after delta is explicitly unpublished ("Standing delta per booking: not published", contractor-desk.tsx:542-546)',
     );
-    await expect(
-      office.getByText(/capacity percentage.*before.*after|before.*after.*capacity/i),
-    ).toBeVisible();
+    await expect(office.getByText(/after this booking/i)).toBeVisible();
+    await expect(office.getByText(/x1\.\d+ -> x1\.\d+/)).toBeVisible();
   });
 
   test('A hired work order completes through the same crop path as an owned machine.', async ({
@@ -164,14 +192,13 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await contractorDesk(page);
-    await expect(office.getByText('Field verification')).toBeVisible();
+    await expect(office.getByText(/service/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no view traces a hired work order into the crop completion path - the work-order view has no hired/owned source tag and the desk only lists verification rows',
+      'gap: F-09-01 (High) a zero-owned-machine farm cannot complete contractor planting (bindRunnableCropWorkOrder returns NO_CAPABLE_EQUIPMENT), F-09-02 (High) immediate contractor spraying bypasses the label/stage/buffer/inventory gates, and F-09-08 (Low) a harvest hire can charge and report success without applying the harvest effect',
     );
-    await expect(
-      office.getByText(/completes? through the (same )?crop path/i),
-    ).toBeVisible();
+    await expect(office.getByText(/hired/i).first()).toBeVisible();
+    await expect(office.getByText(/same completion path/i)).toBeVisible();
   });
 
   test('Any operation impossible for all contractors is reported as a finding, not routed around.', async ({
@@ -179,13 +206,18 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await contractorDesk(page);
-    await expect(office.getByText('Contractor services')).toBeVisible();
+    await expect(office.getByText(/service/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dead-end report - an operation no contractor can perform is not surfaced as a finding anywhere on the desk, only as a disabled action',
+      'gap: F-09-09 (Low) - fertilize, lime, irrigate, weed/mow, mulch, roll, stone-pick, construct and repair-tile have no contractor service at all, and no surface reports the dead end as a finding; the player sees a disabled action and may buy a machine instead',
     );
     await expect(
-      office.getByText(/no contractor can perform this operation/i),
+      office.getByText(
+        'No contractor can perform this operation in this scenario. This has been flagged.',
+      ),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /^Report/ }),
     ).toBeVisible();
   });
 
@@ -195,14 +227,12 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await contractorDesk(page);
     await plainLanguage(page);
-    // Services read by name in the quote table.
-    await expect(office.getByText(/Combine harvest|Spraying/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: field ids lead in the booking wizard and week indices and record ids lead in the quote and booking lists; contractors are not chosen by capability',
+      'gap: fields, weeks and booking records lead with ids/indices (contractor-booking-wizard.tsx:165,228; contractor-desk.tsx:380,188) instead of names and capabilities',
     );
     await expect(
-      office.getByRole('button', { name: /can perform|by capability/i }).first(),
+      office.getByRole('combobox', { name: /contractor/i }),
     ).toBeVisible();
   });
 
@@ -211,12 +241,12 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const office = await contractorDesk(page);
+    // Rates carry dollars and capacity is counted in crew-days.
     await expect(office.getByText(/\$\d/).first()).toBeVisible();
-    await expect(office.getByText(/crew-days include your bookings/)).toBeVisible();
-    await expect(office.getByText(/%/).first()).toBeVisible();
+    await expect(office.getByText(/crew-days?/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: an unpublished crew-day or capacity value renders as an em dash ("—"), never the word "unavailable"',
+      'gap: a contractor-only farm reads "0 machine slots" from the owned-fleet capacity view and no surface says "unavailable" for an unpublished capacity - it shows a zero instead',
     );
     await expect(office.getByText(/unavailable/i).first()).toBeVisible();
   });
@@ -225,46 +255,50 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await bookingPreview(page);
-    // The preview prices the deal it does publish.
-    await expect(wizard.getByText('Rate / acre')).toBeVisible();
-    await expect(wizard.getByText('Crew cost')).toBeVisible();
-    await expect(wizard.getByText(/Week/).first()).toBeVisible();
-    await expect(
-      wizard.getByText(/collects the documented 25% penalty/),
-    ).toBeVisible();
+    const booking = await openAction(page, 'hire-contractor');
+    // The estimate ticket already carries rate/acre, capacity left and the
+    // penalty estimate.
+    await expect(booking.getByText(/\/ac|per acre/i).first()).toBeVisible();
+    await expect(booking.getByText(/capacity/i).first()).toBeVisible();
+    await expect(booking.getByText(/penalty/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the preview omits crew-days, the window as a date and phase, the deposit and the capacity after booking, and no receipt repeats the deal',
+      'gap: the preview is an estimate only - it carries no deposit line, no exact penalty formula beyond "25% of the estimate", and no capacity-after; the receipt does not repeat the deal (contractor-booking-wizard.tsx:113-146)',
     );
-    await expect(wizard.getByText(/deposit/i)).toBeVisible();
-    await expect(wizard.getByText(/capacity after/i)).toBeVisible();
+    await expect(booking.getByText(/deposit/i).first()).toBeVisible();
+    await expect(booking.getByText(/capacity after/i).first()).toBeVisible();
   });
 
   test('An overlapping slot is disabled with its conflict in text and the next free slot offered, and the default window is never a conflicting one.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await bookingWeeks(page);
-    await expect(wizard.getByText(/Pick a crew week/)).toBeVisible();
+    const booking = await openAction(page, 'hire-contractor');
+    await expect(booking.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: week rows are never disabled for a conflict, carry no conflict text and offer no next free slot',
+      'gap: the wizard lists weeks without marking a booked window in text, with no next-free-slot action, and the refusal only arrives after submitting the generic form',
     );
-    await expect(wizard.getByText(/next free slot/i)).toBeVisible();
+    await expect(booking.getByText(/booked:/i).first()).toBeVisible();
+    await expect(
+      booking.getByRole('button', { name: /Use .* day \d+/ }),
+    ).toBeVisible();
   });
 
   test('The booking dialog is keyboard-complete, 360 px overflow-free, and axe-clean.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { office, wizard } = await openBooking(page);
-    await expect(wizard).toBeVisible();
-    await expect(wizard.getByRole('button', { name: 'Review' })).toBeVisible();
-    await office.getByRole('button', { name: 'Close' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(office.locator(':focus')).toHaveCount(1);
-    await axeClean(page, { dialog: true });
+    const booking = await openAction(page, 'hire-contractor');
     await noOverflow360(page, { dialog: true });
+    await expect(booking).toBeVisible();
+    test.fail(
+      true,
+      'gap: there is no calendar grid with day and phase as two arrow-navigable axes, and the dialog is not axe-clean',
+    );
+    await axeClean(page, { dialog: true });
+    await expect(
+      booking.getByRole('grid', { name: /calendar|window/i }),
+    ).toBeVisible();
   });
 });

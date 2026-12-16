@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/land-water.md` — Crop history and rotation, Parcels and ownership.
 - `lat.md/crop-operations.md` — Interventions, Quality grading, Operation handlers.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — field-work, work-order, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md`; prior-audit trust-boundary leads are historical only, not proof.
 
 ## 2. Adopt the persona
 
@@ -76,7 +76,7 @@ Write results to `prompt_results/agent-readiness-v6/weed-program-farmer/`, never
 
 ## Current implementation notes (post-remediation)
 
-New/relevant symbols: `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/application-constraints.ts#WEED_CHARGE_MEMO_MARKER`, `src/farmbench/engine/soil.ts#projectWeedSeedbank`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`.
-Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/field-work-resistance.ts`.
-Resolved since audit: L-41-3 - seedbank projection (`projectWeedSeedbank`) is wired to a status read; do not re-report it as unwired.
-Still open (Medium): M-41-1 - `weedCompletionCharges` suppresses a pass charge when any ledger memo merely contains `(<order.id>)`.
+New/relevant symbols: `src/farmbench/engine/agronomy.ts#weedChargeOrderTag`, `src/farmbench/engine/agronomy.ts#ledgerRecordsWeedOrder`, `src/farmbench/engine/soil.ts#projectWeedSeedbank`, `src/farmbench/engine/pests.ts#pestTreatmentChargeCents`.
+Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/tools/registry/observability.ts`.
+Resolved since audit: L-41-3 - seedbank projection (`projectWeedSeedbank`) is wired to a status read; M-41-1 - weed-pass charges now dedupe on structured order tags (`ledgerRecordsWeedOrder`), not memo substrings.
+Still open (Low): the advisory `projectWeedSeedbank` uses fixed escape/control assumptions that disagree with the live completion math.

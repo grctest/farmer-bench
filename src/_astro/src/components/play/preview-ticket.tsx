@@ -2,7 +2,7 @@ import type { PreviewResult } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { money, titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Preview Ticket]]
+// @lat: [[web-client#Web client#Components#Preview Ticket]]
 type PreviewDetailValue = string | number | boolean;
 
 export type PreviewGroupName =

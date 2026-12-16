@@ -287,12 +287,14 @@ import {
 } from './wildlife.ts';
 import { lodgingPercentFromWeather } from './yield.ts';
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Horizon (days) used when surfacing named deadlines in observations. */
 export const NAMED_DEADLINE_HORIZON_DAYS = 60;
 
 /** Crust-loss share, percent, at which a small-seeded stand warrants replant advice. */
 export const CANOLA_CRUST_ALERT_LOSS_PCT = 10;
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /**
  * Run-day deadline for a canola crust/replant alert: the published final
  * planting date (Jan-based extension day) converted once and clamped to the
@@ -526,6 +528,7 @@ export function previousDayResult(
   };
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /** Scheduled deadline. */
 export function scheduledDeadline(
   item: ScheduledItemState,
@@ -570,6 +573,7 @@ export function daysUntilYearDay(
  * payables. Only persisted settlement inputs are pushed; projection ids are filtered.
  */
 export const NAMED_DEADLINE_BASIS = 'persisted-settlement-input';
+// @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
 export function namedDeadlines(
   state: FarmState,
   yearIndex: number,
@@ -1145,7 +1149,6 @@ export function beneficialExpiryAlerts(state: FarmState): AlertObservation[] {
   return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
 }
 
-// @lat: [[environmental-systems#Environmental readiness integration]]
 export { daysPastMaturityForStand };
 
 /** Environmental-readiness alerts; every actionable alert names its enabling tool. */
@@ -2010,6 +2013,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   return alerts.map(finalizeAlert);
 }
 
+// @lat: [[tools#Agent tools#Observations]]
 /** Label carried by every provisional pest profile wherever it is published. */
 export const PROVISIONAL_PEST_LABEL = 'provisional-advisory';
 
@@ -2028,6 +2032,7 @@ export function pestProfileDisclosure(profile: {
     : { provisional: false };
 }
 
+// @lat: [[weather#Weather and climate#Forecasts]]
 /** Display label naming the published forecast band (P-02-3). */
 export const FORECAST_UNCERTAINTY_LABEL = 'central-80-band' as const;
 
@@ -2479,6 +2484,7 @@ export function postharvestAlerts(state: FarmState): AlertObservation[] {
   return alerts.map(finalizeAlert);
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure management]]
 /**
  * Field weed, same-mode resistance and carryover alerts. `weed:` ids are persisted
  * settlement inputs; `weed_projection:` ids are advisory and excluded from settlement.
@@ -2775,6 +2781,7 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
   return alerts;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /**
  * Deep-compaction carryover readout: the persisted subsoil factor is disclosed
  * with the same absolute-ordinal math settlement uses; the advisory projection
@@ -3295,6 +3302,7 @@ export function domainObservationAlerts(
   return alerts.map(finalizeAlert);
 }
 
+// @lat: [[land-water#Land, leases, and water#Water rights]]
 /**
  * One-sentence explanation for every water rejection code the engine returns
  * from `checkIrrigationFeasibility`, plus the expiry code the caller-input
@@ -3415,6 +3423,7 @@ export function resolvedForecastOutcomes(
     .slice(0, MAX_RESOLVED_FORECAST_OUTCOMES);
 }
 
+// @lat: [[crops#Crops and soil#Soil#Weed pressure and field reads]]
 export function fieldDecisionProjection(
   field: FarmState['fields'][number],
   state: FarmState,
@@ -4535,6 +4544,7 @@ export type NoticeWithEnablingTool<N extends NoticeEnablingSource> = N & {
   readonly enablingTool?: string;
 };
 
+// @lat: [[scripts-and-tooling#Scripts and tooling#Static type and module gates#Enabling-tool coverage gate]]
 export function resolveEnablingTool(name: string): string {
   return ENABLING_TOOL_NAME_ALIASES[name] ?? name;
 }
@@ -4549,7 +4559,9 @@ function mappedNoticeTool(code: string): string | undefined {
     : undefined;
 }
 
+// @lat: [[providers#Providers#Cross-cutting provider and observation]]
 export function noticeEnablingTool(code: string): string | undefined;
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 export function noticeEnablingTool<N extends NoticeEnablingSource>(
   notice: N,
 ): NoticeWithEnablingTool<N>;

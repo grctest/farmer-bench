@@ -5,6 +5,7 @@
  *
  * Owner: providers/prompt.ts. Sync: session.ts re-exports this public surface.
  */
+import { filter, map, pipe, sortBy, uniqueBy } from 'remeda';
 import { canonicalHash } from '../core/canonical.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { navSnapshot } from '../engine/facade.ts';
@@ -51,6 +52,7 @@ import {
 import type { TranscriptEntry } from './session.ts';
 import type { ProviderTool } from './types.ts';
 
+// @lat: [[providers#Providers#Agent observability]]
 /** Structured prompt window exchanged between session callers. */
 export interface PromptWindow {
   readonly day: number;
@@ -131,6 +133,7 @@ function isTranscriptList(
   return Array.isArray(value);
 }
 
+// @lat: [[providers#Providers#Prompt module]]
 /** Rough characters-per-token rate used to fit prompts into context. */
 export const CHARS_PER_TOKEN = 4;
 
@@ -281,16 +284,8 @@ function selectPromptAlerts(alerts: readonly AlertObservation[]): {
   readonly unique: readonly AlertObservation[];
   readonly duplicates: number;
 } {
-  const ranked = [...alerts].sort(
-    (left, right) =>
-      alertPriority(left) - alertPriority(right) || byId(left, right),
-  );
-  const seen = new Set<string>();
-  const unique = ranked.filter((alert) => {
-    if (seen.has(alert.id)) return false;
-    seen.add(alert.id);
-    return true;
-  });
+  const ranked = sortBy(alerts, alertPriority, (alert) => alert.id);
+  const unique = uniqueBy(ranked, (alert) => alert.id);
   return { ranked, unique, duplicates: alerts.length - unique.length };
 }
 
@@ -1077,19 +1072,17 @@ export function providerToolsForSession(
   perturbation: PerturbationProfileId = 'baseline',
 ): readonly ProviderTool[] {
   const names = new Set(availableTools(session));
-  const seen = new Set<string>();
-  const tools: ProviderTool[] = [];
-  for (const schema of exportToolSchemas()) {
+  return pipe(
+    exportToolSchemas(),
+    filter((schema) => names.has(schema.name)),
     // Registry order is canonical; the first definition wins so providers
     // never receive two same-named tools (registry uniqueness is enforced
     // by the registry-schema suite; this is provider-facing hardening only).
-    if (!names.has(schema.name) || seen.has(schema.name)) continue;
-    seen.add(schema.name);
-    tools.push({
+    uniqueBy((schema) => schema.name),
+    map((schema) => ({
       name: perturbedToolName(schema.name, perturbation),
       description: schema.description,
       inputSchema: reorderSchemaProperties(schema.inputSchema, perturbation),
-    });
-  }
-  return tools;
+    })),
+  );
 }

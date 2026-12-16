@@ -650,7 +650,6 @@ export function applyVariableRateToField(
   };
 }
 
-// @lat: [[precision-agronomy#Precision agronomy#Variable rate]]
 /** One approved per-zone VRA rate on a live field. */
 export interface VraZoneRate {
   readonly zoneId: string;

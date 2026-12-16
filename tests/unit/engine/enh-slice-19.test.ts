@@ -26,6 +26,7 @@ import type { EventState } from '../../../src/farmbench/engine/state/record-stat
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { WorkWindowDay } from '../../../src/farmbench/engine/work-windows.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-19]]
 const catalog = await loadCatalogBundle();
 const plan = planOperation(
   { acres: 40, widthM: 200, lengthM: 809 },

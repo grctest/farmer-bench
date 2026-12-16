@@ -1,6 +1,6 @@
 import type { GameObjective } from './tutorial';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Quest ladder and unlocks]]
+// @lat: [[web-client#Web client#Game logic#Quest ladder and unlocks]]
 /** How many not-yet-done objectives are shown beyond the next one. */
 const UPCOMING = 2;
 
@@ -16,9 +16,7 @@ export interface QuestLadder {
  * Splits the objective list into the one thing to do next, a short teaser and
  * the rest. A new player can hold three goals in mind, not ten.
  */
-export function questLadder(
-  objectives: readonly GameObjective[],
-): QuestLadder {
+export function questLadder(objectives: readonly GameObjective[]): QuestLadder {
   const remaining = objectives.filter((entry) => !entry.done);
   const [next, ...others] = remaining;
   return {

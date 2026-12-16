@@ -12,6 +12,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-auction-nav]]
 const SALE_AUCTION_ID = 'auction_crp_ready_sale';
 const SALE_PARCEL_ID = 'crp_ready_strip_35';
 const SALE_RESERVE_CENTS = 6_300_000;

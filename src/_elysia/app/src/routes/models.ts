@@ -12,7 +12,7 @@ import type { ProviderModelsView } from '../protocol.ts';
 import { createProviderModelCatalog } from '../provider-models.ts';
 import { queryString } from '../request.ts';
 
-// @lat: [[operator-dashboard#Provider configuration#Model catalog]]
+// @lat: [[operator-dashboard#Operator dashboard#Provider keys]]
 /** Discovery must answer the picker quickly even when a provider hangs. */
 const PROVIDER_DISCOVERY_TIMEOUT_MS = 10_000;
 

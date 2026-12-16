@@ -25,7 +25,7 @@ import { dayClockState } from './day-clock';
 import { SeasonJourney } from './season-journey';
 import { WeatherStrip } from './weather-strip';
 
-// @lat: [[operator-dashboard#Web client#Components#HUD and quests]]
+// @lat: [[web-client#Web client#Components#HUD and quests]]
 /** Four-segment phase strip: where the day is, and how many actions remain. */
 function PhaseStrip({
   phase,
@@ -42,9 +42,9 @@ function PhaseStrip({
           <span
             key={entry}
             aria-current={current ? 'step' : undefined}
-            className={`flex-1 rounded bg-gradient-to-r px-1.5 py-0.5 text-center text-[10px] uppercase tracking-wide ${
-              phaseGradient(entry)
-            } ${current ? 'font-semibold ring-1 ring-foreground/40' : 'opacity-60'}`}
+            className={`flex-1 rounded bg-gradient-to-r px-1.5 py-0.5 text-center text-[10px] uppercase tracking-wide ${phaseGradient(
+              entry,
+            )} ${current ? 'font-semibold ring-1 ring-foreground/40' : 'opacity-60'}`}
           >
             {entry}
           </span>
@@ -70,13 +70,7 @@ function PhaseStrip({
  * works. The exact count stays in the text and aria-label, so colour is never
  * the only carrier of meaning.
  */
-export function RoundPips({
-  left,
-  max,
-}: {
-  left: number;
-  max?: number;
-}) {
+export function RoundPips({ left, max }: { left: number; max?: number }) {
   const total = Math.max(1, max ?? left, left);
   const shown = Math.min(total, 24);
   const filled = Math.round((left / total) * shown);
@@ -117,17 +111,15 @@ export function RoundPips({
  * Counts and lock flags are the dispatcher's; the clearing phase is the next
  * phase on the engine clock. One dot per recorded failure, no invented limit.
  */
-function GuardStrip({
-  guards,
-}: {
-  guards: TurnContext['guards'];
-}) {
+function GuardStrip({ guards }: { guards: TurnContext['guards'] }) {
   if (guards === undefined || guards.locks.length === 0) return null;
   return (
     <div className="mt-1 space-y-0.5 font-sans text-[11px]">
       {guards.locks.map((lock) => (
         <p key={lock.tool} className="flex flex-wrap items-center gap-1">
-          <span className={lock.locked ? 'font-medium text-warning' : undefined}>
+          <span
+            className={lock.locked ? 'font-medium text-warning' : undefined}
+          >
             {lock.tool}
           </span>
           <span
@@ -191,9 +183,7 @@ export function Hud({
   const budget = context.roundBudget;
   const roundsLeft = budget?.left ?? context.session.roundsLeft;
   const weather = view.weather;
-  const seasonWord = seasonLabel(
-    context.calendar?.season ?? weather?.today,
-  );
+  const seasonWord = seasonLabel(context.calendar?.season ?? weather?.today);
   return (
     <Card>
       <CardContent className="space-y-2 py-3">
@@ -225,7 +215,9 @@ export function Hud({
           <div className="text-xs">
             <CashReadout
               cashCents={view.cashCents}
-              {...(cashDeltaCents === undefined ? {} : { deltaCents: cashDeltaCents })}
+              {...(cashDeltaCents === undefined
+                ? {}
+                : { deltaCents: cashDeltaCents })}
             />
             <p className="text-xs tabular-nums text-muted-foreground">
               debt {money(view.debtCents)}
@@ -248,7 +240,10 @@ export function Hud({
               {clock.boundaryLine}
             </p>
           </div>
-          <RoundPips left={roundsLeft} {...(budget === undefined ? {} : { max: budget.max })} />
+          <RoundPips
+            left={roundsLeft}
+            {...(budget === undefined ? {} : { max: budget.max })}
+          />
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             {onAdvancePhase === undefined ? null : (
               <Button
@@ -300,7 +295,9 @@ export function Hud({
                     </Badge>
                   )}
                   <Badge variant="outline">
-                    {context.session.practice ? 'Practice · unranked' : 'Scored'}
+                    {context.session.practice
+                      ? 'Practice · unranked'
+                      : 'Scored'}
                   </Badge>
                   <Badge variant="outline">
                     Guided Farm · {context.session.autonomyLabel}
@@ -448,8 +445,8 @@ export function Objectives({
         </div>
         {next === undefined ? (
           <p className="text-sm text-success">
-            Every first-week quest is done. Keep farming - the season is
-            longer than the tutorial.
+            Every first-week quest is done. Keep farming - the season is longer
+            than the tutorial.
           </p>
         ) : (
           <div className="rounded-lg border border-primary/40 bg-primary/5 p-2">

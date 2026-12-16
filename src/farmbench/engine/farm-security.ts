@@ -17,7 +17,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { powerAvailable } from './power-system.ts';
 import type { FarmState } from './state/types.ts';
 
-// @lat: [[land-water#Farm security]]
+// @lat: [[land-water#Land, leases, and water#Farm security]]
 /** Published security controls with provisional coverage and upkeep bands. */
 export const SECURITY_CONTROLS = {
   lighting: {
@@ -474,6 +474,7 @@ function securityControlView(
   };
 }
 
+// @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /** Multiplicative realized-loss share from cameras, controls and patrols.
  * An explicit site only credits that site's patrol; without one the most
  * recent patrol on any site keeps the legacy farm-wide behaviour. */

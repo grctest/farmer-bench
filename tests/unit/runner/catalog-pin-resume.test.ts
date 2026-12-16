@@ -11,6 +11,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#catalog-pin-resume]]
 describe('catalog pin on replay/resume', () => {
   test('a matching catalog resumes to the same state', async () => {
     const run = await createRun({ seed: 'catalog-pin-resume' });

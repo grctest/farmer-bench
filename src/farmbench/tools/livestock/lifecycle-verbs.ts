@@ -1,9 +1,9 @@
+// @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /**
  * Guided lifecycle verbs for the livestock desk (P-04-3).
  */
 
 /** Lifecycle verbs the livestock/poultry reports ask for. */
-// @lat: [[tool-plumbing#Livestock tools]]
 export type LifecycleVerbId =
   | 'incubate'
   | 'place'

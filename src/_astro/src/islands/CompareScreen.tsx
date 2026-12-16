@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { money } from '@/lib/format';
 import { parseCompareQuery, serializeCompareQuery } from '@/lib/route-query';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Compare screen]]
+// @lat: [[web-client#Web client#Islands and pages#Compare screen]]
 function CompareScreenInner() {
   const [left, setLeft] = useState('');
   const [right, setRight] = useState('');

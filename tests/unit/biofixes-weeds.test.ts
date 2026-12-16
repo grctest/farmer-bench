@@ -28,6 +28,7 @@ import {
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { pestProfileForCrop } from '../../src/farmbench/tools/registry/field-work-advisory.ts';
 
+// @lat: [[unit#Unit test suite#biofixes-weeds]]
 const catalog = await loadCatalogBundle();
 const clock: SimClock = {
   yearIndex: 1,

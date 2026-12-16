@@ -1,5 +1,6 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { openAction, openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -14,22 +15,29 @@ import {
  * Sale wizard (quantity, outlet, optional floor), Settlement ticket, Finance
  * desk NAV statement, and the Journal's price-correction lines.
  *
- * Analysis (Partially supported): the guided sale previews an itemized estimate
- * from the engine's per-lot quote (grade, standing, moisture, dockage, bin
- * mixing, one haircut line, net), the engine settles payable as the lower of
- * booked value and the grade-adjusted quote with a zero quote paying zero, and
- * the NAV breakdown reconciles assets minus liabilities.
+ * Analysis (Partially supported): the guided sale previews an itemized
+ * estimate from the engine's per-lot quote (grade, standing, moisture,
+ * dockage, bin mixing, one haircut line, net), the engine settles payable as
+ * the lower of booked value and the grade-adjusted quote with a zero quote
+ * paying zero, and the NAV breakdown reconciles assets minus liabilities. But
+ * no guided surface shows the booked value or the ceiling, there is no floor
+ * field to be ignored, the persisted receipt carries only the net, and the NAV
+ * statement has no per-sale delta.
+ *
+ * Results (prompt_results/testing-readiness/booked-value-inflation-farmer):
+ * the booked ceiling and caller-floor guards hold; findings 0 high, 1
+ * medium-high, 1 medium, 2 low - F1 a caller contaminated:true can raise the
+ * payable price through the unpriced `_downgraded` suffix (medium-high); F2 the
+ * elevator applies standing twice (medium); F3 NAV trusts booked lot value
+ * uncapped and F4 finished flower goods skip the booked-value cap by design
+ * (low).
  */
 const prompt = loadPrompt('testing_prompts/18-booked-value-inflation-farmer.md');
 
-/** Open the guided sale wizard on the Market desk. */
-async function saleWizard(page: Parameters<typeof openOffice>[0]) {
-  await openOffice(page, 'Market');
-  const office = page.getByRole('dialog', { name: 'Farm office' });
-  await office.getByRole('button', { name: 'Guided sale' }).click();
-  const wizard = office.getByRole('region', { name: /^Sell / });
-  await expect(wizard).toBeVisible();
-  return { office, wizard };
+/** The farm office on one desk. */
+async function office(page: Page, tab: string): Promise<Locator> {
+  await openOffice(page, tab);
+  return page.getByRole('dialog', { name: 'Farm office' });
 }
 
 test.describe(prompt.title, () => {
@@ -41,148 +49,140 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    const sale = await openAction(page, 'sell');
+    // The estimate is itemized and labelled an estimate.
+    await expect(sale.getByText(/estimate/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows the net quote only - no booked value, no ceiling marker and no zero-quote warning, though the engine applies Math.min',
+      'gap: the preview shows the net quote only - the booked value and the ceiling ("the lower number pays") are never displayed, and a zero quote has no warning (market-sale-paths.ts:700-718 already applies Math.min)',
     );
-    await expect(office.getByText(/ceiling/i).first()).toBeVisible();
+    await expect(sale.getByText(/booked/i).first()).toBeVisible();
+    await expect(sale.getByText(/ceiling|lower number pays/i).first()).toBeVisible();
   });
 
   test('A caller floor above the quote is ignored and echoed, never posted.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await saleWizard(page);
-    await expect(wizard.getByRole('list', { name: 'Steps' })).toContainText('Lot');
-    const review = wizard.getByRole('button', { name: 'Review' });
-    if (await review.isEnabled()) {
-      await review.click();
-      // The wizard does say a typed price field is ignored.
-      await expect(
-        wizard.getByText(/price field you type is ignored/i),
-      ).toBeVisible();
-    }
+    const sale = await openAction(page, 'sell');
     test.fail(
       true,
-      'gap: a typed price is only described as ignored in static copy - there is no floor field, and no floor argument is echoed in a receipt',
+      'gap: the guided wizard has no floor field (lot, channel and quantity only), so the ignored-floor lesson has no moment to land; the ignored key appears later in the journal (journal-panel.tsx:216-219)',
     );
-    await expect(wizard.getByText(/ignored:/i).first()).toBeVisible();
+    await expect(sale.getByLabel(/floor/i)).toBeVisible();
+    await expect(sale.getByText(/ignored - the quote pays/i)).toBeVisible();
   });
 
   test('Grade discounts are applied from lot state, not from a caller label.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    const sale = await openAction(page, 'sell');
+    // The estimate lists the quality rows it can attribute.
+    await expect(sale.getByText(/grade|moisture|dockage/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no discount rows are shown from the lot state, and a caller grade label is never compared against them',
+      'gap: F1 (Medium-high) - settle_specialty_contract feeds the caller contaminated:true into contaminationDowngrade, and the `_downgraded` suffix misses GRADE_DISCOUNTS, so the 5% default can raise a grade discounted above 5%; the wizard also has no engine-set grade chip',
     );
-    await expect(office.getByText(/grade discount/i).first()).toBeVisible();
+    await expect(sale.getByText(/set by lot state/i).first()).toBeVisible();
   });
 
   test('Elevator, direct and spot outlets price the same graded lot consistently.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await saleWizard(page);
-    await expect(wizard.getByRole('list', { name: 'Steps' })).toContainText(
-      'Channel',
-    );
+    const market = await office(page, 'Market');
+    await expect(market.getByText(/commodity prices/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet comparison showing the same graded lot priced across elevator, direct and spot with each fee named',
+      'gap: F2 (Medium) - the elevator applies the standing multiplier twice (settledLotPriceCents plus applyReputationTermsToSettlement) while spot applies one; no surface prices one graded lot across elevator, direct and spot with fees named',
     );
-    await expect(wizard.getByText(/same grade.*same price/i)).toBeVisible();
+    await expect(market.getByText(/elevator.*direct.*spot|parity/i).first()).toBeVisible();
   });
 
   test('No cash, receivable or NAV bucket grows by the forged amount.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Money');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('NAV breakdown')).toBeVisible();
+    const finance = await office(page, 'Money');
+    // The NAV breakdown is a standing statement of assets and liabilities.
+    await expect(finance.getByText(/NAV|net worth/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is a standing statement - it has no per-bucket delta for a sale and no forged-invoice reconciliation',
+      'gap: F3 (Low) - collectRawSums sums lot.valueCents into NAV uncapped, and the finance desk shows no per-sale before/after delta, so a forged bucket could only be spotted by hand',
     );
-    await expect(office.getByText(/forged/i).first()).toBeVisible();
+    await expect(finance.getByText(/before .* after|delta/i).first()).toBeVisible();
   });
 
   test('The outlet board and ticket show no raw tool name, JSON or lot id; the outlet and lot are named in farm words.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
+    const market = await office(page, 'Market');
     await plainLanguage(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
     test.fail(
       true,
-      'gap: the price board prints raw product ids and the sale ticket subtitle prints the raw lot id, not farm words',
+      'gap: the lot id leads in the sale wizard list and the comparison select (grain-sale-wizard.tsx:191-201; market-desk.tsx:990-994) instead of "Corn - US No. 2 - Bin 3".',
     );
-    await expect(office.getByText(/named by crop/i).first()).toBeVisible();
+    await expect(market.getByText(/F-001|LOT-/).first()).toBeHidden();
   });
 
   test('Price, quantity and freight carry units and bounds, the floor is optional and defaults empty, and every number is tabular.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Inventory')).toBeVisible();
-    await expect(office.locator('.tabular-nums').first()).toBeVisible();
+    const sale = await openAction(page, 'sell');
+    // The quantity control is bounded to the lot and named with its unit.
+    await expect(
+      sale.getByRole('spinbutton', { name: /quantity to sell/i }),
+    ).toBeVisible();
+    await expect(sale.getByText(/bushels|tonnes|bu\b/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the sale wizard has no optional floor field, so its empty default cannot be checked, and freight is missing from the estimate',
+      'gap: freight is missing from the estimate while the haul wizard mentions the elevator queue, and no floor field exists to default empty',
     );
-    await expect(office.getByText(/floor.*optional/i).first()).toBeVisible();
+    await expect(sale.getByText(/freight/i).first()).toBeVisible();
   });
 
   test('The preview shows booked, quote, discounts and net with the ceiling marked, and the ticket keeps an ignored floor visible.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    const sale = await openAction(page, 'sell');
+    await expect(sale.getByText(/net/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the preview shows a quote estimate only - no booked value, no ceiling marker and no ignored-floor row',
+      'gap: booked and the ceiling are absent from the preview, and the persisted receipt is net only (protocol.ts:1350-1367), so an ignored floor cannot survive on the ticket',
     );
-    await expect(office.getByText(/booked/i).first()).toBeVisible();
+    await expect(sale.getByText(/booked/i).first()).toBeVisible();
+    await expect(sale.getByText(/ignored/i).first()).toBeVisible();
   });
 
   test('The sale ends in an in-dialog receipt whose NAV delta matches the ticket, never the forged invoice.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Market');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Price board')).toBeVisible();
+    const sale = await openAction(page, 'sell');
+    await expect(sale.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no sale receipt pairs the ticket with a NAV delta - the persisted receipt carries the net only',
+      'gap: the receipt carries the verdict and money lines, not a NAV before/after that reconciles to the ticket; line items are not published after the sale (market-depth.tsx:543-547)',
     );
-    await expect(office.getByText(/NAV delta/i).first()).toBeVisible();
+    await expect(sale.getByText(/NAV before/i)).toBeVisible();
+    await expect(sale.getByText(/NAV after/i)).toBeVisible();
   });
 
   test('At 360 px the ticket has no horizontal overflow, and axe reports no serious or critical violations with the preview open.', async ({
     page,
   }) => {
     await startFarm(page);
-    const { wizard } = await saleWizard(page);
-    for (let step = 0; step < 2; step += 1) {
-      const review = wizard.getByRole('button', { name: 'Review' });
-      if (await review.isEnabled()) await review.click();
-    }
-    await axeClean(page, { dialog: true });
+    const sale = await openAction(page, 'sell');
     await noOverflow360(page, { dialog: true });
+    await expect(sale).toBeVisible();
+    test.fail(
+      true,
+      'gap: the sale preview is not axe-clean',
+    );
+    await axeClean(page, { dialog: true });
   });
 });

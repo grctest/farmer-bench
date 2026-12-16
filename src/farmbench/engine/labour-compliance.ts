@@ -35,6 +35,7 @@ export interface LabourFilingRequirement {
   readonly penaltyCapCents: number;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Employment compliance and PPE]]
 export const LABOUR_FOLLOW_UP_DAYS = 2;
 
 export function labourFollowUpPenaltyCents(

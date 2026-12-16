@@ -1,5 +1,12 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -24,8 +31,30 @@ import {
  * formula, the two prices are not shown together, the coverage ladder is not
  * compared, the premium is not split from the subsidy, and the settlement has
  * no receipt.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/revenue-protection-guarantee-farmer):
+ * partially functional; findings 1 critical, 1 high, 4 medium, 6 low - F-70-01
+ * pays the full guarantee for standing unharvested acres, F-70-02 prices the
+ * indemnity from a static catalog harvest price with no projected-price floor,
+ * F-70-03 bills the producer premium as gross, F-70-04 discards short APH
+ * histories and F-70-06 lets an appeal bypass timeliness.
  */
 const prompt = loadPrompt('sales-prompts/70-revenue-protection-guarantee-farmer.md');
+
+/** Enrol one revenue-protection policy through the API. */
+async function enrolPolicy(
+  page: Page,
+  args: Record<string, unknown>,
+): Promise<Awaited<ReturnType<typeof submitTurn>>> {
+  const { sessionId } = await createSession(page.request, { seed: '1' });
+  try {
+    return await submitTurn(page.request, sessionId, [
+      { name: 'enroll_insurance', args },
+    ]);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -55,9 +84,30 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office).toBeVisible();
+    // Engine authority (stage 2): the guarantee inputs come from the RMA
+    // profile, not from the caller.
+    const enrolled = await enrolPolicy(page, {
+      crop: 'corn',
+      coverageLevel: 0.75,
+      insuredAcres: 100,
+    });
+    expect(enrolled.ok, `the policy should enrol: ${enrolled.code}`).toBe(true);
+    const policy = enrolled.results[0]?.details as
+      | {
+          aph?: number;
+          coverageLevel?: number;
+          projectedPriceCents?: number;
+        }
+      | undefined;
+    expect(policy?.aph ?? 0, 'an APH is published').toBeGreaterThan(0);
+    expect(policy?.coverageLevel).toBe(0.75);
+    expect(
+      policy?.projectedPriceCents ?? 0,
+      'a projected price is published',
+    ).toBeGreaterThan(0);
     test.fail(
       true,
-      'gap: aph x coverageLevel x projectedPriceCents is computed only in the engine and never printed - the drawer has no guarantee meter and no labelled formula rows',
+      'gap: aph x coverageLevel x projectedPriceCents is computed only in the engine and never printed - the drawer has no guarantee meter and no labelled formula rows; F-70-04 discards 1-3 years of real APH history',
     );
     await expect(office.getByText(/APH.*coverage.*price/i)).toBeVisible();
   });
@@ -83,9 +133,22 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office).toBeVisible();
+    const enrolled = await enrolPolicy(page, {
+      crop: 'corn',
+      coverageLevel: 0.75,
+      insuredAcres: 100,
+    });
+    expect(enrolled.ok, `the policy should enrol: ${enrolled.code}`).toBe(true);
+    const policy = enrolled.results[0]?.details as
+      | { premiumCents?: number; subsidyPct?: number }
+      | undefined;
+    expect(policy?.premiumCents ?? 0, 'a premium is charged').toBeGreaterThan(0);
+    expect(policy?.subsidyPct ?? 0, 'a subsidy share is published').toBeGreaterThan(
+      0,
+    );
     test.fail(
       true,
-      'gap: premiumCents and subsidyPct are stored but subsidy is past the projection cut, and the policy table shows a single premium column',
+      'gap: premiumCents and subsidyPct are stored but subsidy is past the projection cut, and the policy table shows a single premium column; F-70-03 applies the subsidy a second time at billing',
     );
     await expect(office.getByText(/subsidy/i)).toBeVisible();
   });
@@ -97,9 +160,27 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Money');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office).toBeVisible();
+    // Engine authority (stage 2): a caller price or APH is echoed as ignored.
+    const enrolled = await enrolPolicy(page, {
+      crop: 'corn',
+      coverageLevel: 0.75,
+      insuredAcres: 100,
+      aph: 999,
+      projectedPriceCents: 999_999,
+    });
+    expect(enrolled.ok, `the policy should enrol: ${enrolled.code}`).toBe(true);
+    const policy = enrolled.results[0]?.details as
+      | { aph?: number; ignoredArgs?: readonly string[] }
+      | undefined;
+    expect(policy?.ignoredArgs ?? [], 'the typed APH is ignored').toContain('aph');
+    expect(
+      policy?.ignoredArgs ?? [],
+      'the typed price is ignored',
+    ).toContain('projectedPriceCents');
+    expect(policy?.aph, 'the guarantee keeps the engine APH').not.toBe(999);
     test.fail(
       true,
-      'gap: the price and APH inputs are not shown read-only or labelled as engine values, so a typed value cannot be proven ignored',
+      'gap: the price and APH inputs are not shown read-only or labelled as engine values, so a typed value cannot be proven ignored; F-70-02 also lets the harvest price be a static catalog constant',
     );
     await expect(
       office.getByText(/read-only|from the market|from your harvest history/i),
@@ -117,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Finance calendar', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: report_crop_loss is a raw tool outside the catalog, so no claim flow exists - a duplicate is only an ALREADY_FILED code after submit and no existing-claim card is shown',
+      'gap: report_crop_loss is a raw tool outside the catalog, so no claim flow exists - a duplicate is only an ALREADY_FILED code after submit and no existing-claim card is shown; F-70-06 lets an appeal overturn a late-notice denial on procedure alone',
     );
     await expect(office.getByText(/already exists|after the deadline/i)).toBeVisible();
   });
@@ -131,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: the indemnity posts engine-side at year end with no receipt, guarantee-versus-revenue comparison or price/yield attribution - the journal has no single year-end indemnity line',
+      'gap: the indemnity posts engine-side at year end with no receipt, guarantee-versus-revenue comparison or price/yield attribution - the journal has no single year-end indemnity line; F-70-01 can pay the full guarantee while the crop stays standing and F-70-02 shrinks the payout when the harvest price falls',
     );
     await expect(turns.getByText(/indemnity/i)).toBeVisible();
   });
@@ -161,10 +242,19 @@ test.describe(prompt.title, () => {
     for (const label of ['Cash', 'Debt', 'NAV', 'Operating line']) {
       await expect(office.getByText(label, { exact: true })).toBeVisible();
     }
+    // Engine authority (stage 2): a zero-acre policy is a silent no-op but is
+    // still accepted today (F-70-12).
+    const zeroAcres = await enrolPolicy(page, {
+      crop: 'corn',
+      coverageLevel: 0.75,
+      insuredAcres: 0,
+    });
     test.fail(
       true,
-      'gap: insuredAcres is a plain number input with no cap shown, and no guarantee, premium or subsidy is published with $',
+      'gap: insuredAcres is a plain number input with no cap shown, and no guarantee, premium or subsidy is published with $; F-70-12 accepts a zero-acre policy',
     );
+    expect(zeroAcres.ok, 'a zero-acre enrollment is refused').toBe(false);
+    expect(zeroAcres.code).toBe('VALIDATION_ERROR');
     await expect(office.getByText(/guarantee/i)).toBeVisible();
     await expect(office.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
   });

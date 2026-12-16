@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { isDefined } from 'remeda';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 import { CalendarStrip } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +18,7 @@ import { money, titleCase } from '@/lib/format';
 import { ContractorBookingWizard } from './contractor-booking-wizard';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Contractor desk]]
+// @lat: [[web-client#Web client#Components#Contractor desk]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 type Row = { label: string; value: Scalar };
@@ -129,7 +130,7 @@ function acresFor(records: readonly EntityRecordView[], c: TurnContext) {
   const ids = new Set(
     records
       .map((r) => str(r.fields ?? {}, ['fieldId', 'field_id']))
-      .filter((id): id is string => id !== undefined),
+      .filter(isDefined),
   );
   const acres = c.fields.reduce<number>((sum, raw) => {
     const f = asRecord(raw);
@@ -294,7 +295,7 @@ function VerificationPanel(p: {
           title={
             view.verifyAction === undefined
               ? 'verify_field is not available in this phase'
-              : view.verifyAction.reason ?? view.verifyAction.description
+              : (view.verifyAction.reason ?? view.verifyAction.description)
           }
           onClick={() => run(view.verifyAction)}
         >
@@ -307,7 +308,7 @@ function VerificationPanel(p: {
           title={
             view.statusAction === undefined
               ? 'get_verification_status is not available in this phase'
-              : view.statusAction.reason ?? view.statusAction.description
+              : (view.statusAction.reason ?? view.statusAction.description)
           }
           onClick={() => run(view.statusAction)}
         >
@@ -348,7 +349,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
   const ranked = (a: Action, b: Action) =>
     Number(b.available) - Number(a.available) || a.label.localeCompare(b.label);
   const quick = [...tools].sort(ranked).slice(0, 14);
-  const spans = bookings.map(daySpan).filter((s): s is Span => s !== undefined);
+  const spans = bookings.map(daySpan).filter(isDefined);
   const days = Array.from({ length: 14 }, (_v, i) => context.session.day + i);
   const contractor = contractorDesk(context);
   const quoteRows = contractorQuoteTable(contractor);

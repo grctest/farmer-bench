@@ -1,5 +1,6 @@
-// @lat: [[core-primitives#Core primitives#Identifiers]]
 /** Creates, parses, and brands the stable run-local identifiers used by farm state. */
+import type { Tagged } from 'type-fest';
+// @lat: [[core-primitives#Core primitives#Identifiers]]
 export const ID_PREFIXES = {
   field: 'F',
   machine: 'M',
@@ -15,12 +16,12 @@ export const ID_PREFIXES = {
   document: 'DOC',
 } as const;
 
-declare const farmBenchIdBrand: unique symbol;
-
 /** Branded run-local identifier string tagged with its entity kind. */
-export type BrandedId<K extends keyof typeof ID_PREFIXES> = string & {
-  readonly [farmBenchIdBrand]: K;
-};
+export type BrandedId<K extends keyof typeof ID_PREFIXES> = Tagged<
+  string,
+  'FarmBenchId',
+  K
+>;
 
 /** Branded run-local identifier for a field (prefix `F`). */
 export type FieldId = BrandedId<'field'>;
@@ -133,7 +134,9 @@ export function nextSequenceNumber<K extends IdKind>(
 /** Structural state slices the shared field-id allocator reads for references. */
 export interface FieldIdReferenceState {
   readonly fields: readonly { readonly id: string }[];
-  readonly land?: { readonly parcels: readonly { readonly parcelId: string }[] };
+  readonly land?: {
+    readonly parcels: readonly { readonly parcelId: string }[];
+  };
   readonly leases?: {
     readonly agreements: readonly {
       readonly leaseId?: string;
@@ -156,7 +159,9 @@ export interface MachineIdReferenceState {
   readonly machinery: {
     readonly machines: readonly { readonly machineId: string }[];
   };
-  readonly finance?: { readonly termLoans?: readonly { readonly id: string }[] };
+  readonly finance?: {
+    readonly termLoans?: readonly { readonly id: string }[];
+  };
   readonly workOrders?: readonly {
     readonly machineId?: string | null;
     readonly lastMachineId?: string | null;
@@ -179,7 +184,8 @@ function highestEmbeddedSequence(prefix: string, value: string): number {
   let highest = 0;
   for (const match of value.matchAll(pattern)) {
     const sequence = Number(match[1] ?? '');
-    if (Number.isSafeInteger(sequence) && sequence > highest) highest = sequence;
+    if (Number.isSafeInteger(sequence) && sequence > highest)
+      highest = sequence;
   }
   return highest;
 }
@@ -225,9 +231,7 @@ export function nextFieldId(state: FieldIdReferenceState): FieldId {
       order.enterpriseId,
       order.contractorSpec?.fieldId,
     ]),
-    ...(state.scheduled ?? []).map(
-      (item) => item.contractorSpec?.fieldId,
-    ),
+    ...(state.scheduled ?? []).map((item) => item.contractorSpec?.fieldId),
   ];
   return createId(
     'field',

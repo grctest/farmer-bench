@@ -1,8 +1,9 @@
+import { isDefined, unique } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { titleCase } from '@/lib/format';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Sensor plan]]
+// @lat: [[web-client#Web client#Game logic#Sensor plan]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
@@ -182,19 +183,17 @@ export function coverageMatrix(
       }
       return undefined;
     })
-    .filter((id): id is string => id !== undefined);
-  return [...new Set(fieldIds)].map((fieldId) => ({
+    .filter(isDefined);
+  return unique(fieldIds).map((fieldId) => ({
     fieldId,
-    kinds: [
-      ...new Set(
-        sensors
-          .filter(
-            (sensor) =>
-              sensor.fieldId === undefined || sensor.fieldId === fieldId,
-          )
-          .map((sensor) => sensor.kind),
-      ),
-    ].sort(),
+    kinds: unique(
+      sensors
+        .filter(
+          (sensor) =>
+            sensor.fieldId === undefined || sensor.fieldId === fieldId,
+        )
+        .map((sensor) => sensor.kind),
+    ).sort(),
   }));
 }
 

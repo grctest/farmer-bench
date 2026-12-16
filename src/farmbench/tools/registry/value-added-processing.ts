@@ -1,5 +1,4 @@
 /** Tools for capital processing lines and value-added batches. */
-// @lat: [[crop-operations#Value-added processing]]
 import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
 import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
@@ -30,6 +29,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[crop-operations#Crop operations#Value-added processing]]
 /**
  * Paid disposal exit for quality-refused fruit/flower lots at processing.
  * Purpose: refused lots cannot be processed into finished goods; they exit

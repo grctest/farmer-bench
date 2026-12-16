@@ -24,6 +24,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-potato-planter-4row]]
 const catalog = await loadCatalogBundle();
 const SEED = 'pp4-acceptance';
 

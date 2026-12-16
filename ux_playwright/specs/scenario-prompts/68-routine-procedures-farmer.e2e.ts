@@ -7,6 +7,7 @@ import {
 } from '../../support/fixtures.ts';
 import { openOffice } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
+import { axeClean } from '../../support/probes.ts';
 
 /**
  * Routine-procedures farmer - gameplay UX prompt
@@ -23,6 +24,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * with a species gate, per-head cost, complication estimate and aftercare, no
  * operator picker that shows specialty and certification, no complication
  * follow-up card, no bounded procedure history, and no welfare trend.
+ *
+ * Results (prompt_results/agent-readiness-v6/routine-procedures-farmer):
+ * partially functional; findings 0 high, 1 medium, 2 low - a complication's
+ * follow-up deadline is written but never read or alerted (RP-02), the species
+ * refusal uses two different codes (RP-03), and pen_cleaning has no public
+ * action while a species alert advertises it (RP-04).
  */
 const prompt = loadPrompt('scenario-prompts/68-routine-procedures-farmer.md');
 
@@ -70,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('Pick the animal operation.')).toBeVisible();
     test.fail(
       true,
-      'gap: the care wizard is a two-step generic form - herd, then every available animal operation - and does not filter by species, show the operator requirement or offer a head count; no per-head cost is projected',
+      'gap: stage 3 (Functional engine-side) - the care wizard is a two-step generic form (herd, then every available animal operation) and does not filter by species, show the operator requirement or offer a head count; the engine charges max(1, round(costCents x head)) but no per-head cost is projected',
     );
     await expect(wizard.getByText(/per head/i)).toBeVisible();
     await expect(wizard.getByText(/species gate|not for this species/i)).toBeVisible();
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the skill gate is discovered after the fact - the preview only says a skilled operator is required and the engine may refuse with SKILL_TOO_LOW, but no training or certification path is named',
+      'gap: stage 2 is Functional engine-side (SKILL_TOO_LOW names train_worker, OPERATOR_NOT_QUALIFIED names manage_workforce) but the UI discovers the gate after the fact - the preview only says a skilled operator is required and never shows the minimum against the chosen operator or links the recovery path',
     );
     await expect(
       office.getByText(/training path|certification path/i).first(),
@@ -113,12 +120,13 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a complication is not surfaced as a follow-up - the engine seeds one, posts 50% extra cost, starts a 14-day withdrawal and sets a follow-up day, but nothing in the UI names that follow-up or its countdown',
+      'gap: RP-02 (Medium, stage 6 Partial) - a complication writes followUpDueDay = clock.day + 14 (routine-husbandry.ts:296) but no status, alert or tool ever reads it, and it carries no year index so a complication after day 351 wraps into the next year; the UI names no follow-up and no countdown',
     );
     await expect(
       office.getByRole('region', { name: /follow-up/i }),
     ).toBeVisible();
     await expect(office.getByText(/next check/i).first()).toBeVisible();
+    await expect(office.getByText(/treat|call vet/i).first()).toBeVisible();
   });
 
   test('Procedure records are bounded and the cap is explained when reached.', async ({
@@ -133,7 +141,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: procedure records are bounded at 20 and dropped oldest-first, but the cap is never explained and the history tab shows only generic linked records',
+      'gap: stage 3 (Functional engine-side) - MAX_PROCEDURES_PER_HERD = 20 keeps a sliding window of unique PROC-<year>-<herd>-<procedure>-<sequence> records, but the cap is never explained and the history tab shows only generic linked records',
     );
     await expect(
       office.getByText(/20 of 20 records|record cap|oldest retires/i),
@@ -154,7 +162,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Not checked').first()).toBeVisible();
     test.fail(
       true,
-      'gap: withdrawal is a flat gate row with no link to its countdown - the herd page shows a treatment clock, but the sale-block line does not link to it',
+      'gap: stage 5 (Functional engine-side) keeps one treatment array so the sale gate is the single withdrawal authority, but the gate row is flat with no link to its countdown - the herd page shows a treatment clock, the sale-block line does not link to it',
     );
     await expect(
       office.getByRole('link', { name: /countdown|withdrawal/i }),
@@ -172,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the welfare report is a chip and a parts line, not a report - no trend, no driver table, no "which procedure moves this", and no text summary for the gauge',
+      'gap: stage 4 (Functional engine-side) feeds welfare from housing, procedure score, health and handling (clean +0.05, complication -0.12, base 0.5 over 365 days), but the dashboard shows a chip and a parts line, not a report - no trend, no driver table, no "which procedure moves this", no text summary for the gauge',
     );
     await expect(
       office.getByRole('region', { name: /welfare report/i }),
@@ -191,7 +199,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no procedure surface exists, so an unpublished complication outcome or future welfare index has no honest unavailable state to render',
+      'gap: no procedure surface exists, so an unpublished complication outcome or future welfare index has no honest unavailable state to render; RP-02 leaves the follow-up day itself unpublished to the player',
     );
     await expect(office.getByText(/complication outcome.*not published/i).first()).toBeVisible();
   });
@@ -206,7 +214,7 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText('H-001')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no procedure dialog with an operator picker - operatorId is a blind field with no worker entity options, so a named hand with specialty and certification cannot be chosen',
+      'gap: there is no procedure dialog with an operator picker - stage 2 confirms operatorId is a blind field with no worker entity options, so a named hand with specialty (stockperson) and certification (livestock_safety) cannot be chosen',
     );
     await expect(
       wizard.getByRole('combobox', { name: /operator/i }),
@@ -221,7 +229,7 @@ test.describe(prompt.title, () => {
     await expect(wizard).toBeVisible();
     test.fail(
       true,
-      'gap: no procedure dialog exists with a bounded head-count stepper, a default and a running total cost - head is a generic integer with min 1 and no max',
+      'gap: no procedure dialog exists with a bounded head-count stepper, a default and a running total cost - head is a generic integer with min 1 and no max, though stage 3 prices max(1, round(costCents x head))',
     );
     await expect(
       wizard.getByRole('spinbutton', { name: /head count/i }),
@@ -239,10 +247,11 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no procedure dialog shows a complication chance, and the welfare parts print raw numbers without a "not published" state',
+      'gap: no procedure dialog shows a complication chance (the rates are 1-8% on the husbandry.routine seeded draw, stage 3), and the welfare parts print raw numbers without a "not published" state',
     );
     await expect(office.getByText(/complication chance/i)).toBeVisible();
     await expect(office.getByText(/\(estimate\)/i).first()).toBeVisible();
+    await expect(office.getByText(/not published/i).first()).toBeVisible();
   });
 
   test('The review stage shows head, operator, cost, risk, withdrawal and welfare together before confirm, and the confirm ends in an in-dialog receipt.', async ({
@@ -255,10 +264,11 @@ test.describe(prompt.title, () => {
     await expect(wizard.getByText(/Nothing is committed here/i)).toBeVisible();
     test.fail(
       true,
-      'gap: the care wizard preview is generic plan lines, not a procedure review with head, operator, cost, risk, withdrawal and welfare together, and no in-dialog procedure receipt exists',
+      'gap: stage 3 ends in a record + optional treatment + ledger posting, but the care wizard preview is generic plan lines, not a procedure review with head, operator, cost, risk, withdrawal and welfare together, and no in-dialog procedure receipt (seal, head treated, per-head and total cost, welfare change, withdrawal end day, complication follow-up date) exists',
     );
     await expect(wizard.getByText(/complication estimate/i)).toBeVisible();
     await expect(wizard.getByText(/withdrawal/i)).toBeVisible();
+    await expect(wizard.getByText(/total cost/i)).toBeVisible();
   });
 
   test('At 360 px the dialog has no horizontal overflow and 44 px targets, axe has no serious/critical violations, and Escape closes with focus returned to the herd card.', async ({
@@ -274,6 +284,7 @@ test.describe(prompt.title, () => {
       true,
       'gap: there is no procedure dialog to measure at 360 px, axe-scan, or close with Escape back to a herd card; action buttons are 28 px, below the 44 px target',
     );
+    await axeClean(page, { dialog: true });
     await expect(
       office.getByRole('button', { name: /procedure/i }).first(),
     ).toBeVisible();

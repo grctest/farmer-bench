@@ -13,6 +13,7 @@ import { assertStateInvariants } from '../../../src/farmbench/engine/state/invar
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-apiary-colony-loss]]
 const catalog = await loadCatalogBundle();
 // Same seed the W7 winter test uses: this seed kills one unprepared colony.
 const SEED = 'w7-environment';

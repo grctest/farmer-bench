@@ -24,6 +24,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#treatment-cost-authority]]
 const catalog = await loadCatalogBundle();
 const ACRES = 10;
 

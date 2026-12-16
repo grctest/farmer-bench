@@ -23,7 +23,7 @@ import {
 import type { GameActionView } from '@/game/types';
 import { titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Counterparty panel]]
+// @lat: [[web-client#Web client#Components#Counterparty panel]]
 const MUTED = 'text-muted-foreground';
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';

@@ -25,6 +25,7 @@ import { shopToolEntries } from '../src/farmbench/tools/registry/shop.ts';
 import type { OrderedToolDefinition } from '../src/farmbench/tools/registry-types.ts';
 import { DAILY_RETURN_BPS as VALIDITY_DAILY_RETURN_BPS } from '../src/farmbench/validity/competitors.ts';
 
+// @lat: [[unit-root#Top-level tests#authority-constants]]
 const catalog = await loadCatalogBundle();
 const SEED = 'authority-constants';
 

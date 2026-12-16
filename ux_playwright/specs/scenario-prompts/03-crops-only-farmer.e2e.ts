@@ -23,6 +23,13 @@ import {
  * only a two-step field/operation picker, there is no plant -> tend -> harvest
  * -> store -> sell spine, no insurance-deadline step, and the desk is one long
  * stack rather than a hierarchy.
+ *
+ * Results (prompt_results/agent-readiness-v6/crops-only-farmer): partially
+ * functional; findings 0 critical, 2 high, 1 medium, 2 low - the crop loop is
+ * real and deeply wired, but F-CRO-01 guards one lot and settles another,
+ * F-CRO-02 has the reference crops-only year end near 0.35x opening NAV,
+ * F-CRO-03 needs realism_v1 for zone/VRI management and F-CRO-04 derives a
+ * sale unit from the first lot.
  */
 const prompt = loadPrompt('scenario-prompts/03-crops-only-farmer.md');
 
@@ -77,7 +84,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the readiness panel shows moisture against the safe-storage band, but no expected shrink, drying cost or storage-risk preview exists before the harvest pass',
+      'gap: the readiness panel shows moisture against the safe-storage band, but no expected shrink, drying cost or storage-risk preview exists before the harvest pass; F-CRO-05 returns the harvest ceiling advisory even for a refused or dropped order',
     );
     await expect(office.getByText(/shrink/i)).toBeVisible();
     await expect(office.getByText(/drying cost/i)).toBeVisible();
@@ -106,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: the sale wizard closes into the generic action form, so the ticket read before confirming and the receipt after settling are different surfaces - no per-adjustment estimate/settled markers exist',
+      'gap: the sale wizard closes into the generic action form, so the ticket read before confirming and the receipt after settling are different surfaces - no per-adjustment estimate/settled markers exist; F-CRO-01 lets sell_spot guard one lot and settle another',
     );
     await expect(office.getByText(/settled/i).first()).toBeVisible();
   });
@@ -151,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: /Bins & dryer/ })).toBeVisible();
     test.fail(
       true,
-      'gap: the desk does not publish bounded, unit-labelled crop numbers, and a bin without a moisture reading is omitted instead of saying "not measured"',
+      'gap: the desk does not publish bounded, unit-labelled crop numbers, and a bin without a moisture reading is omitted instead of saying "not measured"; F-CRO-04 derives the sale unit from the first lot, so a mixed-unit redirect mislabels it',
     );
     await expect(office.getByText(/not measured/i)).toBeVisible();
   });
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/1\. Lot/)).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard builds a prefill and closes - it shows no net and no per-adjustment preview, and passes and sales end in the generic turn receipt',
+      'gap: the wizard builds a prefill and closes - it shows no net and no per-adjustment preview, and passes and sales end in the generic turn receipt; F-CRO-01 can settle a different lot than the one guarded',
     );
     await expect(office.getByText(/net/i).first()).toBeVisible();
   });

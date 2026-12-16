@@ -22,6 +22,15 @@ import {
  * elevator's standing multiplier, buyer cards show raw ids with no history,
  * and there is no inspection surface that explains why a lot graded as it did
  * or what would raise the next one.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/63-flower-grade-premium-farmer):
+ * partial - core grade settlement works; findings 0 high, 4 medium, 3 low - the
+ * `_downgraded` label inverts the florist haircut (F63-01), `flowerLotGrade` is
+ * a dead helper with a silent default (F63-02), specialty settlement reads
+ * `lot.grade` instead of the canonical flower authority (F63-03), standing does
+ * not reach the florist contract or demand path (F63-04), `cull` is a shared
+ * generic key (F63-05), unknown flower-like grades price at the 5% default
+ * (F63-06) and the crop guide hides the florist programme (F63-07).
  */
 const prompt = loadPrompt('sales-prompts/63-flower-grade-premium-farmer.md');
 
@@ -96,7 +105,7 @@ test.describe(prompt.title, () => {
     // The events are explicitly unpublished.
     test.fail(
       true,
-      'gap: the engine keeps a delivery-standing score, not per-delivery outcomes, so no event list or sparkline can be rendered',
+      'gap: F63-04 (Medium) - the engine keeps a delivery-standing score, not per-delivery outcomes, so no event list or sparkline can be rendered, and standing never reaches the florist contract or demand settlement',
     );
     await expect(office.getByText(/last five|delivery outcome/i).first()).toBeVisible();
   });
@@ -207,7 +216,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/ungraded|Saleable lots \(/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: SaleableLotView.grade is read from lot.grade, which is null for flower lots, so the board and ladder show a bunch lot as ungraded while quoting it',
+      'gap: F63-03 (Medium) - SaleableLotView.grade is read from lot.grade, which is null for flower lots, so the board and ladder show a bunch lot as ungraded while quoting it; specialty settlement also reads lot.grade instead of persistedFlowerSaleGrade',
     );
     await expect(office.getByText(/Grade A|A grade/i).first()).toBeVisible();
   });

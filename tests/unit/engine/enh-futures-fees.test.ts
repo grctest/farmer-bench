@@ -13,6 +13,7 @@ import { advancedSystemsToolEntries } from '../../../src/farmbench/tools/registr
 import { marketsToolEntries } from '../../../src/farmbench/tools/registry/markets.ts';
 import type { OrderedToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-futures-fees]]
 const SEED = 'enh-futures-fees';
 
 /** Finds one ordered tool entry by name. */

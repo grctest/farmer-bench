@@ -9,6 +9,7 @@ import { assertStateInvariants } from '../../src/farmbench/engine/state/invarian
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { buyLivestock } from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit#Unit test suite#w1-buy-livestock]]
 const catalog = await loadCatalogBundle();
 const SEED = 'w1-buy-livestock';
 

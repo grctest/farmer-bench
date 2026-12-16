@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/finance.md` — Ledger.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — current livestock, animal-care, foundation, and forage owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/scoring.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night herd passes, and the public tool surface are supposed to work, and what a condition-watched herd is supposed to be able to do.
 
@@ -63,7 +63,7 @@ Specifically verify:
 - `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays`, `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDaysForHerd`, `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport`, `src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG`, `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares`, `src/farmbench/engine/livestock-reserves.ts#hungerTierForShare`, `src/farmbench/engine/livestock-reserves.ts#thirstTierForShare`, and `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`; verify units, quality discounts, per-head needs, and deterministic allocation.
 - Live Night mutation through `src/farmbench/engine/livestock-reserves.ts#conditionDrift`, `src/farmbench/engine/livestock-reserves.ts#dailyMortality`, `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock.ts#updateLivestock`, `src/farmbench/engine/livestock.ts#createLivestockSystem`, and `src/farmbench/engine/systems.ts#createStandardSystems`; verify top-ups change survival and production on the next tick.
 - Forage recovery through `src/farmbench/engine/forage.ts#setForageBudget`, `src/farmbench/engine/forage.ts#forageCoverDays`, `src/farmbench/engine/forage.ts#forageAlerts`, `src/farmbench/engine/forage.ts#advanceForageNight`, and `src/farmbench/engine/livestock-nutrition.ts#topUpWinterReserve`; verify budget intent reaches real feed and alerts.
-- Observation and recovery through `src/farmbench/engine/livestock-reserves.ts#reserveAlerts`, `src/farmbench/engine/observe.ts#buildObservation`, and `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; specifically reconcile the alert enabling tool `feed_livestock` with the registered `manage_livestock action=feed` and `manage_water` surfaces.
+- Observation and recovery through `src/farmbench/engine/livestock-reserves.ts#reserveAlerts`, `src/farmbench/engine/observe.ts#buildObservation`, and `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; specifically reconcile the alert enabling tools `manage_livestock` and `manage_water` with their registered action surfaces.
 - Settlement and durability through `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`, and `src/farmbench/engine/state/invariants-extra.ts#assertForageState`; verify feed/water quantities, head/value removal, NAV, unique records, and repeat shortage/recovery cycles.
 
 ## 5. Scope guardrails
@@ -83,4 +83,4 @@ Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engin
 Resolved since audit: BC-01 - no `feed_livestock` registration or reference remains and `herdStatus` alerts name `manage_livestock`/`give_colostrum`/`get_observation` as enabling tools.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) BC-02 - standard `herdStatus` never exposes worst hunger/thirst tier or affected heads; BC-03 no body-condition factor reaches cull value.
+Still open: (Medium) BC-02 - standard `herdStatus` never exposes worst hunger/thirst tier or affected heads; BC-03 no longer reproduces (`cullValueCents` applies a condition factor and `cull_livestock` passes persisted herd condition).

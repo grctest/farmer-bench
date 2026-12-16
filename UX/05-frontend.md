@@ -250,6 +250,7 @@ Command palette (`Ctrl/Cmd+K`):
 - Display preferences: theme (light/dark/system), density, event rail default, number format.
 - Seed visibility preference for local views.
 - Keys are stored on the server and never returned in full; the browser never stores them.
+- Operator session: the dashboard token is exchanged for an HttpOnly cookie, and Sign out revokes it.
 
 ## 6. Component inventory
 

@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,9 +9,8 @@ import { leaseChoices, leaseNegotiations, leasePlan } from '@/game/lease-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Lease renewal wizard]]
+// @lat: [[web-client#Web client#Components#Lease renewal wizard]]
 const ACTION = /lease|renew|renegoti|sign|terminate|rent/i;
 const LEASE_KEY = /lease|agreement|contract/;
 const TERM_KEY = /years|term|duration/;

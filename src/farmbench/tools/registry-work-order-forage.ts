@@ -1,5 +1,4 @@
 /** Agent tool for the opt-in forage enterprise. */
-// @lat: [[crops#Forage enterprise]]
 import {
   availableForageKg,
   FORAGE_CROPS,
@@ -29,6 +28,7 @@ import {
 } from './registry-types.ts';
 import { createOperationWorkOrder } from './registry-work-orders.ts';
 
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 const FORAGE_OPERATIONS = ['mow_forage', 'rake_forage', 'bale_forage'] as const;
 
 /** Single entry point for forage harvest, testing and feed budgeting. */

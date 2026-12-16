@@ -7,7 +7,7 @@ import type { JobRunner } from './jobs/runner.ts';
 import type { ProviderKeyStore } from './provider-keys.ts';
 import type { SessionManager } from './sessions/manager.ts';
 
-// @lat: [[operator-dashboard#Server composition#App and context]]
+// @lat: [[operator-dashboard#Operator dashboard#Server composition#App and context#Server context]]
 export interface ServerMetrics {
   sseClients: number;
   sessions: number;

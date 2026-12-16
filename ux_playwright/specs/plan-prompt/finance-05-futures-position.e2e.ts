@@ -25,6 +25,13 @@ import {
  * rather than pinned, there is no deposit preview or Cure fully, no hedge view,
  * no per-day settlement history, and a loss past margin simply drives cash
  * negative instead of becoming a named payable.
+ *
+ * Results (prompt_results/entity-readiness/finance/futures-position): partially
+ * functional - 1 high (FUT-04), 3 medium (FUT-05, FUT-06, FUT-07), 3 low
+ * (FUT-08, FUT-09, FUT-10); the 8% initial margin, 6% maintenance floor,
+ * nightly mark, call/cure/liquidation lifecycle and max(0, margin+P&L)
+ * settlement (excess loss to accounts payable) are source-verified, but a
+ * same-day open/close/open reuses a position id (FUT-04).
  */
 const prompt = loadPrompt('plan-prompt/finance-05-futures-position.md');
 
@@ -53,7 +60,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no margin explanation exists on the desk, so the loss-beyond-margin lesson is never stated - the initial 8% margin is only in the tool description',
+      'gap: no margin explanation exists on the desk, so the loss-beyond-margin lesson is never stated - the initial 8% margin is only in the tool description (results stage 3: the 6% maintenance floor is a mark-based engine value)',
     );
     await expect(office.getByText(/maintenance margin/i)).toBeVisible();
   });
@@ -66,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no margin call can occur, so no shortfall, deadline or pair of legal actions is shown - the call is not pinned and the cure deadline is not a deadline item',
+      'gap: no margin call can occur, so no shortfall, deadline or pair of legal actions is shown - the call is not pinned and the cure deadline is not a deadline item (results: FUT-06 Medium - the deadline is never cleared on recovery and can print day 367)',
     );
     await expect(
       office.getByRole('region', { name: 'Call banner' }),
@@ -80,7 +87,7 @@ test.describe(prompt.title, () => {
     await market(page);
     test.fail(
       true,
-      'gap: no position can lose past its margin, and no payable wall line exists - liquidation drives cash negative with no "Owed to broker" record',
+      'gap: no position can lose past its margin, and no payable wall line exists - liquidation drives cash negative with no "Owed to broker" record (results stage 3: settlement does credit accounts_payable for the unpaid remainder, but nothing labels it "Owed to broker" in the obligations view; FUT-07 Medium - the liquidation is not recorded as a default)',
     );
     await expect(page.getByText(/Owed to broker/)).toBeVisible();
   });
@@ -93,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no liquidation can happen, so no receipt with a recovery path exists - the notice is one sentence and the outcome banner is the only trace',
+      'gap: no liquidation can happen, so no receipt with a recovery path exists - the notice is one sentence and the outcome banner is the only trace (results stage 4: forced liquidation uses the balanced settlement helper and never throws)',
     );
     await expect(
       office.getByRole('region', { name: 'Liquidation receipt' }),
@@ -134,7 +141,7 @@ test.describe(prompt.title, () => {
     await market(page);
     test.fail(
       true,
-      'gap: no futures row, call banner or receipt exists; the positions book leads with the raw id when a position is open',
+      'gap: no futures row, call banner or receipt exists; the positions book leads with the raw id when a position is open (results: FUT-04 High - the count-based id suffix can duplicate after a same-day close/open)',
     );
     await plainLanguage(page);
     await expect(
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions')).toBeVisible();
     test.fail(
       true,
-      'gap: no call banner exists, and no deposit or close receipt is kept in the dialog',
+      'gap: no call banner exists, and no deposit or close receipt is kept in the dialog (results: FUT-05 Medium - the observation slice floor disagrees with the settlement authority; FUT-10 Low - the row points at buy_futures)',
     );
     await expect(
       office.getByRole('region', { name: 'Deposit receipt' }),

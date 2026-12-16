@@ -27,6 +27,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * rations, but TMR mixing has no guided action or component builder, the
  * expected-versus-actual response card does not exist, and the switch penalty
  * is shown only after the ration has already changed.
+ *
+ * Results (prompt_results/entity-readiness/input/tmr-ration): partially ready;
+ * overall Partially functional, economics Not evidenced; findings 0 critical,
+ * 1 high (TMR-01), 5 medium (TMR-02, TMR-03, TMR-04, TMR-05, TMR-06),
+ * 1 low (TMR-07).
  */
 const prompt = loadPrompt('plan-prompt/input-10-tmr-ration.md');
 
@@ -58,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No ration recorded yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: the ration card reads a persisted ration but cannot build one - with no ration recorded there is no completeness breakdown and no component rows to fix',
+      'gap: TMR-02 - the ration card reads a persisted ration but cannot build one - with no ration recorded there is no completeness breakdown and no component rows to fix; a bare tmr-ration label fed with all four components still scores 0.75',
     );
     await expect(office.getByText(/completeness/i).first()).toBeVisible({
       timeout: 2_000,
@@ -74,7 +79,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no missing-component list is shown before a feed - the card only prints `Missing: ...` once a persisted incomplete ration exists',
+      'gap: TMR-02 - no missing-component list is shown before a feed - the card only prints `Missing: ...` once a persisted incomplete ration exists, and the dairy early return ignores fed components beside a bare TMR label',
     );
     await expect(office.getByText(/missing component/i)).toBeVisible({
       timeout: 2_000,
@@ -88,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Ration', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no expected-versus-actual performance card exists - the observation publishes the output multiplier and feed days, not expected milk/gain against the night\'s actual',
+      'gap: TMR-06 - no expected-versus-actual performance card exists - the observation publishes the output multiplier and feed days, not expected milk/gain against the night\'s actual; milk fat/protein stay volume-only so the ration never moves settlement components',
     );
     await expect(office.getByText(/expected.*actual|actual.*expected/i)).toBeVisible({
       timeout: 2_000,
@@ -101,7 +106,7 @@ test.describe(prompt.title, () => {
     const office = await feedTab(page);
     test.fail(
       true,
-      'gap: the switch clock banner appears only after the ration changed - no pre-confirm banner with dates and a postpone option exists',
+      'gap: TMR-01 - the switch clock banner appears only after the ration changed - no pre-confirm banner with dates and a postpone option exists, and a caller-declared transitionDays >= 7 suppresses the acidosis hazard and the switch penalty with no persisted transition evidence',
     );
     await expect(office.getByText(/transition penalty/i)).toBeVisible({
       timeout: 2_000,
@@ -113,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Ration', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no feeding receipt reconciles one lot consumption to one cost posting',
+      'gap: TMR-05 - no feeding receipt reconciles one lot consumption to one cost posting; the 7-day dairy top-dress is stamped by mix_tmr without any feeding and by feed regardless of completeness',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -144,7 +149,7 @@ test.describe(prompt.title, () => {
     const office = await feedTab(page);
     test.fail(
       true,
-      'gap: no ration builder with named components and lots exists - the expert mix_tmr form asks for raw lot ids and kg, and the ration header prints its raw id',
+      'gap: TMR-03 - no ration builder with named components and lots exists - the expert mix_tmr form asks for raw lot ids and kg, and the ration header prints its raw id; bought and mixed TMR share one identity with a bypassable null supplier',
     );
     await expect(
       office.getByRole('combobox', { name: /Component/ }),
@@ -170,7 +175,7 @@ test.describe(prompt.title, () => {
     const office = await feedTab(page);
     test.fail(
       true,
-      'gap: no TMR preview exists, so completeness, cost per head, expected response and switch-penalty dates are never shown together - the feed receipt is generic',
+      'gap: TMR-04/TMR-07 - no TMR preview exists, so completeness, cost per head, expected response and switch-penalty dates are never shown together - the feed receipt is generic; a mixed TMR is charged 25% sorting waste as if it were pure grain, and the economics are not evidenced',
     );
     await expect(office.getByText(/cost per head/i)).toBeVisible({
       timeout: 2_000,

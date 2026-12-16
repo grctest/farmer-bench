@@ -1,5 +1,10 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 
 /**
@@ -16,6 +21,13 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * "canonical", compares a replay against a reference end hash, names the
  * first divergence, re-runs a seed, or separates "hash matches" from "domain
  * valid" as two visible lines.
+ *
+ * Results (prompt_results/agent-extra-readiness/integrity/canonical-replay-farmer):
+ * Pass on the sealed artifacts; gaps are in replay diagnostics and
+ * reproducibility; findings 1 medium (CR-01 bankrupt-frame NAV basis),
+ * 5 low (CR-02 dead cached helper, CR-03 duplicated envelope hash, CR-04
+ * manifest createdAt, CR-05 domain-validity test isolation, CR-06 shared-tick
+ * tool attribution).
  */
 const prompt = loadPrompt('extra-prompts/integrity/10-canonical-replay-farmer.md');
 
@@ -39,6 +51,27 @@ test.describe(prompt.title, () => {
     await expect(
       action.getByRole('button', { name: /^(Do it|Run check)$/ }),
     ).toBeVisible();
+    // Results (stages 1-3): every tool envelope carries stateHash and
+    // stateHashBefore, and the facade hash is canonicalHash (facade.ts:447-449)
+    // - one canonical value each, not a second opinion.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const result = await submitTurn(page.request, sessionId, [
+      { name: 'end_phase', args: {} },
+    ]);
+    expect(result.ok, 'the action commits').toBe(true);
+    const witness = result.results[0] as
+      | { stateHash?: string; stateHashBefore?: string }
+      | undefined;
+    expect(
+      witness?.stateHashBefore,
+      'the hash before the action is witnessed',
+    ).toMatch(/^[0-9a-f]{16,}$/);
+    expect(witness?.stateHash, 'the hash after the action is witnessed').toMatch(
+      /^[0-9a-f]{16,}$/,
+    );
+    expect(witness?.stateHash, 'the action changed the state').not.toBe(
+      witness?.stateHashBefore,
+    );
     test.fail(
       true,
       'gap: no canonical hash chip with its source exists; the preview shows a truncated state digest with no canonical badge',
@@ -153,6 +186,33 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
+    // Results (stage 3): a replay of the same call id returns the cached
+    // envelope with the same state hash, so the facade hash and the canonical
+    // hash cannot disagree across a replay.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {}, callId: 'ux-canonical-once' },
+      ]);
+      const replay = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: {}, callId: 'ux-canonical-once' },
+      ]);
+      const firstHash = (
+        first.results[0] as { stateHash?: string } | undefined
+      )?.stateHash;
+      const replayHash = (
+        replay.results[0] as { stateHash?: string } | undefined
+      )?.stateHash;
+      expect(firstHash, 'the first call witnesses its hash').toMatch(
+        /^[0-9a-f]{16,}$/,
+      );
+      expect(replay.results[0]?.dedupeOutcome, 'the replay is cached').toBe(
+        'cached',
+      );
+      expect(replayHash, 'the replay reproduces the same hash').toBe(firstHash);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     await openOffice(page, 'Integrity');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByRole('button', { name: /^Try it/ })).toBeVisible();

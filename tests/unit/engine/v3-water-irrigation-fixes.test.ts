@@ -35,6 +35,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { createWinteriseIrrigationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-water-irrigation-fixes]]
 const WINTERISE_SEED = 'v3-winterise-reach';
 const FROST_SEED = 'v3-frost-timing';
 

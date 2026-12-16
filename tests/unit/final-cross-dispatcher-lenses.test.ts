@@ -14,6 +14,7 @@ import {
 import { runLensCounterfactual } from '../../src/farmbench/runner/scenario-library.ts';
 import { isReadOnlyTool } from '../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit#Unit test suite#final-cross-dispatcher-lenses]]
 const NEW_LENS_IDS = [
   'v6-paid-weather-service-farmer',
   'v6-veterinarian-farmer',

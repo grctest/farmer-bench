@@ -1,4 +1,5 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
+import type { Merge, Simplify } from 'type-fest';
 
 import {
   type EvidenceStatus,
@@ -23,7 +24,10 @@ import {
   protectionProductLabel,
 } from './application-constraints.ts';
 import type { WinterRiskBand } from './bees.ts';
-import { BENEFICIAL_PROFILES, MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
+import {
+  BENEFICIAL_PROFILES,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+} from './beneficials.ts';
 import { getBuyerStanding } from './buyer-standing.ts';
 import type { Phase } from './clock.ts';
 import { communityStandingNavHint } from './community.ts';
@@ -47,10 +51,11 @@ import {
   projectForageWindrows,
 } from './forage.ts';
 import { FORAGE_EARLY_PREMIUM, foragePriceFactor } from './harvest.ts';
+import { herdWorkFor, vaccineEfficacy } from './herd-work.ts';
 import {
-  PUBLISHED_ADVICE_SOURCES,
   eventOfferReadouts,
   knowledgeFlagReadouts,
+  PUBLISHED_ADVICE_SOURCES,
 } from './info-network.ts';
 import { activeAdviceReads } from './info-state.ts';
 import {
@@ -73,7 +78,6 @@ import {
   openCovenantBreaches,
   resolveCollateralValueCents,
 } from './lender.ts';
-import { herdWorkFor, vaccineEfficacy } from './herd-work.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
@@ -85,6 +89,7 @@ import {
   lowFuelReserveObservation,
   YARD_TANK_CAPACITY_L,
 } from './machinery.ts';
+import { MMP_ANIMAL_UNIT_THRESHOLD } from './manure-management.ts';
 import {
   COMPOST_CURE_DAYS,
   COMPOST_TURNS_REQUIRED,
@@ -93,7 +98,6 @@ import {
   manureStorageFor,
   mmpCadenceView,
 } from './manure-storage.ts';
-import { MMP_ANIMAL_UNIT_THRESHOLD } from './manure-management.ts';
 import { pestIncidentAdvisory } from './pests.ts';
 import { poultryNextActions } from './poultry.ts';
 import {
@@ -198,6 +202,15 @@ function publishedAdviceTerms(sourceId: string): {
         bias: source.bias,
       };
 }
+
+/** Seam-only fields read from extended or legacy herd state. */
+type HerdSeams = Merge<HerdState, { readonly availableEggs?: number }>;
+
+/** Seam-only fields read from extended or legacy apiary state. */
+type ApiarySeams = Merge<
+  FarmState['apiary'][number],
+  { readonly grade?: string }
+>;
 
 /**
  * State-derived completeness views the v6 audits found missing. Every field
@@ -336,18 +349,14 @@ function v6ObservationViews(state: FarmState, seed?: string) {
   const bulkTank = bulkTankObservation(dairyHerds);
   const quality = {
     dairyTanks: dairyHerds
-      .filter(
-        (herd) =>
-          (herd as unknown as { readonly tankTempC?: number }).tankTempC !==
-          undefined,
-      )
+      .filter((herd) => herd.tankTempC !== undefined)
       .map((herd) => ({
         herdId: herd.id,
         tankTempC: bulkTank.tankTempC,
       })),
     apiaryGrades: state.apiary.map((colony) => ({
       id: colony.colony.id,
-      grade: (colony as unknown as { readonly grade?: string }).grade ?? null,
+      grade: (colony as ApiarySeams).grade ?? null,
     })),
     enablingTool: 'get_food_safety_status',
   };
@@ -525,11 +534,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     ];
   });
   const quarantinedLotIds = state.inventory
-    .filter(
-      (lot) =>
-        (lot as unknown as { readonly quarantined?: boolean }).quarantined ===
-        true,
-    )
+    .filter((lot) => lot.quarantined === true)
     .map((lot) => lot.id)
     .sort();
   const feedTool = validateRegisteredToolReference(
@@ -553,11 +558,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
   };
   const procedure = farmWelfare(state).herds.map((report) => {
     const herd = state.livestock.find((entry) => entry.id === report.herdId);
-    const procedures = (
-      herd as unknown as {
-        readonly procedures?: Parameters<typeof procedureSaleMultiplier>[0];
-      }
-    )?.procedures;
+    const procedures = herd?.procedures;
     return {
       herdId: report.herdId,
       procedureScore: report.procedureScore,
@@ -595,11 +596,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
   const landEnterprise = landEnterpriseStatusView(state);
   const qualityDetail = {
     dairy: dairyHerds
-      .filter(
-        (herd) =>
-          (herd as unknown as { readonly tankTempC?: number }).tankTempC !==
-          undefined,
-      )
+      .filter((herd) => herd.tankTempC !== undefined)
       .map((herd) => ({
         herdId: herd.id,
         tankTempC: bulkTank.tankTempC,
@@ -608,16 +605,10 @@ function v6ObservationViews(state: FarmState, seed?: string) {
             ?.sccScore ?? null,
       })),
     eggs: state.livestock
-      .filter(
-        (herd) =>
-          (herd as unknown as { readonly availableEggs?: number })
-            .availableEggs !== undefined,
-      )
+      .filter((herd) => (herd as HerdSeams).availableEggs !== undefined)
       .map((herd) => ({
         herdId: herd.id,
-        availableEggs:
-          (herd as unknown as { readonly availableEggs?: number })
-            .availableEggs ?? 0,
+        availableEggs: (herd as HerdSeams).availableEggs ?? 0,
       })),
     honey: state.apiary.map((colony) => {
       const stored = apiaryStorageQuality({
@@ -764,6 +755,7 @@ export interface FullOpportunityRow {
   readonly personaCritical: boolean;
 }
 
+// @lat: [[runner-scripts#Scripted runs and runners#Quality and disclosure helpers]]
 export function fullOpportunityReport(
   state: FarmState,
   options: { readonly strictAvailability?: boolean } = {},
@@ -820,6 +812,7 @@ function observationCacheKey(options: ObservationOptions): string {
   ].join('|');
 }
 
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 /**
  * Returns a cached observation for one state/options pair.
  *
@@ -850,8 +843,8 @@ export function cachedObservation(
 import {
   type DelegationPolicyObservation,
   delegationPolicyObservations,
-  orgChart,
   OWNER_SPAN_OF_CONTROL,
+  orgChart,
 } from './delegation.ts';
 import { ownerHoursForState } from './scheduler/capacity.ts';
 import {
@@ -891,6 +884,7 @@ export type ObservationBasis =
   | 'advisory-projection'
   | 'advisory-forecast';
 
+// @lat: [[information-programs#Information, programs, and insurance#Sensors and subscriptions]]
 /** Advisory projection tag: state-derived projection, never settlement input. */
 export const ADVISORY_PROJECTION_BASIS = {
   basis: 'advisory-projection',
@@ -985,6 +979,7 @@ export interface FieldSprayResistanceObservation {
   readonly enablingTool: string;
 }
 
+// @lat: [[land-water#Land, leases, and water#Water rights]]
 /**
  * Water service readout on one field: `flowPerHour` is an engine capacity, never a
  * UI sum, and `nextRejectionCode` is the gate's own first refusal.
@@ -1020,6 +1015,7 @@ export interface FieldWaterServiceObservation {
   readonly enablingTool: string;
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Observation and advisory views]]
 export interface FieldObservation {
   readonly id: string;
   /** Present only when fieldDecisionProjection contributed advisory fields. */
@@ -1401,232 +1397,235 @@ export interface PoultryBatchView {
   readonly shellQualityPct?: number;
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /** Named herd observation variant used across observe. */
-export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
-  Partial<
-    Pick<
-      HerdState,
-      | 'feedReserveKg'
-      | 'healthPct'
-      | 'waterReserveL'
-      | 'productUnits'
-      | 'avgWeightKg'
-      | 'lactationDay'
-      | 'tankTempC'
-      | 'shelterKind'
-      | 'daysSinceBirth'
-    >
-  > & {
-    readonly breeding?: HerdState['breeding'];
-    readonly calvingDue?: {
-      readonly dueDay: number;
-      readonly dueYearIndex?: number;
-    } | null;
-    readonly thi?: number;
-    readonly windChillC?: number;
-    readonly heatDanger?: boolean;
-    readonly coldDanger?: boolean;
-    readonly thermalThreshold?: number;
-    readonly frozenFraction?: number;
-    readonly drinkableWaterL?: number;
-    readonly drinkableSharePct?: number;
-    readonly heaterEffective?: boolean;
-    readonly newbornHead?: number;
-    readonly beddingDry?: boolean;
-    readonly coldWetRisk?: boolean;
-    readonly coolerWorking?: boolean;
-    readonly coolerCapacityCPerTick?: number;
-    /** Engine bulk-tank temperature bands: target, safe max and full dump. */
-    readonly tankTargetC?: number;
-    readonly tankSafeMaxC?: number;
-    readonly tankFullDumpC?: number;
-    readonly dumpShare?: number;
-    readonly predationRiskBand?: string;
-    readonly predationProtectionPct?: number;
-    readonly predationRecoverySteps?: readonly string[];
-    readonly daysToPeak?: number;
-    readonly historicalEvents?: number;
-    readonly droughtForageFactor?: number;
-    readonly processorPickupRisk?: string;
-    readonly flyRiskBand?: string;
-    readonly silageDaysRemaining?: number;
-    readonly coverDaysRemaining?: number;
-    readonly welfare?: {
-      readonly score: number;
-      readonly band: string;
-      readonly premiumMultiplier: number;
-      readonly eligible: boolean;
-      /** Component scores behind the band, from the one welfare report. */
-      readonly components?: {
-        readonly space?: number;
-        readonly housing?: number;
-        readonly health?: number;
-        readonly bedding?: number;
-        readonly scc?: number;
-        readonly care?: number;
-        readonly procedure?: number;
-        readonly facility?: number;
+export type HerdObservation = Simplify<
+  Pick<HerdState, 'id' | 'speciesId' | 'head'> &
+    Partial<
+      Pick<
+        HerdState,
+        | 'feedReserveKg'
+        | 'healthPct'
+        | 'waterReserveL'
+        | 'productUnits'
+        | 'avgWeightKg'
+        | 'lactationDay'
+        | 'tankTempC'
+        | 'shelterKind'
+        | 'daysSinceBirth'
+      >
+    > & {
+      readonly breeding?: HerdState['breeding'];
+      readonly calvingDue?: {
+        readonly dueDay: number;
+        readonly dueYearIndex?: number;
+      } | null;
+      readonly thi?: number;
+      readonly windChillC?: number;
+      readonly heatDanger?: boolean;
+      readonly coldDanger?: boolean;
+      readonly thermalThreshold?: number;
+      readonly frozenFraction?: number;
+      readonly drinkableWaterL?: number;
+      readonly drinkableSharePct?: number;
+      readonly heaterEffective?: boolean;
+      readonly newbornHead?: number;
+      readonly beddingDry?: boolean;
+      readonly coldWetRisk?: boolean;
+      readonly coolerWorking?: boolean;
+      readonly coolerCapacityCPerTick?: number;
+      /** Engine bulk-tank temperature bands: target, safe max and full dump. */
+      readonly tankTargetC?: number;
+      readonly tankSafeMaxC?: number;
+      readonly tankFullDumpC?: number;
+      readonly dumpShare?: number;
+      readonly predationRiskBand?: string;
+      readonly predationProtectionPct?: number;
+      readonly predationRecoverySteps?: readonly string[];
+      readonly daysToPeak?: number;
+      readonly historicalEvents?: number;
+      readonly droughtForageFactor?: number;
+      readonly processorPickupRisk?: string;
+      readonly flyRiskBand?: string;
+      readonly silageDaysRemaining?: number;
+      readonly coverDaysRemaining?: number;
+      readonly welfare?: {
+        readonly score: number;
+        readonly band: string;
+        readonly premiumMultiplier: number;
+        readonly eligible: boolean;
+        /** Component scores behind the band, from the one welfare report. */
+        readonly components?: {
+          readonly space?: number;
+          readonly housing?: number;
+          readonly health?: number;
+          readonly bedding?: number;
+          readonly scc?: number;
+          readonly care?: number;
+          readonly procedure?: number;
+          readonly facility?: number;
+        };
+        readonly issues?: readonly string[];
       };
-      readonly issues?: readonly string[];
-    };
-    readonly genetics?: {
-      readonly activeRecords: number;
-      readonly sireRecords: number;
-      readonly damRecords: number;
-    };
-    readonly nutrition?: {
-      readonly conditionScore: number | null;
-      readonly feedDaysRemaining: number;
-      readonly waterDaysRemaining: number;
-      readonly frozenWaterFraction: number;
-      readonly readyForMarket: boolean | null;
-    };
-    readonly mineral?: {
-      readonly deficiencyFlags: readonly string[];
-      readonly copperBand: string;
-      /** Bounded copper safety projection; every value is engine-computed. */
-      readonly copper?: {
-        readonly speciesId: string;
-        readonly sensitive: boolean;
-        readonly toxicMgPerHead: number | null;
-        readonly copperMgPerKg: number;
-        readonly mineralInventoryKg: number;
-        readonly dailyNeedKg: number;
-        readonly doseMgPerHead: number;
-        readonly severityPct: number;
-        readonly marginMgPerHead: number | null;
-        readonly recommendedProductId: string | null;
-        readonly provisional: boolean;
-        readonly note: string;
-        readonly withdrawal: {
+      readonly genetics?: {
+        readonly activeRecords: number;
+        readonly sireRecords: number;
+        readonly damRecords: number;
+      };
+      readonly nutrition?: {
+        readonly conditionScore: number | null;
+        readonly feedDaysRemaining: number;
+        readonly waterDaysRemaining: number;
+        readonly frozenWaterFraction: number;
+        readonly readyForMarket: boolean | null;
+      };
+      readonly mineral?: {
+        readonly deficiencyFlags: readonly string[];
+        readonly copperBand: string;
+        /** Bounded copper safety projection; every value is engine-computed. */
+        readonly copper?: {
+          readonly speciesId: string;
+          readonly sensitive: boolean;
+          readonly toxicMgPerHead: number | null;
+          readonly copperMgPerKg: number;
+          readonly mineralInventoryKg: number;
+          readonly dailyNeedKg: number;
+          readonly doseMgPerHead: number;
+          readonly severityPct: number;
+          readonly marginMgPerHead: number | null;
+          readonly recommendedProductId: string | null;
+          readonly provisional: boolean;
+          readonly note: string;
+          readonly withdrawal: {
+            readonly active: boolean;
+            readonly copperCause: boolean;
+            readonly ticksRemaining: number;
+            readonly daysRemaining: number;
+            readonly untilYearIndex: number;
+            readonly untilDay: number;
+          };
+          readonly saleGate: {
+            readonly allowed: boolean;
+            readonly code: string;
+            readonly attributionCapped: boolean;
+            readonly attributionCapHead: number;
+          };
+        };
+      };
+      /**
+       * Recorded ration readout: completeness against the species card, the
+       * switch clock and feed cover. Present only once a ration is fed.
+       */
+      readonly ration?: {
+        readonly rationId?: string;
+        readonly phase?: string;
+        readonly components: readonly string[];
+        readonly missing: readonly string[];
+        readonly complete: boolean;
+        readonly completeness: number;
+        readonly substituteOnly: boolean;
+        readonly outputMultiplier: number;
+        readonly code?: string;
+        readonly forbidden?: readonly string[];
+        readonly rationOutputDebitPct?: number;
+        readonly bunkCmPerHead?: number;
+        readonly feedDaysRemaining: number;
+        readonly feedValueCentsPerKg: number;
+        readonly switchPenalty?: {
           readonly active: boolean;
-          readonly copperCause: boolean;
-          readonly ticksRemaining: number;
-          readonly daysRemaining: number;
-          readonly untilYearIndex: number;
-          readonly untilDay: number;
-        };
-        readonly saleGate: {
-          readonly allowed: boolean;
-          readonly code: string;
-          readonly attributionCapped: boolean;
-          readonly attributionCapHead: number;
+          readonly daysOnRation: number;
+          readonly daysLeft: number;
+          readonly endsYearIndex: number;
+          readonly endsDay: number;
+          readonly healthPenaltyPerDay: number;
         };
       };
-    };
-    /**
-     * Recorded ration readout: completeness against the species card, the
-     * switch clock and feed cover. Present only once a ration is fed.
-     */
-    readonly ration?: {
-      readonly rationId?: string;
-      readonly phase?: string;
-      readonly components: readonly string[];
-      readonly missing: readonly string[];
-      readonly complete: boolean;
-      readonly completeness: number;
-      readonly substituteOnly: boolean;
-      readonly outputMultiplier: number;
-      readonly code?: string;
-      readonly forbidden?: readonly string[];
-      readonly rationOutputDebitPct?: number;
-      readonly bunkCmPerHead?: number;
-      readonly feedDaysRemaining: number;
-      readonly feedValueCentsPerKg: number;
-      readonly switchPenalty?: {
+      readonly withdrawal?: {
+        readonly ticksRemaining: number;
+        readonly blocked: boolean;
+        /** Treatment owning the longest outstanding clock (sale-gate cause). */
+        readonly treatmentId?: string | null;
+        readonly product?: string | null;
+        readonly startedTick?: number;
+        readonly withdrawalUntilTick?: number;
+        readonly daysRemaining?: number;
+      };
+      /** Every active treatment clock for this herd, longest remainder first. */
+      readonly withdrawalClocks?: readonly {
+        readonly treatmentId: string;
+        readonly product: string;
+        readonly startedTick: number;
+        readonly withdrawalUntilTick: number;
+        readonly ticksRemaining: number;
+        readonly daysRemaining: number;
+        readonly animalIds?: readonly string[];
+      }[];
+      /** Housing head capacity, or the published species cap when unassigned. */
+      readonly capacityHead?: number;
+      /** Poultry lifecycle batches; present only for a registered flock. */
+      readonly poultryBatches?: readonly PoultryBatchView[];
+      readonly standstill?: {
+        readonly daysRemaining: number;
+        readonly quarantined: boolean;
+      };
+      /** Poultry egg-lay readout; present only for a layer or broiler flock. */
+      readonly eggLay?: {
+        readonly uncollectedEggs: number;
+        readonly layingHead: number;
+        readonly layMultiplier: number;
+        readonly enablingTool: string;
+        readonly enablingId: string;
+        readonly data: {
+          readonly choreId: string;
+          readonly action: string;
+        };
+      };
+      /** Poultry flock program readout; present only for a layer or broiler flock. */
+      readonly flock?: {
+        readonly registered: boolean;
+        readonly photoperiodHours: number;
+        readonly daysToMolt: number | null;
+        readonly moltRecoveryRemaining: number;
+        readonly enablingTool: string;
+      };
+      /**
+       * Milk components from the last dairy test; present only once tested.
+       * Each member copies the persisted herd field, never a derived grade.
+       */
+      readonly milk?: {
+        readonly fatPct?: number;
+        readonly proteinPct?: number;
+        readonly testedYearIndex?: number;
+        readonly testedDay?: number;
+      };
+      /**
+       * Dairy milk hold dated at the current tick, present for every dairy herd
+       * so a clear hold is a published false rather than a missing field.
+       */
+      readonly milkHold?: {
         readonly active: boolean;
-        readonly daysOnRation: number;
-        readonly daysLeft: number;
-        readonly endsYearIndex: number;
-        readonly endsDay: number;
-        readonly healthPenaltyPerDay: number;
+        readonly untilTick: number | null;
+        readonly remainingTicks: number;
+        readonly daysRemaining: number;
       };
-    };
-    readonly withdrawal?: {
-      readonly ticksRemaining: number;
-      readonly blocked: boolean;
-      /** Treatment owning the longest outstanding clock (sale-gate cause). */
-      readonly treatmentId?: string | null;
-      readonly product?: string | null;
-      readonly startedTick?: number;
-      readonly withdrawalUntilTick?: number;
-      readonly daysRemaining?: number;
-    };
-    /** Every active treatment clock for this herd, longest remainder first. */
-    readonly withdrawalClocks?: readonly {
-      readonly treatmentId: string;
-      readonly product: string;
-      readonly startedTick: number;
-      readonly withdrawalUntilTick: number;
-      readonly ticksRemaining: number;
-      readonly daysRemaining: number;
-      readonly animalIds?: readonly string[];
-    }[];
-    /** Housing head capacity, or the published species cap when unassigned. */
-    readonly capacityHead?: number;
-    /** Poultry lifecycle batches; present only for a registered flock. */
-    readonly poultryBatches?: readonly PoultryBatchView[];
-    readonly standstill?: {
-      readonly daysRemaining: number;
-      readonly quarantined: boolean;
-    };
-    /** Poultry egg-lay readout; present only for a layer or broiler flock. */
-    readonly eggLay?: {
-      readonly uncollectedEggs: number;
-      readonly layingHead: number;
-      readonly layMultiplier: number;
-      readonly enablingTool: string;
-      readonly enablingId: string;
-      readonly data: {
-        readonly choreId: string;
-        readonly action: string;
+      /**
+       * Wool clip grade and fleece age, present only for sheep. The grade is the
+       * clip grader's own band; the age is days since the recorded shearing.
+       */
+      readonly wool?: {
+        readonly grade: 'A' | 'B' | 'C';
+        readonly daysSinceShear: number | null;
+        readonly clipTakenThisYear: boolean;
       };
-    };
-    /** Poultry flock program readout; present only for a layer or broiler flock. */
-    readonly flock?: {
-      readonly registered: boolean;
-      readonly photoperiodHours: number;
-      readonly daysToMolt: number | null;
-      readonly moltRecoveryRemaining: number;
-      readonly enablingTool: string;
-    };
-    /**
-     * Milk components from the last dairy test; present only once tested.
-     * Each member copies the persisted herd field, never a derived grade.
-     */
-    readonly milk?: {
-      readonly fatPct?: number;
-      readonly proteinPct?: number;
-      readonly testedYearIndex?: number;
-      readonly testedDay?: number;
-    };
-    /**
-     * Dairy milk hold dated at the current tick, present for every dairy herd
-     * so a clear hold is a published false rather than a missing field.
-     */
-    readonly milkHold?: {
-      readonly active: boolean;
-      readonly untilTick: number | null;
-      readonly remainingTicks: number;
-      readonly daysRemaining: number;
-    };
-    /**
-     * Wool clip grade and fleece age, present only for sheep. The grade is the
-     * clip grader's own band; the age is days since the recorded shearing.
-     */
-    readonly wool?: {
-      readonly grade: 'A' | 'B' | 'C';
-      readonly daysSinceShear: number | null;
-      readonly clipTakenThisYear: boolean;
-    };
-    /** Present only when herdDecisionProjection contributed advisory fields. */
-    readonly advisoryProjection?: AdvisoryProjectionLabel;
-    /**
-     * Typed herd detail projection for the animals desk (P-04-1). Every field
-     * is a subset of this same observation, so it never adds engine truth.
-     */
-    readonly detail?: HerdDetailView;
-  };
+      /** Present only when herdDecisionProjection contributed advisory fields. */
+      readonly advisoryProjection?: AdvisoryProjectionLabel;
+      /**
+       * Typed herd detail projection for the animals desk (P-04-1). Every field
+       * is a subset of this same observation, so it never adds engine truth.
+       */
+      readonly detail?: HerdDetailView;
+    }
+>;
 
 /**
  * Typed herd detail projection: every member is picked from {@link HerdObservation},
@@ -2656,6 +2655,7 @@ export type AssetWatchAffect =
 /** Service state of one watched asset, derived from persisted condition. */
 export type AssetWatchServiceState = 'ok' | 'degraded' | 'blocked';
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
 /**
  * One row of the unified asset watch list (P-05-1).
  */
@@ -3378,7 +3378,10 @@ export interface Observation {
   /** Labour penalty disclosure and reserve from the Night markers. */
   readonly labourComplianceView?: {
     readonly assessedPenaltyCents: number;
-    readonly lastPenaltyNight: { readonly yearIndex: number; readonly day: number } | null;
+    readonly lastPenaltyNight: {
+      readonly yearIndex: number;
+      readonly day: number;
+    } | null;
     readonly penaltyNoticeCount: number;
     readonly unfiledMarkers: readonly string[];
     readonly enablingTool: string;
@@ -3387,7 +3390,10 @@ export interface Observation {
   readonly labourReserveView?: {
     readonly onCallHead: number;
     readonly bondCents: number;
-    readonly lastDraw: { readonly yearIndex: number; readonly day: number } | null;
+    readonly lastDraw: {
+      readonly yearIndex: number;
+      readonly day: number;
+    } | null;
     readonly configured: boolean;
     readonly enablingTool: string;
     readonly freshAsOfDay: number;
@@ -3872,13 +3878,11 @@ function manureReadinessObservation(
         premiumCents: pollutionRiderPremiumCents(rider.riderCapCents),
       };
     })(),
-    storageKinds: Object.entries(MANURE_STORAGE_KINDS).map(
-      ([kind, entry]) => ({
-        kind,
-        label: entry.label,
-        overflowFineCents: entry.overflowFineCents,
-      }),
-    ),
+    storageKinds: Object.entries(MANURE_STORAGE_KINDS).map(([kind, entry]) => ({
+      kind,
+      label: entry.label,
+      overflowFineCents: entry.overflowFineCents,
+    })),
     storage: (storage?.facilities ?? []).map((facility) => ({
       id: facility.id,
       kind: facility.kind,
@@ -3994,12 +3998,12 @@ function lenderObservation(state: FarmState): LenderObservation | undefined {
   };
 }
 
-// @lat: [[livestock#Poultry lifecycle and hatchery]]
 export function observationPoultryNextActions(state: FarmState) {
   return poultryNextActions(state);
 }
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
+// @lat: [[architecture#Architecture#Module layers]]
 /**
  * Builds the agent-visible observation without leaking internal state: the single
  * projection consumed by prompts, tools and scoring, deterministic and bounded.

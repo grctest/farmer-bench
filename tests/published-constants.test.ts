@@ -21,6 +21,7 @@ import {
   waterStressStageFor,
 } from '../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit-root#Top-level tests#published-constants]]
 describe('T11-04 one authority per published numeric contract', () => {
   test('alfalfa stand age decays 8%/year to a 0.65 floor', () => {
     expect(alfalfaStandAgeFactor(1)).toBe(1);

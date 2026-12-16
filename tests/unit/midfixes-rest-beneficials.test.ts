@@ -11,6 +11,7 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-rest-beneficials]]
 const catalog = await loadCatalogBundle();
 
 describe('midfixes-rest: beneficial releases carry provisional provenance', () => {

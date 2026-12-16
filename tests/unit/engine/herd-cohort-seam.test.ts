@@ -14,6 +14,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#herd-cohort-seam]]
 const catalog = await loadCatalogBundle();
 const SEED = 'herd-cohort-seam';
 const COW_TERM = BREEDING_WINDOWS['cow']?.gestationDays ?? 283;

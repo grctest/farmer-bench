@@ -25,6 +25,7 @@ import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-sheep]]
 const catalog = await loadCatalogBundle();
 
 function starter(): FarmState {

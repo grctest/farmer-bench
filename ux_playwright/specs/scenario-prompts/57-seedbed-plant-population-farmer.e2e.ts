@@ -22,6 +22,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * population factor and depth, but there is no planter setup sheet, no
  * population guide band, no separate seeds-per-acre versus plants-per-acre
  * preview, no emergence monitor and no replant advisor with remaining GDD.
+ *
+ * Results (prompt_results/agent-readiness-v6/seedbed-plant-population-farmer):
+ * partially functional; findings 1 high, 2 medium, 1 low - the zoned planting
+ * path trusts a caller `seedSkuId` at the signed-programme gate and persists it
+ * (F-SP-01), no crop but canola gets a default target population so the
+ * thin-stand alert is dead by default (F-SP-02), and planter setup checks are
+ * substring-based and dropped on the zoned path (F-SP-03).
  */
 // biome-ignore format: the checker requires the prompt path as one literal
 const prompt = loadPrompt('scenario-prompts/57-seedbed-plant-population-farmer.md');
@@ -75,7 +82,7 @@ test.describe(prompt.title, () => {
     // plants/ac."
     test.fail(
       true,
-      'gap: the stand card shows emerged plants/ac against a target; seeds/ac is never displayed separately from expected plants/ac',
+      'gap: the stand card shows emerged plants/ac against a target; seeds/ac is never displayed separately from expected plants/ac; F-SP-02 (Medium): targetPlantsPerAcre is stamped only when the caller passes it (canola is the one catalog default), so for other crops the thin-stand alert and replant recommendation cannot fire',
     );
     await expect(office.getByText(/seeds\/ac/i)).toBeVisible();
   });
@@ -91,7 +98,7 @@ test.describe(prompt.title, () => {
     // stand card, so field value can be trusted before emergence."
     test.fail(
       true,
-      'gap: there is no queued/active/completed distinction on the stand card and no valuation basis line - a queued pass prints a stand row like a planted one',
+      'gap: there is no queued/active/completed distinction on the stand card and no valuation basis line - a queued pass prints a stand row like a planted one; the engine itself is sound (stage 6: a queued order creates no stand and seed is charged on bind), so the card overstates a stand the valuation never counted',
     );
     await expect(office.getByText(/queued for day/i)).toBeVisible();
   });
@@ -109,7 +116,7 @@ test.describe(prompt.title, () => {
     // arguments' with no state word or explanation."
     test.fail(
       true,
-      'gap: there is no planter setup sheet - plate/meter mismatch and unverified cleanout are not surfaced with a state word and an enabling action',
+      'gap: there is no planter setup sheet - plate/meter mismatch and unverified cleanout are not surfaced with a state word and an enabling action; F-SP-03 (Medium): the plate check is a substring test (corn_whatever passes) and the zoned path validates and persists none of depth, downforce, plate, meter, tender, weight or tyre pressure',
     );
     await expect(office.getByText(/plate/i)).toBeVisible();
   });
@@ -129,7 +136,7 @@ test.describe(prompt.title, () => {
     // cost or a terminate step."
     test.fail(
       true,
-      'gap: the verdict is shown but the remaining GDD and the terminate-then-replant path are not',
+      'gap: the verdict is shown but the remaining GDD and the terminate-then-replant path are not; get_replant_advice exists as a read tool that uses the same remainingSeasonGddForDay path as the advice, and a replant order is accepted only for a failed stand or a flagged recommendation',
     );
     await expect(
       office.getByText(/remaining GDD|GDD remaining/i),

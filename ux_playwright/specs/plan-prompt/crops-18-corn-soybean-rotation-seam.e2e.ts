@@ -19,6 +19,13 @@ import {
  * years, interval and reasons, but the continuous-corn 5/10/15 curve, the
  * soybean hand-off, the harvest nitrogen reconciliation and a two-cycle
  * comparator are not shown, and a history gap has no repair path.
+ *
+ * Results (prompt_results/entity-readiness/crops/corn): overall Partially
+ * functional; findings 0 critical, 0 high, 1 medium, 7 low - the
+ * continuous-corn -5/-10/-15% factor and the soybean legume-N credit are live
+ * from bounded field history (stage 2 Fully functional), while green snap is a
+ * dead helper (CG-01) and the corn economic magnitudes carry low-confidence
+ * provenance (CG-08).
  */
 const prompt = loadPrompt('plan-prompt/crops-18-corn-soybean-rotation-seam.md');
 
@@ -40,7 +47,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the rotation timeline renders for one field but shows no four-crop strip on the field card and no season rows with an effect carried per year',
+      'gap: stage 2 Fully functional in the engine (field history is bounded to four seasons and read before the current season is appended) but the rotation timeline renders for one field only and shows no four-crop strip on the field card and no season rows with an effect carried per year',
     );
     await expect(office.getByText(/last four crops|year 4/i).first()).toBeVisible();
   });
@@ -54,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation & calendar')).toBeVisible();
     test.fail(
       true,
-      'gap: the 5/10/15 continuous-corn curve is applied at harvest but never shown - the chip shows only the interval/consecutive quality factor as ×0.96, and no soybean release is explained before planting',
+      'gap: stage 2 Fully functional in the engine (second corn year -5%, third -10%, fourth+ -15% from bounded history via continuousCornFactorForHistory) but the 5/10/15 curve is never shown - the chip shows only the separate interval/consecutive quality factor as ×0.96, and no soybean release is explained before planting',
     );
     await expect(
       office.getByText(/corn after corn|soybean after corn/i).first(),
@@ -72,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/lb N\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the legume credit is banked at harvest engine-side but no harvest summary or ledger receipt line carries it - the N planner is advisory and buried in Crop inputs',
+      'gap: stage 2 Fully functional in the engine (a soybean harvest banks legumeCreditLbAc in the field soil for the following crop) but no harvest summary or ledger receipt line carries it - the N planner is advisory and buried in Crop inputs',
     );
     await expect(
       office.getByText(/legume.*nitrogen|soybean fixed/i).first(),
@@ -88,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: a missing year is simply absent from the table - no gap flag, no conservative assumption and no repair flow exists',
+      'gap: stage 2 keeps a bounded four-season history but a missing year is simply absent from the table - no gap flag, no conservative assumption and no repair flow exists',
     );
     await expect(office.getByText(/history gap/i).first()).toBeVisible();
   });
@@ -100,7 +107,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Crops');
     test.fail(
       true,
-      'gap: no two-cycle comparator exists, so the same rotation cannot be replayed or compared',
+      'gap: stage 13 source-verifies durable multi-year rotation memory (field history persists and drives next season\'s continuous-corn penalty), but no two-cycle comparator exists, so the same rotation cannot be replayed or compared',
     );
     await expect(page.getByText(/second cycle|two-cycle/i).first()).toBeVisible();
   });
@@ -132,7 +139,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: no rotation comparator exists, so no real plans can be selected',
+      'gap: the plant form uses pickers, but stage 2\'s bounded field history has no comparator surface, so no real plans can be selected or compared',
     );
     await expect(
       action.getByRole('button', { name: /Compare rotation/i }),
@@ -146,7 +153,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Crops');
     test.fail(
       true,
-      'gap: the plant confirm carries no rotation effect at all, expected or settled - the chip multiplier reads like a guarantee until harvest',
+      'gap: the continuous-corn curve is applied at harvest from history (stage 2) but the plant confirm carries no rotation effect at all, expected or settled - the chip multiplier reads like a guarantee until harvest',
     );
     await expect(
       page.getByText(/expected rotation|rotation effect.*expected/i).first(),
@@ -162,7 +169,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/lb N\/ac/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no harvest receipt itemizes nitrogen removal, fixation or the soil-pool change - the timeline itself says per-year penalty dollars and the legume N ledger are not published',
+      'gap: stage 3 Fully functional in the engine (fertilizer adds kg/ha, uptake draws the beta curve, harvest settles removal against the same pool, and soybean banks its legume credit) but no harvest receipt itemizes nitrogen removal, fixation or the soil-pool change - the timeline itself says per-year penalty dollars and the legume N ledger are not published',
     );
     await expect(office.getByText(/soil pool|removed .* lb N/i).first()).toBeVisible();
   });

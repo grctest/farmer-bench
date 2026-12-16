@@ -15,6 +15,7 @@ import {
   type ToolSession,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-malting-contract]]
 type Lot = FarmState['inventory'][number];
 
 /** Signed malting programme contract with every required document filed. */

@@ -69,6 +69,7 @@ export function smokeForageFactor(smokeIndex: number): number {
   );
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /** Cumulative smoke-taint risk (percent) for a colony over consecutive smoky days. */
 export function smokeHoneyTaintRisk(smokeIndex: number, days: number): number {
   if (
@@ -84,6 +85,7 @@ export function smokeHoneyTaintRisk(smokeIndex: number, days: number): number {
   return Math.min(100, Math.round(intensity * days * 4 * 10) / 10);
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Warm-brood/temperature multiplier for seasonal Varroa growth (0..1). */
 export function varroaSeasonFactor(day: number, tMaxC?: number): number {
   if (!Number.isFinite(day)) return VARROA_WINTER_GROWTH_FLOOR;
@@ -119,6 +121,7 @@ export interface HoneyQuality {
   readonly issues: readonly string[];
 }
 
+// @lat: [[enterprise-economics#Enterprise economics]]
 /** Grades raw extracted honey from moisture, purity, crystallization, residue and smoke taint. */
 export function honeyGrade(input: {
   readonly moisturePct: number;
@@ -199,6 +202,7 @@ export function extractionLabour(input: {
   };
 }
 
+// @lat: [[livestock#Livestock and apiary#Apiary]]
 /** Prices apiary extraction from an employed worker or the loaded owner rate. */
 export function apiaryExtractionLabour(input: {
   readonly honeyKg: number;
@@ -301,6 +305,7 @@ export function honeyStorageTempC(ambientC: number): number {
   return Math.round((15 + (ambientC - 15) * 0.6) * 10) / 10;
 }
 
+// @lat: [[livestock#Livestock and apiary#Apiary#Winter ration and honey storage]]
 /** Rolls the bounded per-season storage climate forward by one weather day. */
 export function advanceHoneyStorage(input: {
   readonly storageTempC: number;
@@ -442,6 +447,7 @@ export function forageIndex(input: {
   );
 }
 
+// @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 /** Structured buyer standing exchanged between apiary quality callers. */
 export interface BuyerStanding {
   readonly score: number;
@@ -1020,7 +1026,6 @@ export function beekeeperFallout(input: {
   };
 }
 
-// @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;
 export const APIARY_PROJECTION_WATER_STRESS_L = 1;
 export const APIARY_PROJECTION_DEARTH_GRACE_TICKS = FORAGE_DEARTH_GRACE_TICKS;
@@ -1139,7 +1144,6 @@ function apiaryProjectionContext(
   };
 }
 
-// @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 export function apiaryObservationProjection(
   entry: ApiaryState,
   source?: ApiaryProjectionSource | ApiaryProjectionWeather,

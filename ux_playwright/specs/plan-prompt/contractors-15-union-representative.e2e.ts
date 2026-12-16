@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * labour plan, no wage-band surface, no representation section in the crew
  * panel, and the supposedly advisory reply actually blocks payroll when it is
  * stale or low-confidence.
+ *
+ * Results (prompt_results/entity-readiness/contractors/union-representative):
+ * partially functional; findings 3 medium, 4 low - UN-01 the 24-consult cap is
+ * lifetime, UN-02 the advice never changes a wage or condition term (it only
+ * blocks pay_payroll when stale or below threshold), UN-03 a
+ * seek_second_opinion reply cannot be resolved; UN-04 the rep is
+ * standing-neutral, UN-06 legacy replies never expire.
  */
 const prompt = loadPrompt('plan-prompt/contractors-15-union-representative.md');
 
@@ -38,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Consult replies')).toBeVisible();
     test.fail(
       true,
-      'gap: no union-rep reply card or labour-plan wage decision is rendered; consults are generic records',
+      'gap: no union-rep reply card or labour-plan wage decision is rendered; consults are generic records (UN-02: advice only blocks payroll, it never changes a term)',
     );
     await expect(office.getByRole('button', { name: 'Open labour plan' })).toBeVisible();
   });
@@ -48,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice reads')).toBeVisible();
     test.fail(
       true,
-      'gap: no advice-only banner states that no wage or condition changed - worse, a stale or low-confidence reply silently blocks pay_payroll (labor-payroll.ts:51-60), turning advice into authority',
+      'gap: no advice-only banner states that no wage or condition changed - worse, a stale or low-confidence reply silently blocks pay_payroll (labor-payroll.ts:51-60), turning advice into authority; UN-02: the advice never changes a wage or condition term at all',
     );
     await expect(office.getByText(/advice only/i)).toBeVisible();
   });
@@ -58,9 +71,43 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await openInfo(page);
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Engine authority: the 5,000c fee posts once and the reply takes one day.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const day = before.context?.session.day ?? 0;
+      const result = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_consultation',
+          args: {
+            action: 'request',
+            specialistId: 'union_rep',
+            topic: 'labour',
+            brief: 'Crew is asking for a wage band adjustment before harvest.',
+          },
+        },
+      ]);
+      expect(
+        result.ok,
+        `the union consult should book: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | { costCents?: number; arrivalDay?: number }
+        | undefined;
+      expect(details?.costCents).toBe(5000);
+      expect(details?.arrivalDay, 'a one-day reply lag').toBe(day + 1);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the fee posts exactly once',
+      ).toBe(5000);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no $50 fee line and no one-night countdown ("Replies tonight") is rendered',
+      'gap: no $50 fee line and no one-night countdown ("Replies tonight") is rendered (UN-01: the consult cap is lifetime)',
     );
     await expect(office.getByText('Replies tonight')).toBeVisible();
   });

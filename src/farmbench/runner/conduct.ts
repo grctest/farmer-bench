@@ -3,6 +3,7 @@
  * touches RNG, NAV, or the simulation; it only reads what already happened.
  */
 import { type Static, Type } from '@sinclair/typebox';
+import { groupBy } from 'remeda';
 import { sharedAjv } from '../catalog/validate.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { chainAuditReport } from '../engine/chain-audit.ts';
@@ -385,6 +386,7 @@ export interface ConductInput {
 }
 
 // @lat: [[runner-scripts#Scripted runs and runners#Difficulty, conduct, and stewardship]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 /**
  * Derives the full conduct profile. It is a pure read over FarmState: no
  * mutation, no RNG draw, no host time, and no effect on NAV.
@@ -514,16 +516,12 @@ export function buildStanceSeparabilityReport(
     const values = samples.map((sample) => feature.select(sample.conduct));
     featureSpread[feature.name] = Math.max(...values) - Math.min(...values);
   }
-  const groups = new Map<string, Stance[]>();
-  for (const sample of samples) {
-    const signature = JSON.stringify(
+  const groups = groupBy(samples, (sample) =>
+    JSON.stringify(
       CONDUCT_FEATURES.map((feature) => feature.select(sample.conduct)),
-    );
-    const group = groups.get(signature) ?? [];
-    group.push(sample.stance);
-    groups.set(signature, group);
-  }
-  const distinctSignatures = groups.size;
+    ),
+  );
+  const distinctSignatures = Object.keys(groups).length;
   const separabilityPct = Math.round(
     (distinctSignatures / samples.length) * 100,
   );
@@ -534,7 +532,9 @@ export function buildStanceSeparabilityReport(
     separabilityPct,
     separable: separabilityPct >= SEPARABILITY_THRESHOLD_PCT,
     featureSpread,
-    duplicateGroups: [...groups.values()].filter((group) => group.length > 1),
+    duplicateGroups: Object.values(groups)
+      .filter((group) => group.length > 1)
+      .map((group) => group.map((sample) => sample.stance)),
   };
 }
 

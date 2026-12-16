@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +25,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * certification card - but there is no Welfare card with the 50/65 thresholds
  * drawn, no care drawer showing cost and expected gain, no welfare line on the
  * sale preview or receipt, and no processor minimum-standard stamp.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/24-welfare-premium-farmer):
+ * works with gaps; findings 3 medium, 6 low - the published 8% premium is
+ * unreachable and 65 pays nothing (M1), product welfare is priced at sale time
+ * (M2), the below-50 penalty is nearly flat while processors reject (M3), the
+ * thresholds are unpublished (L1), the farm-wide standard is reported not
+ * enforced (L2), two multipliers share a welfare label (L3), there is no
+ * same-named sale tool (L4), care-unreachable components are undisclosed (L5)
+ * and reports carry no welfare line (L6).
  */
 const prompt = loadPrompt('sales-prompts/24-welfare-premium-farmer.md');
 
@@ -27,6 +43,11 @@ async function animalsDesk(page: Page): Promise<Locator> {
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(office.getByText('Herd board').first()).toBeVisible();
   return office;
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -45,9 +66,35 @@ test.describe(prompt.title, () => {
         .getByText(/Welfare (excellent|good|acceptable|poor|cruel)/)
         .first(),
     ).toBeVisible();
+    // Engine authority (stage 1): the farm aggregate is derived and readable,
+    // but the two cliff edges are not in its payload.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const report = await submitTurn(page.request, sessionId, [
+        { name: 'get_welfare_report', args: {} },
+      ]);
+      expect(report.ok, `the welfare report should read: ${report.code}`).toBe(
+        true,
+      );
+      const aggregate = detailsOf(report);
+      expect(aggregate['herdCount'], 'the opening farm has no herd').toBe(0);
+      expect(aggregate['band'], 'an empty farm reads excellent').toBe(
+        'excellent',
+      );
+      expect(
+        aggregate['belowStandardCount'],
+        'nothing is below standard yet',
+      ).toBe(0);
+      expect(
+        aggregate['premiumFloor'],
+        'the 65 premium floor is published with the score',
+      ).toBe(65);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the herd tile shows a band and score but never the 65 premium or 50 penalty thresholds in plain language, and there is no farm-level Welfare card',
+      'gap: the herd tile shows a band and score but never the 65 premium or 50 penalty thresholds in plain language, and there is no farm-level Welfare card; L1 shows the report omits the constants',
     );
     await expect(office.getByText(/premium above 65/i)).toBeVisible();
   });
@@ -62,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a care row shows day, bedding age and headroom, but the care wizard shows no cost and no expected score change before it is taken',
+      'gap: a care row shows day, bedding age and headroom, but the care wizard shows no cost and no expected score change before it is taken; L5 leaves care-unreachable components (space, housing, facilities) undisclosed',
     );
     await expect(office.getByText(/expected gain/i)).toBeVisible();
   });
@@ -75,7 +122,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Welfare .* ×\d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the multiplier is on the herd tile but no dollar value follows it - no sale preview or receipt carries a welfare premium line',
+      'gap: the multiplier is on the herd tile but no dollar value follows it - no sale preview or receipt carries a welfare premium line; M1 caps the achievable premium at ~7.5% against the published 8%, and M2 prices the herd at sale time, not production time',
     );
     await expect(office.getByText(/welfare premium/i)).toBeVisible();
   });
@@ -87,7 +134,7 @@ test.describe(prompt.title, () => {
     const office = await animalsDesk(page);
     test.fail(
       true,
-      'gap: no sale preview or receipt carries a welfare penalty line',
+      'gap: no sale preview or receipt carries a welfare penalty line; M3 makes the sub-floor penalty only 0.2% at score 49 while a processor rejects the same load outright',
     );
     await expect(office.getByText(/welfare penalty/i)).toBeVisible();
   });
@@ -102,7 +149,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine marks meetsMinimumStandard and the processor gate rejects below the floor, but no herd chip or processor stamp shows the block, and no reason is written on a card',
+      'gap: the engine marks meetsMinimumStandard and the processor gate rejects below the floor, but no herd chip or processor stamp shows the block, and no reason is written on a card; L2 reports the farm-wide standard without enforcing it at delivery',
     );
     await expect(office.getByText(/minimum standard/i)).toBeVisible();
   });
@@ -114,7 +161,7 @@ test.describe(prompt.title, () => {
     const office = await animalsDesk(page);
     test.fail(
       true,
-      'gap: processor acceptance reasons and the welfare price multiplier are computed but never reach a delivery preview - a welfare rejection is discovered after the truck leaves',
+      'gap: processor acceptance reasons and the welfare price multiplier are computed but never reach a delivery preview - a welfare rejection is discovered after the truck leaves; L3 labels two different multipliers as welfare',
     );
     await expect(office.getByText(/processor acceptance/i)).toBeVisible();
   });
@@ -141,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText('Farm journal')).toBeVisible();
     test.fail(
       true,
-      'gap: care and sale results are not posted with links to both the herd and a receipt',
+      'gap: care and sale results are not posted with links to both the herd and a receipt; L6 finds no welfare line in any report and no violation on a plain below-floor rejection',
     );
     await expect(page.getByText(/links to the herd/i)).toBeVisible();
   });

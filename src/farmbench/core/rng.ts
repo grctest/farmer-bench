@@ -3,6 +3,7 @@ import { blake2b } from '@noble/hashes/blake2.js';
 
 // @lat: [[design-decisions#Design decisions#Determinism first]]
 // @lat: [[simulation#Simulation core#Determinism]]
+// @lat: [[core-primitives#Core primitives#Random draws and canonical hashing]]
 /** Canonical RNG stream names isolating stochastic domains for replay stability. */
 export const RNG_STREAMS = [
   'weather',
@@ -85,6 +86,7 @@ export const RNG_STREAMS = [
   'markets.report',
 ] as const;
 
+// @lat: [[testing#Testing#Type-level contracts]]
 /** Union of canonical RNG stream names used to address isolated random draws. */
 export type RNGStream = (typeof RNG_STREAMS)[number];
 
@@ -92,6 +94,7 @@ const MAX_POISSON_MEAN = 700;
 const MAX_GAMMA_ATTEMPTS = 10_000;
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Generates a stateless uniform draw addressed by seed, stream, day, phase, and index. */
 export function uniform(
   seed: string,

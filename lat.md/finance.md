@@ -34,6 +34,12 @@ Operating lines, term loans, and emergency micro-credit turn distress into expli
 
 [[src/farmbench/engine/credit.ts#creditPledgeView]] is a read-only view of pending credit disbursements: `scheduledIds` for the credit-disbursement kind, `pledgedIds` with a positive `credit_<id>_pledge` funds value, and `pledgeFundsCents` keyed by scheduled id. It reports persisted pledge state without posting or changing eligibility.
 
+[[src/farmbench/engine/credit.ts#CREDIT_PRODUCTS]] is the closed product list that [[src/farmbench/engine/credit.ts#isCreditProduct]] narrows, and [[src/farmbench/engine/credit.ts#CREDIT_FALLBACK_ADVISORY_LAG_DAYS]] publishes the 14-day fallback advisory lag.
+
+The calibrated finance tables underwrite that credit path: [[src/farmbench/engine/calibrated-finance.ts#CALIBRATED_FINANCE_SOURCE]] declares their source, edition, range and tolerance, and the lender screen applies [[src/farmbench/engine/calibrated-finance.ts#commercialDenialReason]] before offering an FSA direct or guaranteed fallback.
+
+Custom-work money settles through the same seams: [[src/farmbench/engine/finance.ts#publishedCustomWorkOffers]] reads posted offers, [[src/farmbench/engine/finance.ts#resolvePublishedCustomWorkRates]] refuses caller-supplied rates, [[src/farmbench/engine/finance.ts#postCustomWorkLateLiability]] books late liability to losses with any unpaid remainder in accounts payable, and [[src/farmbench/engine/finance.ts#applyCustomWorkStandingHit]] moves counterparty and neighbour standing.
+
 ## Lender covenants and collateral
 
 Covenants, collateral pledges, and review windows turn lender terms into enforceable constraints on sales and cash. A breach is checked at a fixed day and remedied through a named path rather than an opaque failure.
@@ -83,3 +89,20 @@ Forced-liquidation windows stay advisory: [[src/farmbench/engine/scoring.ts#forc
 Tool references install fail-closed through [[src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled]] and [[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict]], and the observation slice keeps eight critical alerts, eight deadlines and the newest 25 notices through [[src/farmbench/providers/prompt.ts#selectPromptAlerts]] and [[src/farmbench/providers/prompt.ts#truncatePromptToFloor]]. [[src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement]] applies reputation once per ticket, guarded by the `reputationAlreadyApplied` input flag, with caller multipliers rejected; tickets carry handling-fee and freight lines with failed lots falling back through [[src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade]]. Custom work settles once via [[src/farmbench/engine/finance.ts#customWorkCompletionKey]] and [[src/farmbench/engine/finance.ts#isCustomWorkSettled]], upkeep accrues under [[src/farmbench/engine/finance-upkeep.ts#UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP]], claims dedupe through [[src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey]] and the non-crop already-settled guard, and once-per-tick and once-per-day care claims use [[src/farmbench/engine/care.ts#careTaskClaimedThisTick]] and [[src/farmbench/engine/care.ts#careTaskClaimedThisDay]]. Processor capacity refuses through [[src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey]] before value is removed, pledged fish sales refuse through [[src/farmbench/engine/lender.ts#fishLienSaleGuard]], and the wheat 730-day artifact at `docs/reference/consequence-wheat-730d-baseline.json` with its replay at `tests/unit/wheat-730d-replay.test.ts` pins the long-horizon baseline.
 
 The insurance calendar has one authority: [[src/farmbench/engine/insurance-engine.ts#policyDeadlineDay]] reads each persisted policy's own sales-closing, acreage-report, premium-due and optional Dec 10 dates, and a legacy policy with no Dec 10 field reports null rather than borrowing the current catalog date. [[src/farmbench/engine/insurance-engine.ts#createInsurancePolicy]] defaults a policy with no explicit deadlines to the live RMA calendar, so the retired 15/137/200 fallback is not a read path. [[src/farmbench/engine/insurance-engine.ts#INSURANCE_APPEAL_POLICY]] and [[src/farmbench/engine/insurance-engine.ts#insuranceForceMajeurePolicy]] publish the remedy and event policy the claim tools return as copy; the appeal restores only the recorded denied indemnity as other income within 60 days of the loss and complete documents, while force majeure covers the union of prevented-planting and forage-aid events, with HPAI kept as a livestock engine event carrying indemnity and blocked-sale state.
+
+#### Once-only settlement keys
+
+Obligations settle once through persisted completion keys.
+[[src/farmbench/engine/ledger.ts#postCappedLiabilityOnce]] books capped liabilities once.
+[[src/farmbench/engine/finance.ts#customWorkCompletionKey]] keys custom work.
+[[src/farmbench/engine/care.ts#careTaskClaimedThisTick]] dedupes care claims.
+[[src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement]] applies reputation once per ticket.
+[[src/farmbench/engine/lender.ts#fishLienSaleGuard]] guards pledged fish sales.
+[[src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey]] keys processor slots.
+
+#### Observation parity and insurance calendar
+
+Observation and insurance reads share one settled authority.
+[[src/farmbench/engine/scoring.ts#forcedWindowDeadline]] publishes forced-window deadlines.
+[[src/farmbench/engine/insurance-engine.ts#policyDeadlineDay]] reads policy deadlines.
+[[src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled]] installs tool references fail-closed.

@@ -19,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-25]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 
 beforeAll(async () => {

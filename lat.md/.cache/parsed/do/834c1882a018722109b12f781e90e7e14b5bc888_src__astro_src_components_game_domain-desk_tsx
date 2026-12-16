@@ -1,0 +1,2 @@
+v6:a42a8fe111d012e4af932007b66807437df67956
+{"path":"src/_astro/src/components/game/domain-desk.tsx","symbols":[{"name":"DomainStat","kind":"interface","startLine":5,"endLine":8,"signature":"interface DomainStat {"},{"name":"DomainDesk","kind":"function","startLine":11,"endLine":43,"signature":"function DomainDesk({"}],"timings":{"readMs":2.5708989999984624,"hashMs":0.02391100000386359,"cacheReadMs":1.9787260000011884,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3118679999970482}}

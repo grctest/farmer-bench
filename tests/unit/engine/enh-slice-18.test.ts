@@ -30,6 +30,7 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { eventsToolEntries } from '../../../src/farmbench/tools/registry/events.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-18]]
 /** Invokes the outlook handler directly, independent of dispatcher schemas. */
 function outlookFor(
   state: FarmState,

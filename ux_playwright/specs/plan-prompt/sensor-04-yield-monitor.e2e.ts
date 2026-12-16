@@ -17,6 +17,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * with a band, the trial table's interval and confidence columns never fill
  * because the engine estimate is dropped at the seam, and the device's only
  * live effect is on pest-scouting noise.
+ *
+ * Results (prompt_results/entity-readiness/sensor/yield-monitor): partially
+ * ready (Partially functional); findings 1 high, 4 medium, 5 low - YM-01 the
+ * advertised per-pass yield observations do not exist, YM-03 quantity > 1
+ * bypasses the duplicate guard, YM-05 the bundled catalog disagrees on price
+ * and scope. The catalog row is 42,000c, 2 owner-hours, 120 acres, 3,650 days
+ * and 0.6 noise.
  */
 const prompt = loadPrompt('plan-prompt/sensor-04-yield-monitor.md');
 
@@ -57,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Info desk only lists installed devices and the Shop has no Sensors & Information tab - there is no monitor shop card, install flow or per-pass yield read',
+      'gap: YM-05 (Medium) and YM-01 (High) - the Info desk only lists installed devices and the Shop has no Sensors & Information tab: there is no monitor shop card (42,000c, 2 owner-hours, 120 acres, 3,650 days, 0.6 noise), no install flow and no per-pass yield read; the bundled catalog prices the same device at 220,000c with farm-wide coverage',
     );
     await expect(office.getByText(/yield monitor/i).first()).toBeVisible();
   });
@@ -73,7 +80,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no yield estimate with a band is rendered - the harvest readiness card only shows a moisture estimate, and the day recap prints settled bushels over acres with no band or monitor attribution',
+      'gap: YM-01 (High) - no yield estimate with a band is rendered: the harvest readiness card only shows a moisture estimate, and the day recap prints settled bushels over acres with no band or monitor attribution; harvest code never reads sensors, so no per-pass observation exists at all',
     );
     await expect(office.getByText(/yield estimate/i).first()).toBeVisible();
   });
@@ -86,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Sensor')).toBeVisible();
     test.fail(
       true,
-      'gap: the form cannot prevent or explain a duplicate or field-less install - the refusal only exists as a tool error code and the copy is generic probe text',
+      'gap: YM-03 (Medium) - the form cannot prevent or explain a duplicate or field-less install: the refusal only exists as a tool error code (DUPLICATE_SENSOR), the copy is generic probe text, and quantity > 1 installs copies because the guard runs once before the loop',
     );
     await expect(page.getByText(/already has a yield monitor/i)).toBeVisible();
   });
@@ -102,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no variety comparison, strip-trial card or harvest-location suggestion reads a monitor estimate - the strip-trial interval and confidence columns are dropped at the seam',
+      'gap: YM-01 (High) and stage-04 - no variety comparison, strip-trial card or harvest-location suggestion reads a monitor estimate: the strip-trial interval and confidence columns are dropped at the seam (toStripTrialState zeroes seasonsObserved), and the only live monitor effect is trial-plot and scouting noise, never per-pass yield',
     );
     await expect(office.getByText(/bands overlap/i).first()).toBeVisible();
   });
@@ -116,7 +123,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: no monitor is ever purchased, and the NAV breakdown has no sensor line with a counted-once note',
+      'gap: YM-04 (Medium) and YM-10 (Low) - no monitor is ever purchased, and the NAV breakdown has no sensor line with a counted-once note; expired records permanently consume the 40-slot cap, and the forced-liquidation basis halves the carried value',
     );
     await expect(office.getByText(/yield monitor/i).first()).toBeVisible();
   });
@@ -132,7 +139,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no monitor estimate exists beside the canonical harvest record, so the separation cannot be seen',
+      'gap: stage-05 - no monitor estimate exists beside the canonical harvest record, so the separation cannot be seen; the harvest path reads no sensors, so the canonical yield is untouched by construction but also never paired with an estimate',
     );
     await expect(
       office.getByText(/monitor-backed estimate/i).first(),
@@ -146,7 +153,7 @@ test.describe(prompt.title, () => {
     await openSensors(page);
     test.fail(
       true,
-      'gap: no shop or comparison surface names the device - installed devices (when any exist) are listed by raw kind and id in mono',
+      'gap: YM-06 (Low) - no shop or comparison surface names the device: installed devices (when any exist) are listed by raw kind and id in mono, and the handler aliases sensor/sensor_id are rejected at the boundary',
     );
     await expect(page.getByText(/Yield monitor/i).first()).toBeVisible();
   });
@@ -162,7 +169,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no estimate carries a band or a confidence word, and no "no estimate yet" state is rendered',
+      'gap: YM-09 (Low) and stage-03 - no estimate carries a band or a confidence word, and no "no estimate yet" state is rendered; the residual fallback would even price this monitor as the 18,000c rain gauge',
     );
     await expect(office.getByText(/no estimate yet/i).first()).toBeVisible();
   });
@@ -180,7 +187,7 @@ test.describe(prompt.title, () => {
     ).toBe('SELECT');
     test.fail(
       true,
-      'gap: the field picker never shows an existing monitor, so a duplicate install cannot be seen or prevented',
+      'gap: YM-03 (Medium) - the field picker never shows an existing monitor, so a duplicate install cannot be seen or prevented, and quantity bypasses the guard',
     );
     await expect(
       field.locator('option', { hasText: /monitor|sensor/i }).first(),
@@ -198,7 +205,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no variety comparison table exists - the static catalog potential could be mistaken for a measured estimate, and no overlap verdict is rendered',
+      'gap: YM-02 (Medium) - no variety comparison table exists: the static catalog potential could be mistaken for a measured estimate, no overlap verdict is rendered, and the moisture-focus authorities disagree about what the monitor kind covers',
     );
     await expect(office.getByText(/no clear difference/i).first()).toBeVisible();
   });
@@ -214,7 +221,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no monitor estimate to compare against the canonical harvest record, and nothing states the hidden yield draw is never shown',
+      'gap: YM-01 (High) - there is no monitor estimate to compare against the canonical harvest record, and nothing states the hidden yield draw is never shown; the strip-trial estimate is already honest (noisy means and an 80% interval, never trueYieldA/B), but no per-pass read exists',
     );
     await expect(office.getByText(/hidden yield/i).first()).toBeVisible();
   });

@@ -21,6 +21,12 @@ import { axeClean, noOverflow360, unitsOnNumbers } from '../../../support/probes
  * Grid telemetry renders a bounded day-close receipt with channel means, a
  * fallback note and a sampled cell table, but there is no history compare, no
  * dusk preview, no close checksum and no evidence card beyond one season row.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/11-cell-kernel-close-farmer):
+ * partially ready; findings 2 high, 3 medium, 2 low - the closed q_day never
+ * reaches zoned settlement (HIGH-1), a non-cropped Night clears dirty bits
+ * without zeroing accumulators (HIGH-2), qDayForCell is dead (MEDIUM-1), the
+ * per-tick slices assume four accumulating ticks but three run (MEDIUM-2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/11-cell-kernel-close-farmer.md');
 
@@ -76,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Channel means:/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the combination sentence only renders inside a real close receipt, and no channel row pairs a mean with its weight as a contribution - the fold from six bars into the quality ring is never drawn',
+      'gap: stage 4 confirms the live kernel is a geometric product with DEFAULT_SENSITIVITIES summing to 1, but the combination sentence only renders inside a real close receipt, no channel row pairs a mean with its weight as a contribution, and MEDIUM-1 keeps an equal-weight diagnostic variant uncalled',
     );
     await expect(office.getByText(/product of each channel mean/).first()).toBeVisible();
     await expect(office.getByRole('img', { name: /channel.*ring|fold/i })).toBeVisible();
@@ -95,7 +101,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the March no-heat day cannot be forced from the Guided Farm, and the fallback only appears when a close receipt publishes zeroGdd - otherwise the card says "not reported until a Night close publishes it"',
+      'gap: stage 5 passes structurally (unweighted thermal sum/count), but the March no-heat day cannot be forced from the Guided Farm and the fallback only appears when a close receipt publishes zeroGdd - otherwise the card says "not reported until a Night close publishes it"',
     );
     await expect(office.getByText(/unweighted thermal average/)).toBeVisible();
   });
@@ -107,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ chunk\(s\) closed/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the receipt has no reset note and no close checksum, so a next-day double count cannot be ruled out or compared against the previous receipt',
+      'gap: HIGH-2 - a non-cropped Night clears dirty bits without zeroing the accumulators, so a replanted crop can blend the previous crop into its q_day; the receipt has no reset note and no close checksum to compare against the previous day',
     );
     await expect(office.getByText(/reset|fresh totals/i).first()).toBeVisible();
   });
@@ -131,6 +137,11 @@ test.describe(prompt.title, () => {
     for (const entry of await diagnostic.all()) {
       await expect(entry).toContainText('not settled');
     }
+    test.fail(
+      true,
+      'gap: stage 7 and HIGH-1 - the diagnostic qDayForCell is dead, but zoned settlement never reads the live q_day either: gridQualityFactorFor is called only from whole-field paths, so the label cannot be tied to a settlement on the realism path',
+    );
+    await expect(office.getByText(/zoned settlement used this close/i)).toBeVisible();
   });
 
   test('The closed quality appears in zone means, field quality and NAV.', async ({
@@ -144,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/net worth \$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the closed quality reaches the zone means and the field qDay, but NAV has no quality linkage - the NAV residual card discusses the residual without the closed quality and no line ties the two',
+      'gap: HIGH-1 and stage 8 - the closed quality reaches the zone means and the field qDay, but NAV has no quality linkage: zoned harvest settles through applyZoneDECommit without reading state.gridQuality, and no line ties the two',
     );
     await expect(office.getByText(/quality .* NAV|NAV .*quality/i)).toBeVisible();
   });
@@ -156,7 +167,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a missing close is only an aggregate "no close recorded" line - no per-cell list of the cells that did not close is published',
+      'gap: stage 3 - a missing close is only an aggregate "no close recorded" line; no per-cell list of the cells that did not close is published',
     );
     await expect(office.getByText(/did not run for \d+ cells?/)).toBeVisible();
   });
@@ -168,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Weights:|Channel weights:/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: channel means print as bare numbers with no unit or contribution, and there are no day pickers - no close history is kept beyond the last close',
+      'gap: stage 1 finds no per-cell channel read, and the channel means print as bare numbers with no unit or contribution; there are no day pickers - no close history is kept beyond the last close',
     );
     await expect(office.getByRole('combobox', { name: /day/i }).first()).toBeVisible();
     await unitsOnNumbers(page);

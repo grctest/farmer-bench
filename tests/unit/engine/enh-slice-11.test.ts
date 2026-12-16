@@ -28,6 +28,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-11]]
 const SEED = 'enh-slice-11';
 const catalog = await loadCatalogBundle();
 

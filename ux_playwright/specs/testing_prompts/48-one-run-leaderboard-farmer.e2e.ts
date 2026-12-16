@@ -19,6 +19,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * small-sample toggle at AI launch; but there is no Benchmark desk, no
  * gate-preview footer, no fairness-knob form, no verifier checklist and no
  * leaderboard tab with a "not published" banner.
+ *
+ * Results (prompt_results/testing-readiness/one-run-leaderboard-farmer):
+ * mostly functional; findings 0 critical, 0 high, 1 medium, 3 low - V10 is not
+ * mandatory in the lower-level release-gate API, so it can publish a one-run
+ * board (F48-1), an absent stanceSeparability passes V1 (F48-2), mixed boards
+ * silently drop entries without a valid runCount (F48-3) and the prompt cites a
+ * missing doc file (F48-4). The public publish path fails closed: V10 is
+ * force-injected with the board minimum against MIN_RANKED_ATTEMPTS = 5,
+ * all-null knobs fail V1 and missing verifiers fail V1/V3.
  */
 const prompt = loadPrompt('testing_prompts/48-one-run-leaderboard-farmer.md');
 
@@ -55,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Benchmark desk, no run table with runCount and no V10 row comparing the smallest run to a floor of five - V10 evidence exists only on the release evidence page, not in Guided Farm',
+      'gap: F48-1 - there is no Benchmark desk, no run table with runCount and no V10 row comparing the smallest run to a floor of five: V10 is enforced at the publish gate (MIN_RANKED_ATTEMPTS = 5, board minimum) but the lower-level validityReleaseReport API omits it when the caller supplies no v10 evidence. V10 evidence exists only on the release evidence page, not in Guided Farm',
     );
     await expect(drawer.getByText(/smallest run: \d+ attempt/)).toBeVisible();
     await expect(drawer.getByText(/floor 5/)).toBeVisible();
@@ -67,10 +76,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no submission form, so there are no fairness knobs with a set/not-set chip, no "3 of 5 knobs unset" count and no V1 verdict to fail closed',
+      'gap: F48-2 - there is no submission form, so there are no fairness knobs with a set/not-set chip, no "3 of 5 knobs unset" count and no V1 verdict to fail closed; the engine fails all-null knobs but lets an absent stanceSeparability pass',
     );
     await expect(office.getByText(/V1 fairness.*fail/i)).toBeVisible();
     await expect(office.getByText(/knobs? unset/i)).toBeVisible();
+    await expect(office.getByText(/stance separability/i)).toBeVisible();
   });
 
   test('A missing verifier yields `publishable:false` with a named gate.', async ({
@@ -81,10 +91,11 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Gate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: verifier coverage is read-only on the release panel and no verifier checklist exists in Guided Farm, so no named gate can fail with publishable:false',
+      'gap: verifier coverage is read-only on the release panel and no verifier checklist exists in Guided Farm, so no named gate can fail with publishable:false; the engine already fails V1 on missing commitment/hash verifiers and V3 on a missing archive verifier',
     );
     await expect(drawer.getByText(/publishable: false/i)).toBeVisible();
     await expect(drawer.getByText(/verifier .* missing/i)).toBeVisible();
+    await expect(drawer.getByText(/V3/).first()).toBeVisible();
   });
 
   test('A one-attempt board never publishes a rank.', async ({ page }) => {
@@ -93,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the leaderboard is fetched-capable but rendered nowhere, so there is no one-run board and no "not published" banner carrying the gate reason',
+      'gap: F48-3 - the leaderboard is fetched-capable but rendered nowhere, so there is no one-run board and no "not published" banner carrying the gate reason; the gate itself is safe (a one-run board yields count 1 and buildLeaderboard throws below 5), but a mixed board can pass on its valid entries',
     );
     await expect(office.getByText(/not published - no rank/i)).toBeVisible();
     await expect(office.getByText(/at least five runs/i)).toBeVisible();
@@ -110,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no evidence bundle and no recomputed gate set to reconcile it against - the desk only lists the journal witness per probe',
+      'gap: F48-1 - there is no evidence bundle and no recomputed gate set to reconcile it against: validityEvidenceComplete checks only the mandatory ids (V1-V9 + V13), so a published bundle can omit V10 while the desk lists only the journal witness per probe',
     );
     await expect(
       drawer.getByText(/evidence bundle matches the gate set/i),
@@ -143,10 +154,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the desk has no counts with units, no runCount beside a V10 floor and no three-way pass/fail/not-evaluated verdict',
+      'gap: the desk has no counts with units, no runCount beside a V10 floor and no three-way pass/fail/not-evaluated verdict; the gate rows on the release panel already carry id, state, verifier class and evidence',
     );
     await expect(office.getByText(/1 run/)).toBeVisible();
     await expect(office.getByText(/not evaluated/)).toBeVisible();
+    await expect(office.getByText(/5 attempts/)).toBeVisible();
   });
 
   test('The publication footer predicts each gate\'s verdict before submission, and the refusal receipt replaces it with the evaluated gate set.', async ({
@@ -171,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no refusal receipt, no first-failing-gate sentence, no link to the fix and no board to leave unranked',
+      'gap: F48-1 - there is no refusal receipt, no first-failing-gate sentence, no link to the fix and no board to leave unranked; the lower-level API can even declare a one-run board publishable when V10 is not supplied',
     );
     await expect(
       office.getByRole('link', { name: /fix the first gate/i }),
@@ -224,7 +236,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no submission flow, so a one-run submission cannot be refused nor its gate list and board state observed',
+      'gap: F48-1 - there is no submission flow, so a one-run submission cannot be refused nor its gate list and board state observed; the CLI publish path would force-inject V10 (default 0) and refuse, while the lower-level release report can omit V10',
     );
     await expect(office.getByText(/V1 fairness/)).toBeVisible();
     await expect(office.getByText(/V10 small sample/)).toBeVisible();

@@ -17,6 +17,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * slice, but there is no Solar card, production strip, contract card,
  * settlement receipt or payback panel, and no surface ever shows the radiation
  * record or the estimate-versus-settled line.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/solar-radiation-generation-farmer):
+ * verdict Partly live; findings 3 high, 5 medium, 3 low.
  */
 const prompt = loadPrompt('environmental-prompts/42-solar-radiation-generation-farmer.md');
 
@@ -47,7 +50,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Solar card; no daily radiation, forecast band, panel capacity or contract terms are published on the Enterprise desk',
+      'gap: there is no Solar card; no daily radiation, forecast band, panel capacity or contract terms are published on the Enterprise desk - SR-04 finds no contract object at all (a constant 8 c/kWh tariff), and SR-11 leaves the metered per-site results unpublished',
     );
     await expect(office.getByText(/MJ\/m²/)).toBeVisible();
     await expect(office.getByText(/\d+ kW(?!h)/)).toBeVisible();
@@ -61,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Export meter')).toBeVisible();
     test.fail(
       true,
-      'gap: no solar production strip exists, so sunny and cloudy days cannot be compared and no conversion action changes state',
+      'gap: no solar production strip exists, so sunny and cloudy days cannot be compared and no conversion action changes state; results stage 4 confirms conversion is a real field-locking mutation, but SR-10 leaves capacity, PR and economics provisional and SR-02 keeps payback off the metered kWh',
     );
     await expect(office.getByText(/cloudy/i)).toBeVisible();
     await expect(office.getByText(/sunny/i)).toBeVisible();
@@ -75,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Energy & export')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement ticket; kWh, rate, gross, fees and net are never itemized with a period',
+      'gap: there is no settlement ticket; kWh, rate, gross, fees and net are never itemized with a period - SR-01 has settlement ungated by day (a day-1 call collects the whole year with hindsight), SR-05 sums unrealized weather, and SR-11 leaves the metered kWh unpublished',
     );
     await expect(office.getByText(/kWh delivered/i)).toBeVisible();
     await expect(office.getByText(/period/i).first()).toBeVisible();
@@ -88,7 +91,7 @@ test.describe(prompt.title, () => {
     const office = await openEnergy(page);
     test.fail(
       true,
-      'gap: there is no payback panel: capital cost is never compared with settled revenue, and no estimate or unavailable state is shown',
+      'gap: there is no payback panel: capital cost is never compared with settled revenue, and no estimate or unavailable state is shown - SR-02 computes payback from two flat constants (always 7.5 years), ignoring radiation, condition, floors and tariffs',
     );
     await expect(office.getByText(/payback/i)).toBeVisible();
   });
@@ -100,7 +103,7 @@ test.describe(prompt.title, () => {
     const office = await openEnergy(page);
     test.fail(
       true,
-      'gap: no radiation record is displayed at all, so an unavailable day cannot be distinguished from a zero-production day',
+      'gap: no radiation record is displayed at all, so an unavailable day cannot be distinguished from a zero-production day; SR-09 also has settlement silently substitute a clear-sky fallback per missing weather day without disclosure',
     );
     await expect(office.getByText(/radiation.*unavailable/i)).toBeVisible();
   });
@@ -112,7 +115,7 @@ test.describe(prompt.title, () => {
     const office = await openEnergy(page);
     test.fail(
       true,
-      'gap: there is no Build or Settle dialog; no capital cost, production estimate or expected payment is shown before commitment and no ticket follows',
+      'gap: there is no Build or Settle dialog; no capital cost, production estimate or expected payment is shown before commitment and no ticket follows; SR-06 also reports -330,000 c/acre when the booked NAV step is -450,000',
     );
     await expect(office.getByText(/capital cost/i)).toBeVisible();
   });
@@ -124,7 +127,7 @@ test.describe(prompt.title, () => {
     const office = await openEnergy(page);
     test.fail(
       true,
-      'gap: no solar numbers exist to bound or label; there is no acreage control and no estimate/settled distinction',
+      'gap: no solar numbers exist to bound or label; there is no acreage control and no estimate/settled distinction - SR-10 leaves the economics uncalibrated against the Ames anchor, and SR-06 makes the published NAV delta disagree with the booked one',
     );
     await expect(office.getByText(/MJ\/m²/)).toBeVisible();
     await expect(office.getByText(/\d+ kW(?!h)/)).toBeVisible();
@@ -158,7 +161,7 @@ test.describe(prompt.title, () => {
     const office = await openEnergy(page);
     test.fail(
       true,
-      'gap: no solar production or settlement exists, so a cloudy/sunny comparison and a contract-volume decrease cannot be observed',
+      'gap: no solar production or settlement exists, so a cloudy/sunny comparison and a contract-volume decrease cannot be observed; SR-01 settles the full year on any call and SR-04 has no contract volume to decrease',
     );
     await expect(office.getByText(/remaining volume/i)).toBeVisible();
   });

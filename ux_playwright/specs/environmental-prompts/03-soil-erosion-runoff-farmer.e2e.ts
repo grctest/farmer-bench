@@ -19,6 +19,9 @@ import { plainLanguage } from '../../support/probes.ts';
  * there is no Erosion tab, no storm loss card, no tillage-cover preview, no
  * water-quality complaint the player can answer, and no stewardship ledger in
  * the recap.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer):
+ * partially ready; findings 3 high, 4 medium, 2 low.
  */
 const prompt = loadPrompt('environmental-prompts/03-soil-erosion-runoff-farmer.md');
 

@@ -26,6 +26,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { speciesForLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-beef-cow-calf]]
 const catalog = await loadCatalogBundle();
 const SEED = 'animals-beef-cow-calf';
 

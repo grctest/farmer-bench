@@ -7,6 +7,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-hiring-ceiling]]
 const SEED = 'enh-hiring-ceiling';
 const catalog = await loadCatalogBundle();
 

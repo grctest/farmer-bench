@@ -13,11 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  asRecord,
-  formatMoney,
-  formatQuantity,
-} from '@/game/format.ts';
+import { asRecord, formatMoney, formatQuantity } from '@/game/format.ts';
 import {
   certificationAudit,
   navDelta,
@@ -30,7 +26,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Programs desk]]
+// @lat: [[web-client#Web client#Components#Programs desk]]
 const PROGRAM_KIND =
   /program|application|certif|lease|easement|policy|audit|chain|ecosystem/i;
 const PROGRAM_TOOL =
@@ -45,9 +41,7 @@ function formatValue(key: string, value: string | number | boolean): string {
   const honest = key.endsWith('Cents')
     ? formatMoney(value, basis)
     : formatQuantity(value, undefined, basis);
-  return honest.basis === 'estimated'
-    ? `${honest.text} (est.)`
-    : honest.text;
+  return honest.basis === 'estimated' ? `${honest.text} (est.)` : honest.text;
 }
 
 function prefillFor(

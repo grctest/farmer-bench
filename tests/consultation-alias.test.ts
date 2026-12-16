@@ -10,6 +10,7 @@ import {
   findTool,
 } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#consultation-alias]]
 const SEED = 'consultation-alias';
 const BRIEF =
   'A detailed agronomic brief naming the field, crop stage, scouting counts and the specific treatment decision requested for this season.';

@@ -28,6 +28,7 @@ import {
   listTools,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-milking-parlor]]
 const catalog = await loadCatalogBundle();
 const SEED = 'equipment-milking-parlor';
 

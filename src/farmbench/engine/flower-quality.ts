@@ -7,6 +7,7 @@ import {
 } from './flower-contract.ts';
 import { FLOWERING_HEAT_RULES } from './timing-curves.ts';
 
+// @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /**
  * Immutable flower-quality snapshot stamped at harvest. Purpose: a later sale
  * cannot regrade a lot by caller label, and vase-life decay has a persisted
@@ -78,7 +79,6 @@ export function flowerHarvestGrade(input: FlowerQualityInput): FlowerGrade {
   return 'cull';
 }
 
-// @lat: [[flowers#Quality, storage, and postharvest]]
 /**
  * Builds the immutable harvest flower-quality snapshot.
  */

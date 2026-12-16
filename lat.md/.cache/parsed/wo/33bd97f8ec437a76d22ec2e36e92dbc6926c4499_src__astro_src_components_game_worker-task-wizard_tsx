@@ -1,0 +1,2 @@
+v6:658cc4302f33805e8208773d18efacb04e070b1b
+{"path":"src/_astro/src/components/game/worker-task-wizard.tsx","symbols":[{"name":"CHORES","kind":"const","startLine":18,"endLine":34,"signature":"const CHORES = ["},{"name":"WorkerTaskWizard","kind":"function","startLine":36,"endLine":277,"signature":"function WorkerTaskWizard({"}],"timings":{"readMs":2.464446999998472,"hashMs":0.03149999999732245,"cacheReadMs":2.2750430000014603,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.5293949999977485}}

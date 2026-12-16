@@ -17,6 +17,13 @@ import { noEngineIds } from '../../support/probes.ts';
  * only as generic structure rows in the flood path or the storage list, with no
  * farmstead card, no housing consequence note, no stored-machine list and no
  * build/repair/sale flow on one surface.
+ *
+ * Results (prompt_results/entity-readiness/equipment/barn-and-machine-shed):
+ * partially functional - 4 medium (BS-01, BS-02, BS-03, BS-04), 1 low (BS-05),
+ * 0 high; the 40% storm cap, 15% flood exposure, 20-head move-time gate,
+ * shelter credit and condition-driven sale are live, but a failed barn has no
+ * ongoing effect on a housed herd (BS-03) and the two failed-barn seams are
+ * combined with Math.max (BS-04).
  */
 const prompt = loadPrompt('plan-prompt/equipment-36-barn-and-machine-shed.md');
 
@@ -88,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: no consequence note says what a barn failure costs in housing head - failedBarns and the reduced capacity only appear in a refusal payload',
+      'gap: no consequence note says what a barn failure costs in housing head - failedBarns and the reduced capacity only appear in a refusal payload (results: BS-03 Medium - a barn failing under an already-housed herd evicts nothing and flags nothing)',
     );
     await expect(
       office.getByText(/housing capacity reduced by 20 head/i),
@@ -106,9 +113,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: storm damage and flood exposure are read-out rows; the 40% storm cap and 15% flood level exist only as engine constants and are never stated',
+      'gap: storm damage and flood exposure are read-out rows; the 40% storm cap and 15% flood level exist only as engine constants and are never stated (results stage 4: both caps are enforced in the damage math)',
     );
     await expect(office.getByText(/40% cap/i)).toBeVisible();
+    await expect(office.getByText(/15%/).first()).toBeVisible();
   });
 
   test('Covered machinery weathers better than uncovered.', async ({ page }) => {
@@ -118,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Workshop')).toBeVisible();
     test.fail(
       true,
-      'gap: no stored-machine list pairs cover state with a condition trend - the cold-exposure comparator is published by the engine and rendered nowhere',
+      'gap: no stored-machine list pairs cover state with a condition trend - the cold-exposure comparator is published by the engine and rendered nowhere (results: BS-01 Medium - a bare laidUp stamp with no shed reference is spared indefinitely)',
     );
     await expect(office.getByText(/extra winter wear/i)).toBeVisible();
   });
@@ -131,7 +139,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Condition', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no repair dialog exists, so partial versus full repair and the storm-damage clearing rule are not stated',
+      'gap: no repair dialog exists, so partial versus full repair and the storm-damage clearing rule are not stated (results stage 7: storm damage is zeroed only at condition 100)',
     );
     await expect(
       office.getByText(/storm damage remains until full repair/i),
@@ -146,7 +154,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Condition', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: condition is shown, but there is no resale quote or sale action that removes the structure - sell_structure is a specialist tool with no card',
+      'gap: condition is shown, but there is no resale quote or sale action that removes the structure - sell_structure is a specialist tool with no card (results: BS-02 Medium - opening NAV anchors exceed the cash realisation)',
     );
     await expect(
       office.getByRole('region', { name: 'Structure sale receipt' }),
@@ -186,7 +194,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/free$/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no housing form exists with a head stepper, so nothing is bounded and no overflow is shown',
+      'gap: no housing form exists with a head stepper, so nothing is bounded and no overflow is shown (results: BS-04 Medium - the two failed-barn seams are combined with Math.max, so two failed barns remove 20 head instead of 40)',
     );
     await expect(
       office.getByRole('spinbutton', { name: /head/i }),
@@ -231,7 +239,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Barn', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no housing action to overfill, and no refusal message naming the exact head count',
+      'gap: there is no housing action to overfill, and no refusal message naming the exact head count (results stage 2: the move-time gate does refuse with HOUSING_FULL and the reduced figure)',
     );
     await expect(office.getByText(/Barn holds .* head/i)).toBeVisible();
   });

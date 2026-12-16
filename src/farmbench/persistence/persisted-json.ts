@@ -1,4 +1,5 @@
 /** Structural parsers for persisted JSON: validate once, then narrow. Reads must not trust `JSON.parse(...) as T`; guards check the load-bearing shape (clock, finance, ledger, collections) and throw a typed integrity error instead of letting `undefined` leak into the engine. Tamper detection beyond shape lives in the stored `state_hash` check. */
+import type { UnknownRecord } from 'type-fest';
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
@@ -24,11 +25,11 @@ export class PersistedDataError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function requireRecord(value: unknown, label: string): Record<string, unknown> {
+function requireRecord(value: unknown, label: string): UnknownRecord {
   if (!isRecord(value)) {
     throw new PersistedDataError(
       'INVALID_PERSISTED_DATA',
@@ -114,10 +115,7 @@ export function parsePersistedState(
   const land = requireRecord(state['land'], 'state.land');
   requireArray(land['parcels'], 'state.land.parcels');
   const machinery = requireRecord(state['machinery'], 'state.machinery');
-  requireArray(
-    (machinery as Record<string, unknown>)['machines'],
-    'state.machinery.machines',
-  );
+  requireArray(machinery['machines'], 'state.machinery.machines');
   requireArray(state['structures'], 'state.structures');
   requireArray(state['inventory'], 'state.inventory');
   requireArray(state['fields'], 'state.fields');

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isString } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
 import { StatStrip } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +18,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { LeaseRenewalWizard } from './lease-renewal-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Land desk]]
+// @lat: [[web-client#Web client#Components#Land desk]]
 const LAND_KIND = /land|parcel|lease|easement|auction|tenure|rent|acre/i;
 const LAND_TOOL = /land|lease|rent|auction|parcel|easement|crop_share|tenant/i;
 const HEADING =
@@ -124,7 +125,7 @@ function deadlineIds(deadline: Record<string, unknown>): string[] {
       (key) => deadline[key],
     ),
   ]
-    .filter((entry): entry is string => typeof entry === 'string')
+    .filter(isString)
     .map((entry) => entry.toLowerCase());
 }
 

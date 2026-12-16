@@ -13,6 +13,7 @@ import {
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { insuranceToolEntries } from '../../../src/farmbench/tools/registry/insurance.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-08b]]
 function invokeInsurance(state: FarmState, name: string, args: unknown) {
   const entry = insuranceToolEntries.find(
     (candidate) => candidate.tool.name === name,

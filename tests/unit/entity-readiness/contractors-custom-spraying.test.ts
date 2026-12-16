@@ -28,6 +28,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-spraying]]
 const run = await createRun({ seed: 'contractors-custom-spraying' });
 const base = run.state;
 const maybeField = base.fields.find(

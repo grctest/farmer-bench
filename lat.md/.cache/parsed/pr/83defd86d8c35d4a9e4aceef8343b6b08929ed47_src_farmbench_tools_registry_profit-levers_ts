@@ -1,2 +1,2 @@
-v6:86cac6b2378dae816179088e2d02208d7c54f862
-{"path":"src/farmbench/tools/registry/profit-levers.ts","symbols":[{"name":"profitLeversToolEntries","kind":"const","startLine":17,"endLine":82,"signature":"const profitLeversToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1268079999936162,"hashMs":0.030189999997674022,"cacheReadMs":1.3432079999984126,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5427399999971385}}
+v6:ee7d6524111fe602b5b20bd0a6b611314c6d79fb
+{"path":"src/farmbench/tools/registry/profit-levers.ts","symbols":[{"name":"profitLeversToolEntries","kind":"const","startLine":17,"endLine":82,"signature":"const profitLeversToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.379875999999058,"hashMs":0.028601000001799548,"cacheReadMs":2.3504179999981716,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5840009999992617}}

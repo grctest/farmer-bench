@@ -26,6 +26,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * wheel, no pressure meter against the threshold, no damage estimate in money,
  * no out-of-season flag on the install button, and no way to remove or inspect
  * an installed deterrent.
+ *
+ * Results (prompt_results/entity-readiness/wildlife/goose): overall partially
+ * functional; findings 0 critical, 2 high, 2 medium, 5 low - the charged no-op
+ * scout (WLD-goose-H1) and the payback guard priced at an 18% loss the quality
+ * path cannot deliver (WLD-goose-H2).
  */
 const prompt = loadPrompt('plan-prompt/wildlife-02-goose.md');
 
@@ -94,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('In season').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no flock badge, no season wheel and no days-left clock - the short window is only a badge and a sentence, and pressure has no meter or threshold marker',
+      'gap: there is no flock badge, no season wheel and no days-left clock - the short window is only a badge and a sentence, and pressure has no meter or threshold marker; results: the profile is peak day 120, spread 90, vulnerable days 0-150, and the pressure band runs 59 days past the damage window (WLD-goose-M2)',
     );
     await expect(office.getByText(/flock/i).first()).toBeVisible();
     await expect(office.getByText(/days left in the flock window/i)).toBeVisible();
@@ -106,7 +111,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Damage capped at/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is a badge and any damage figure is a settled-looking per-control line from a record - fieldDamageFactor from the status tool is never read, so nothing ties damage to the stand or yield',
+      'gap: the cap is a badge and any damage figure is a settled-looking per-control line from a record - fieldDamageFactor from the status tool is never read, so nothing ties damage to the stand or yield; results: goose damage is at most 0.03 per animal-day, a ~0.67% season yield bound, while the guard prices 18% (WLD-goose-H2)',
     );
     await expect(office.getByText(/Estimated loss/i)).toBeVisible();
     await expect(office.getByText(/of crop value/i).first()).toBeVisible();
@@ -135,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered',
+      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered; results: the published thresholds are 0.132 (repellent) and 0.270 (bird netting), both priced from the unattainable 18% loss (WLD-goose-H2)',
     );
     await expect(
       office.getByText(/Below break-even - controls cost more than they save/i),
@@ -149,7 +154,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of \d+ controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the badge counts one species while the engine cap is per field, so it can understate the count; the cap reason is only a title tooltip and the refusal is the generic RECORD_CAP_EXCEEDED, while staleness is judged farm-wide',
+      'gap: the badge counts one species while the engine cap is per field, so it can understate the count; the cap reason is only a title tooltip and the refusal is the generic RECORD_CAP_EXCEEDED, while staleness is judged farm-wide; results: a stale sighting still feeds install and status from hidden un-noised pressure (WLD-goose-M1)',
     );
     await expect(office.getByText(/Control cap reached/i)).toBeVisible();
   });
@@ -175,6 +180,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused scouting visit spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -219,7 +228,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Geese', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the season state is only an In season/Off season badge on the card - no line above the Install button says in words whether geese are active, and the engine does not refuse an out-of-season install',
+      'gap: the season state is only an In season/Off season badge on the card - no line above the Install button says in words whether geese are active, and the engine does not refuse an out-of-season install; results: pressure is host-gated and seasonal but the vulnerable window ends at day 150 while the band runs to 209 (WLD-goose-M2)',
     );
     await expect(office.getByText(/geese are not active/i)).toBeVisible();
   });
@@ -233,7 +242,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is stated, but no damage estimate is drawn or labelled as an estimate - only a settled-looking damage figure per installed control',
+      'gap: the cap is stated, but no damage estimate is drawn or labelled as an estimate - only a settled-looking damage figure per installed control; results: the engine caps at 18%, and the goose quality path can remove at most ~0.67% (WLD-goose-H2)',
     );
     await expect(office.getByText(/Estimated .*damage/i)).toBeVisible();
   });

@@ -1,6 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+  turnContext,
+  type TurnResultView,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +25,11 @@ import { loadPrompt } from '../../support/prompts.ts';
  * dock; but there is no dog card, no yard or walk surface, no guarded-herd
  * assignment in the guided UI, no measured loss ledger, and the no-sale guard
  * depends on a species string that defaults to sellable when unknown.
+ *
+ * Results (prompt_results/entity-readiness/animals/guardian-dog): partially
+ * functional; findings 1 critical, 0 high, 1 medium, 7 low - the auction outlet
+ * pays cash for a guardian dog (GD-04), `workingAnimal` is persisted but never
+ * read (GD-05), and the predation seam itself is source-verified.
  */
 const prompt = loadPrompt('plan-prompt/animals-08-guardian-dog.md');
 
@@ -113,11 +127,58 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the no-sale note lives only in the guardian Protection tab and the module sellNote; the no-sale guard is brittle because speciesSellable returns true for an unknown species and isSaleAction covers only four action ids, so no refusal can be shown or logged',
+      'gap: GD-04 (Critical) - the auction outlet pays cash for a guardian dog at book value (`auctionBookValueCentsPerHead` falls back to `herd.valueCents/head`, 40,000 c basis times welfare less commission, yardage, 2.5 % shrink and transport) instead of refusing with NO_SALE_OUTLET; the no-sale note also lives only in the guardian Protection tab and the module sellNote, and speciesSellable returns true for an unknown species',
     );
     await expect(
       office.getByText(/Guardian dogs have no sale value/),
     ).toBeVisible();
+    // Engine authority (GD-04 positive regression): auctioning a dog is
+    // refused with NO_SALE_OUTLET and neither cash nor head moves.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await turnContext(page.request, sessionId);
+      const idsBefore = new Set(
+        (before.records ?? [])
+          .filter((record) => record.kind === 'herd')
+          .map((record) => record.id),
+      );
+      const bought = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'guardian_dog', head: 1 } },
+      ]);
+      expect(
+        bought.ok,
+        `the dog purchase should succeed: ${bought.code}`,
+      ).toBe(true);
+      const afterBuy = await turnContext(page.request, sessionId);
+      const dogId = (afterBuy.records ?? []).find(
+        (record) => record.kind === 'herd' && !idsBefore.has(record.id),
+      )?.id;
+      expect(dogId, 'the bought dog is a herd record').toBeDefined();
+      const cashBefore =
+        (await sessionDetail(page.request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      const auction = await submitTurn(page.request, sessionId, [
+        {
+          name: 'manage_livestock',
+          args: { herdId: dogId, action: 'auction', headCount: 1 },
+        },
+      ]);
+      expect(auction.ok, 'a guardian dog has no sale outlet').toBe(false);
+      expect(auction.code, 'the refusal names the missing sale outlet').toBe(
+        'NO_SALE_OUTLET',
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'no cash is paid for a guardian dog',
+      ).toBe(cashBefore);
+      expect(
+        (after.context?.records ?? []).some((record) => record.id === dogId),
+        'the dog stays on the farm',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The predation panel shows measured losses with dogs versus a baseline, labelled as estimate or settled.', async ({
@@ -152,7 +213,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no protection chip (active / weakened / inactive) and no weakest-factor line; walk efficacy is computed by the engine but the herd view maps only risk band, avoided %, recovery steps, days to peak and event count',
+      'gap: there is no protection chip (active / weakened / inactive) and no weakest-factor line; the engine computes `guardianWalkReduction` (0.55 ceiling, 30-day freshness, health floor `((health - 40)/30)` zero below 40, head factor zero when dead, zero when the yard is unsecured or unsheltered) but the herd view maps only risk band, avoided %, recovery steps, days to peak and event count',
     );
     await expect(office.getByText(/Protection: weakened/)).toBeVisible();
     await expect(office.getByText(/not walked today/i)).toBeVisible();
@@ -166,9 +227,40 @@ test.describe(prompt.title, () => {
     await expect(
       shop.getByRole('button', { name: 'Buy Guardian dog' }),
     ).toBeVisible();
+    // Engine authority (verification: the 4-head cap refuses the fifth dog):
+    // the fourth dog fits and the fifth is refused with its own code, without
+    // moving cash.
+    const { sessionId } = await createSession(page.request);
+    try {
+      let refusal: TurnResultView | undefined;
+      let cashBeforeRefusal = 0;
+      for (let attempt = 0; attempt < 5 && refusal === undefined; attempt += 1) {
+        const before = await sessionDetail(page.request, sessionId);
+        cashBeforeRefusal = before.context?.finance?.cashCents ?? 0;
+        const bought = await submitTurn(page.request, sessionId, [
+          { name: 'buy_livestock', args: { species: 'guardian_dog', head: 1 } },
+        ]);
+        if (!bought.ok) refusal = bought;
+      }
+      expect(
+        refusal?.code,
+        'the dog past the working limit is refused specifically',
+      ).toBe('WORKING_DOG_LIMIT_EXCEEDED');
+      expect(
+        refusal?.results[0]?.details?.['cap'],
+        'the working-dog cap is 4',
+      ).toBe(4);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused fifth dog moves no cash',
+      ).toBe(cashBeforeRefusal);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the working-dog cap of 4 is engine-side and only appears as a refusal - the shop card and purchase form show no "N of 4" count and no plain message that a fifth dog will not fit',
+      'gap: the working-dog cap of 4 is enforced only as the engine refusal WORKING_DOG_LIMIT_EXCEEDED - the shop card and purchase form show no "N of 4" count and no plain message that a fifth dog will not fit',
     );
     await expect(shop.getByText(/2 of 4|of 4 dogs/i)).toBeVisible();
   });
@@ -184,7 +276,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dog yard card and no sheltered/secured/water state - heat and cold danger is a generic herd alert with no "Add shelter" action tied to the dog',
+      'gap: GD-07 (Low) - there is no dog yard card and no sheltered/secured/water state; `yardSiting {secured, sheltered, water}` is persisted and `repair_yard` (12,000 c) / `water_yard` (400 c) rewrite it, but heat and cold danger is a generic herd alert with no dog-specific `dog:thermal:<herd>` alert and no "Add shelter" action tied to the dog',
     );
     await expect(office.getByRole('region', { name: 'Yard card' })).toBeVisible();
     await expect(

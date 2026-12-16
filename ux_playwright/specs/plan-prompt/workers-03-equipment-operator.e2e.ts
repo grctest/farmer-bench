@@ -28,6 +28,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * assignment, no wage band or shift field in the hire form, no overtime-at-1.5x
  * preview, no cold-start or exhaustion line in the assignment, and the
  * "operator not qualified" verdict arrives only after the order exists.
+ *
+ * Results (prompt_results/entity-readiness/workers/equipment-operator):
+ * overall partially functional; findings 0 critical, 0 high, 1 medium, 5 low -
+ * set_worker_schedule silently cancels approved rest (OPE-01), and the
+ * operator band is 1800-3200¢/h (OPE-02).
  */
 const prompt = loadPrompt('plan-prompt/workers-03-equipment-operator.md');
 
@@ -139,6 +144,23 @@ test.describe(prompt.title, () => {
     await expect(wage).toHaveAttribute('min', '0');
     await expect(wage).not.toHaveAttribute('max', /./);
     await expect(action.getByText(/cents\/hour/)).toBeVisible();
+    // Engine authority (stage-01, OPE-02): an operator is validated against
+    // the machinery band 1800-3200¢, so 1500¢ is refused.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const low = await submitTurn(page.request, sessionId, [
+        {
+          name: 'hire_worker',
+          args: { role: 'operator', hourlyWageCents: 1500 },
+        },
+      ]);
+      expect(low.ok, 'an operator below the machinery band is refused').toBe(
+        false,
+      );
+      expect(low.code).toBe('WAGE_OUT_OF_BAND');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the wage has min 0 and no inline band (the engine returns WAGE_OUT_OF_BAND with min/max only after submit), shift is not a field at all, and no out-of-band value is kept with an error and a suggested valid one',
@@ -192,7 +214,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Payroll board')).toBeVisible();
     test.fail(
       true,
-      'gap: overtime is only a worker-card badge once it happens; the task wizard warns above 8 h with the base wage only, never the 1.5x money, before or after',
+      'gap: overtime is only a worker-card badge once it happens; the task wizard warns above 8 h with the base wage only, never the 1.5x money, before or after; results: the real work cap is shiftHours × 1.5 while hire bounds shift at 12 h (OPE-06)',
     );
     await expect(office.getByText(/overtime at 1\.5x/i)).toBeVisible();
   });
@@ -203,7 +225,7 @@ test.describe(prompt.title, () => {
     const office = await openPeople(page);
     test.fail(
       true,
-      'gap: the calibration board and cold-start risk live on the Equipment desk, not in the crew assignment path - the assignment form lists neither per machine',
+      'gap: the calibration board and cold-start risk live on the Equipment desk, not in the crew assignment path - the assignment form lists neither per machine; results: a cold start is refused pre-bind with COLD_START_REFUSED and enablingTool refuel (machine-capability.ts), and the live split is machine-capability.ts plus machinery-system.ts (OPE-05)',
     );
     await expect(office.getByText(/cold start/i)).toBeVisible();
   });
@@ -230,6 +252,10 @@ test.describe(prompt.title, () => {
       expect(ownerHours(after), 'a refusal changes no owner hours').toBe(
         hoursBefore,
       );
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }

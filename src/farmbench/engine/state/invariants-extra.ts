@@ -421,6 +421,7 @@ export function assertLeverageState(state: FarmState): void {
   }
 }
 
+// @lat: [[invariants#Invariants#Invariant hub]]
 /**
  * Opt-in producer/consumer parity for the power availability bucket. The
  * consumer prices `availabilityFactor` directly, so on opt-in runs it must be
@@ -1110,6 +1111,7 @@ export function assertHarvestLogisticsState(state: FarmState): void {
   }
 }
 
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Validates per-field greenhouse climate seams. */
 export function assertGreenhouseState(state: FarmState): void {
   for (const field of state.fields) {
@@ -1247,6 +1249,7 @@ export function assertWaterOpsState(state: FarmState): void {
   }
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /** Validates bounded manure storage, compost windrows and hauls. */
 export function assertManureStorageState(state: FarmState): void {
   const storage = state.extendedSystems?.manureStorage;
@@ -1435,6 +1438,7 @@ export function assertAdviceState(state: FarmState): void {
   }
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Professional consultations]]
 /** Validates bounded paid consultations and their replies. */
 export function assertConsultationState(state: FarmState): void {
   const requests = state.extendedSystems?.consultations?.requests;
@@ -1521,6 +1525,7 @@ export function assertConsultationState(state: FarmState): void {
   }
 }
 
+// @lat: [[crops#Crops and soil#Forage enterprise]]
 /** Validates bounded forage windrows, lots, tests and budget. */
 export function assertForageState(state: FarmState): void {
   const forage = state.extendedSystems?.forage;
@@ -1612,6 +1617,7 @@ export function assertForageState(state: FarmState): void {
   }
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Scheduler capacity and state invariants]]
 /** Validates bounded standing rosters, worker specialties and authority. */
 export function assertStandingDutiesState(state: FarmState): void {
   const roster = state.extendedSystems?.standingDuties;
@@ -1671,6 +1677,7 @@ export function assertStandingDutiesState(state: FarmState): void {
   }
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Hygiene seam and records]]
 /** Validates bounded sprayer hygiene records and product classes. */
 export function assertSprayerHygieneState(state: FarmState): void {
   const hygiene = state.extendedSystems?.sprayerHygiene;
@@ -1966,6 +1973,7 @@ export function assertIncidentState(state: FarmState): void {
   }
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 /** Validates the bounded daily operations log and its agent-filed evidence. */
 export function assertOperationsLogState(state: FarmState): void {
   const log = state.extendedSystems?.operationsLog;

@@ -33,6 +33,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { animalCareToolEntries } from '../../src/farmbench/tools/registry/animal-care.ts';
 import { foundationToolEntries } from '../../src/farmbench/tools/registry/foundation.ts';
 
+// @lat: [[unit#Unit test suite#w4-care]]
 const catalog = await loadCatalogBundle();
 const SEED = 'w4-care-tests';
 const HERD = 'H-001';

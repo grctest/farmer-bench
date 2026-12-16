@@ -25,6 +25,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-swine]]
 const catalog = await loadCatalogBundle();
 const SEED = 'swine-acceptance';
 

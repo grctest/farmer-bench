@@ -1,5 +1,13 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray, runAction } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  runAction,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,8 +24,25 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * band with the measured protection and recovery steps, but there is no
  * predation card, calendar strip, shelter or control dialog, nightly loss list
  * or year recap, and manage_predation is absent from the guided catalog.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/seasonal-predation-farmer):
+ * Partially ready - seasonal bands, event flags, hygiene rounds and kills are
+ * real; findings 1 high, 4 medium, 3 low (P30-H1..P30-L3).
  */
 const prompt = loadPrompt('environmental-prompts/30-seasonal-predation-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -33,9 +58,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('group', { name: /^Herd / }).first(),
     ).toBeVisible();
+    // Results layer: a predation band is published per herd.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(
+        JSON.stringify(status),
+        'the herd read carries a predation band',
+      ).toMatch(/predation|predator/i);
+    });
     test.fail(
       true,
-      'gap: the Protection panel is buried on the herd page, shows text rows only and exists only when the herd has a predation projection; there is no predation card with season, band, exposure and shelter together',
+      'gap: the Protection panel is buried on the herd page, shows text rows only and exists only when the herd has a predation projection; there is no predation card with season, band, exposure and shelter together (P30-M1: the risk draw is phase-dependent; P30-M2: the two band readouts disagree)',
     );
     await expect(office.getByText(/predator band/i)).toBeVisible({
       timeout: 2_000,
@@ -53,7 +89,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the hygiene/carcass introduction multiplier is applied invisibly and PREDATION_EVENT notices appear only in the generic journal/inbox - no card names what arrived, its multiplier and the herds it touches',
+      'gap: the hygiene/carcass introduction multiplier is applied invisibly and PREDATION_EVENT notices appear only in the generic journal/inbox - no card names what arrived, its multiplier and the herds it touches (P30-M3: hygiene credit for disease introduction is clamped at 1)',
     );
     await expect(
       office.getByText(/predator.*multiplier|multiplier.*predator/i),
@@ -71,7 +107,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: manage_predation has no guided verb and there is no shelter dialog, so no nightly cost or duration is shown and no exposure value can change',
+      'gap: manage_predation has no guided verb and there is no shelter dialog, so no nightly cost or duration is shown and no exposure value can change (P30-L3: duplicate controls stack without a guard; P30-M4: the event cap silently disables Night predation)',
     );
     await expect(office.getByText(/night shelter/i)).toBeVisible({
       timeout: 2_000,
@@ -88,7 +124,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the kill notice reads 'Fox kill on HERD-1' with no exposure context, no band at the time and no next action - there is no morning loss list",
+      "gap: the kill notice reads 'Fox kill on HERD-1' with no exposure context, no band at the time and no next action - there is no morning loss list (P30-H1: a kill removes head but not book value or a write-off; P30-L1: realized loss is persisted but never published)",
     );
     await expect(page.getByText(/predation loss/i)).toBeVisible({
       timeout: 2_000,

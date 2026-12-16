@@ -172,6 +172,7 @@ function withinHerdMortalityFor(prevalencePct: number, severity: number): number
   );
 }
 
+// @lat: [[design-decisions#Design decisions#Cycle-free module graph]]
 /** Mutable context shared while advancing one herd through a tick. */
 export interface LivestockHerdTickContext {
   readonly state: FarmState;
@@ -721,6 +722,7 @@ function herdWithDamSideWeight(
 }
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
+// @lat: [[livestock-systems#Livestock systems#Disease and health#Aggregate tick exposure and material-vector episodes]]
 /** Advances one herd and writes shared tick state back to its context. */
 export function advanceHerdForTick(
   herd: HerdState,

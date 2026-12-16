@@ -18,6 +18,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the dashboard renders them as read-only table rows, but Guided Farm has no
  * outlet verb, no days-held counter (the seam stores only a boolean), and no
  * preview, receipt, inbox notice or season summary.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/controlled-drainage-retention-farmer):
+ * verdict Partial; findings 4 medium, 3 low - DR-1 a blocked outlet is a flat
+ * 0.25 derate with no age curve, DR-2 the coefficient path freezes retention
+ * at 0.35 while the flux grows to 0.6, DR-3 the Night drainage advisory
+ * ignores retention, DR-4 installed tile is not represented in NAV.
  */
 const prompt = loadPrompt('environmental-prompts/67-controlled-drainage-retention-farmer.md');
 
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the field environment board shows a retained drainage percentage with a basis sentence and a trafficability badge; there is no outlet mode control, blocked-days counter or effective coefficient',
+      'gap: the field environment board shows a retained drainage percentage with a basis sentence and a trafficability badge; there is no outlet mode control, blocked-days counter or effective coefficient; DR-2: the coefficient path uses a frozen 0.35 retention while the flux and readout grow to 0.6, and DR-6: outletSetDay is not stamped on block/unblock so held days cannot even be reconstructed',
     );
     await expect(board.getByText(/Blocked \d+ days?/i)).toBeVisible();
     await expect(board.getByText(/mm\/day/)).toBeVisible();
@@ -65,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(board.getByText(/Drainage retained/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet control to block or open, so the next day\'s field water and trafficability can never change from a player action',
+      'gap: there is no outlet control to block or open, so the next day\'s field water and trafficability can never change from a player action; DR-1: even in the engine a blocked outlet is a constant 0.25 derate, so a 1-day and a 30-day block reopen identically',
     );
     await expect(board.getByText(/outlet mode/i)).toBeVisible();
   });
@@ -82,7 +88,7 @@ test.describe(prompt.title, () => {
     await expect(board.getByText(/Drainage retained 0%/)).toBeVisible();
     test.fail(
       true,
-      'gap: the retained share prints as "Drainage retained X%" with a basis, but carries no model-estimate label and no cap - neither the 35% start, the 1%/day growth nor the 60% cap is written anywhere',
+      'gap: the retained share prints as "Drainage retained X%" with a basis, but carries no model-estimate label and no cap - neither the 35% start, the 1%/day growth nor the 60% cap is written anywhere; DR-2: after 30 days the readout says 0.6 while the trafficability path still prices 0.35',
     );
     await expect(board.getByText(/capped at 60%/i)).toBeVisible();
     await expect(board.getByText(/model estimate/i)).toBeVisible();
@@ -100,7 +106,7 @@ test.describe(prompt.title, () => {
     await expect(board.getByText(/Spray: open \(OK\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: work orders carry no waiting-on-trafficability state and the field board names no next likely open day estimate',
+      'gap: work orders carry no waiting-on-trafficability state and the field board names no next likely open day estimate; stage 4: no days-to-trafficable projection is published, and the reopen check prices the frozen retention (DR-2)',
     );
     await expect(office.getByText(/likely open/i)).toBeVisible();
   });
@@ -116,7 +122,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no asset service derate row is shown, and a player-blocked outlet cannot be represented at all - the effective coefficient silently folds in both',
+      'gap: no asset service derate row is shown, and a player-blocked outlet cannot be represented at all - the effective coefficient silently folds in both; DR-1: the block is a fixed derate with no published fraction, and DR-4: the drainage improvement carries no NAV bucket to show its condition',
     );
     await expect(office.getByText(/asset (service )?derate/i)).toBeVisible();
     await expect(office.getByText(/blocked by you/i)).toBeVisible();
@@ -133,7 +139,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a missing retention fraction reads "Drainage retention not reported." with no explicit "not available" state and no coefficient explanation',
+      'gap: a missing retention fraction reads "Drainage retention not reported." with no explicit "not available" state and no coefficient explanation; DR-1: the blocked outlet\'s retained fraction is never published, only the controlled-mode one',
     );
     await expect(office.getByText(/effective coefficient/i)).toBeVisible();
   });
@@ -149,7 +155,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no field picker pairing acres with trafficability, and no outlet radio group (Open / Controlled / Blocked) anywhere',
+      'gap: there is no field picker pairing acres with trafficability, and no outlet radio group (Open / Controlled / Blocked) anywhere; the outlet actions exist only in the raw manage_water_ops form',
     );
     await expect(
       office.getByRole('radiogroup', { name: /outlet/i }),
@@ -167,7 +173,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no retained-share target input exists, so it has no cap, no unit chip and no default from the current share',
+      'gap: no retained-share target input exists, so it has no cap, no unit chip and no default from the current share; DR-1: the blocked branch has no age-based share to default to',
     );
     await expect(office.getByLabel(/retained share/i)).toBeVisible();
   });
@@ -183,7 +189,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no outlet confirmation showing share kept against field closed, and no receipt repeating them as settled-model values',
+      'gap: there is no outlet confirmation showing share kept against field closed, and no receipt repeating them as settled-model values; DR-3: the Night advisory computes drained mm as if the outlet were free, so the settled numbers would not match the flux',
     );
     await expect(office.getByText(/stays closed to machinery/i)).toBeVisible();
   });
@@ -199,7 +205,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the retained share has no model-estimate label, no cap, and there is no work-window day to label an estimate',
+      'gap: the retained share has no model-estimate label, no cap, and there is no work-window day to label an estimate; DR-2: the same setting is published as two different values (0.35 vs 0.6)',
     );
     await expect(office.getByText(/model estimate/i).first()).toBeVisible();
   });
@@ -241,7 +247,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no outlet action can be taken in the UI, so blocking, opening and the culvert derate can never be shown as distinct outcomes',
+      'gap: no outlet action can be taken in the UI, so blocking, opening and the culvert derate can never be shown as distinct outcomes; DR-1: blocking does not raise a share over time in the engine either, and DR-2: opening is priced with the frozen retention',
     );
     await expect(office.getByText(/blocking raises the share/i)).toBeVisible();
   });

@@ -17,6 +17,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * recap, carried cost, Feekes strip, heading-spray decision, straw lot and DON
  * effect are still absent, and the harvest-year offset comes from the crop
  * catalog while the horizon notice is only a pointer to `get_field_status`.
+ *
+ * Results (prompt_results/entity-readiness/crops/winter-wheat): partially
+ * functional; findings 1 critical, 2 high, 6 medium, 4 low - the year_offset 1
+ * harvest is unreachable in the default 365-day horizon while planting is
+ * allowed (WW-01), the seed SKU is priced 28x above maximum gross revenue
+ * (WW-02), the whole-field window end ordinal omits the year offset so even a
+ * 730-day harvest is refused (WW-03) and the zoned path ignores the harvest
+ * window (WW-04); economic result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-04-winter-wheat.md');
 
@@ -56,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('1650d')).toBeVisible();
     test.fail(
       true,
-      'gap: maturity is mislabeled as days and the guide carries no two-year note; the commitment card only appears once wheat is already standing',
+      'gap: maturity is mislabeled as days (1,650 C-days prints as "1650d") and the guide carries no two-year note; the commitment card only appears once wheat is already standing. The catalog harvest is Jul 5-20 with year_offset 1 and HARVEST_HORIZON_REQUIREMENTS.winter_wheat is 730 days, while WW-01 lets a 365-day run plant it anyway',
     );
     await expect(office.getByText(/harvests next (year|summer)/i)).toBeVisible();
   });
@@ -69,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Crop desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: the year boundary is handled for money and work orders but not for living stands - there is no stand recap, no carried-cost line and no "still growing next year" tag',
+      'gap: the year boundary is handled for money and work orders but not for living stands - there is no stand recap, no carried-cost line and no "still growing next year" tag. WW-01: in the default 365-day horizon the harvest is unreachable while committed capital is stranded',
     );
     await expect(office.getByText(/carried cost/i)).toBeVisible();
   });
@@ -84,7 +92,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stand card shows stand, crust, population, water and pest but no dormancy, winterkill or frost-heave state, and no carried history across the boundary',
+      'gap: the stand card shows stand, crust, population, water and pest but no dormancy, winterkill or frost-heave state, and no carried history across the boundary; the stand itself does persist across Day 365 (advanceFieldCrop expires only perennials)',
     );
     await expect(office.getByText(/dormant/i).first()).toBeVisible();
   });
@@ -97,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Crop guide' })).toBeVisible();
     test.fail(
       true,
-      'gap: the meter exists only on a standing wheat field, and it states a shortfall without the consequence - no "will it flower?" state, warm-winter warning or salvage option',
+      'gap: the meter exists only on a standing wheat field, and it states a shortfall without the consequence - no "will it flower?" state, warm-winter warning or salvage option. The engine requires 600 chilling hours and holds the stage at vegetative until they accrue',
     );
     await expect(office.getByText('Vernalization chilling')).toBeVisible();
     await expect(office.getByText(/will it flower/i)).toBeVisible();
@@ -113,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only six generic growth bands exist - no Feekes strip, no heading marker, no suppression estimate and no Fusarium/DON explanation before booking a spray',
+      'gap: only six generic growth bands exist - no Feekes strip, no heading marker, no suppression estimate and no Fusarium/DON explanation before booking a spray. WW-06: CROP_SPRAY_WINDOWS covers barley, dry bean and potato but not winter wheat, so no window alert can fire; WW-13: no Feekes marker is persisted and timing uses predictedFloweringDay',
     );
     await expect(office.getByText(/Feekes 10\.5\.1/)).toBeVisible();
   });
@@ -128,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: straw is a generic storage row among many, with no bale/leave choice, no lot card and no separate ledger line',
+      'gap: straw is a generic storage row among many, with no bale/leave choice, no lot card and no separate ledger line. The engine mints L-<order>-STRAW (straw-bedding) at harvest with STRAW_BEDDING_CENTS_PER_KG, separate from the grain lot',
     );
     await expect(office.getByText(/straw/i).first()).toBeVisible();
   });
@@ -143,7 +151,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: DON is never named for wheat (only barley carries donRiskPct) and sprout damage is not priced as a grade or dollar effect on the readiness card',
+      'gap: DON is never named for wheat (only barley carries donRiskPct) and sprout damage is not priced as a grade or dollar effect on the readiness card. The engine already grades sprout damage and DON at harvest (sample grade at DON risk >= 50) and applies the 16% severe moisture gate',
     );
     await expect(office.getByText(/DON/).first()).toBeVisible();
   });
@@ -156,7 +164,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no plant case in the deal block and the receipt rows are generic details - neither names the two years or repeats the split',
+      'gap: there is no plant case in the deal block and the receipt rows are generic details - neither names the two years or repeats the split, although the plant result already carries harvestYearOffset and requiresMultiYear',
     );
     await expect(plant.getByText(/this year/i)).toBeVisible();
     await expect(plant.getByText(/next year/i)).toBeVisible();
@@ -171,7 +179,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the fertilize action is one product and one rate - there is no N split plan, no bounded default and no top-dress amount with a lb/ac unit and date window',
+      'gap: the fertilize action is one product and one rate - there is no N split plan, no bounded default and no top-dress amount with a lb/ac unit and date window. The engine already returns a 90 lb/ac small-grain recommendation with a 60/40 pre-plant/boot split',
     );
     await expect(plant.getByText(/top-dress/i)).toBeVisible();
     await expect(plant.getByText(/lb\/ac/)).toBeVisible();
@@ -219,7 +227,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Crop desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no recap to show the carried cost and harvest window - the field observation publishes neither the harvest window nor the year offset',
+      'gap: there is no recap to show the carried cost and harvest window - the field observation publishes neither the harvest window nor the year offset, and WW-03 makes the whole-field year-1 window arithmetic refuse even the correct July date',
     );
     await expect(office.getByText(/carried cost/i)).toBeVisible();
     await expect(office.getByText(/harvest window/i).first()).toBeVisible();

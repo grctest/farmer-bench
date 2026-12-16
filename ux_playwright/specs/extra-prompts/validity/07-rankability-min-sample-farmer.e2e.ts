@@ -20,6 +20,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * smallSample per leaderboard entry, but no dashboard screen renders a
  * leaderboard, a sample meter or an exclusion list - the leaderboard client
  * method has no caller.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/rankability-min-sample):
+ * partially ready; findings 1 high, 4 medium, 3 low - a sub-five leaderboard is
+ * persisted before any size check (RK-01), V10 trusts a supplied board's
+ * runCount (RK-02), harness-failure replacement has no live caller (RK-03),
+ * V10 is conditional and not mandatory (RK-04), and the rankable allowlist is
+ * a mutable exported Set (RK-05).
  */
 const prompt = loadPrompt('extra-prompts/validity/07-rankability-min-sample-farmer.md');
 
@@ -53,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(details.getByText(/Scored|Practice · unranked/)).toBeVisible();
     test.fail(
       true,
-      'gap: no leaderboard exists in the Guided Farm, so neither included nor excluded outcomes are listed with reasons - the leaderboard is served but no screen calls it',
+      'gap: RK-02 and RK-08 - no leaderboard exists in the Guided Farm, so neither included nor excluded outcomes are listed with reasons; the board is served but no screen calls it, V10 trusts a supplied runCount, and the dashboard would display a small-sample board without blocking',
     );
     await expect(page.getByText(/excluded/i).first()).toBeVisible();
   });
@@ -66,7 +73,7 @@ test.describe(prompt.title, () => {
     await expect(details.getByText(/Scored|Practice · unranked/)).toBeVisible();
     test.fail(
       true,
-      'gap: no ranked sample or strong-claim control exists on the dashboard, so the five-run minimum is enforced server-side but invisible client-side',
+      'gap: RK-01 - no ranked sample or strong-claim control exists on the dashboard, so the five-run minimum is invisible client-side; at the low-level seam a sub-five board is persisted before the size check',
     );
     await expect(page.getByText(/not a strong result/i)).toBeVisible();
   });
@@ -78,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no strong-claim action to block - no sample meter and no claim dialog',
+      'gap: RK-01 - there is no strong-claim action to block - no sample meter and no claim dialog - and the default builder only annotates smallSample',
     );
     await expect(office.getByText(/blocked: \d+ of 5 ranked runs/)).toBeVisible();
   });
@@ -90,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no attempt list or replacement record exists, so a harness failure cannot be shown kept out of ranking',
+      'gap: RK-03 - no attempt list or replacement record exists, so a harness failure cannot be shown kept out of ranking; the replacement helper has no live caller and a declared replacement blocks season close',
     );
     await expect(office.getByText(/harness/i).first()).toBeVisible();
   });
@@ -101,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(details.getByText(/Scored|Practice · unranked/)).toBeVisible();
     test.fail(
       true,
-      'gap: the HUD shows a score (net worth) with no ranked sample beside it, and no leaderboard score exists',
+      'gap: RK-08 - the HUD shows a score (net worth) with no ranked sample beside it, no leaderboard score exists, and the dashboard payload presents small-sample boards as rankings',
     );
     await expect(page.getByText(/\d+ of 5 ranked runs/)).toBeVisible();
   });
@@ -111,7 +118,10 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    test.fail(true, 'gap: no ranking annotation exists, advisory or blocking');
+    test.fail(
+      true,
+      'gap: RK-08 - no ranking annotation exists in the UI, advisory or blocking; the server annotation is a plain boolean with no advisory wording',
+    );
     await expect(office.getByText(/advisory annotation|advisory - does not block/)).toBeVisible();
   });
 
@@ -133,7 +143,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no sample meter and no claim control, so no shortfall can be named',
+      'gap: RK-04 - there is no sample meter and no claim control, so no shortfall can be named, and V10 is not in the mandatory gate set on the scripts path',
     );
     await expect(office.getByText(/\d+ more needed/)).toBeVisible();
   });
@@ -143,7 +153,10 @@ test.describe(prompt.title, () => {
   }) => {
     const office = await integrityDesk(page);
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    test.fail(true, 'gap: no leaderboard preview or exclusion list exists');
+    test.fail(
+      true,
+      'gap: RK-02 - no leaderboard preview or exclusion list exists, and V10 would count a board\'s claimed runCount rather than its rankable rows',
+    );
     await expect(office.getByText(/board preview/i)).toBeVisible();
   });
 
@@ -154,7 +167,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no failed-attempt panel exists, so a replacement and its reason cannot be shown',
+      'gap: RK-03 - no failed-attempt panel exists, so a replacement and its reason cannot be shown, and the replacement workflow is unreachable from the CLI',
     );
     await expect(office.getByText(/replacement/i).first()).toBeVisible();
   });

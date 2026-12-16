@@ -1,5 +1,14 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openTray, runAction } from '../../support/flows.ts';
+import {
+  advanceSession,
+  createSession,
+  openTray,
+  runAction,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,8 +25,25 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * strip, and smoke/lightning alerts and a resume-window state exist, but there
  * is no Morning Window card, no cause rows with thresholds, no future-day
  * window and no queue that replans around a block.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/smoke-lightning-work-window-farmer):
+ * PASS WITH RESIDUALS - the window is a real seeded, night-cached verdict that
+ * gates booking and dispatch; findings 3 medium, 4 low (P18-M1..M4, P18-L1..L3).
  */
 const prompt = loadPrompt('environmental-prompts/18-smoke-lightning-work-window-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -35,9 +61,24 @@ test.describe(prompt.title, () => {
     await expect(
       strip.getByText(/spray:|harvest:|outdoor:|Work-window verdicts/).first(),
     ).toBeVisible();
+    // Results layer: the engine really assesses spray, harvest and outdoor
+    // with the canonical codes.
+    await engineSession(page, async (sessionId) => {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'manage_work_windows', args: { action: 'read' } },
+      ]);
+      expect(read.ok).toBe(true);
+      const text = JSON.stringify(read);
+      expect(text, 'all three operation classes are assessed').toMatch(
+        /spray|harvest|outdoor/,
+      );
+      expect(text, 'the verdict carries a canonical code').toMatch(
+        /OK|SMOKE_RESTRICTED|LIGHTNING_WINDOW|TRAFFICABILITY/,
+      );
+    });
     test.fail(
       true,
-      "gap: three separate chips replace a consolidated verdict pill, lightning is a boolean chip with no probability, and the smoke threshold (SMOKE_RESTRICT_INDEX = 55) never reaches the UI - so a player sees 'smoke index 48' with no idea whether it restricts work",
+      "gap: three separate chips replace a consolidated verdict pill, lightning is a boolean chip with no probability, and the smoke threshold (SMOKE_RESTRICT_INDEX = 55) never reaches the UI - so a player sees 'smoke index 48' with no idea whether it restricts work; P18-M1 notes the uniform draw closes ~45% of days, and P18-M2 notes the cached window day is unlabeled",
     );
     await expect(
       page.getByRole('region', { name: /morning window/i }),
@@ -56,6 +97,18 @@ test.describe(prompt.title, () => {
     await expect(
       plan.getByText(/Plan is not open yet|Unlocks on day/),
     ).toBeVisible();
+    // Results layer: the engine publishes the gate and its restart delay even
+    // though the queue does not show them.
+    await engineSession(page, async (sessionId) => {
+      const read = await submitTurn(page.request, sessionId, [
+        { name: 'manage_work_windows', args: { action: 'read' } },
+      ]);
+      expect(read.ok).toBe(true);
+      expect(
+        JSON.stringify(read),
+        'the gate names an enabling tool for a closed window',
+      ).toMatch(/enablingTool|restartDelayHours|day/);
+    });
     test.fail(
       true,
       'gap: the work-order queue shows a resume-window boolean and an auto-cancel meter but not the blocking cause (smoke from lightning from trafficability) nor the next window it can use; the plan tray is locked on the opening day',
@@ -76,7 +129,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no work-order queue with a reschedule verb and no window state to settle against; the queue is a list and the Guided catalog has no replan action',
+      'gap: there is no work-order queue with a reschedule verb and no window state to settle against; the queue is a list and the Guided catalog has no replan action - the engine does hold and auto-resume with a restart delay (autoResumeDecision), so only the player surface is missing',
     );
     await expect(plan.getByText(/rescheduled/i)).toBeVisible({
       timeout: 2_000,
@@ -85,6 +138,28 @@ test.describe(prompt.title, () => {
 
   test('Night advance updates the window and its alerts.', async ({ page }) => {
     await startFarm(page);
+    // Results layer: the Night pass caches the upcoming day and the read
+    // reports it against the clock day.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await turnContext(request, sessionId);
+      await advanceSession(request, sessionId, 'day');
+      const after = await turnContext(request, sessionId);
+      expect(after.session.day, 'the clock advances one day').toBe(
+        before.session.day + 1,
+      );
+      const read = await submitTurn(request, sessionId, [
+        { name: 'manage_work_windows', args: { action: 'read' } },
+      ]);
+      expect(read.ok).toBe(true);
+      expect(
+        JSON.stringify(read),
+        'the read reports the day it assesses',
+      ).toContain(`"day":${after.session.day}`);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     await page.getByRole('button', { name: 'Rest…' }).click();
     const sleep = page.getByRole('dialog', { name: 'Sleep' });
     await expect(sleep).toBeVisible();
@@ -95,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeHidden();
     test.fail(
       true,
-      "gap: the night pass computes and caches tomorrow's window, but the night advance posts no work-window alert and no tomorrow's verdict; the strip states 'Today only - the engine publishes no future-day verdict'",
+      "gap: the night pass computes and caches tomorrow's window, but the night advance posts no work-window alert and no tomorrow's verdict; the strip states 'Today only - the engine publishes no future-day verdict' (P18-M2: the cached day is unlabeled)",
     );
     await page.getByText('Run details').first().click();
     const strip = page.locator('[aria-label="Weather strip"]');

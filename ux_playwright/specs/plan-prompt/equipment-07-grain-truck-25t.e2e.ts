@@ -16,6 +16,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * previews any of those legal limits, so the player learns about an overweight
  * or out-of-exemption load only from a refusal, and the shop card hides the
  * truck's 25-ton payload.
+ *
+ * Results (prompt_results/entity-readiness/equipment/grain-truck-25t): overall
+ * Partially functional; technical support partially supported and economic
+ * result not established; stages 1-4, 6-7 and 9-11 fully functional, 5 and 8
+ * partially functional and 12 not verifiable; findings 0 critical, 0 high, 3
+ * medium, 4 low - road-haul fuel charges one-way distance per load (T25-F01),
+ * payload/GVW/axle math uses a 56 lb/bu default for every crop (T25-F02) and
+ * the elevator queue idle cost is quoted but not posted on the haul path
+ * (T25-F03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-07-grain-truck-25t.md');
 
@@ -46,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no legal haul can be completed from the starting farm - there is no loaded grain lot and no dispatch flow with a ticket',
+      'gap: stage 2 Fully functional in the engine (a legal load moves bushels to buyer storage and increments elevator tickets; over-limit orders are refused with PAYLOAD_EXCEEDED/GVW_BREACH/SPRING_FROST_AXLE_LIMIT and reduce_bushels/reschedule) but no legal haul can be completed from the starting farm - there is no loaded grain lot and no dispatch flow with a ticket',
     );
     await expect(haul.getByText(/legal load/i)).toBeVisible();
   });
@@ -59,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByLabel('Quantity')).toBeVisible();
     test.fail(
       true,
-      'gap: the load dialog previews no payload, GVW or axle weights - the 80,000 lb GVW, frost axle limit and exemption are enforced only server-side and learned through a refusal code',
+      'gap: T25-F02 (Medium; stage 2 Fully functional) - the load dialog previews no payload, GVW or axle weights: the 80,000 lb GVW, the Feb-Apr 15,000 lb spring axle limit and the 150-mile exemption are enforced only server-side (892 bu payload binds before 1,428 bu GVW; 803 bu axle in months 2-4), and every weight uses a 56 lb/bu default regardless of the crop',
     );
     await expect(haul.getByText(/GVW|axle/i).first()).toBeVisible();
   });
@@ -72,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByLabel('Destination')).toBeVisible();
     test.fail(
       true,
-      'gap: the haul form explains neither the spring frost axle limit (months 2-4) nor the 150-mile CDL farm exemption, so a February load looks identical to a June load',
+      'gap: stage 2 Fully functional in the engine (the 150-mile CDL farm exemption derives distance from the persisted destination and refuses past it with REGULATORY_BLOCK and manage_workforce/train_worker) but the haul form explains neither the spring frost axle limit (months 2-4) nor the exemption, so a February load looks identical to a June load',
     );
     await expect(
       haul.getByText(/frost restriction|CDL exemption/i).first(),
@@ -85,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByLabel('Destination')).toBeVisible();
     test.fail(
       true,
-      'gap: the queue estimate is absent from the load dialog, and when the elevator projection is missing the whole queue section disappears, which can read as no wait',
+      'gap: T25-F03 (Medium; stage 5 Partially functional) - the queue estimate is absent from the load dialog: the elevator queue wait (500 bu/h) and idle cost are computed, but the demurrage figure is never posted on the haul path (only sell_spot posts it), and a missing projection removes the whole section, which can read as no wait',
     );
     await expect(haul.getByText(/queue|wait estimate/i).first()).toBeVisible();
   });
@@ -104,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(board.getByRole('button', { name: 'Rank buyers' })).toBeVisible();
     test.fail(
       true,
-      'gap: the estimate before dispatch and the generic settlement after are the only tickets - no haul ticket stage shows gross, grade, moisture, dockage, freight and net together',
+      'gap: stages 9-10 Fully functional in the engine (the received lot carries the quality facts and settlement uses one price authority) but the estimate before dispatch and the generic settlement after are the only tickets - no haul ticket stage shows gross, grade, moisture, dockage, freight and net together',
     );
     await expect(page.getByText(/dispatch receipt|haul ticket/i).first()).toBeVisible();
   });
@@ -115,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no over-limit rejection on the haul form, so the untouched-grain promise is untested and unexplained',
+      'gap: stage 11 Fully functional in the engine (over-limit activation returns before the freight post, so grain and cash are untouched; a HAUL_SOURCE_UNAVAILABLE posts no received lot but leaves freight charged) but there is no over-limit rejection on the haul form, so the untouched-grain promise is untested and unexplained',
     );
     await expect(haul.getByText(/reduce load|overweight/i).first()).toBeVisible();
   });
@@ -127,7 +136,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Equipment');
     test.fail(
       true,
-      'gap: there is no year-boundary review that re-reads the truck, so persistence across a save and a year cannot be shown in the UI',
+      'gap: stage 12 source-verifies that engine hours, odometer and the service clock persist across a year boundary (the 500 km clock resets only on service), but there is no year-boundary review in the UI that re-reads the truck, so persistence cannot be shown to the player',
     );
     await expect(
       page.getByText(/year-end (NAV )?review|season recap/i).first(),
@@ -143,7 +152,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByLabel('Destination')).toHaveJSProperty('tagName', 'INPUT');
     test.fail(
       true,
-      'gap: Destination is a free-text input, not a named buyer picker, and the machine picker prints raw ids like grain_truck_25t',
+      'gap: stage 2 Fully functional in the engine (distance resolves from the persisted destination and a caller distance is ignored), but Destination is a free-text input, not a named buyer picker, and the machine picker prints raw ids like grain_truck_25t',
     );
     await expect(haul.getByRole('combobox', { name: 'Destination' })).toBeVisible();
   });
@@ -157,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(quantity).toBeVisible();
     test.fail(
       true,
-      'gap: the quantity field is a raw number with no legal maximum, no default and no unit, and there are no weight bars with bu/ton/lb/mi numbers',
+      'gap: T25-F07 (Low; stage 2 Fully functional) - the quantity field is a raw number with no legal maximum, no default and no unit, and there are no weight bars with bu/ton/lb/mi numbers; truckCapacityBu rounds to 893 while the haul gate floors to 892',
     );
     await expect(quantity).toHaveAttribute('max', /[1-9]/);
     await expect(quantity).not.toHaveValue('');
@@ -171,7 +180,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the review shows no distance, fuel estimate, queue wait estimate or freight/fee line',
+      'gap: T25-F01/T25-F03 (Medium; stage 5 Partially functional) - the review shows no distance, fuel estimate, queue wait estimate or freight/fee line; road-haul fuel charges the one-way distance per load so the return leg is never paid, and the queue idle cost is never posted',
     );
     await expect(haul.getByText(/fuel/i).first()).toBeVisible();
   });
@@ -181,7 +190,7 @@ test.describe(prompt.title, () => {
     const haul = await openTool(page, 'Haul a load');
     test.fail(
       true,
-      'gap: no queue estimate is rendered at all, so "wait unknown" versus zero is never distinguished',
+      'gap: stage 5 Partially functional - no queue estimate is rendered at all, so "wait unknown" versus zero is never distinguished; a missing elevator projection currently removes the whole queue section',
     );
     await expect(haul.getByText(/wait unknown/i).first()).toBeVisible();
   });
@@ -194,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(haul.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no haul-ticket receipt stage and no haul-another action',
+      'gap: stages 9-10 Fully functional in the engine (idempotent haul receipt, quality-carrying lot, shared settlement) but there is no haul-ticket receipt stage and no haul-another action',
     );
     await expect(haul.getByText(/Haul another load/i)).toBeVisible();
   });

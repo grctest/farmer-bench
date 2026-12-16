@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * soil-temperature gauge and stand card exist - but the dashboard never
  * presents them as one hand-off, so a student can book a crew and never learn
  * that the crop still needs a separate plant action.
+ *
+ * Results (prompt_results/entity-readiness/contractors/custom-planting):
+ * partially functional; findings 1 high, 2 medium, 7 low - PL-01 immediate
+ * hires do not draw the shared pool, PL-02 the next-week hint exceeds bookable
+ * capacity, PL-03 an unaffordable forfeiture avoids the 25% cash penalty;
+ * PL-09 a booked window settles at dueDay with only three deferrals, and PL-08
+ * the exported zoneStandPlanterParity gate has no caller.
  */
 const prompt = loadPrompt('plan-prompt/contractors-08-custom-planting.md');
 
@@ -57,7 +69,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no "Next: plant field" hand-off exists after booking - the wizard closes to the generic action dialog and enablingTool is filtered out of the visible hints - so the two steps are never shown together',
+      'gap: no "Next: plant field" hand-off exists after booking - the wizard closes to the generic action dialog and enablingTool is filtered out of the visible hints - so the two steps are never shown together (PL-09: the window settles at dueDay with only three deferrals)',
     );
     await expect(office.getByText('Next: plant field')).toBeVisible();
   });
@@ -69,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Contractor planter sows seed.')).toBeVisible();
     test.fail(
       true,
-      'gap: no immediate-use rejection names the plant action; the hire form does not redirect to planting',
+      'gap: no immediate-use rejection names the plant action; the hire form does not redirect to planting - PL-08 leaves the exported zoneStandPlanterParity gate with no caller',
     );
     await expect(office.getByText(/Use Plant field/)).toBeVisible();
   });
@@ -128,6 +140,34 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/0\.8× at 0, 1\.0× at 50, 1\.2× at 100/),
     ).toBeVisible();
+    // Engine authority: the published market terms are an 8-week horizon, a
+    // 25% cancellation and the 3,200c/acre planting base rate.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'get_contractor_market' },
+      ]);
+      expect(
+        result.ok,
+        `get_contractor_market should answer: ${result.code}`,
+      ).toBe(true);
+      const details = result.results[0]?.details as
+        | {
+            weekCount?: number;
+            cancellationPct?: number;
+            quotes?: readonly {
+              service: string;
+              weeks: readonly { baseRateCents: number }[];
+            }[];
+          }
+        | undefined;
+      expect(details?.weekCount, 'eight quoted weeks').toBe(8);
+      expect(details?.cancellationPct).toBe(25);
+      const plant = details?.quotes?.find((quote) => quote.service === 'plant');
+      expect(plant?.weeks[0]?.baseRateCents).toBe(3200);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The hand-off shows the deal before Confirm and booking and planting each end in their own in-dialog receipt.', async ({

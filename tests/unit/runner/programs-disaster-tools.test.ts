@@ -6,6 +6,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#programs-disaster-tools]]
 /** Morning session bound to a deterministic run. */
 async function morningState(seed: string) {
   const run = await createRun({ seed });

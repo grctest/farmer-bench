@@ -20,6 +20,14 @@ import {
  * zone strips, checksum and the day-close receipt, but there is no map-detail
  * selector, no coverage brush with a cap meter, no tick count for the season
  * and no in-dialog simplification receipt.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/04-one-metre-grid-farmer):
+ * PARTIAL; findings 1 high, 2 medium, 3 low - the 1 m grid is the default and
+ * is allocated and ticked every phase (GRID_TICKS_PER_YEAR = 1,460), but at
+ * 1 m a field over ~24.7 acres exceeds WORK_ORDER_MASK_CELL_CAP = 100,000 and
+ * falls back to permille bands (H1), the cap is checked against a synthetic
+ * square rather than field geometry (M1) and spatial.gridEnabled/zonesEnabled
+ * are inert (M2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/04-one-metre-grid-farmer.md');
 
@@ -57,7 +65,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/requested \d+ m/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the grid drawer has no zoom or layer switch to test cell identity across, and cell identity is only implied by numeric cell indexes',
+      'gap: the grid drawer has no zoom or layer switch to test cell identity across, and cell identity is only implied by numeric cell indexes. The engine addressing is deterministic (cellRngIndex = offset * 256 + salt over frozen geometry, CHUNK_CELLS = 64), but no stable sample cell is published for the player to check',
     );
     await expect(office.getByText(/same cell/i).first()).toBeVisible();
   });
@@ -67,7 +75,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the season report has no tick count and never compares it with the 1,460 ticks of a 365-day, four-phase season',
+      'gap: the season report has no tick count and never compares it with the 1,460 ticks of a 365-day, four-phase season; the engine constant is GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR = 1,460 and the agronomy system ticks the grid once per phase',
     );
     await finishSeason(page);
     const recap = page.getByRole('dialog', { name: 'Season recap' });
@@ -82,7 +90,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: the coverage brush has no cap meter and no seeded pass exceeds the cap; a simplification note only renders from engine-published cap state',
+      'gap: the coverage brush has no cap meter and no seeded pass exceeds the cap; a simplification note only renders from engine-published cap state. H1 (High): at 1 m most fields exceed WORK_ORDER_MASK_CELL_CAP = 100,000, so the fallback is logged to the live effect stream yet the 1 m mask truth is only nominal',
     );
     await expect(page.getByText(/Coverage simplified/)).toBeVisible();
   });
@@ -107,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/requested \d+ m/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the app runs the single realism ruleset, so no ruleset gate or reason is displayed for map detail',
+      'gap: the app runs the single realism ruleset, so no ruleset gate or reason is displayed for map detail; M2 (Medium): spatial.gridEnabled/zonesEnabled are validated but have no consumer, and gridTickEnabled ignores them',
     );
     await expect(office.getByText(/available in .* seasons only/)).toBeVisible();
   });
@@ -148,7 +156,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: no Apply footer shows cells, cap, simplification and cost together, and no in-dialog simplified receipt exists',
+      'gap: no Apply footer shows cells, cap, simplification and cost together, and no in-dialog simplified receipt exists; M1 (Medium): the cap is decided on a synthetic square grid (side = sqrt(acres x 4046.86)) rather than the field geometry, so the meter and the receipt can disagree with the real field',
     );
     await expect(action.getByText(/simplified coverage/i)).toBeVisible();
   });

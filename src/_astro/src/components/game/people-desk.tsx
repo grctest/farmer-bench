@@ -50,7 +50,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { WorkerTaskWizard } from './worker-task-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#People desk]]
+// @lat: [[web-client#Web client#Components#People desk]]
 const PEOPLE_KIND = /worker|assignment|audit|delegation|duty|labour|labor/i;
 const PEOPLE_TOOL =
   /worker|workforce|hire|train|labor|labour|delegat|task|foreman|payroll|duty/i;
@@ -601,9 +601,7 @@ function DelegationPolicyCard({
                   </Badge>
                 )}
                 <Badge variant={policy.autoVerify ? 'secondary' : 'outline'}>
-                  {policy.autoVerify
-                    ? 'Auto-verify on'
-                    : 'Auto-verify off'}
+                  {policy.autoVerify ? 'Auto-verify on' : 'Auto-verify off'}
                 </Badge>
                 <span className="ml-auto tabular-nums text-muted-foreground">
                   Spend authority{' '}

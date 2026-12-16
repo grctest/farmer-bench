@@ -7,6 +7,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#bankruptcy-gate]]
 async function bankruptSession(seed: string) {
   const run = await createRun({ seed });
   const session = createSession(run);

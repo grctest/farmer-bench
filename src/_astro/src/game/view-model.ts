@@ -1,12 +1,13 @@
+import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { fieldRisk, type RiskAuthority } from './crop-plan';
 import { sensorRows } from './sensor-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Farm view model]]
-function asRecord(value: unknown): Record<string, unknown> {
+// @lat: [[web-client#Web client#Game logic#Farm view model]]
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

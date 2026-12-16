@@ -30,6 +30,7 @@ import {
   specialtyMarketToolEntries,
 } from '../../src/farmbench/tools/registry/markets-specialty.ts';
 
+// @lat: [[unit#Unit test suite#w3-apiary]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

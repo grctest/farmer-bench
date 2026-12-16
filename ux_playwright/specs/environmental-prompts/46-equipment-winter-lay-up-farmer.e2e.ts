@@ -16,6 +16,9 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * previewable tool and laid-up machines get a badge and a count, but the winter
  * strip describes irrigation frost protection rather than the yard, and there
  * is no yard board, lay-up dialog, receipt, winter log or spring card.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/equipment-winter-lay-up-farmer):
+ * verdict Partially workable; findings 2 high, 4 medium, 3 low.
  */
 const prompt = loadPrompt('environmental-prompts/46-equipment-winter-lay-up-farmer.md');
 
@@ -48,7 +51,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Laid-up machines: \d+/)).toBeVisible();
     test.fail(
       true,
-      'gap: the lay-up line is a count plus raw ids; there is no per-machine yard tile with idle, covered or stored state',
+      'gap: the lay-up line is a count plus raw ids; there is no per-machine yard tile with idle, covered or stored state - EWL-01 has the Night pass lay up and charge 8,500 c per machine automatically, and EWL-04 leaves the cover state unread',
     );
     await expect(office.getByText(/^(covered|stored|exposed)$/).first()).toBeVisible();
   });
@@ -66,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(deadline).toBeVisible();
     test.fail(
       true,
-      'gap: the banner names a deadline day but no days-remaining countdown, and it does not name the freeze threshold',
+      'gap: the banner names a deadline day but no days-remaining countdown, and it does not name the freeze threshold - EWL-02 has the lay-up deadline calendar-only while cold damage is temperature-driven, so a sub-zero October night charges cold-soak while lay-up is inactive',
     );
     await expect(office.getByText(/first freeze in \d+ days/i)).toBeVisible();
   });
@@ -79,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Winter lay-up:|Cold watch/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lay-up dialog: no fee, cover choice or protection summary is previewed, no receipt posts, and no stored state disables a second charge',
+      'gap: there is no lay-up dialog: no fee, cover choice or protection summary is previewed, no receipt posts, and no stored state disables a second charge - EWL-03 posts the Night fee with no cash guard, EWL-05 diverges on busy/out-of-service guards, and EWL-09 silently ignores the declared daysUntilFreeze/fuelLitres',
     );
     await expect(office.getByText(/lay-up receipt/i)).toBeVisible();
   });
@@ -91,7 +94,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      'gap: there is no winter exposure log attributing cold nights and condition loss to a machine left out, and no cap label',
+      'gap: there is no winter exposure log attributing cold nights and condition loss to a machine left out, and no cap label - EWL-06 shows repeat exposure attenuates by max(0.1, 1/(1 + count*0.25)) with no published rule, and EWL-04 resumes cold-soak silently when a shed fails',
     );
     await expect(office.getByText(/cold nights/i)).toBeVisible();
   });
@@ -103,7 +106,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      "gap: there is no spring start-up card comparing each machine's condition with its lay-up choice",
+      "gap: there is no spring start-up card comparing each machine's condition with its lay-up choice - results stage 7 shows the persona lens is a static condition/resale rewrite, never a stored machine or a cold night",
     );
     await expect(office.getByText(/spring condition/i)).toBeVisible();
   });
@@ -115,7 +118,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      'gap: the laid-up machines are listed by raw record id in monospace, and there is no lay-up dialog with fee, cover and protection or a receipt linked to a notice',
+      'gap: the laid-up machines are listed by raw record id in monospace, and there is no lay-up dialog with fee, cover and protection or a receipt linked to a notice; EWL-01 means the agent is not the one deciding the lay-up',
     );
     await expect(office.getByText(/what lay-up protects/i)).toBeVisible();
   });
@@ -127,7 +130,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      'gap: no lay-up fee is shown anywhere; the freeze copy names a day but no threshold, and an absent spring condition is simply omitted rather than shown as unavailable',
+      'gap: no lay-up fee is shown anywhere; the freeze copy names a day but no threshold, and an absent spring condition is simply omitted rather than shown as unavailable - EWL-02 makes that day calendar-based, and EWL-07 prices two recovery paths differently (unlay 8,500 c vs free draw-out)',
     );
     await expect(office.getByText(/condition unavailable/i)).toBeVisible();
   });
@@ -139,7 +142,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      'gap: there is no lay-up dialog, so an already-stored machine cannot be shown disabled with "already stored", nor a booked machine with "finish or cancel the job first"',
+      'gap: there is no lay-up dialog, so an already-stored machine cannot be shown disabled with "already stored", nor a booked machine with "finish or cancel the job first"; EWL-05 also has the Night pass skip out-of-service machines the tool can store',
     );
     await expect(office.getByText(/already stored/i)).toBeVisible();
   });
@@ -165,7 +168,7 @@ test.describe(prompt.title, () => {
     const office = await openFleet(page);
     test.fail(
       true,
-      'gap: no lay-up can be posted, no tile changes to stored, and no winter log attributes exposure to a machine left out',
+      'gap: no lay-up can be posted, no tile changes to stored, and no winter log attributes exposure to a machine left out; EWL-01 also means the automatic Night pass can charge the fee before the player decides',
     );
     await expect(office.getByText(/fee posted/i)).toBeVisible();
   });

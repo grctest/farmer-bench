@@ -22,7 +22,7 @@ The dashboard is local-first, but "local" is not a security boundary. A browser 
 Flags:
 
 ```text
-farmbench serve [--port <n>] [--host <addr>] [--data-dir <path>] [--token <value>] [--no-open] [--api-only] [--dev]
+farmbench serve [--port <n>] [--host <addr>] [--data-dir <path>] [--token <value>] [--token-ttl <hours>] [--session-idle <hours>] [--secure-cookies] [--no-open] [--api-only] [--dev]
 ```
 
 Defaults:
@@ -30,15 +30,19 @@ Defaults:
 - `--host 127.0.0.1`
 - `--port 4310`
 - no token
+- exchange-token lifetime 168 hours
+- dashboard session idle timeout 168 hours
+- cookies are not marked `Secure` unless `--secure-cookies` is passed
 - the browser opens unless `--no-open` or `--api-only` is passed
 
 Rules:
 
-- Binding to a non-loopback address prints a warning and requires an explicit token or `--allow-remote` plus a token. The server refuses to bind `0.0.0.0` without a token.
-- When a token is configured, every `/api` request except `/api/health` requires `Authorization: Bearer <jwt>`. Static assets may remain public because they contain no data.
-- `@elysia/jwt` (backed by `jose`) signs and verifies the token. The server signs a short-lived access JWT with the operator-supplied `--token` secret; claims include `sub`, `scope` (`operator` or `session`), `sid` when session-scoped, `iat`, and `exp`. No hand-rolled HMAC or base64 parsing.
-- The raw `--token` secret is never written to logs or sent to the browser. When the browser is opened automatically, the startup message prints a URL with the signed JWT in the fragment; the fragment is not sent to the server by the browser. The client stores it in sessionStorage, not localStorage.
-- Invalid, expired, or wrongly scoped JWTs return `401` with `WWW-Authenticate: Bearer`.
+- Binding to a non-loopback address requires an explicit `--token`. The server refuses to bind `0.0.0.0` without a token.
+- When a token is configured, every `/api` request except `/api/health` requires either `Authorization: Bearer <jwt>` or the `farmbench_operator` session cookie. Static assets may remain public because they contain no data.
+- `@elysia/jwt` (backed by `jose`) signs and verifies the exchange JWT with the operator-supplied `--token` secret; claims include `sub`, `scope`, `iat`, and `exp`. No hand-rolled HMAC or base64 parsing.
+- The raw `--token` secret is never written to logs or sent to the browser. When the browser is opened automatically, the startup message prints a URL with the signed JWT in the fragment; the fragment is not sent to the server by the browser. The client exchanges it once at `POST /api/auth/session`, strips it from the URL, and keeps it only in memory until the exchange settles. Nothing is written to sessionStorage or localStorage. The server returns an opaque `farmbench_operator` cookie with `HttpOnly`, `SameSite=Strict`, and `Path=/`.
+- The one-time exchange JWT is signed by `@elysia/jwt`/`jose` with `sub`, `scope`, `iat`, and `exp`. The cookie session is an independent 256-bit random id; the server stores only its SHA-256 hash and slides a seven-day idle timeout on each authenticated request. Sessions are revocable through `DELETE /api/auth/session` and do not survive a server restart.
+- Invalid, expired, or wrongly scoped JWTs and unknown session ids return `401`; an invalid session cookie is also cleared.
 - `GET /api/health` is unauthenticated but returns no farm data.
 
 Host validation:
@@ -139,6 +143,7 @@ Rules:
 - Child processes receive keys from the server's provider-key store through the environment allowlist, not directly from the browser.
 - Error messages from provider SDKs are redacted with `redactProviderText` before reaching the client.
 - The browser never stores a key; localStorage contains display preferences only.
+- The operator token is exchanged for an HttpOnly `SameSite=Strict` cookie. The server keeps only a hash of the opaque session id, never returns it from the API, and revokes it on logout.
 
 ## 8. Rendering untrusted content
 

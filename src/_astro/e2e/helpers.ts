@@ -1,5 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test';
 
+// @lat: [[livestock-systems#Livestock systems#Forage test turnaround]]
 /** Opens Guided Farm, starts a fresh scored farm and dismisses the welcome card. */
 export async function startFarm(
   page: Page,

@@ -18,6 +18,7 @@ import {
   writeSeasonReport,
 } from '../../../src/farmbench/season/reports.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-24b]]
 const SEASON = 'season-24b';
 
 function score(total: number) {

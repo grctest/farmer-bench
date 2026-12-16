@@ -1,4 +1,4 @@
-// @lat: [[tool-domains#Argument normalization]]
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 export const ENABLING_TOOL_NAME_ALIASES: Readonly<Record<string, string>> =
   Object.freeze({
     get_apiary_status: 'get_apiary_quality',

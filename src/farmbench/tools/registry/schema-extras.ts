@@ -9,11 +9,11 @@ import {
   toolArgSchema,
 } from '../input-schema-fallbacks.ts';
 
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
 /**
  * Builds a closed JSON Schema containing all generated keys for the tool plus
  * the named extras. Extra keys keep their declared fragment when supplied.
  */
-// @lat: [[finance#Final finance parity pass]]
 export function schemaWithExtraArgs(
   name: string,
   domain: string,

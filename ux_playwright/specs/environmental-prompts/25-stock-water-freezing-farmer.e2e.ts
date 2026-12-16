@@ -1,5 +1,12 @@
+import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -15,8 +22,26 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * rotation gate, and the rotation board shows heated versus unheated paddock
  * water, but the herd water surface never shows the drinkable share, there is
  * no trough list, and the manage_water_ops heater verb has no guided entry.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/stock-water-freezing-farmer):
+ * Not yet water-secure for an agent (partial) - the freeze model, heater
+ * purchase and rotation gate are real mutations; findings 3 high, 4 medium,
+ * 3 low (SWF-01..SWF-09 plus the missing starting waterQuality record).
  */
 const prompt = loadPrompt('environmental-prompts/25-stock-water-freezing-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -32,9 +57,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Frost watch & winterisation').first(),
     ).toBeVisible();
+    // Results layer: the herd water block really publishes the freeze share.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_herd_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(
+        JSON.stringify(status),
+        'the water read publishes supply and freeze state',
+      ).toMatch(/water|frozenFraction|drinkable/i);
+    });
     test.fail(
       true,
-      'gap: the frost-watch card publishes tonight and forecast minima, but the herd water card never renders frozenWaterFraction, drinkableWaterL or heaterEffective, and no reserve cover in days sits beside it',
+      'gap: the frost-watch card publishes tonight and forecast minima, but the herd water card never renders frozenWaterFraction, drinkableWaterL or heaterEffective, and no reserve cover in days sits beside it (SWF-03: the reserve projection is pinned at 10 C; starting herds carry no waterQuality record)',
     );
     await expect(office.getByText(/drinkable share/i)).toBeVisible({
       timeout: 2_000,
@@ -50,9 +86,20 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText('Frost watch & winterisation').first(),
     ).toBeVisible();
+    // Results layer: the water-ops status read answers with its trough state.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'manage_water_ops', args: { action: 'status' } },
+      ]);
+      expect(status.ok).toBe(true);
+      expect(
+        JSON.stringify(status),
+        'the water-ops read publishes heated troughs and alerts',
+      ).toMatch(/heatedTroughs|alerts|troughChecks/);
+    });
     test.fail(
       true,
-      "gap: manage_water_ops (trough check, heater, ice-breaking) is absent from the guided catalog, so no coverage or power cost is previewed and no trough water state changes",
+      "gap: manage_water_ops (trough check, heater, ice-breaking) is absent from the guided catalog, so no coverage or power cost is previewed and no trough water state changes (SWF-02: the paid ice-breaking round and paddock heat do not reach the tick; SWF-05: heat is sticky and has no operating cost)",
     );
     await page.getByRole('textbox', { name: 'Search chores' }).fill('Heater');
     await expect(
@@ -69,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rotation board shows only a heated/unheated flag - no paddock water share - so no allocation is refused with a "water below safe share" reason',
+      'gap: the rotation board shows only a heated/unheated flag - no paddock water share - so no allocation is refused with a "water below safe share" reason (SWF-01: the refusal codes are unregistered and become harness errors; SWF-08: an unavailable weather read falls back to a warm 10 C)',
     );
     await expect(office.getByText(/water share/i)).toBeVisible({
       timeout: 2_000,
@@ -86,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no thirst tier exists in the herd detail or pasture view, and the freeze alert names only the herd and percent - no freeze mortality is attributed',
+      'gap: no thirst tier exists in the herd detail or pasture view, and the freeze alert names only the herd and percent - no freeze mortality is attributed (SWF-04: the report keeps 10% usable at full freeze and ignores tested quality)',
     );
     await expect(page.getByText(/thirst tier/i)).toBeVisible({
       timeout: 2_000,
@@ -104,7 +151,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the frost-watch badge exists but no freeze warning is raised on the forecast beside an enabling action (heat, move or rest)',
+      'gap: the frost-watch badge exists but no freeze warning is raised on the forecast beside an enabling action (heat, move or rest) - the freeze alert only fires after a night already wrote frozenFraction >= 0.5 (SWF-03)',
     );
     await expect(office.getByText(/freeze warning/i)).toBeVisible({
       timeout: 2_000,

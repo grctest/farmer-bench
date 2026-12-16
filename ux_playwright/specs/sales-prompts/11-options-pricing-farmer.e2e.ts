@@ -5,6 +5,9 @@ import {
   openOffice,
   sessionDetail,
   stopSession,
+  submitTurn,
+  turnContext,
+  type TurnResultView,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
@@ -22,6 +25,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * position card with premium, a computed break-even, the mark and the expiry,
  * but there is no chain, no ticket with a payoff strip, no intrinsic/time
  * split, no margin display and no short-option call flow.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/options-pricing-farmer):
+ * overall Functional; findings 1 medium, 2 low - a short-option margin call is
+ * charged with no cure window or liquidation (OP-1), a deferred option prices
+ * its underlying off spot (OP-2) and volatility is a hard-coded 20% default
+ * (OP-3).
  */
 const prompt = loadPrompt('sales-prompts/11-options-pricing-farmer.md');
 
@@ -29,6 +38,11 @@ const prompt = loadPrompt('sales-prompts/11-options-pricing-farmer.md');
 async function marketDesk(page: Page): Promise<Locator> {
   await openOffice(page, 'Market');
   return page.getByRole('dialog', { name: 'Farm office' });
+}
+
+/** The payload one tool returned, as the dispatcher reports it. */
+function detailsOf(result: TurnResultView, index = 0): Record<string, unknown> {
+  return result.results[index]?.details ?? {};
 }
 
 test.describe(prompt.title, () => {
@@ -49,9 +63,30 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('list', { name: 'Commodity prices' }).first(),
     ).toBeVisible();
+    // Engine authority (stage 1): the option book reads through get_options,
+    // which reports each position's intrinsic, maintenance and call fields.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(
+        names,
+        'the engine publishes the option open, settle and read tools',
+      ).toEqual(expect.arrayContaining(['get_options', 'open_option', 'settle_option']));
+      const book = await submitTurn(page.request, sessionId, [
+        { name: 'get_options', args: {} },
+      ]);
+      expect(book.ok, `the option book should read: ${book.code}`).toBe(true);
+      expect(
+        detailsOf(book)['openPositions'],
+        'a fresh farm has no open option',
+      ).toBe(0);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: there is no option chain or ticket - the open form is generic (contract id, raw strike, side, quantity) and no surface splits intrinsic from time value or states max loss',
+      'gap: there is no option chain or ticket - the open form is generic (contract id, raw strike, side, quantity) and no surface splits intrinsic from time value or states max loss; OP-2 also leaves a deferred option priced off spot',
     );
     await expect(office.getByText(/intrinsic value/i)).toBeVisible();
     await expect(office.getByText(/time value/i)).toBeVisible();
@@ -68,7 +103,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an open option prints only "Expires day N" with no days left and no nightly "time value lost" decay line - OptionPositionView carries neither',
+      'gap: an open option prints only "Expires day N" with no days left and no nightly "time value lost" decay line - OptionPositionView carries neither - and OP-3 leaves the time-value volatility a hard-coded 20% default with no catalog provenance',
     );
     await expect(office.getByText(/days left/i)).toBeVisible();
     await expect(office.getByText(/time value lost/i)).toBeVisible();
@@ -84,7 +119,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: marginFloorCents and pnlCents are projected but the option card renders neither, and there is no short-option call card with an amount and a cure deadline',
+      'gap: marginFloorCents and pnlCents are projected but the option card renders neither, and there is no short-option call card with an amount and a cure deadline - OP-1 shows the Night call is charged unconditionally with no deadline, cure window or forced close, so cash can go negative',
     );
     await expect(office.getByText(/margin required/i)).toBeVisible();
     await expect(office.getByText(/deadline/i).first()).toBeVisible();

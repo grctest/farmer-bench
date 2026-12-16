@@ -14,6 +14,7 @@ import {
 } from '../src/farmbench/engine/transplants.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#entity-ids]]
 const SEED = 'entity-ids';
 
 async function base(): Promise<FarmState> {

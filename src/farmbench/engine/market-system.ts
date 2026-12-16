@@ -1,5 +1,6 @@
 /** Advances market conditions and applies recurring market-side settlement effects. */
 
+import type { UnknownRecord } from 'type-fest';
 import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { ProductCatalog } from '../catalog/products.ts';
@@ -123,7 +124,6 @@ declare module './state/advanced-systems-state.ts' {
 // @lat: [[events-markets#Markets and risks#Markets and prices]]
 export const MARKET_REALIZED_LOSS_MEMO_PREFIX = 'Market realized loss';
 
-// @lat: [[events-markets#Markets and risks#Markets and prices]]
 export const MARKET_REALIZED_LOSS_ENABLING_TOOL = 'manage_markets';
 
 export type MarketRealizedLossCategory = 'storage' | 'heating' | 'delivery';
@@ -140,7 +140,6 @@ type MarketGradeAgedLot = FarmState['inventory'][number] & {
   readonly lastMarketGradeAgeOrdinal?: number;
 };
 
-// @lat: [[events-markets#Markets and risks#Markets and prices]]
 export function postMarketRealizedLoss(
   state: FarmState,
   clock: SimClock,
@@ -171,7 +170,6 @@ export function postMarketRealizedLoss(
   };
 }
 
-// @lat: [[events-markets#Markets and risks#Markets and prices]]
 export function marketRealizedLossObservation(
   state: FarmState,
 ): MarketRealizedLossObservation {
@@ -302,9 +300,9 @@ export function deliveryEnforcementEnabled(
 }
 
 /** As record value. */
-function asRecordValue(value: unknown): Record<string, unknown> | undefined {
+function asRecordValue(value: unknown): UnknownRecord | undefined {
   return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : undefined;
 }
 
@@ -334,6 +332,7 @@ export interface MarketEventReadout {
   readonly daysRemaining: number;
 }
 
+// @lat: [[events-markets#Markets and risks#Events]]
 /**
  * Market events read from the persisted event records. Start and end come
  * from `startTick`/`expiresAtTick`, so the board can show the start day as
@@ -429,7 +428,7 @@ function priceSpikeLifecycleNotices(
   return result;
 }
 
-// @lat: [[events-markets#Markets and risks#Markets and prices]]
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 /** Creates the system that updates prices, deliveries, storage, and contract settlements. */
 export function createMarketSystem(
   grainHandling?: GrainHandlingCatalog,
@@ -990,6 +989,7 @@ export function createMarketSystem(
   };
 }
 
+// @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /** Published per-bushel cash penalty for a missed delivery window. */
 export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
 
@@ -1228,6 +1228,7 @@ export function futuresSettlementEntries(
   return entries;
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
 /**
  * Maintenance floor for one futures position at the live mark. The published
  * percentage is the baseline; a poor broker standing widens the floor, so
@@ -1249,6 +1250,7 @@ export function futuresMaintenanceFloorCents(
 export const FUTURES_MARGIN_CURE_DAYS = 3;
 export const FUTURES_MARGIN_ENABLING_TOOL = 'deposit_futures_margin';
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /** Posts cash into one futures position's margin account from state-owned cash. */
 export function depositFuturesMargin(
   state: FarmState,
@@ -1677,6 +1679,7 @@ function limitOrderFillHandling(
   };
 }
 
+// @lat: [[events-markets#Markets and risks#Market report rhythm]]
 /**
  * Evaluates parked limit orders against the engine close: the caller amount is
  * only the crossing threshold, the engine quote is the executed price, and gated
@@ -1943,6 +1946,7 @@ export function optionPositionMarks(
     });
 }
 
+// @lat: [[finance#Finance and capital#Credit and debt]]
 /**
  * Combined nightly mark report: one mark, margin and floor row per futures and
  * open option position, read-only from the same authorities that persist them.

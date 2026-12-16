@@ -24,6 +24,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * preview of gross or labour and no event history, the offering field is a
  * free-text id, and the recorded events are carried in an untyped slice
  * nothing renders.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/agritourism-season-revenue-farmer):
+ * partial - the action is real, gated and posts cash; findings 0 high, 2 medium,
+ * 2 low - the standing curve is forked and reads neighbours[0] with a 100
+ * default (F66-01), the cover check omits the policy year context so a lapsed
+ * policy can read active (F66-02), the enterprise status does not disclose the
+ * gates (F66-03) and an omitted headcount silently hosts one head (F66-04).
  */
 const prompt = loadPrompt('sales-prompts/66-agritourism-season-revenue-farmer.md');
 
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/policy/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the 20-guest gate and the $250/head liability are engine rules, the non-crop policy is not even in the action catalog, and no policy status is projected - the stepper cannot flag the crossing',
+      'gap: F66-02 (Medium) - the 20-guest gate and the $250/head liability are engine rules, the non-crop policy is not even in the action catalog, no policy status is projected, and the cover check omits the year context so a lapsed policy can read active',
     );
     await expect(action.getByText(/policy/i).first()).toBeVisible();
   });
@@ -126,7 +133,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/standing/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the standing factor scales the gross in the engine but is never shown or explained in the dialog',
+      'gap: F66-01 (Medium) - the standing factor scales the gross in the engine but is never shown or explained in the dialog, and it is a forked curve read from neighbours[0] with a 100 default instead of the published community multiplier',
     );
     await expect(action.getByText(/standing/i).first()).toBeVisible();
   });

@@ -8,6 +8,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#greenhouse-ipm-wiring]]
 describe('greenhouse IPM wiring', () => {
   test('under-cover disease pressure lowers pest quality', () => {
     const args = [

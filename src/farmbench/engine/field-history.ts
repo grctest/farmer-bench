@@ -1,4 +1,5 @@
 /** Bounded field crop-history records used by rotation and carryover rules. */
+import { groupBy, mapValues, sortBy, takeLast, uniqueBy, values } from 'remeda';
 import {
   ROTATION_INTERVAL_YEARS,
   ROTATION_PATHOGEN_HOST_GROUPS,
@@ -139,6 +140,7 @@ export interface RotationAcceptance {
   readonly advice?: string;
 }
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /**
  * Checks a planting against the crop's published rotation interval. Planting
  * too soon is allowed (agent free will) but carries a disease/weed penalty;
@@ -207,6 +209,7 @@ export function rotationAcceptance(input: {
   };
 }
 
+// @lat: [[crops#Crops and soil#Crop quality and rotation memory]]
 /** Crop diversity 0..1 across the bounded history; monoculture scores zero. */
 export function rotationDiversityIndex(
   history: readonly FieldHistoryRecord[] | undefined,
@@ -373,31 +376,27 @@ export function mergePriorCropHistoriesToField(
   }[],
   fieldHistory: readonly FieldHistoryEntry[] | undefined,
 ): FieldHistoryEntry[] {
-  const series: FieldHistoryEntry[] = [...(fieldHistory ?? [])];
-  const seen = new Set(
-    series.map((entry) => `${entry.cropId}:${entry.yearIndex}`),
+  const existing = fieldHistory ?? [];
+  const existingKeys = new Set(
+    existing.map((entry) => `${entry.cropId}:${entry.yearIndex}`),
   );
-  for (const zone of zones) {
-    for (const entry of zone.priorCropHistory ?? []) {
-      const key = `${entry.cropId}:${entry.yearIndex}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      series.push(entry);
-    }
-  }
-  const latest = new Map<number, FieldHistoryEntry>();
-  for (const record of [...series].sort(
-    (earlierRecord, laterRecord) =>
-      earlierRecord.yearIndex - laterRecord.yearIndex,
-  )) {
-    latest.set(record.yearIndex, record);
-  }
-  return [...latest.values()]
-    .sort(
-      (earlierRecord, laterRecord) =>
-        earlierRecord.yearIndex - laterRecord.yearIndex,
-    )
-    .slice(-4);
+  const series = [
+    ...existing,
+    ...uniqueBy(
+      zones.flatMap((zone) => zone.priorCropHistory ?? []),
+      (entry) => `${entry.cropId}:${entry.yearIndex}`,
+    ).filter(
+      (entry) => !existingKeys.has(`${entry.cropId}:${entry.yearIndex}`),
+    ),
+  ];
+  const latestByYear = mapValues(
+    groupBy(series, (record) => record.yearIndex),
+    (records) => records.reduce((_, record) => record),
+  );
+  return takeLast(
+    sortBy(values(latestByYear), (record) => record.yearIndex),
+    4,
+  );
 }
 
 /**
@@ -606,20 +605,14 @@ export function withFieldZoneHistories<
     ) {
       continue;
     }
-    const seen = new Set<string>();
-    const series: FieldHistoryEntry[] = [];
-    for (const entry of contribution.history ?? []) {
-      const key = `${entry.cropId}:${entry.yearIndex}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      series.push(entry);
-    }
-    zoneHistories[contribution.zoneId] = series
-      .sort(
-        (earlierRecord, laterRecord) =>
-          earlierRecord.yearIndex - laterRecord.yearIndex,
-      )
-      .slice(-4);
+    const deduped: readonly FieldHistoryEntry[] = uniqueBy(
+      contribution.history ?? [],
+      (entry) => `${entry.cropId}:${entry.yearIndex}`,
+    );
+    zoneHistories[contribution.zoneId] = takeLast(
+      sortBy(deduped, (entry) => entry.yearIndex),
+      4,
+    );
   }
   return {
     ...field,
@@ -685,6 +678,7 @@ export function withPlantingHistoryQuality<T extends PlantingQualityField>(
   );
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /**
  * Crop-year rollover markers carried in the bounded field-history seam.
  * A planting row without a harvest yield is the persisted evidence that the

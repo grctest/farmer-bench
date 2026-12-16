@@ -24,6 +24,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-23b]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-23b';
 const BRIEF = 'Diagnose the yellowing patch in the north quarter in detail';

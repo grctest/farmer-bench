@@ -5,7 +5,7 @@ import {
   workWindowText,
 } from '@/game/work-window';
 
-// @lat: [[operator-dashboard#Web client#Components#Work window strip]]
+// @lat: [[web-client#Web client#Components#Work window strip]]
 /**
  * One work window drawn on the crop-year strip: the optimum band (split in
  * two when the window wraps the year boundary), a today marker and the days

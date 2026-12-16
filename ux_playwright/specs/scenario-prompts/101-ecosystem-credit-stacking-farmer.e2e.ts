@@ -22,6 +22,14 @@ import {
  * easement clawback previews are already projected, but there is no Credits
  * desk, claim map, evidence timeline, verification wizard, permanence ledger or
  * credit payment receipt.
+ *
+ * Results (prompt_results/agent-readiness-v6/ecosystem-credit-stacking-farmer):
+ * partially functional; findings 0 critical, 0 high, 2 medium, 2 low - the
+ * three programs, once-per-program-year payment and permanence clawback are
+ * real, but EC-01 lets annual enrollment skip the duplicate/stacking guards,
+ * EC-02 leaves practice evidence unbound to its year, EC-03 keys a conflict on
+ * the start year only and EC-04 cancels nothing while returning OK; F101-01 is
+ * resolved.
  */
 const prompt = loadPrompt('scenario-prompts/101-ecosystem-credit-stacking-farmer.md');
 
@@ -39,7 +47,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no component reads a program owner for a practice - the claim map is absent, so one action = one program is only taught by a refusal after the fact',
+      'gap: no component reads a program owner for a practice - the claim map is absent, so one action = one program is only taught by a refusal after the fact; EC-01 lets the annual enrollment path skip the duplicate and stacking guards, and EC-03 keys conflicts on the start year only',
     );
     await expect(office.getByText(/claim map/i)).toBeVisible();
   });
@@ -53,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: evidence is not first-class - the program timeline shows deadlines and consequences, not dated evidence rows with complete/missing/stale state and an age chip',
+      'gap: evidence is not first-class - the program timeline shows deadlines and consequences, not dated evidence rows with complete/missing/stale state and an age chip; EC-02 shows practice evidence is not bound to its year',
     );
     await expect(office.getByText(/stale/i)).toBeVisible();
   });
@@ -82,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: permanence is invisible - the clawback projection exists for easements but no component reads it and there is no reserve ledger for credits',
+      'gap: permanence is invisible - the clawback projection exists for easements but no component reads it and there is no reserve ledger for credits; the engine permanence clawback itself posts a real fine',
     );
     await expect(office.getByText(/clawback/i)).toBeVisible();
   });
@@ -96,7 +104,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Program records', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: re-enrolling means the generic application form - no program card resets to a fresh year with the old receipt archived',
+      'gap: re-enrolling means the generic application form - no program card resets to a fresh year with the old receipt archived; EC-04 shows cancelling a non-verified enrollment returns OK but cancels nothing',
     );
     await expect(office.getByText(/re-enroll/i)).toBeVisible();
   });

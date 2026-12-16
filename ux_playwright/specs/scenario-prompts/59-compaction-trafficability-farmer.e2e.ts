@@ -22,6 +22,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * card that makes the wait-or-go decision, no override with its cost, no
  * per-operation window planning, no compaction driver view and no guided
  * drainage install or repair.
+ *
+ * Results (prompt_results/agent-readiness-v6/compaction-trafficability-farmer):
+ * partially functional; findings 2 medium, 1 low - order creators disagree on
+ * the trafficability truth (some recompute raw soil and ignore tile reopening,
+ * F-CT-01), `trafficOverride:true` has no capability prerequisite and a flat
+ * price (F-CT-02), and the persisted trafficable flag is seeded true (F-CT-03).
  */
 // biome-ignore format: the checker requires the prompt path as one literal
 const prompt = loadPrompt('scenario-prompts/59-compaction-trafficability-farmer.md');
@@ -55,7 +61,7 @@ test.describe(prompt.title, () => {
     // published on the weather surface, so 'wait' has no date."
     test.fail(
       true,
-      'gap: a trafficable field shows no reason line (it renders only when blocked) and no next dry window with a date is shown before a pass',
+      'gap: a trafficable field shows no reason line (it renders only when blocked) and no next dry window with a date is shown before a pass; F-CT-01 (Medium): createOperationWorkOrder passes raw isTrafficable(field.soil) to the window gate while observation and the scheduler read the persisted flag (tile reopening + flood suppression), so a drained field can still be refused; the live predicate is frozen ground < 2 C or ~95% field capacity',
     );
     await expect(
       office.getByText(/next dry window|next window/i),
@@ -75,7 +81,7 @@ test.describe(prompt.title, () => {
     // be taught."
     test.fail(
       true,
-      'gap: there is no Wait-or-go dialog, so no override toggle with extra wear and fuel exists - and none can be off by default',
+      'gap: there is no Wait-or-go dialog, so no override toggle with extra wear and fuel exists - and none can be off by default; F-CT-02 (Medium): any agent can force work on any field regardless of machine, tyre setup or condition - there is no capability check and the consequence is a fixed wear multiplier plus fuel uplift',
     );
     await expect(
       office.getByRole('region', { name: 'Wait-or-go' }),
@@ -116,7 +122,7 @@ test.describe(prompt.title, () => {
     // note."
     test.fail(
       true,
-      'gap: the field desk shows no compaction band, no drivers and no yield-factor note, so the effect is neither shown nor separated from operation cost',
+      'gap: the field desk shows no compaction band, no drivers and no yield-factor note, so the effect is neither shown nor separated from operation cost; the engine already keeps them apart: compactionUplift is capped at 0.25, activates above 0.85 WFPS and halves on a traffic lane, compactionYieldFactor floors at 0.75, and no ledger entry is created by the uplift',
     );
     await expect(
       office.getByText(/compaction band|compaction yield factor/i),
@@ -137,7 +143,7 @@ test.describe(prompt.title, () => {
     // outdoor chips ... no per-operation verdicts for future days."
     test.fail(
       true,
-      'gap: the field board carries one spray status line, not per-operation spray, harvest and outdoor windows for the coming days',
+      'gap: the field board carries one spray status line, not per-operation spray, harvest and outdoor windows for the coming days; the engine already assesses spray, harvest and outdoor separately with the codes LIGHTNING_WINDOW, SMOKE_RESTRICTED, TRAFFICABILITY and OK, and caches the upcoming day each Night',
     );
     await expect(
       office.getByRole('region', { name: 'Work windows' }),
@@ -229,7 +235,7 @@ test.describe(prompt.title, () => {
     // No moisture diamond exists, so it has no accessible name to compare.
     test.fail(
       true,
-      'gap: there is no moisture diamond with a band word and WFPS in its accessible name - the environment card publishes ponding and drainage prose only',
+      'gap: there is no moisture diamond with a band word and WFPS in its accessible name - the environment card publishes ponding and drainage prose only; F-CT-03 (Low): every field seeding site sets trafficable: true, so a saturated opening field reads trafficable until the first agronomy tick recomputes it',
     );
     await expect(office.getByText(/moisture diamond/i)).toBeVisible();
   });

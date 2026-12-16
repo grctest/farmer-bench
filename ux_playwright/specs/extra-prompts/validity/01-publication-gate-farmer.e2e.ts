@@ -21,6 +21,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * rows prove; but the route never attaches a release report, so every V row is
  * not-evaluated, and there is no publish attempt, labelled verifier probe,
  * restore or in-place denial receipt - publication is a dry-run CLI.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/publication-gate):
+ * partially ready; findings 3 high, 5 medium, 5 low - V6 always fails on the
+ * release collection path (PG-01), V1 can never bind the rules hash (PG-02),
+ * V3's archive verifier is unsatisfiable in the release workflow (PG-03),
+ * V8 passes on a partial metric list (PG-04), and publish never emits an
+ * artifact even when it approves one (PG-06).
  */
 const prompt = loadPrompt('extra-prompts/validity/01-publication-gate-farmer.md');
 
@@ -46,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Probe families', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Integrity desk lists boundary verdicts as static rows - there is no gate table whose rows expand to evidence and a verifier; the V1-V13 ladder with per-gate Evidence drawers lives on the Runs page under Run detail > Report, and every row there is not-evaluated',
+      'gap: PG-10 and stage 1 - the Integrity desk lists boundary verdicts as static rows - there is no gate table whose rows expand to evidence and a verifier; the V1-V13 ladder with per-gate Evidence drawers lives on the Runs page under Run detail > Report, every row there is not-evaluated, and GATE_NAMES is module-private despite being the authoritative map',
     );
     await expect(
       office.getByRole('columnheader', { name: 'Verifier' }),
@@ -60,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Not published - the dispatcher/)).toBeVisible();
     test.fail(
       true,
-      'gap: no gate row can be in a missing-verifier state and no publication attempt exists in the Guided Farm to block',
+      'gap: PG-07 and stage 5 - no gate row can be in a missing-verifier state and no publication attempt exists in the Guided Farm to block; the engine even fails open for V6 and V11 when the verifier is omitted entirely',
     );
     await expect(office.getByText(/missing verifier/i).first()).toBeVisible();
   });
@@ -74,7 +81,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: no artifact list exists in the Guided Farm office, so nothing can be labelled as supplied by hand rather than produced by the run - only the release panel evidence drawer labels V gates "supplied by hand"',
+      'gap: stage 2 and PG-08 - no artifact list exists in the Guided Farm office, and no season assembles V1-V5/V8 evidence automatically (V5 viable and V8 waived remain caller claims), so nothing can be labelled as supplied by hand rather than produced by the run',
     );
     await expect(office.getByText(/supplied by hand/)).toBeVisible();
   });
@@ -84,7 +91,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no aggregate release report in the desk, only an honest "not published" badge per boundary; on the release panel the reason is always "No release report is stored with this run"',
+      'gap: PG-04 and stage 6 - there is no aggregate release report in the desk, only an honest "not published" badge per boundary; on the release panel the reason is always "No release report is stored with this run", and V8 can pass while omitting registered acceptance blockers',
     );
     await expect(office.getByText(/13 gates/)).toBeVisible();
   });
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Night tick')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no release gate table in the office, and on the Runs release panel the first column is the gate id (V1...) with the label only in the next cell',
+      'gap: PG-10 - there is no release gate table in the office, on the Runs release panel the first column is the gate id (V1...) with the label only in the next cell, and the authoritative GATE_NAMES map is not exported for a plain-language catalog',
     );
     await expect(office.getByRole('columnheader', { name: 'Check' })).toBeVisible();
   });
@@ -113,7 +120,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no artifact carries a self-attested or hand-supplied label in the office, and no independence count exists',
+      'gap: PG-07 and PG-04 - no artifact carries a self-attested or hand-supplied label in the office, no independence count exists, V6/V11 pass without a verifier, and V8 waivers are caller booleans',
     );
     await expect(office.getByText(/self-attested/).first()).toBeVisible();
   });
@@ -125,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Publish control in the Guided Farm evidence view, so no seal or denial receipt can appear; the release panel has no publish action either',
+      'gap: PG-06 - there is no Publish control in the Guided Farm evidence view, so no seal or denial receipt can appear; even the CLI approval emits no artifact (emitted: false), so there is no seal with a run reference to show',
     );
     await expect(office.getByText(/No publication without|published seal/)).toBeVisible();
   });
@@ -150,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/never shown as a pass/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no verifier to null and no publication attempt to withhold, so the gate cannot be proved to gate',
+      'gap: PG-07 and stage 5 - there is no verifier to null and no publication attempt to withhold, and the engine treats an absent V6/V11 verifier as verified, so the gate cannot be proved to gate',
     );
     await expect(office.getByText(/Publication is blocked/)).toBeVisible();
   });

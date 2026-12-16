@@ -15,6 +15,7 @@ import {
   qualityAdjustedPriceCents,
 } from '../../../src/farmbench/engine/market-sale-paths.ts';
 
+// @lat: [[unit-engine#Engine unit tests#finaleng audit-fix acceptance]]
 describe('finaleng neutral grade-discount module', () => {
   test('every consumer forwards the exact canonical table object', () => {
     expect(CANONICAL_GRADE_DISCOUNTS).toBe(GRADE_DISCOUNTS);

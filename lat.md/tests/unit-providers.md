@@ -173,3 +173,15 @@ Covers [[tests/unit/providers/session-prompt-boundary.test.ts]] with 2 tests.
 Verifies provider tool-schema parity: identical schema sets hold parity; divergent input schemas are flagged by tool name.
 
 Covers [[tests/unit/providers/session-schema-parity.test.ts]] with 4 tests.
+
+## p0-prompt-pipeline
+
+Verifies prompt alert slice: keeps highest-severity alerts, dedupes ids, and counts dropped alerts; deadline enabling tools are visible in the 200-name tool slice; a configured floor cuts with a marker and retains critical context.
+
+Covers [[tests/unit/providers/p0-prompt-pipeline.test.ts]] with 4 tests.
+
+## prompt-observation-parity
+
+Verifies prompt observation parity: the prompt publishes the same weather and tick set as get_observation.
+
+Covers [[tests/unit/providers/prompt-observation-parity.test.ts]] with 1 tests.

@@ -21,6 +21,7 @@ import {
 import { schedulerToolEntries } from '../src/farmbench/tools/registry/scheduler.ts';
 import type { ToolInvocationResult } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#scheduler-capacity]]
 const catalog = await loadCatalogBundle();
 const SEED = 't02-04-fixed-seed';
 

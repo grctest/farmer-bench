@@ -3197,3 +3197,1359 @@ Verifies automation rules are engine assets and exchange reports only engine-bac
 The status tool returns exactly `automationRuleAssets()`, its rule kinds equal `AUTOMATION_RULE_KINDS`, the camera and generator stay notice-only, and exchange reports no sensor resale or reassignment.
 
 Covers [[tests/unit/engine/enh-automation-rule-assets.test.ts]] with 4 tests.
+
+## agent-readiness-p2-value-regenerative
+
+Verifies value-added capital and provenance: F-08: a processing line enters NAV at full capital cost; F-10: finished lots carry raw-lot provenance and withdrawn milk is refused; N-1: produce and meat raw ids map to line inputs and...
+
+Covers [[tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts]] with 11 tests.
+
+## agent-readiness-v2-crossfile
+
+Verifies RN-14 amendment nitrogen is amortized across its persistence: thirty ticks bank far less than the published compost credit; early termination is refused and a mature stand banks its credit; beef cows get a solid-feedlot profile...
+
+Covers [[tests/unit/engine/agent-readiness-v2-crossfile.test.ts]] with 13 tests.
+
+## agent-readiness-wave-f
+
+Verifies tenant lease structures and validation: structure and precomputed rent survive creation and grazing installments are positive; create_lease rejects a missing parcel and materializes a leased field; lease_pasture persists AUM...
+
+Covers [[tests/unit/engine/agent-readiness-wave-f.test.ts]] with 10 tests.
+
+## agent-readiness-wave-g
+
+Verifies poultry production (CF-9, CF-10, CF-17): lay program does not decay the stored egg pool; rearing flocks produce no eggs and laying flocks use the light factor; egg shell quality reaches the settlement multiplier.
+
+Covers [[tests/unit/engine/agent-readiness-wave-g.test.ts]] with 16 tests.
+
+## automation-effects-model
+
+Verifies automation effects honour their model: scraped manure is credited to storage instead of destroyed; with no storage headroom the scraper leaves the pool and names a tool; a held or contaminated feed lot is never drawn by the feeder.
+
+Covers [[tests/unit/engine/automation-effects-model.test.ts]] with 8 tests.
+
+## automation-maintenance
+
+Verifies automation maintenance: a repair charges only for the condition restored; two repairs in one year cost less than 2x the annual fee and the annual charge posts once; a direct engine call at full condition refuses while a worn...
+
+Covers [[tests/unit/engine/automation-maintenance.test.ts]] with 4 tests.
+
+## automation-rules
+
+Verifies Night automation rules: set_automation stores a bounded rule and cancel removes it; irrigation rule proposes a work order when soil moisture is low; no rules is a strict no-op.
+
+Covers [[tests/unit/engine/automation-rules.test.ts]] with 3 tests.
+
+## bees-w7-environmental
+
+Verifies W7 seasonal Varroa: warm-brood growth dwarfs winter carry and is never zeroed by full health; an untreated colony reaches an actionable mite load over a season; calibrated helpers bind the published bands.
+
+Covers [[tests/unit/engine/bees-w7-environmental.test.ts]] with 15 tests.
+
+## beneficial-expiry-alert
+
+Verifies beneficial expiry alert: an expiring release alerts once with the release tool; the last active day is high severity; a release with more than three days left does not alert.
+
+Covers [[tests/unit/engine/beneficial-expiry-alert.test.ts]] with 4 tests.
+
+## beneficial-window
+
+Verifies beneficial persistence window: the release lasts exactly persistenceDays, inclusive.
+
+Covers [[tests/unit/engine/beneficial-window.test.ts]] with 1 tests.
+
+## buyer-standing-authority
+
+Verifies WP-S01 one standing key per buyer: the spot channel, staff contact and elevator id resolve to one key; an unrelated buyer keeps its own key; a processor id resolves through the processor authority.
+
+Covers [[tests/unit/engine/buyer-standing-authority.test.ts]] with 10 tests.
+
+## complaint-record-authority
+
+Verifies persisted complaint kind outranks the caller: an odour notice answered as drift restores the odour debit; a generic event notice resolves its kind from the persisted message; a persisted record supplies kind and magnitude and...
+
+Covers [[tests/unit/engine/complaint-record-authority.test.ts]] with 11 tests.
+
+## consultation-budget-scope
+
+Verifies consultation budget scope: a year-2 booking succeeds after 24 lifetime records and readouts reset; the shared 24 cap counts the current year only; the seventh same-year consult from one specialist is refused.
+
+Covers [[tests/unit/engine/consultation-budget-scope.test.ts]] with 8 tests.
+
+## contractor-forfeiture
+
+Verifies contractor booking forfeiture: cash-poor lapse accrues the 25% as accounts payable and -3 standing; affordable lapse posts the 25% cash entry and -3 standing; explicit cancellation with cash posts the same penalty and standing.
+
+Covers [[tests/unit/engine/contractor-forfeiture.test.ts]] with 3 tests.
+
+## contractor-notice-text
+
+Verifies recorded-only hire responses: ${service} reports a recorded lot, never a hauled one; baling points at manage_forage instead of a delivery tool; a booked baling window also points at manage_forage.
+
+Covers [[tests/unit/engine/contractor-notice-text.test.ts]] with 9 tests.
+
+## copper-herd-projection
+
+Verifies copper herd projection: species tolerance names sheep as the only sensitive species; a cattle-mineral dose publishes margin, withdrawal and sale gate; sheep mineral leaves no copper withdrawal and an open sale gate.
+
+Covers [[tests/unit/engine/copper-herd-projection.test.ts]] with 3 tests.
+
+## coverage-mask-note
+
+Verifies coverage mask note: the opening state publishes no coverage notes; a full cell mask reports full; each cap is named with its value.
+
+Covers [[tests/unit/engine/coverage-mask-note.test.ts]] with 4 tests.
+
+## cow-cluster-p1-fixes
+
+Verifies P1 cow-cluster fixes: advanceGestation is the live calving authority and consumes pregnancy at term; dry dairy lactation clock freezes at dry-off instead of running past it; feed and water sufficiency raise live mortality.
+
+Covers [[tests/unit/engine/cow-cluster-p1-fixes.test.ts]] with 10 tests.
+
+## cross-file-notes
+
+Verifies cross-file note regressions: value-added chain is a published lifecycle chain; frost gate honours an optional protected buffer; resistance compounds within a mode of action, not across modes.
+
+Covers [[tests/unit/engine/cross-file-notes.test.ts]] with 11 tests.
+
+## cull-class-days-open
+
+Verifies cull class from days open: a 10-day post-calving open cow stays prime; a 100-day open cow is open_cow; the 90-day open threshold is exclusive.
+
+Covers [[tests/unit/engine/cull-class-days-open.test.ts]] with 7 tests.
+
+## delegation-policy-projection
+
+Verifies delegation policy projection: the preview matches what the Night pass decides; the owner never auto-verifies and a policy needs a live foreman; the projection publishes policy, spend limit, pending split and outcomes.
+
+Covers [[tests/unit/engine/delegation-policy-projection.test.ts]] with 3 tests.
+
+## ecosystem-settlement-once
+
+Verifies ecosystem settlement at most once: explicit settle then both Night passes posts once and keeps one marker; Night auto-settlement prices once and survives the second Night pass; status NAV excludes settled records and one helper...
+
+Covers [[tests/unit/engine/ecosystem-settlement-once.test.ts]] with 3 tests.
+
+## emergency-micro-loan
+
+Verifies emergency micro-loan state: records the drawn principal and refuses a second draw; a stale sequence counter cannot reuse a repaid loan id; repays in full, closes the id and stamps a receipt.
+
+Covers [[tests/unit/engine/emergency-micro-loan.test.ts]] with 8 tests.
+
+## enh-advice-journal-outcomes
+
+Verifies P-05-6 sensor confidence and advice tracking: the journal renders resolved outcomes from engine records; an unresolved forecast leaves the advice entry without an outcome; resolved outcomes are bounded and id-sorted.
+
+Covers [[tests/unit/engine/enh-advice-journal-outcomes.test.ts]] with 4 tests.
+
+## enh-apiary-colony-loss
+
+Verifies apiary colony loss and persisted contracts: a settled contract keeps its departed colony ids and the tick validates; an accepted contract whose colonies die is cancelled with one deposit refund; the invariant still rejects an...
+
+Covers [[tests/unit/engine/enh-apiary-colony-loss.test.ts]] with 3 tests.
+
+## enh-apiary-deposit
+
+Verifies apiary booking deposit: cancel reverses the advance once and the same offer cannot re-post it; a settled contract keeps exactly one deposit and settles once.
+
+Covers [[tests/unit/engine/enh-apiary-deposit.test.ts]] with 2 tests.
+
+## enh-apiary-offer-key
+
+Verifies apiary offer identity: fielded offer ids strip the weather-derived window days; fieldless offer ids keep the contracted year; a non-offer id has no canonical identity.
+
+Covers [[tests/unit/engine/enh-apiary-offer-key.test.ts]] with 5 tests.
+
+## enh-asset-watch-list
+
+Verifies asset watch list: a paused access block names the lane, affect, persisted order and tool; a healthy asset is ok with no paused ids; the list and each paused-id list are bounded and deterministic.
+
+Covers [[tests/unit/engine/enh-asset-watch-list.test.ts]] with 7 tests.
+
+## enh-auction-nav
+
+Verifies enhanced auction NAV: sale lots reconcile their catalog reserve with the parcel value; winning a sale lot leaves NAV equal to the cash paid; a lot priced at catalog value settles identically and cannot be re-won.
+
+Covers [[tests/unit/engine/enh-auction-nav.test.ts]] with 3 tests.
+
+## enh-bouquet-grade
+
+Verifies finished bouquet grade pricing: florist_a bouquet sells above florist_c for the same quantity; a caller grade label cannot upgrade a florist_c bouquet.
+
+Covers [[tests/unit/engine/enh-bouquet-grade.test.ts]] with 2 tests.
+
+## enh-capacity-arbitration
+
+Verifies capacity authority: night lights come from installed state, never a caller flag; night capacity is zero without lights and the full window once with lights; the truth view publishes the dispatch bound, not only crew slots.
+
+Covers [[tests/unit/engine/enh-capacity-arbitration.test.ts]] with 14 tests.
+
+## enh-combine-unload
+
+Verifies partial unload_grain transfers exactly the tank bushels: unloading 100 of 300 bu leaves 200 onboard and stores exactly 100; a partial unload fits a tight bin that could not hold the whole lot; a second unload drains the...
+
+Covers [[tests/unit/engine/enh-combine-unload.test.ts]] with 9 tests.
+
+## enh-coop-capital-calls
+
+Verifies co-op capital calls settle from current state: two due calls in one pass post both amounts to equity; a repeated call for the same call id posts nothing; an unpayable due call still defers without a ledger post.
+
+Covers [[tests/unit/engine/enh-coop-capital-calls.test.ts]] with 3 tests.
+
+## enh-credit-refusal-reasons
+
+Verifies credit refusal reasons name the next tool: credit eligibility: CREDIT_DENIED carries a reason and enabling tool; insufficient funds: the payoff refusal publishes the shortfall; duplicate year: a second request names the...
+
+Covers [[tests/unit/engine/enh-credit-refusal-reasons.test.ts]] with 6 tests.
+
+## enh-crew-pools
+
+Verifies crew pool configuration: drilling and planting draw separate pools, matching the engine; the cached engine window and outdoor gate are published; used and remaining hours reconcile with scheduler capacity.
+
+Covers [[tests/unit/engine/enh-crew-pools.test.ts]] with 4 tests.
+
+## enh-dairy-cull
+
+Verifies dairy replacement valuation: prices persisted lactation above the fresh heifer; a lactation day without a lactating claim is not accepted; caller lactation claims are echoed and never price the animal.
+
+Covers [[tests/unit/engine/enh-dairy-cull.test.ts]] with 8 tests.
+
+## enh-diesel-grade
+
+Verifies refuel derives winter diesel from the drawn lot: drawing a winter-grade lot stamps winterDiesel; a caller winter label over summer stock is ignored and echoed; an ungraded lot fails closed before drawing or posting.
+
+Covers [[tests/unit/engine/enh-diesel-grade.test.ts]] with 3 tests.
+
+## enh-dryer-night
+
+Verifies Night dryer settlement matches the manual drying authority: a Night-dried wet lot gets the same shrink, value and grade as dry_batch; a hot Night dryer applies the same heat-damage haircut as dry_batch; a dry lot is unchanged...
+
+Covers [[tests/unit/engine/enh-dryer-night.test.ts]] with 4 tests.
+
+## enh-drying-fuel
+
+Verifies drying fuel is never free: a bound dryer charges its fuel cost exactly once; a batch with no persisted dryer is not free; the capacity-limited branch also prices default fuel.
+
+Covers [[tests/unit/engine/enh-drying-fuel.test.ts]] with 4 tests.
+
+## enh-eco-clawback
+
+Verifies ecosystem clawback cash discipline: a small clawback is fully paid from cash; a clawback larger than cash leaves cash at zero and a payable remainder; an enrollment held one day short of a year is not a full year.
+
+Covers [[tests/unit/engine/enh-eco-clawback.test.ts]] with 6 tests.
+
+## enh-energy-structure-sale
+
+Verifies structure sales and diversified enterprises: positive: a solar structure cannot be sold away from its site; retirement pays resale once; positive: a digester structure is held to the retirement path and pays proceeds once;...
+
+Covers [[tests/unit/engine/enh-energy-structure-sale.test.ts]] with 3 tests.
+
+## enh-field-history-invariant
+
+Verifies field history year authority: a wheat harvest then double-crop soybean in one year passes; a terminated cover then a cash harvest in one year passes; the zoned merge keeps the latest crop per year.
+
+Covers [[tests/unit/engine/enh-field-history-invariant.test.ts]] with 6 tests.
+
+## enh-flower-cost-stack
+
+Verifies flower enterprise cost stack with provenance: row total equals the sum of its stack and the observation total; every cost line names the engine record that produced it; revenue traces to the florist sale posting.
+
+Covers [[tests/unit/engine/enh-flower-cost-stack.test.ts]] with 4 tests.
+
+## enh-flower-cut-settlement
+
+Verifies cut work order end-to-end: binds, completes and posts its labour cost exactly once; a worker cut books one labour record and no duplicate ledger line; each zone books its own cut labour once.
+
+Covers [[tests/unit/engine/enh-flower-cut-settlement.test.ts]] with 4 tests.
+
+## enh-flower-night-notices
+
+Verifies Night flower/processing notices: a flower processing batch expiry is in the Inbox and on the deadline wall once; a curing batch cure deadline carries its due day and survives replay; a flower lot expiry and a florist settlement...
+
+Covers [[tests/unit/engine/enh-flower-night-notices.test.ts]] with 3 tests.
+
+## enh-forecast-band-uncertainty
+
+Verifies P-02-3 weather uncertainty is displayed: the field outlook publishes all seven engine variables as bands; the weather block publishes a bounded multi-day band outlook; the spray surface carries tomorrow band beside its verdict.
+
+Covers [[tests/unit/engine/enh-forecast-band-uncertainty.test.ts]] with 3 tests.
+
+## enh-futures-curve
+
+Verifies futures curve year authority: curve quotes match the buy quote across the year boundary.
+
+Covers [[tests/unit/engine/enh-futures-curve.test.ts]] with 1 tests.
+
+## enh-futures-fees
+
+Verifies exchange fee authority: a futures round trip pays the published fee once on each side; a replayed fee key posts nothing the second time; an option open and settle pay the published fee once each.
+
+Covers [[tests/unit/engine/enh-futures-fees.test.ts]] with 4 tests.
+
+## enh-futures-mark
+
+Verifies futures mark authority: a same-day short round trip 60 days from expiry settles flat; same-instant round trips are flat at every days-to-expiry; holding a short 60 days realizes carry while the long mirrors the loss.
+
+Covers [[tests/unit/engine/enh-futures-mark.test.ts]] with 3 tests.
+
+## enh-futures-roll
+
+Verifies futures roll marks: rolling a short reports the two-quote spread and opens at the roll quote; rolling to the same delivery day reports a zero spread.
+
+Covers [[tests/unit/engine/enh-futures-roll.test.ts]] with 2 tests.
+
+## enh-futures-settlement-integrity
+
+Verifies futures settlement integrity: mark-to-market plus forced liquidation leaves cash and margin balanced; the futures curve prices the published evening close.
+
+Covers [[tests/unit/engine/enh-futures-settlement-integrity.test.ts]] with 2 tests.
+
+## enh-heat-thresholds
+
+Verifies heat-dome arming requires the calibrated multi-day spell: the published band carries the dome threshold; a single hot day does not arm the dome; a multi-day spell arms the dome.
+
+Covers [[tests/unit/engine/enh-heat-thresholds.test.ts]] with 6 tests.
+
+## enh-herd-detail-view
+
+Verifies welfare projection: publishes the component scores behind the band; every projected field already exists on the herd observation; capacity and poultry batches come from the herd seams.
+
+Covers [[tests/unit/engine/enh-herd-detail-view.test.ts]] with 5 tests.
+
+## enh-insurance-policy-authority
+
+Verifies insurance policy-record date authority: policy creation uses the live RMA calendar, never 15/137/200; a policy without a Dec 10 field reports null, not the catalog date; renewal judges the policy sales-closing date, not the...
+
+Covers [[tests/unit/engine/enh-insurance-policy-authority.test.ts]] with 8 tests.
+
+## enh-irrigation-uniformity
+
+Verifies irrigation settlement authority: persisted pivot uniformity drives the applied depth factor; caller-supplied 100% uniformity cannot erase a clogged persisted pivot; caller-supplied growth stage cannot replace the persisted...
+
+Covers [[tests/unit/engine/enh-irrigation-uniformity.test.ts]] with 7 tests.
+
+## enh-lending-desk
+
+Verifies nightly position marks: the futures mark reconciles P&L and margin to the close posting; the option mark reports P&L, margin and the short maintenance floor; a deferral survives save/load and cannot be counted twice for one due...
+
+Covers [[tests/unit/engine/enh-lending-desk.test.ts]] with 6 tests.
+
+## enh-lien-outlets
+
+Verifies forced-sale disposal honours the lien: an unpledged refused fruit lot still disposes through the outlet; a pledged refused fruit lot is refused with no cash or inventory movement; a pledged lot named explicitly is refused...
+
+Covers [[tests/unit/engine/enh-lien-outlets.test.ts]] with 5 tests.
+
+## enh-lien-sale-gate
+
+Verifies lienSaleStatusForLot: an unpledged lot is OK and the guard agrees; a pledged lot is blocked with the structured code and enabling tool; payoff moves the next step to release, and release clears the block.
+
+Covers [[tests/unit/engine/enh-lien-sale-gate.test.ts]] with 7 tests.
+
+## enh-lifecycle-verbs
+
+Verifies guided lifecycle verbs (P-04-3): each available verb maps to a registered tool; unavailable verbs carry a reason and a resolvable enabling path; pickup is a scheduled item, not a pickup work order.
+
+Covers [[tests/unit/engine/enh-lifecycle-verbs.test.ts]] with 4 tests.
+
+## enh-livestock-price-authority
+
+Verifies caller price and grade attestations never settle: a caller price argument is rejected before any settlement; grade attestations are echoed and leave the payable unchanged; a caller grade cannot upgrade a downgraded honey lot.
+
+Covers [[tests/unit/engine/enh-livestock-price-authority.test.ts]] with 8 tests.
+
+## enh-malting-contract
+
+Verifies malting contract settlement requires a signed contract: a lot under a persisted malting contract settles at the malting premium; a caller malting flag with no contract settles at the ordinary quote.
+
+Covers [[tests/unit/engine/enh-malting-contract.test.ts]] with 2 tests.
+
+## enh-milk-shipment-pricing
+
+Verifies milk shipment aggregation helpers: aggregates components by quantity and gates on the worst SCC; blends the settlement multiplier over the lots actually sold; two settled lots price their own quantities, not the first lot.
+
+Covers [[tests/unit/engine/enh-milk-shipment-pricing.test.ts]] with 7 tests.
+
+## enh-mmp-capacity
+
+Verifies MMP filing capacity authority: records the effective AU when the herd makes the farm applicable above design capacity; construction review reads the persisted effective AU, not design capacity; still rejects a filing with zero,...
+
+Covers [[tests/unit/engine/enh-mmp-capacity.test.ts]] with 4 tests.
+
+## enh-negotiation-persisted-price
+
+Verifies negotiation persisted price: a session without a persisted fair price does not throw; walking away keeps the history and reopens under the same id.
+
+Covers [[tests/unit/engine/enh-negotiation-persisted-price.test.ts]] with 2 tests.
+
+## enh-night-exactly-once
+
+Verifies Night settlement replay is exactly once: patronage posts one settlement per crop year and replays as a no-op; lease rent posts one installment per lease, day and year on replay; machinery lease payment posts once on replay.
+
+Covers [[tests/unit/engine/enh-night-exactly-once.test.ts]] with 7 tests.
+
+## enh-nitrate-credit
+
+Verifies nitrate credit settlement: does not re-add the nitrate stock it measured; tops the pool up to the measured stock instead of stacking it; two filed tests settle to one bounded pool.
+
+Covers [[tests/unit/engine/enh-nitrate-credit.test.ts]] with 4 tests.
+
+## enh-noncrop-insurance
+
+Verifies non-crop claim evidence: INS-01 notice day and INS-03 damage record: an evidenced incident pays once and a replay is ALREADY_FILED; a backdated caller lossDay cannot reopen the notice window; mere asset ownership without a...
+
+Covers [[tests/unit/engine/enh-noncrop-insurance.test.ts]] with 5 tests.
+
+## enh-once-key-convergence
+
+Verifies once-key convergence: a burst-irrigation repair posts once when settlement re-runs; a burst-irrigation repair is keyed per field and year; an evasion fine posts once per movement and heals its marker.
+
+Covers [[tests/unit/engine/enh-once-key-convergence.test.ts]] with 3 tests.
+
+## enh-paddock-pricing
+
+Verifies NEW-01 paddock forage pricing: establishing from pasture transfers engine forage and derives its value; grazing converts paddock intake at the engine-derived value; caller forage and price marks cannot mint paddock value or NAV.
+
+Covers [[tests/unit/engine/enh-paddock-pricing.test.ts]] with 5 tests.
+
+## enh-parlor-sessions
+
+Verifies NEW-01 parlor session release: positive: an 18-cow herd is milked across three rounds of six in one day; positive: a stale session stamp from a previous day does not block; negative: one round cannot exceed the stall capacity.
+
+Covers [[tests/unit/engine/enh-parlor-sessions.test.ts]] with 6 tests.
+
+## enh-pay-or-accrue
+
+Verifies payOrAccrue: zero cash carries the whole fine to accounts payable; sufficient cash pays the fine without a payable; partial cash splits the fine between cash and payable.
+
+Covers [[tests/unit/engine/enh-pay-or-accrue.test.ts]] with 5 tests.
+
+## enh-perennial-block-sale
+
+Verifies perennial block structure sale and removal: negative: selling the block NAV structure while the block is live is refused unchanged; positive: supported removal clears structure and block together without refunding a harvested...
+
+Covers [[tests/unit/engine/enh-perennial-block-sale.test.ts]] with 6 tests.
+
+## enh-predation-risk-readout
+
+Verifies predation risk readout (P-04-5): the band is a pure label of the engine probability; protection effect is the measured before/after engine risk; pasture condition is the environment read, never recomputed.
+
+Covers [[tests/unit/engine/enh-predation-risk-readout.test.ts]] with 4 tests.
+
+## enh-prevented-planting
+
+Verifies prevented-planting unplanted-acre gate: pays exactly one indemnity for unplanted, unharvested acres; refuses a claim on planted acres and moves no cash; refuses a claim after the crop was harvested.
+
+Covers [[tests/unit/engine/enh-prevented-planting.test.ts]] with 7 tests.
+
+## enh-price-authority
+
+Verifies sunflower pound-quote authority: the market quote unit is pounds, matching the catalog and harvest lot; the oil buyer pays the per-pound quote instead of dividing it by test weight; a caller price below or above the quote...
+
+Covers [[tests/unit/engine/enh-price-authority.test.ts]] with 5 tests.
+
+## enh-processing-batch-readout
+
+Verifies processing readout provenance: the shown batch id is the persisted id, not a UI mint; shelf-life remaining and spoilage share are engine numbers; line resale fee lines come from the engine auction settlement.
+
+Covers [[tests/unit/engine/enh-processing-batch-readout.test.ts]] with 3 tests.
+
+## enh-programs-crp-spotcheck
+
+Verifies programs structured readouts: get_programs returns CRP enrollment as structured program state; get_fsa_payment returns the structured spot-check outcome; a rejected spot check posts nothing and stays rejected on replay.
+
+Covers [[tests/unit/engine/enh-programs-crp-spotcheck.test.ts]] with 4 tests.
+
+## enh-repair-quote-authority
+
+Verifies repair quote authority: the pre-repair quote equals the ledger posting after the repair; a repair resumes exactly the persisted paused work orders; a later repair rewrites the persisted resume list instead of keeping a stale one.
+
+Covers [[tests/unit/engine/enh-repair-quote-authority.test.ts]] with 5 tests.
+
+## enh-sheep-shear
+
+Verifies sheep clip produces one wool asset: shearing mints one lot and consumes the bucket; a repeated shear in the same cycle adds nothing; a pre-existing year lot blocks the replay.
+
+Covers [[tests/unit/engine/enh-sheep-shear.test.ts]] with 6 tests.
+
+## enh-slice-01b
+
+Verifies movement evasion keeps the withdrawal and head gates: an unreported move cannot dodge an active treatment withdrawal; without a withdrawal the evasion still commits and marks the herd; an evasion cannot move more head than the...
+
+Covers [[tests/unit/engine/enh-slice-01b.test.ts]] with 9 tests.
+
+## enh-slice-02
+
+Verifies LOD estimate geometry: known dimensions estimate from allocation geometry, not the floor; cellDelta bounds elevation and pocket exactly like the standard path; precip factor blends stratiform and convective shares when wetness...
+
+Covers [[tests/unit/engine/enh-slice-02.test.ts]] with 8 tests.
+
+## enh-slice-02b
+
+Verifies world-scoped tick stats: two interleaved worlds keep their own last stats; a cropped tick depletes N/P/K while a fallow tick leaves them unchanged; a compacted field infiltrates less on the wettest day.
+
+Covers [[tests/unit/engine/enh-slice-02b.test.ts]] with 8 tests.
+
+## enh-slice-03
+
+Verifies operating-line repayment allocation: repayment clears accrued interest before principal; repay_operating_line reports the clamped payment, not the request; get_credit_status publishes the line position and standing.
+
+Covers [[tests/unit/engine/enh-slice-03.test.ts]] with 6 tests.
+
+## enh-slice-03b
+
+Verifies operating-line and lender disclosures: borrow_operating_line lets pledged collateral raise the persisted package limit; get_credit_status publishes the operating-line tier, persisted limit and rollover day; get_credit_status...
+
+Covers [[tests/unit/engine/enh-slice-03b.test.ts]] with 8 tests.
+
+## enh-slice-04
+
+Verifies enh slice 04: manure and compliance fixes: exactly 500 AU falls back to the provisional winter ban; caller snow cover and ground state are echoed as ignored; unreported incorporation time is treated as late surface manure.
+
+Covers [[tests/unit/engine/enh-slice-04.test.ts]] with 8 tests.
+
+## enh-slice-04b
+
+Verifies enh slice 04b: manure storage mass authority: stored mass can be hauled and composted after the herd is gone; a windrow built in a later year still waits seven days for its first turn; unknown field distances are penalised like...
+
+Covers [[tests/unit/engine/enh-slice-04b.test.ts]] with 9 tests.
+
+## enh-slice-05
+
+Verifies bin-entry dust/fire risk uses the catalog profile: a mould-prone profile scores above the flat coefficient; the ledger carries the value damage plus the destroyed bushels; a lot too small to lose a whole bushel posts only value...
+
+Covers [[tests/unit/engine/enh-slice-05.test.ts]] with 12 tests.
+
+## enh-slice-05b
+
+Verifies root clamp hold default stays inside the enforced band: a warm-soil curing window defaults to 10 days, not a refusal; an explicit out-of-band hold is still refused; a caller rate cannot beat the published rate.
+
+Covers [[tests/unit/engine/enh-slice-05b.test.ts]] with 12 tests.
+
+## enh-slice-06
+
+Verifies wet-traffic compaction uses live WFPS at both writers: a field wet by stored water gains the wet base and the wet uplift; a field dry by stored water keeps the dry base even at high static saturation; a controlled-traffic lane...
+
+Covers [[tests/unit/engine/enh-slice-06.test.ts]] with 13 tests.
+
+## enh-slice-06b
+
+Verifies rotation weed pressure reads history chronologically: shuffled history yields the same pressure as sorted history; the latest season drives the legume-before credit; a multi-year stand keeps its chill instead of wrapping at 365...
+
+Covers [[tests/unit/engine/enh-slice-06b.test.ts]] with 18 tests.
+
+## enh-slice-07
+
+Verifies forecast calibration resolves the target year weather: a year-1 forecast is scored against year-1 weather, not year-0; a neutral year-0 forecast keeps the legacy weather value; a year-1 interval is checked against year-1 weather.
+
+Covers [[tests/unit/engine/enh-slice-07.test.ts]] with 10 tests.
+
+## enh-slice-07b
+
+Verifies fallback base prices mirror the seasonal profiles: every profile has a matching fallback entry with the same price; the documented grain fallback values are unchanged; the shared alias set covers every lot-value spelling.
+
+Covers [[tests/unit/engine/enh-slice-07b.test.ts]] with 14 tests.
+
+## enh-slice-08
+
+Verifies insurance slice: covenant and calendar: a billed premium keeps insurance_maintained after the due day; legacy policy defaults use the live RMA calendar; a caller documents flag cannot override the persisted record.
+
+Covers [[tests/unit/engine/enh-slice-08.test.ts]] with 8 tests.
+
+## enh-slice-08b
+
+Verifies insurance slice 2: subsidy authority: enrollment publishes the subsidy of the chosen coverage row; four or more prior years average into APH and are persisted; short history keeps the catalog APH.
+
+Covers [[tests/unit/engine/enh-slice-08b.test.ts]] with 8 tests.
+
+## enh-slice-10
+
+Verifies winterisation is per crop year: a future-year stamp does not count as winterised; a stamp from an earlier year is stale, the current year still stands down; an unmetered pivot is serviced into the >=85 band, not a fabricated 78.
+
+Covers [[tests/unit/engine/enh-slice-10.test.ts]] with 14 tests.
+
+## enh-slice-10b
+
+Verifies pivot service requires a real irrigation system: a dryland field is refused without a charge or pivot marker; a parcel with an irrigation feature can still be serviced; a frozen round with no cash is disclosed and not charged.
+
+Covers [[tests/unit/engine/enh-slice-10b.test.ts]] with 13 tests.
+
+## enh-slice-11
+
+Verifies certification authority: an unemployed hand is refused before any exam fee is charged; exam difficulty keys off the certification specialty floor; a short-shift hand is refused because a spray order needs two hours.
+
+Covers [[tests/unit/engine/enh-slice-11.test.ts]] with 11 tests.
+
+## enh-slice-11b
+
+Verifies milking chore tickets: assigning milking is refused in favour of the parlor collect path; an ordinary chore for the same hand still plans; a live, available foreman with a policy still auto-verifies.
+
+Covers [[tests/unit/engine/enh-slice-11b.test.ts]] with 11 tests.
+
+## enh-slice-12
+
+Verifies herd-care due day is one-based: reports the chore day, not the previous day; rolls into the next crop year as day 1, never day 0; each row uses its own trafficability and names both levers.
+
+Covers [[tests/unit/engine/enh-slice-12.test.ts]] with 8 tests.
+
+## enh-slice-12b
+
+Verifies apiary storage alert reads persisted state: grades the persisted honey and storage fields, not phantom hive fields; an ideal persisted colony still grades A; alert climate defaults match the storage action defaults.
+
+Covers [[tests/unit/engine/enh-slice-12b.test.ts]] with 8 tests.
+
+## enh-slice-13
+
+Verifies cold-start uplift applies outside the fuel regime: a tankless implement keeps the cold risk it computed; neglect stays gated on the fuel/calibration regime; winter diesel carries no cold uplift.
+
+Covers [[tests/unit/engine/enh-slice-13.test.ts]] with 15 tests.
+
+## enh-slice-13b
+
+Verifies calibration notices follow the fuel uplift for a never-calibrated till machine: a till pass without a calibration record emits cultivator and tyre notices; fresh calibration stamps silence both notices; sell_machine echoes...
+
+Covers [[tests/unit/engine/enh-slice-13b.test.ts]] with 10 tests.
+
+## enh-slice-14
+
+Verifies perennial care seasons across New Year: a prune on day 355 still counts on day 10 of the next year; alerts name the next opening in the current year until a window passes; skipped-year backfill keeps the current harvest record.
+
+Covers [[tests/unit/engine/enh-slice-14.test.ts]] with 8 tests.
+
+## enh-slice-14b
+
+Verifies structure housing and storm seams: a failed machine shed never removes livestock housing capacity; a laid-up machine is spared only while its shed still stands; storm damage preserves paid flood protection until the flood...
+
+Covers [[tests/unit/engine/enh-slice-14b.test.ts]] with 11 tests.
+
+## enh-slice-15
+
+Verifies land-enterprise duty deadline: a late enrollment is not breached before it can honour its duty; an on-time enrollment still breaches after the published due day; a hunting lease leaves the field croppable.
+
+Covers [[tests/unit/engine/enh-slice-15.test.ts]] with 14 tests.
+
+## enh-slice-15b
+
+Verifies ecosystem measurement uncertainty: a remote-sensing advisory raises a caller zero to the floor; a higher caller uncertainty still lowers the credits; fresh imagery is not penalised while a missing order is.
+
+Covers [[tests/unit/engine/enh-slice-15b.test.ts]] with 15 tests.
+
+## enh-slice-16
+
+Verifies acquired-field stone endowment: an auction-won field carries a bounded, deterministic stone load; a rejected bid leaves the last-auction audit stamp untouched; a lot before its opening window is not advertised as open.
+
+Covers [[tests/unit/engine/enh-slice-16.test.ts]] with 14 tests.
+
+## enh-slice-16b
+
+Verifies published lease-auction pricing: the exported pricing object reproduces the C-class reserve; an out-of-range cap rate is still refused; a missed notice renews at the published uplift and names the recovery tool.
+
+Covers [[tests/unit/engine/enh-slice-16b.test.ts]] with 13 tests.
+
+## enh-slice-17
+
+Verifies certification day-ordinal inversion (organic NEW-03): positive: status readers agree on the transition day; negative: a 365-day suspension ends at the requested day; negative: day 365 round-trips without a rollover error.
+
+Covers [[tests/unit/engine/enh-slice-17.test.ts]] with 17 tests.
+
+## enh-slice-17b
+
+Verifies complaint reputation mirror (neighbour-town NT-01 / neighbour-creek NC-01 / neighbour-farmer NEW-01): positive: one complaint moves the row and the graph by the same delta; negative: an unknown neighbour changes neither store;...
+
+Covers [[tests/unit/engine/enh-slice-17b.test.ts]] with 13 tests.
+
+## enh-slice-18
+
+Verifies get_extreme_outlook event honesty: H-07 triggered reflects the active window, not any historical dome; NEW-02 heat-dome-only fields are omitted for another extreme id; WD-08 drift deposition tapers smoothly through the...
+
+Covers [[tests/unit/engine/enh-slice-18.test.ts]] with 8 tests.
+
+## enh-slice-18b
+
+Verifies hail swath geometry: HS NEW-01 band edge never falls below the background intensity; HS-09 omitted wind direction uses the seeded daily direction; NEW-01 coverage resolves the target year weather.
+
+Covers [[tests/unit/engine/enh-slice-18b.test.ts]] with 6 tests.
+
+## enh-slice-19
+
+Verifies coverage run invariants: detects an overlap hidden behind a nested run; accepts sorted disjoint runs, including edge-touching ones; caps run rows, run area and total cells.
+
+Covers [[tests/unit/engine/enh-slice-19.test.ts]] with 12 tests.
+
+## enh-slice-19b
+
+Verifies coverage column slices: adjacent zone slices tile the grid without overlap; a headland remainder leaves trailing columns unworked; due dates compare on absolute run days across the year boundary.
+
+Covers [[tests/unit/engine/enh-slice-19b.test.ts]] with 10 tests.
+
+## enh-slice-20
+
+Verifies catalog reference detection: an exact catalog row is rejected by identity; a shallow copy is caught by fingerprint; fingerprints are scoped to the loaded catalog.
+
+Covers [[tests/unit/engine/enh-slice-20.test.ts]] with 18 tests.
+
+## enh-slice-20b
+
+Verifies scheduled grant payments: a well-formed grant payment passes; a grant payment outside the calendar is rejected; a grant payment without a positive amount or product is rejected.
+
+Covers [[tests/unit/engine/enh-slice-20b.test.ts]] with 21 tests.
+
+## enh-slice-21
+
+Verifies water source selection uses the drought-deliverable annual volume: under drought the surface right is dropped when its cut volume is short; the surface right stays selectable when the required volume fits the cut; an unknown...
+
+Covers [[tests/unit/engine/enh-slice-21.test.ts]] with 11 tests.
+
+## enh-slice-21b
+
+Verifies calibration catalog mirrors the burn constants: N and P/K burn rows carry the engine values; each retuned description names the engine symbol it mirrors; an unrelated burn row keeps its value.
+
+Covers [[tests/unit/engine/enh-slice-21b.test.ts]] with 14 tests.
+
+## enh-slice-22
+
+Verifies VS-02: approved seed SKUs normalize the variety suffix: a variety-encoded SKU matches its base approved SKU; normalization does not approve another crop or an unknown base; a lot at its shelf-life day is expired before Night...
+
+Covers [[tests/unit/engine/enh-slice-22.test.ts]] with 12 tests.
+
+## enh-slice-22b
+
+Verifies SP-03: the seed-SKU gate fails closed: no programme leaves planting ungated; an unknown programme is refused instead of waved through; a seed-gated programme with no SKU is refused.
+
+Covers [[tests/unit/engine/enh-slice-22b.test.ts]] with 15 tests.
+
+## enh-slice-23
+
+Verifies scouting moisture readout: soilWaterIndex tracks water content, not organic matter; an identical brief is a duplicate inside the window and accepted after it; a future-dated record does not make a brief a duplicate.
+
+Covers [[tests/unit/engine/enh-slice-23.test.ts]] with 6 tests.
+
+## enh-slice-23b
+
+Verifies second opinion reconciliation: manage_consultation reconciles two resolved replies when secondId is supplied; a 365-day term lasts exactly 365 inclusive days; an unmatched source kind gets no fidelity from a covered bundle.
+
+Covers [[tests/unit/engine/enh-slice-23b.test.ts]] with 5 tests.
+
+## enh-slice-24
+
+Verifies slice 24: season report validity: RPS-02 matching passing release and stored validity still writes; RPS-02 a passing release cannot mask a failing stored validity; RPS-02 stored and release validity must cover the same gates.
+
+Covers [[tests/unit/engine/enh-slice-24.test.ts]] with 13 tests.
+
+## enh-slice-24b
+
+Verifies slice 24b: season publication minimum: RANK-01 the primary board refuses a small ranked sample when publishing; RANK-01 a five-run board still publishes and the audit view stays annotated; RANK-01 the season report enforces...
+
+Covers [[tests/unit/engine/enh-slice-24b.test.ts]] with 11 tests.
+
+## enh-slice-25
+
+Verifies market-channel read model mirrors the sale path: F38-04 a stale sales day does not report yesterday’s sold units; NEW-02 an uncapped channel reports null capacity, not zero; F38-01 contract defaults are published as a count,...
+
+Covers [[tests/unit/engine/enh-slice-25.test.ts]] with 11 tests.
+
+## enh-slice-25b
+
+Verifies forward contract readout: FWD-A3 a contract id filter returns exactly that contract; M4 the setter clamps the frost-pocket offset; FUT-03 posted margin is distinct from the at-mark readout.
+
+Covers [[tests/unit/engine/enh-slice-25b.test.ts]] with 8 tests.
+
+## enh-slice-26
+
+Verifies F46-1: young-stock piglet shares the swine residue gate: piglet is a residue-tested product; a swine withdrawal blocks a piglet lot but not an unrelated species; an expired swine withdrawal does not block piglet.
+
+Covers [[tests/unit/engine/enh-slice-26.test.ts]] with 16 tests.
+
+## enh-slice-26b
+
+Verifies NEW-01: a score-band blacklist is not sent to a dead-end appeal: a band blacklist points at the standing readout, not the appeal; a persisted blacklist keeps the appeal; a listed buyer with a band hit keeps the working appeal.
+
+Covers [[tests/unit/engine/enh-slice-26b.test.ts]] with 12 tests.
+
+## enh-slice-27
+
+Verifies slice 27: worker performance: CW-01 an unpadded later task id still folds into the rolling score; FOR-01 review score follows the reviewer, not unrelated tickets; FOR-03 autonomy policy refuses an unavailable foreman.
+
+Covers [[tests/unit/engine/enh-slice-27.test.ts]] with 8 tests.
+
+## enh-slice-27b
+
+Verifies slice 27b: grain dryer Night settlement: GD NEW-01 a Night dry burns the persisted fuel tank; GD NEW-03 an unserviced dryer is refused with no wear or posting; GD NEW-05 metered dryer fuel posts to fuel_expense.
+
+Covers [[tests/unit/engine/enh-slice-27b.test.ts]] with 7 tests.
+
+## enh-slice-28
+
+Verifies quiet-day hint terminal statuses: positive: every non-terminal status blocks the hint and every terminal status clears it; negative: an empty farm still reports a quiet day; positive: critical zone stress wakes, warn-level...
+
+Covers [[tests/unit/engine/enh-slice-28.test.ts]] with 11 tests.
+
+## enh-slice-28b
+
+Verifies NAV assembly safety: positive: a non-finite bucket is rejected with a typed error; negative: opening NAV stays a safe integer and reconciles; positive: a gift below the neutral line books no NAV credit.
+
+Covers [[tests/unit/engine/enh-slice-28b.test.ts]] with 16 tests.
+
+## enh-storage-quality-cascade
+
+Verifies storage quality cascade: wet grain held in a bin decays, grades down and prices lower at every outlet; persisted storage loss prices the processor and feed outlets; aeration/drying changes the persisted lot, not a local copy.
+
+Covers [[tests/unit/engine/enh-storage-quality-cascade.test.ts]] with 8 tests.
+
+## enh-storage-quality-outlets
+
+Verifies storage quality outlets: Night storage loss is persisted on the lot and prices the next sale lower; an overheated hauled lot keeps its heat stamp and settles as damaged at the elevator; direct-sale grade equals...
+
+Covers [[tests/unit/engine/enh-storage-quality-outlets.test.ts]] with 6 tests.
+
+## enh-task-bound
+
+Verifies task-assignment bound: assigning past the bound returns VALIDATION_ERROR and leaves state unchanged; the engine rejects the over-bound append as validation, not a harness fault; Night retires settled old tickets so capacity is...
+
+Covers [[tests/unit/engine/enh-task-bound.test.ts]] with 6 tests.
+
+## enh-w43-observation-visibility
+
+Verifies cold-exposure notices inside the bounded notice slice: a full cap plus cold-exposure notices stays capped, sorted and reconciled; buildObservation publishes the merged count and keeps the id order; every published lever id has...
+
+Covers [[tests/unit/engine/enh-w43-observation-visibility.test.ts]] with 6 tests.
+
+## enh-water-service-status
+
+Verifies P-05-3 water service status: the displayed flow is the engine well capacity; an expired right is the next rejection, with its sentence; a live burst outranks the right and names its repair tool.
+
+Covers [[tests/unit/engine/enh-water-service-status.test.ts]] with 5 tests.
+
+## enh-wave-a-basis-bearing
+
+Verifies P-08-3 uniform basis labels: every labeled slice is consistent and advisory labels never settle; the report-cited info noise/expiry and forecast surfaces carry a basis; a stale wildlife sighting reports its age with null pressure.
+
+Covers [[tests/unit/engine/enh-wave-a-basis-bearing.test.ts]] with 7 tests.
+
+## enh-wave-a-explain-pest-labels
+
+Verifies P-02-1 field explain block: moisture, test weight and field-side damage equal the settled lot; pollination equals the settlement pollination helper; degree-day bands are advisory-only and bounded.
+
+Covers [[tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts]] with 8 tests.
+
+## enh-wave-d-market-notices-compliance
+
+Verifies market notices are stable, bounded and deduped: a filled resting order produces exactly one notice on replay; a spike produces one start notice and one end notice, never a twin; the market event board exposes persisted start...
+
+Covers [[tests/unit/engine/enh-wave-d-market-notices-compliance.test.ts]] with 8 tests.
+
+## enh-weather-calibration
+
+Verifies hail background share calibration: the share is a bounded calibration constant that can never kill; the swath edge is never weaker than the background share; agronomy applies the share out of swath and the swath in band.
+
+Covers [[tests/unit/engine/enh-weather-calibration.test.ts]] with 16 tests.
+
+## enh-wildlife-lot-damage
+
+Verifies wildlife damage readout (P-04-6): the lot carries the same bird damage the observation publishes; observation age maps to a bounded freshness confidence.
+
+Covers [[tests/unit/engine/enh-wildlife-lot-damage.test.ts]] with 2 tests.
+
+## enh-withdrawal-chain
+
+Verifies withdrawal chain (P-04-2): observation publishes the clock with the treatment that caused it; a treated animal cannot be sold and the refusal names cause and days; after the withdrawal lapses the same animal re-enables.
+
+Covers [[tests/unit/engine/enh-withdrawal-chain.test.ts]] with 4 tests.
+
+## enh-zone-kill-gates
+
+Verifies zoned kill gates: a killing frost fails the zone stand with the whole-field stamp; a graded frost injures but does not kill above the kill floor; winter wheat uses its hardened slope and survives a mild freeze.
+
+Covers [[tests/unit/engine/enh-zone-kill-gates.test.ts]] with 12 tests.
+
+## enh-zone-lot-id
+
+Verifies zone harvest lot identity: a later season gets a new id while the prior lot is still held; replaying one completed harvest keeps a single lot identity.
+
+Covers [[tests/unit/engine/enh-zone-lot-id.test.ts]] with 2 tests.
+
+## enh-zone-vernalization
+
+Verifies zoned winter wheat vernalization: warm winter keeps the stand vegetative and unharvestable, cold nights release it; an un-vernalized stand at 95% GDD is not harvest-ready; zoned corn at 95% GDD keeps its existing maturity and hash.
+
+Covers [[tests/unit/engine/enh-zone-vernalization.test.ts]] with 3 tests.
+
+## enh-zoned-harvest-settlement
+
+Verifies zoned harvest settlement: a wet zone harvest is docked more than a dry one and exports nutrients; a dry well-set corn zone keeps US No. 1 at the reference price; a mis-set combine prices rotor loss on the zone lot.
+
+Covers [[tests/unit/engine/enh-zoned-harvest-settlement.test.ts]] with 10 tests.
+
+## event-cycle-integration
+
+Verifies event and cycle integration: event activity still resolves by tick; compound campaigns ship hail, wind and replant shocks; hazard magnitude is bounded including compound amplification.
+
+Covers [[tests/unit/engine/event-cycle-integration.test.ts]] with 9 tests.
+
+## every-tick-validation
+
+Verifies every-tick summary validation: accepts the untouched starting state; rejects cash/ledger drift introduced on a day-phase tick; rejects cash/ledger drift even when the full hub is disabled.
+
+Covers [[tests/unit/engine/every-tick-validation.test.ts]] with 8 tests.
+
+## flower-cut-labour-gate
+
+Verifies flower-cut labour gate: no employed worker refuses the cut and leaves the field intact; missing cut gloves refuses the cut and leaves the field intact; exhausted shift capacity refuses with a hire_worker notice.
+
+Covers [[tests/unit/engine/flower-cut-labour-gate.test.ts]] with 4 tests.
+
+## flowering-heat-kill
+
+Verifies flowering heat grades before it kills: a 33 C corn flowering day yields ~0.925 without a kill; 39 C kills corn at its kill count; the kill threshold is its own band, not the graded threshold.
+
+Covers [[tests/unit/engine/flowering-heat-kill.test.ts]] with 21 tests.
+
+## forage-windrow-projection
+
+Verifies forage windrow projection: projects the bale window from the shared curing step; rain in the forecast raises rain risk and delays the window; ready reports zero days and a stuck wet windrow reports no window.
+
+Covers [[tests/unit/engine/forage-windrow-projection.test.ts]] with 3 tests.
+
+## forage-work-order-settlement
+
+Verifies forage work-order settlement: crop completion is a no-op for a forage_field work order; a completed mow order stays complete with no settlement failure.
+
+Covers [[tests/unit/engine/forage-work-order-settlement.test.ts]] with 2 tests.
+
+## frost-hardiness-authority
+
+Verifies one hardiness table for every frost path: the water-rights table is the weather table, not a copy; the tender list is exactly the table key set; the kill path reads the same value as the table for every listed crop.
+
+Covers [[tests/unit/engine/frost-hardiness-authority.test.ts]] with 11 tests.
+
+## gate-access-projection
+
+Verifies gate access projection: a healthy field gate is open, served and unlocked; a failed gate blocks access and raises the perimeter exposure; an unscoped gate serves the yard and every field.
+
+Covers [[tests/unit/engine/gate-access-projection.test.ts]] with 5 tests.
+
+## graded-lot-expiry
+
+Verifies graded-lot expiry: a fresh graded lot still processes and sells at spot; processing refuses a spoiled graded lot without consuming it; a graded lot past its dated shelf life is refused before the Night stamp.
+
+Covers [[tests/unit/engine/graded-lot-expiry.test.ts]] with 10 tests.
+
+## grass-fed-certification-livestock
+
+Verifies grass-fed certification covers grazed ruminant products, not feed grain: ruminant products match and feed crops and monogastrics do not; the catalog lists the ruminant product scope; a processor product sale pays the full 10%...
+
+Covers [[tests/unit/engine/grass-fed-certification-livestock.test.ts]] with 9 tests.
+
+## greenhouse-ipm-wiring
+
+Verifies greenhouse IPM wiring: under-cover disease pressure lowers pest quality; scout result publishes the sticky-card count.
+
+Covers [[tests/unit/engine/greenhouse-ipm-wiring.test.ts]] with 2 tests.
+
+## grid-burn-receipt
+
+Verifies Night close burn summary: a burnt half is counted at the floor and the clean half stays clean; a fallow field publishes no burn summary.
+
+Covers [[tests/unit/engine/grid-burn-receipt.test.ts]] with 2 tests.
+
+## grid-day-close-receipt
+
+Verifies Night close receipt: publishes six channel means and a bounded cell sample; zero-GDD day closes through the unweighted thermal fallback.
+
+Covers [[tests/unit/engine/grid-day-close-receipt.test.ts]] with 2 tests.
+
+## herd-cohort-seam
+
+Verifies WP-L01 offspring cohort seam: a calving patch never rewrites the dam age or weight clock; a cow that calves at day 1,000 still reports age >= 1,000 the next day; buying with daysBred 200 yields a bred cow and a calf 83 days later.
+
+Covers [[tests/unit/engine/herd-cohort-seam.test.ts]] with 9 tests.
+
+## id-allocator-high-water
+
+Verifies shared id allocators: machine ids clear live machines and embedded loan references; machine ids clear terminal work-order and scheduled references; field ids clear live fields and persisted lease references.
+
+Covers [[tests/unit/engine/id-allocator-high-water.test.ts]] with 5 tests.
+
+## insurance-claims
+
+Verifies crop-insurance claim workflow: timely documented reports clear the adjuster hold; late reports, missing documents and missing claims block settlement; loss and report days are validated.
+
+Covers [[tests/unit/engine/insurance-claims.test.ts]] with 3 tests.
+
+## insurance-readiness-fixes
+
+Verifies RF-17 non-crop recovery cap: engine helpers never pay more than the carried sum insured; a claim or quote above the sum insured is rejected as INVALID_AMOUNT; a valid claim cannot exceed the policy limit even with caller overrides.
+
+Covers [[tests/unit/engine/insurance-readiness-fixes.test.ts]] with 9 tests.
+
+## insurance-rf17-loss-derivation
+
+Verifies RF-17 residual: lossCents is derived from recorded state: a large loss with no supporting record is denied; a supported loss settles at the documented amount and clamps a hint; the sum-insured cap still holds.
+
+Covers [[tests/unit/engine/insurance-rf17-loss-derivation.test.ts]] with 5 tests.
+
+## integration-handoff
+
+Verifies work-order observation handoff: paused order publishes carry-over, gate and service fields; proposed order keeps activation as its enabling tool; publishes world-scoped counters instead of the process cache.
+
+Covers [[tests/unit/engine/integration-handoff.test.ts]] with 8 tests.
+
+## invariant-hub-bounds
+
+Verifies invariant hub bounds: a valid queued order passes; NaN progress and acreage are rejected; dangling field, machine and operator references are rejected.
+
+Covers [[tests/unit/engine/invariant-hub-bounds.test.ts]] with 3 tests.
+
+## ip-identity-state-gates
+
+Verifies state-derived IP identity evidence: pure helpers publish purity, cleanout and failure names; sample_lot persists seed, cleanout and refuge evidence from state; caller booleans cannot pay the IP premium on a failing contract.
+
+Covers [[tests/unit/engine/ip-identity-state-gates.test.ts]] with 7 tests.
+
+## ledger-invariant-journal
+
+Verifies ledger invariant matches the writer: a forged account row is rejected; a journal entry for an unregistered account is rejected; duplicate once keys are rejected.
+
+Covers [[tests/unit/engine/ledger-invariant-journal.test.ts]] with 5 tests.
+
+## lime-advice-observation
+
+Verifies lime advice on the field observation: an acidic field carries the engine rate and the expected pH step; a field inside the band is marked skip without hiding the raw curve; a field at the ceiling gets no rate and no expected step.
+
+Covers [[tests/unit/engine/lime-advice-observation.test.ts]] with 3 tests.
+
+## nav-resale-basis
+
+Verifies opening NAV never exceeds the same-day sale quote: every opening machine is stamped at its appraisal quote; opening structures value at their gross sale quote in NAV; the posted cost covers the NAV every condition gain restores.
+
+Covers [[tests/unit/engine/nav-resale-basis.test.ts]] with 5 tests.
+
+## observe-cache
+
+Verifies cached observation: reuses one view per state/options and isolates option changes.
+
+Covers [[tests/unit/engine/observe-cache.test.ts]] with 1 tests.
+
+## org-hierarchy-raw-seam
+
+Verifies org hierarchy raw seam: a healthy hired hierarchy passes; unknown, self and non-supervising managers are rejected; raw span of control is enforced.
+
+Covers [[tests/unit/engine/org-hierarchy-raw-seam.test.ts]] with 3 tests.
+
+## outlet-parity-direct
+
+Verifies finished-good settlement ignores its book as a cap: book 7,918.8c/kg with an 8,075c/kg quote settles 8,075c/kg; an explicit book-is-cost-only input gives non-finished lots the same parity; a cull still takes the 0.65 haircut.
+
+Covers [[tests/unit/engine/outlet-parity-direct.test.ts]] with 5 tests.
+
+## p0-energy-ecosystem-integrity
+
+Verifies P0 energy integrity: a staged conversion is affordable at seed-1 cash and quotes diagnostics; wind generation follows the weather-derived multiplier into cash; energy settlement credits a state meter that pays a real export credit.
+
+Covers [[tests/unit/engine/p0-energy-ecosystem-integrity.test.ts]] with 12 tests.
+
+## p0-grain-quality-integrity
+
+Verifies P0 grain-quality integrity: one canonical grade table drives every grain discount helper; published elevator calculator delegates to the canonical ticket; settlement ticket shows a real grade line and reconciles to cash once.
+
+Covers [[tests/unit/engine/p0-grain-quality-integrity.test.ts]] with 14 tests.
+
+## p0-livestock-integrity
+
+Verifies P0 livestock integrity: milk cold chain is state-derived; caller tankTempC cannot hide a warm tank; honey standing premium is one canonical rate and caller standing is rejected; honey grade is derived from hive health and...
+
+Covers [[tests/unit/engine/p0-livestock-integrity.test.ts]] with 10 tests.
+
+## p0-machinery-integrity
+
+Verifies P0 machinery integrity: sell_machine applies condition once through the canonical basis; opening machine disposal has a nonzero book basis and an equipment credit; documented acquisition helpers own the live asset and quote paths.
+
+Covers [[tests/unit/engine/p0-machinery-integrity.test.ts]] with 6 tests.
+
+## p0-observation-exposure
+
+Verifies per-persona sales observation slices: grain lots expose quality, wet-holding, mycotoxin and payable quote; futures and option positions expose marks, margin and unrealized P&L; parked limit orders expose their engine crossing...
+
+Covers [[tests/unit/engine/p0-observation-exposure.test.ts]] with 17 tests.
+
+## p0-observation-pipeline
+
+Verifies notice slice: retains actionable notices before passive ones and counts drops; the actionable-first slice never exceeds the cap when actionable dominates; a ledger-less starving herd reports actionable due work.
+
+Covers [[tests/unit/engine/p0-observation-pipeline.test.ts]] with 8 tests.
+
+## p1-ancillary-income
+
+Verifies P1 ancillary income: wage-only work settles without a custom offer and never locks out; the season ceiling truncates a large wage payment.
+
+Covers [[tests/unit/engine/p1-ancillary-income.test.ts]] with 2 tests.
+
+## p1-enterprise-arbitration
+
+Verifies enterprise-aware work order arbitration: enterprise id and domain default from the create input; round-robins equal-priority work across enterprises; insurance rejection names the enabling tool and day budgets bind.
+
+Covers [[tests/unit/engine/p1-enterprise-arbitration.test.ts]] with 10 tests.
+
+## p1-fuel-refuel
+
+Verifies P1 fuel settlement: a yard refuel reports the posted book cost, not zero; a pump refuel reports its effective price and usable reserve.
+
+Covers [[tests/unit/engine/p1-fuel-refuel.test.ts]] with 2 tests.
+
+## p1-integration-fixes
+
+Verifies fuel integration: every catalog-powered opening machine starts with a full tank; work-order fuel costs use the catalog diesel quote and delivered tier; seed-1 work charges the litres the tank actually loses.
+
+Covers [[tests/unit/engine/p1-integration-fixes.test.ts]] with 11 tests.
+
+## p1-labor-review
+
+Verifies P1 labour review settlement: unreviewed critical failure withholds wages and surfaces a notice; an explicit partial withholding is honoured; reviewed work pays fully; pay_payroll prices comp from settled wages even after Night...
+
+Covers [[tests/unit/engine/p1-labor-review.test.ts]] with 3 tests.
+
+## p1-lien-covenants
+
+Verifies P1 lien sale guards: a pledged machine cannot be sold until the lien is released; pledged land and elevator grain are guarded at handler entry; the three previously dead covenant inputs can now move to breached.
+
+Covers [[tests/unit/engine/p1-lien-covenants.test.ts]] with 3 tests.
+
+## p1-settlement-economy
+
+Verifies P1 settlement integrity: processing books consumed source value plus posted cost, not register price; two different source values cannot mint the same finished value; an unvalued source lot has no provenance and is rejected.
+
+Covers [[tests/unit/engine/p1-settlement-economy.test.ts]] with 5 tests.
+
+## p1-wildlife-pressure
+
+Verifies P1 hidden wildlife pressure: a scout-only field suffers damage without buying a control; the published pest economics helpers now drive live decisions.
+
+Covers [[tests/unit/engine/p1-wildlife-pressure.test.ts]] with 2 tests.
+
+## p1-work-order-seed
+
+Verifies P1 planting seed timing: a QUEUED order leaves inventory and cash untouched.
+
+Covers [[tests/unit/engine/p1-work-order-seed.test.ts]] with 1 tests.
+
+## p2-capacity-night-controls
+
+Verifies capacity single-source: buying a second truck raises reported truck slots; reserve hours are resolved from state on the default path; dispatch cannot bind more operators than schedulableCrewSlots.
+
+Covers [[tests/unit/engine/p2-capacity-night-controls.test.ts]] with 19 tests.
+
+## p2-environmental-observability
+
+Verifies environmental observation surface: weather, climate and externalities are present when a seed is supplied; field observations carry soil, drainage and rain reads; weather-derived read is absent without a seed and present with one.
+
+Covers [[tests/unit/engine/p2-environmental-observability.test.ts]] with 10 tests.
+
+## p2-observation-market-paths
+
+Verifies counterparty sale pricing derives from state: base price comes from market state and reputation, never a caller number; lot_id and quantity mirror to the keys feed/water handlers read; domain rejection codes map to rejected status.
+
+Covers [[tests/unit/engine/p2-observation-market-paths.test.ts]] with 11 tests.
+
+## period-close-watermark
+
+Verifies period close watermark: rejects postings at the closed tick but allows the next period; a second close at a later tick moves the watermark; persists the seal and reports period status from the watermark.
+
+Covers [[tests/unit/engine/period-close-watermark.test.ts]] with 3 tests.
+
+## pest-profile-pressure-ids
+
+Verifies pest profile pressure ids: every pressured guild of the crop is included; a persisted settled profile is retained even at zero pressure; a release targeting the non-settled guild is credited.
+
+Covers [[tests/unit/engine/pest-profile-pressure-ids.test.ts]] with 3 tests.
+
+## power-seam-view
+
+Verifies power seam view: publishes generator capacity and transfer-switch state; reports no seam when the farm has no power state.
+
+Covers [[tests/unit/engine/power-seam-view.test.ts]] with 2 tests.
+
+## precision-p2-fixes
+
+Verifies P2 precision agronomy wiring: management-zone reader sees the standard seam; VRI settles per zone instead of a clamped mean; wildlife damage needs controls and alerts skip stale observations.
+
+Covers [[tests/unit/engine/precision-p2-fixes.test.ts]] with 7 tests.
+
+## processing-labour-rate-unit
+
+Verifies processing labour rate unit: one kilogram charges minutes times the per-minute band on every line; post-harvest labour charges minutes on the labor account; a caller labourCents argument cannot lower the charge.
+
+Covers [[tests/unit/engine/processing-labour-rate-unit.test.ts]] with 3 tests.
+
+## sensor-service-state
+
+Verifies sensor service state reaches irrigation advice: a fresh catalog probe keeps exactly the published multiplier; drift widens the error and recalibration narrows it; accuracy is consumed as quality, never as noise.
+
+Covers [[tests/unit/engine/sensor-service-state.test.ts]] with 8 tests.
+
+## squad-slot-preemption
+
+Verifies squad slot floor: a single slot rotates by starvation before priority; each squad gets one slot before any squad gets a second; a never-run squad sorts ahead of one that has run.
+
+Covers [[tests/unit/engine/squad-slot-preemption.test.ts]] with 8 tests.
+
+## structure-line-lifecycle
+
+Verifies structure and processing-line lifecycle: positive: an unrelated barn still sells; negative: a live butter-line structure is refused and posts nothing; decommission releases the line, so processing returns UNKNOWN_ID and the...
+
+Covers [[tests/unit/engine/structure-line-lifecycle.test.ts]] with 5 tests.
+
+## tier0-ledger-fixes
+
+Verifies balanced futures settlement: skips a zero-premium policy instead of throwing on an empty posting.
+
+Covers [[tests/unit/engine/tier0-ledger-fixes.test.ts]] with 1 tests.
+
+## tier0-notice-id
+
+Verifies unique notice ids: suffixes repeated bases and leaves unused bases untouched; two rationed input orders on one day keep notice ids unique.
+
+Covers [[tests/unit/engine/tier0-notice-id.test.ts]] with 2 tests.
+
+## tier0-season-crash-fixes
+
+Verifies tier-0 season-crash fixes: physical quality samples above one are clamped before recording; protected structure plus mycorrhizal inoculant no longer crash a night; compost nitrogen credit keeps the soil pool identity across nights.
+
+Covers [[tests/unit/engine/tier0-season-crash-fixes.test.ts]] with 6 tests.
+
+## treatment-cost-authority
+
+Verifies treatment cost authority: a weeder pass on a waterhemp-settled field pays the weeder ladder; a zero-rate spray posts no treatment charge; a herbicide pass on a disease-settled field misses the disease price.
+
+Covers [[tests/unit/engine/treatment-cost-authority.test.ts]] with 7 tests.
+
+## v3-crossfile-impl
+
+Verifies v3 cross-file: finance tools are state-derived: get_fsa_payment agrees with the canonical readout; get_fsa_payment maps spot-check result codes; get_lender_status seeds base, package and day from state.
+
+Covers [[tests/unit/engine/v3-crossfile-impl.test.ts]] with 12 tests.
+
+## v3-crossfile-impl2
+
+Verifies v3 cross-file: shop pricing and downtime: quote uses full-condition basis and downtime gates capacity; certification retries are worker and attempt addressed; payroll lateness lowers job satisfaction.
+
+Covers [[tests/unit/engine/v3-crossfile-impl2.test.ts]] with 5 tests.
+
+## v3-crossfile-notes
+
+Verifies v3 cross-file spray notes: standard spray refuses a legal-mirror setback and reserves nothing; booked machine id survives completion and records sprayer residue; fractional litre consumption settles to whole-litre lots.
+
+Covers [[tests/unit/engine/v3-crossfile-notes.test.ts]] with 11 tests.
+
+## v3-finance-wiring
+
+Verifies v3: FSA readout agrees with settlement: uses planted-acre evidence and an opt-in spot check; branches ARC vs PLC and nets sequestration; MISSING_DOCUMENT then closed with transitive references.
+
+Covers [[tests/unit/engine/v3-finance-wiring.test.ts]] with 15 tests.
+
+## v3-livestock-fixes
+
+Verifies v3 livestock fixes: purchased adults get an invariant-valid birth date; the normalized adult genetics record survives state validation; colostrum-fed neonates have lower mortality than missed ones.
+
+Covers [[tests/unit/engine/v3-livestock-fixes.test.ts]] with 12 tests.
+
+## v3-owned-fixes
+
+Verifies v3 lease settlement fixes: trigger-flex arguments are schema-valid and the bonus settles at night; a share cannot be scheduled against a fixed lease; an AUM grazing lease materialises a grazable field and parcel.
+
+Covers [[tests/unit/engine/v3-owned-fixes.test.ts]] with 12 tests.
+
+## v3-owner-wave-fixes
+
+Verifies v3 owner-wave regression: management-zone seam unions realism zones and precision management zones; controlled outlets throttle drainage and blowout risk; blocked outlet is settable; beneficial suppression is pest-specific.
+
+Covers [[tests/unit/engine/v3-owner-wave-fixes.test.ts]] with 9 tests.
+
+## v3-w1c-fixes
+
+Verifies v3 W1c regressions: a plan amendment is a valid revision and survives a phase close; malformed amendment chains stay invalid; finished lots and consumed quantities are whole kilograms.
+
+Covers [[tests/unit/engine/v3-w1c-fixes.test.ts]] with 14 tests.
+
+## v3-w3b-owned-fixes
+
+Verifies v3 wave-3b protected cultivation: structures are priced and carried at covered-footprint cost; cover frost buffer lifts the effective forecast before the gate; batches expire after their planting window.
+
+Covers [[tests/unit/engine/v3-w3b-owned-fixes.test.ts]] with 11 tests.
+
+## v3-water-irrigation-fixes
+
+Verifies v3 winterisation reachability: no-machine winterise completes and stands the burst-pipe check down; the fleet declares winterise capability; arming targets the same night and records survival.
+
+Covers [[tests/unit/engine/v3-water-irrigation-fixes.test.ts]] with 9 tests.
+
+## w2-soil-water-nutrient-physics
+
+Verifies dynamic water-filled pore space: derives pore filling from water, not a static saturation constant; transient ponding makes denitrification fire on a warm soil; starting loam can cross the anaerobic onset on a capped rain day.
+
+Covers [[tests/unit/engine/w2-soil-water-nutrient-physics.test.ts]] with 20 tests.
+
+## w5-crop-environment-wiring
+
+Verifies W5 crop-environment wiring: crusting thins a pre-emergence stand and triggers a replant; crust loss fraction is zero outside the calibrated band; leaf-wetness hours rise with humidity at fixed rain.
+
+Covers [[tests/unit/engine/w5-crop-environment-wiring.test.ts]] with 6 tests.
+
+## w8-environmental-readiness
+
+Verifies W8 weather-driven machinery effects: mud and frozen contexts lift wear and fuel but neutral context does not; cold-start helper is the single risk source and cold wear doubles; a working machine in freezing weather records its...
+
+Covers [[tests/unit/engine/w8-environmental-readiness.test.ts]] with 9 tests.
+
+## w8-integration-hooks
+
+Verifies W8 aeration repricing and bounded airflow: aerate bounds airflow, conserves dry matter and reprices the lot; a failed outcome persists burstUntilDay and repair clears it; repair_burst_pipe settles from the outcome and clears...
+
+Covers [[tests/unit/engine/w8-integration-hooks.test.ts]] with 4 tests.
+
+## w9-environmental-externalities
+
+Verifies heat-dome arming: catalog heat dome is a sustained temperature-triggered event; disabled extreme pack never arms the dome; compound factor is 1 alone and amplifies overlaps.
+
+Covers [[tests/unit/engine/w9-environmental-externalities.test.ts]] with 12 tests.
+
+## water-rights
+
+Verifies burst pipe physical irrigation gate: a live burst rejects irrigation at the tool boundary and completion; repair_burst_pipe clears the stamp, posts the outcome cost and irrigation succeeds.
+
+Covers [[tests/unit/engine/water-rights.test.ts]] with 2 tests.
+
+## wave-a-observability
+
+Verifies wave A observability: observation exposes opportunity labels and prerequisites beyond three levers; value-added and finished-good levers are visible to get_profit_levers; named contract delivery deadline uses a wider horizon...
+
+Covers [[tests/unit/engine/wave-a-observability.test.ts]] with 4 tests.
+
+## wave-e-agent-readiness
+
+Verifies RN-14 amendment N credit is amortized, not applied in full each tick: one compost application over 30 ticks stays within 2x the catalog credit; S5 field-stack spoilage removes more mass and value than barn storage; S6 a...
+
+Covers [[tests/unit/engine/wave-e-agent-readiness.test.ts]] with 6 tests.
+
+## welfare-certification-livestock
+
+Verifies welfare certification covers livestock products, not grain: a covered product matches and a feed crop does not; the catalog lists the livestock product scope; a processor product sale pays the full 8% despite sale volume.
+
+Covers [[tests/unit/engine/welfare-certification-livestock.test.ts]] with 9 tests.
+
+## wildlife-scout-noop
+
+Verifies wildlife scouting no-op: the engine reports whether it recorded anything; an all-zero draw on an unseamed field charges no fee and claims no activation.
+
+Covers [[tests/unit/engine/wildlife-scout-noop.test.ts]] with 2 tests.
+
+## zone-commit-grid-delta
+
+Verifies zone commit raster delta: a half-field fertilizer pass lifts and burns the worked strip only; a windy spray deposits less downwind and accrues phytotoxicity damage; an untreated control keeps deposit/damage at zero and the...
+
+Covers [[tests/unit/engine/zone-commit-grid-delta.test.ts]] with 3 tests.
+
+## zoned-harvest-parity
+
+Verifies zoned harvest parity: sclerotinia: a zoned dry-bean stand settles the same sclerotinia value factor as the whole field; sclerotinia protects inside the flowering window and caps grade outside it; no hives keeps the whole-field...
+
+Covers [[tests/unit/engine/zoned-harvest-parity.test.ts]] with 8 tests.

@@ -1,3 +1,4 @@
+// @lat: [[crops#Crops and soil#Crop development]]
 /**
  * Shared chilling and photoperiod constants used by both the whole-field
  * agronomy path and the zoned-stand path.
@@ -21,7 +22,6 @@ export function nightChillHoursForSoilTemp(soilTempC: number): number {
 }
 
 /** Day length in hours from day of year at a latitude. */
-// @lat: [[crops#Crop development]]
 export function dayLengthHours(dayOfYear: number, latitudeDeg: number): number {
   if (!Number.isInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
     throw new RangeError('day of year must be an integer within 1-365');

@@ -95,7 +95,6 @@ export interface MmpCadenceWindow {
   readonly annualUpdateEnforcement: 'cadence_tracked' | 'not_required';
 }
 
-// @lat: [[environmental-systems#Manure management]]
 export function mmpCadenceWindow(
   plan: ManureManagementPlanState | undefined,
   clock: SimClock,

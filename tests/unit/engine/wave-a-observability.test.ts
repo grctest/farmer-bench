@@ -6,6 +6,7 @@ import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#wave-a-observability]]
 const catalog = await loadCatalogBundle();
 
 /** A farm with a processing line, finished goods and a booked delivery window. */

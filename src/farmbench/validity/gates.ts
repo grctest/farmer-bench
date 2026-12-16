@@ -117,6 +117,7 @@ export interface ArchiveGateEvidence {
   readonly rootHash?: string;
 }
 
+// @lat: [[validity#Validity#Independent verifiers]]
 /** Independent verifiers: gates recompute instead of trusting flags.
  *
  * Hooks stay optional in the type so unit tests can exercise gates without
@@ -222,6 +223,7 @@ export interface SecurityGateEvidence {
 }
 
 // @lat: [[design-decisions#Design decisions#Evidence over claims]]
+// @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
 /** All sections are optional: missing evidence fails closed, never passes. */
 export interface ValidityEvidence {
   readonly v1?: {
@@ -327,6 +329,7 @@ const MANDATORY_GATE_IDS: readonly ValidityGateId[] = [
   'V13',
 ];
 
+// @lat: [[validity#Validity#Publication and validity#Default and strict publication profiles]]
 /** Gate ids required by the strict release profile. */
 export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = [
   'V1',
@@ -466,7 +469,6 @@ export function missingMandatoryGateIds(
 }
 
 /** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
-// @lat: [[unit-validity#Validity unit tests#mandatory gates fail closed]]
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},

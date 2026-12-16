@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/tool-domains.md` — Registry groups, Schema fallbacks, and Argument normalization.
 - `lat.md/tool-catalog.md` and `lat.md/tool-plumbing.md` — current field-work and greenhouse owners.
 - `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, and `lat.md/scoring.md`.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, and `lat.md/code-quality-improvements.md` — leads only after current-source analysis.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — leads only after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a release-based pest program is supposed to be able to do.
 
@@ -78,7 +78,7 @@ Write results to `prompt_results/agent-readiness-v6/beneficial-insects-farmer/`,
 
 New/relevant symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`, `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
 Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/observe-alerts.ts`.
-Resolved since audit: H-61-1 (crop-wide catalog minimum removed; `cropRelevantBeneficialSuppression` narrows to crop-relevant guilds and returns exactly 1 for no release), M-61-2 (`BENEFICIAL_PROFILES` and active releases published), M-61-3 (`releaseBeneficials` filters active releases before the cap).
+Resolved since audit: H-61-1 (crop-wide catalog minimum removed; `cropRelevantBeneficialSuppression` narrows to crop-relevant guilds and returns exactly 1 for no release), M-61-2 (`BENEFICIAL_PROFILES` and active releases published), M-61-3 (`releaseBeneficials` filters active releases before the cap), and M-61-1/L-61-2 (settlement passes the settled guild; the greenhouse counter is recomputed nightly from dated records).
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) M-61-1 - settlement omits `activePestIds`, so a release can claim a factor below 1 for a guild with no pressure; L-61-2 greenhouse counter never decays.
+Still open: (Medium) BI-01 - a lot-backed release charges cash and consumes the lot without writing down its value; BI-02 - beneficials exist for only two pest guilds, so under-cover release is dead for typical greenhouse crops.

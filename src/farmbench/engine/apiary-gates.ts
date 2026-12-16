@@ -5,6 +5,7 @@ import type { ApiaryState } from './bees.ts';
 import { clockAtTick } from './clock.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[livestock#Livestock and apiary#Apiary#Shared apiary gates]]
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     /** Monotonic high-water mark for apiary colony ids after losses. */
@@ -83,7 +84,6 @@ export interface SplitGateResult {
  * split handler must agree so an advertised split is executable. Owner: apiary
  * engine; sync with SPLIT_MIN_* and the catalog requeening recovery window.
  */
-// @lat: [[livestock#Apiary#Shared apiary gates]]
 export function splitGate(
   entry: ApiaryState,
   ticks: number,

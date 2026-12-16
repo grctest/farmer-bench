@@ -172,6 +172,7 @@ export interface ManureVarianceStateShape {
   };
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /**
  * True when a state-issued emergency DNR variance covers this crop year.
  * Purpose: a bare `emergencyDnrVariance: true` tool argument cannot lift the
@@ -450,6 +451,7 @@ export function manureProfileIdForSpecies(
   return MANURE_PROFILE_BY_SPECIES[speciesId] ?? null;
 }
 
+// @lat: [[environmental-systems#Environmental systems]]
 /** Calculates applied nutrients for a manure amount and treated field area. */
 export function calculateManureNutrients(input: {
   readonly speciesId: string;

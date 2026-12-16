@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,12 @@ import {
  * partial-fill or strike preview, no delivery tracker, and no cancel-order
  * surface even though the engine supports partial fills, restocking fees and
  * standing.
+ *
+ * Results (prompt_results/entity-readiness/workers/input-supplier): partially
+ * functional; findings 1 high, 0 medium, 3 low; NEW-01 mints supplier standing
+ * by placing then cancelling an order, INS-01 has no supplier-specific standing
+ * view and INS-03 passes a 0..1 fraction to inputAvailability under the name
+ * reputation.
  */
 const prompt = loadPrompt('plan-prompt/workers-22-input-supplier.md');
 
@@ -64,6 +76,21 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Input price split' }),
     ).toBeVisible();
+    // Engine authority (stage 1/3): the quote board prices each product from
+    // persisted supplier standing and publishes the applied multiplier.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_input_market', args: {} },
+      ]);
+      expect(turn.ok, `the input market should answer: ${turn.code}`).toBe(true);
+      expect(
+        JSON.stringify(turn.results[0]?.details ?? {}),
+        'the quote names the supplier and the applied standing multiplier',
+      ).toMatch(/"supplierStandingPriceMultiplier":/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const action = await openAction(page, 'order-input');
     test.fail(
       true,
@@ -82,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Standing' })).toBeVisible();
     test.fail(
       true,
-      'gap: supplier standing is at best a raw record field or split line - no band announcement, history or explanation of a change',
+      'gap: supplier standing is at best a raw record field or split line - no band announcement, history or explanation of a change; INS-01 has no supplier-specific view tying band to consequence and next tool, and INS-02 mirrors every delta onto the shared legacy key',
     );
     await expect(
       office.getByText(/supplier standing (rose|fell)/i).first(),
@@ -97,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Input prices')).toBeVisible();
     test.fail(
       true,
-      'gap: cancel_input_order exists in the engine but no control references it - the refund, restocking fee and standing dock are never shown or guarded',
+      'gap: cancel_input_order exists in the engine but no control references it - the refund, restocking fee and standing dock are never shown or guarded; NEW-01 credits +1/+2 at placement but docks only -1 on cancel, so a large non-seed order is cash-neutral and nets +1 standing',
     );
     await expect(office.getByText(/restocking fee/i).first()).toBeVisible();
   });
@@ -179,7 +206,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Quantity')).toHaveValue('1');
     test.fail(
       true,
-      'gap: there is no supplier card or quote panel, so the product and order are not presented as named pickers with a unit-labelled quantity beside them',
+      'gap: there is no supplier card or quote panel, so the product and order are not presented as named pickers with a unit-labelled quantity beside them; the availability factor takes a 0..1 fraction under the name reputation (INS-03)',
     );
     await expect(
       action.getByRole('combobox', { name: /product/i }).first(),
@@ -245,7 +272,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Input prices')).toBeVisible();
     test.fail(
       true,
-      'gap: no cancel-order guard exists in the UI, so a double cancel cannot be exercised or named',
+      'gap: no cancel-order guard exists in the UI, so a double cancel cannot be exercised or named; the engine docks once per order (input_supplier_cancelled:<orderId>) but under-docks the placement credit (NEW-01)',
     );
     await expect(
       office.getByRole('button', { name: /cancel order/i }).first(),

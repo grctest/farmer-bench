@@ -39,6 +39,7 @@ import {
   TOOL_ARG_ALIASES,
 } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-tillage]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-custom-tillage';
 

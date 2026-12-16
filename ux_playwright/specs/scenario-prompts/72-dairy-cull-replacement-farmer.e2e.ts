@@ -22,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * is a gauge; but there is no roster with cull score and empty stalls, no
  * outlet comparison, arrival checklist or replacement market, and the cull
  * verb has no head stepper or outlet picker.
+ *
+ * Results (prompt_results/agent-readiness-v6/dairy-cull-replacement-farmer):
+ * partially functional; findings 0 high, 1 medium, 3 low - the deadstock
+ * rejection names an unusable depopulate remedy (F2), the lactation premium
+ * prices the first dairy herd (F1), the direct cull has no pre-trade quote (F3)
+ * and replacement pressure is advisory only (F4); DC-01 no longer reproduces
+ * and DC-02 is resolved.
  */
 const prompt = loadPrompt('scenario-prompts/72-dairy-cull-replacement-farmer.md');
 
@@ -58,7 +65,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Cull quote block is a linked-record list with no class, weight, per-head price or deductions; the real quote is a raw Market slice with engine keys, and no note says a player label cannot raise it',
+      'gap: stage 2 - the Cull quote block is a linked-record list with no class, weight, per-head price or deductions; the real quote is a raw Market slice with engine keys, and no note says a player label cannot raise it (caller class/lateness can only worsen the quote and caller prices are ignored), while F3 leaves cull_livestock without a pre-trade quote',
     );
     await expect(office.getByText(/cannot raise/i)).toBeVisible();
     await expect(office.getByText(/per head/i).first()).toBeVisible();
@@ -79,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Not checked').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Outlets comparison, so the flags are shown once per herd and never side by side across auction, processor and live sale; certificate and traceability stay "not checked"',
+      'gap: stage 4 is functional engine-side (one shared gate for live sale, auction, processor, product lot and carcass), but there is no Outlets comparison, so the flags are shown once per herd and never side by side across auction, processor and live sale; certificate and traceability stay "not checked"',
     );
     await expect(
       office.getByRole('region', { name: /outlets/i }),
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the roster shows head occupancy but no empty-stall count or days-empty figure, so the cost of an empty stall is invisible before a replacement purchase',
+      'gap: F4 (Low) - the roster shows head occupancy but no empty-stall count or days-empty figure, and no empty-stall time is priced, so the cost of an empty stall is invisible before a replacement purchase',
     );
     await expect(office.getByText(/empty stall/i).first()).toBeVisible();
   });
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Replacement market sheet - Buy animals is a species/head/housing form with no heifer list, age, weight, lactation day or "what you get" line, and it cannot show the lactation premium the dairy facade books',
+      'gap: F1 (Low) - there is no Replacement market sheet; Buy animals is a species/head/housing form with no heifer list, age, weight, lactation day or "what you get" line, and it cannot show the lactation premium the dairy facade books (from persisted state, and from the first dairy herd rather than the receiving one); DC-01 no longer reproduces',
     );
     await expect(
       office.getByRole('region', { name: /replacement/i }),
@@ -129,7 +136,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no auction outlet row exists on a cull card, so commission, yardage and bid spread are never itemized on a net - the Auctions slice covers machines and land only',
+      'gap: stage 5 has auction commission bps, yardage, shrink and the bid-spread fraction engine-side, but no auction outlet row exists on a cull card, so they are never itemized on a net - the Auctions slice covers machines and land only',
     );
     await expect(office.getByText(/bid spread/i).first()).toBeVisible();
   });
@@ -145,7 +152,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the processor queue has no card - capacity and pickup receivables stay engine-side and nothing shows what is left or when it clears',
+      'gap: F2 (Medium) - the processor queue has no card (slots default to 500 head/day) and pickup receivables stay engine-side; the DEADSTOCK_NOT_SALEABLE rejection names depopulate, which needs a reportable-disease standstill and may not clear dead rows, instead of husbandry_task task=dispose',
     );
     await expect(office.getByText(/processor slots/i).first()).toBeVisible();
     await expect(office.getByText(/receivable/i).first()).toBeVisible();
@@ -159,7 +166,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Animals desk has no turnover season summary and the recap has a herd-value row only, so technical support and economic viability are never separated',
+      'gap: stage 7 leaves economic viability not established (no 365-day run), and the Animals desk has no turnover season summary; the recap has a herd-value row only, so technical support and economic viability are never separated',
     );
     await expect(
       office.getByRole('region', { name: /season summary/i }),
@@ -176,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('H-001').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the roster leads each herd with its raw id and there is no cull card or market sheet with labelled herd and outlet choices; the roster is a herd list, not a per-animal roster',
+      'gap: the roster leads each herd with its raw id and there is no cull card or market sheet with labelled herd and outlet choices; the roster is a herd list, not a per-animal roster, and the cull quote is labelled only for the sell outlet (F3)',
     );
     await expect(
       office.getByRole('combobox', { name: /outlet/i }),
@@ -191,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cull verb carries no inputs, so there is no head stepper, no unit, no default and no quote total to update',
+      'gap: the cull verb carries no inputs, so there is no head stepper, no unit, no default and no quote total to update; the quote is per head from cullValueCents x cullPriceCurve',
     );
     await expect(
       office.getByRole('spinbutton', { name: /cull head/i }),
@@ -209,7 +216,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no outlet rows exist to be disabled with a gate, and a missing cull quote is an empty linked list rather than "quote not published"',
+      'gap: no outlet rows exist to be disabled with a gate, and a missing cull quote is an empty linked list rather than "quote not published"; an unavailable quote must never read $0.00',
     );
     await expect(office.getByText(/quote not published/i)).toBeVisible();
   });
@@ -224,7 +231,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no cull/replace review stage restating quote, outlet net, replacement price and stall change, and no in-dialog receipt for it',
+      'gap: there is no cull/replace review stage restating quote, outlet net, replacement price and stall change, and no in-dialog receipt (seal, head, outlet, gross, deductions, net, stall count) for it',
     );
     await expect(
       office.getByRole('button', { name: 'Review' }),
@@ -239,7 +246,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no roster row cull action to measure at 360 px, axe-scan, or close with Escape and focus return',
+      'gap: there is no per-cow roster row cull action to measure at 360 px, axe-scan, or close with Escape and focus return',
     );
     await noOverflow360(page, { dialog: true });
     await axeClean(page, { dialog: true });

@@ -25,6 +25,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-root-storage-cellar]]
 const catalog = await loadCatalogBundle();
 const SEED = 'equipment-root-storage-cellar';
 

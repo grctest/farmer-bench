@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * collapses to at most five generic line patterns, dockage is never itemized
  * with both percentage and bushels, and a mismatched ticket does not block
  * Settle.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/30-elevator-settlement-ticket-farmer):
+ * functional with material defects; findings 3 high, 9 medium, 6 low - the
+ * grade ladder can raise a badly graded lot's price (F30-01), a sample-grade
+ * ticket fails reconciliation once buyer standing is non-neutral (F30-02),
+ * reputation is applied twice (F30-03), and the mixing dockage, queue idle and
+ * handling/freight ticket lines have no live producer (F30-04, F30-08, F30-09).
  */
 const prompt = loadPrompt('sales-prompts/30-elevator-settlement-ticket-farmer.md');
 
@@ -124,6 +137,48 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
   });
 
+  test('The ticket total equals the amount posted to cash or receivables. - the no-lot preview is a calculator that never posts', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const preview = await submitTurn(page.request, sessionId, [
+        { name: 'settle_elevator', args: {} },
+      ]);
+      const entry = preview.results[0];
+      expect(entry?.code).toBe('PREVIEW_ONLY');
+      expect(entry?.details?.['calculator']).toBe(true);
+      expect(entry?.details?.['previewOnly']).toBe(true);
+      expect(entry?.details?.['reason']).toBe(
+        'no lot: no cash, ledger or inventory mutation',
+      );
+      expect(entry?.details?.['settlementCents']).toBe(0);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'the calculator posts nothing',
+      ).toBe(cashBefore);
+      const negative = await submitTurn(page.request, sessionId, [
+        {
+          name: 'settle_elevator',
+          args: { quantityBu: 100, priceCentsPerBu: 2, dryingCents: 1000 },
+        },
+      ]);
+      expect(negative.results[0]?.details?.['settlementCents']).toBe(-800);
+      test.fail(
+        true,
+        'gap: F30-13 - the no-lot preview omits the max(0, ...) clamp that elevatorSettlementCents applies, so it reports a negative settlement (-800 cents) that no real ticket could post',
+      );
+      expect(
+        negative.results[0]?.details?.['settlementCents'],
+      ).toBeGreaterThanOrEqual(0);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
+  });
+
   test('Drying or cleaning offers a cost and an expected improvement before the player chooses.', async ({
     page,
   }) => {
@@ -152,6 +207,31 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('region', { name: 'Rejected load' }),
     ).toBeVisible();
+  });
+
+  test('A rejected load stays with the player, with the reason and a next step. - the settle gate names the haul and the work order', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request);
+    try {
+      // L-002 is in the opening inventory and not in elevator storage, so the
+      // settlement gate - not a sale-quality gate - is the one that answers.
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'settle_elevator', args: { lotId: 'L-002' } },
+      ]);
+      expect(refused.ok, 'a lot outside elevator storage cannot settle').toBe(
+        false,
+      );
+      const entry = refused.results[0];
+      expect(entry?.code).toBe('NOT_AT_ELEVATOR');
+      expect(entry?.details?.['reason']).toBe(
+        'elevator settlement requires hauled grain (haul_load first)',
+      );
+      expect(entry?.details?.['enablingTool']).toBe('haul_load');
+      expect(entry?.details?.['nextTool']).toBe('activate_work_order');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The result appears in the journal and inbox and links to the ticket and receipt.', async ({

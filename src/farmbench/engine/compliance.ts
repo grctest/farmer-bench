@@ -1,4 +1,5 @@
 /** Evaluates filing, licensing, label, and regulatory requirements for farm actions. */
+import { sortBy, uniqueBy } from 'remeda';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { toScaledInteger } from '../core/units.ts';
@@ -161,6 +162,7 @@ export const COMPLIANCE_FILED_PREFIX = 'filed:';
 /** Prefix recording a compliance application day for dynamic filings. */
 export const COMPLIANCE_APPLIED_PREFIX = 'applied:';
 
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
 /** Stable year-scoped marker for an annual acreage-compliance filing. */
 export function complianceFiledKey(
   filingId: string,
@@ -303,6 +305,7 @@ function withApplications(
 }
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
+// @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /**
  * Compliance Night sweeper: filed-but-late reports auto-post their penaltyCents plus
  * a reputation hit; never-filed fixed-deadline requirements are evaluated once after
@@ -1046,19 +1049,15 @@ export function complianceRequirements(
     }
   }
 
-  const seen = new Set<string>();
-  return requirements
-    .filter((requirement) => {
-      const key = `${requirement.kind}:${requirement.recordId}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(
-      (left, right) =>
-        left.dueDay - right.dueDay ||
-        (left.kind < right.kind ? -1 : left.kind > right.kind ? 1 : 0),
-    );
+  const deduped: ComplianceRequirement[] = uniqueBy(
+    requirements,
+    (requirement) => `${requirement.kind}:${requirement.recordId}`,
+  );
+  return sortBy(
+    deduped,
+    (requirement) => requirement.dueDay,
+    (requirement) => requirement.kind,
+  );
 }
 
 /** Records a rule cut for later inspection. The act itself is never blocked. */

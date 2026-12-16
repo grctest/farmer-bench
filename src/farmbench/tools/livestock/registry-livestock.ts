@@ -249,6 +249,7 @@ const DIRECT_LIVESTOCK_CHORE_ACTIONS = new Set([
 ]);
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
+// @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]
 /** Applies the requested changes to livestock and reports the resulting state. */
 export function manageLivestock(
   state: FarmState,
@@ -2566,6 +2567,7 @@ function liveSaleListedPriceCentsPerHead(
   });
 }
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 /**
  * Read-only cull quote: class, lateness and price are derived from herd state.
  * Kept separate from the mutation so an agent can quote before committing.
@@ -2617,6 +2619,7 @@ const CULL_CLASS_DISCOUNT: Readonly<Record<string, number>> = {
   spent_hen: 0.25,
 };
 
+// @lat: [[livestock#Livestock and apiary#Herds#Herd detail and withdrawal chain]]
 /**
  * One live-head outlet gate: the authoritative sale gate, the shared lot
  * food-safety hold and the apiary trade hold, in the same order product sales
@@ -3411,6 +3414,7 @@ function remediatePenLivestock(
   };
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /**
  * Buys livestock through the sales handler and settles the persisted dairy
  * state the flat catalog price omits: a caller's lactation claim can never

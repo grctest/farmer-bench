@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,14 @@ import {
  * planting window, a single readiness checklist, calibration consequences at
  * the point of planting and factory-option effects are scattered across four
  * desks or absent entirely.
+ *
+ * Results (prompt_results/entity-readiness/equipment/planter-8row): partially
+ * functional; stages 1-3, 6-7, 9 and 11 pass, stage 4 is partial (PL-F01 a new
+ * planter is calibration-overdue from day 0), stage 5 partial (PL-F02 capacity
+ * absent from the observation), stage 8 partial, stage 10 partial (PL-F03 a
+ * used unit's NAV basis is the new catalog price), stage 12 not verifiable;
+ * findings 3 medium and 3 low (PL-F04 cold multiplier 4, PL-F05 no annual
+ * six-night cap, PL-F06 unreachable lay-up request).
  */
 const prompt = loadPrompt('plan-prompt/equipment-14-planter-8row.md');
 
@@ -108,7 +122,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the calibration consequence stops at the Equipment desk - the stand card never links a below-target stand to an overdue planter calibration, so there is no cause-and-fix link',
+      'gap: the calibration consequence stops at the Equipment desk - the stand card never links a below-target stand to an overdue planter calibration, so there is no cause-and-fix link; PL-F01 (NEW-CAL-DEBT) also makes a brand-new planter overdue from day 0 (no calibrationDays stamp), so the first planting takes UNCALIBRATED_SEED_ERROR_PCT and the uneven-emergence penalty until the 1 h calibration runs',
     );
     await expect(office.getByText(/Population error likely/)).toBeVisible();
   });
@@ -141,6 +155,35 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await planter(page);
+    // Engine authority (stage 9): the no-till coulter is a real priced option
+    // (45,000 c, 250 kg) and its price folds into the purchase exactly once.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(request, sessionId, [
+        {
+          name: 'buy_machine',
+          args: { equipmentId: 'planter_8row', options: ['no_till_coulter'] },
+        },
+      ]);
+      expect(
+        bought.ok,
+        `the no-till coulter should be orderable: ${bought.code}`,
+      ).toBe(true);
+      const details = bought.results[0]?.details ?? {};
+      expect(details['equipmentId']).toBe('planter_8row');
+      expect(details['optionsPriceCents']).toBe(45_000);
+      expect(details['purchasePriceCents']).toBe(1_845_000);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'the option is charged once with the machine',
+      ).toBe(1_845_000);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await office.getByRole('button', { name: 'Buy equipment' }).first().click();
     const action = page

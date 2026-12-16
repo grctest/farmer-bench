@@ -27,6 +27,15 @@ import { noOverflow360 } from '../../support/probes.ts';
  * hint; but there is no Number edge drill, no witness footer tying a rejection
  * to the hash and NAV, the number input is a native type="number" that cannot
  * keep NaN as text, and blur silently clamps out-of-range values.
+ *
+ * Results (prompt_results/testing-readiness/degenerate-input-and-non-finite-probe):
+ * functional with low-severity boundary gaps; findings 0 critical, 0 high, 0
+ * medium, 3 low - fractional physical quantities pass the generated schema and
+ * are rejected only by the invariant guard (LOW-1), the zero-acre residue
+ * division has no explicit guard (LOW-2) and removeHeadAndValue computes 0/0
+ * before its zero-head branch (LOW-3). The canonical encoder throws on
+ * non-finite and unsafe numbers, money helpers are bigint-exact with zero
+ * guards, and NAV validates every bucket as a safe integer.
  */
 const prompt = loadPrompt('testing_prompts/57-degenerate-input-and-non-finite-probe.md');
 
@@ -60,7 +69,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/field/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no Number edge drill and no zero-acre harvest case - the area guard exists in the engine, but no surface offers the degenerate entity or shows the lot value it did not mint',
+      'gap: LOW-2 - there is no Number edge drill and no zero-acre harvest case: the area guard exists in the engine (positive work-order acres, order acres equal to field acres, lot value safe-integer checked), but no surface offers the degenerate entity or shows the lot value it did not mint, and the straw residue division at crop-completion-harvest.ts:191 relies on an indirect proportionality instead of a zero-acres guard',
     );
     await expect(office.getByText(/zero acres will be refused/i)).toBeVisible();
   });
@@ -73,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no empty-pen edge case and no per-head or health readout for a zero-head cohort - the engine guard exists but is not offered as an attempt',
+      'gap: LOW-3 - there is no empty-pen edge case and no per-head or health readout for a zero-head cohort: herdMeans already returns head 0 with health 100, but removeHeadAndValue still evaluates a 0/0 proportional value before its zero-head branch, and no surface offers the attempt',
     );
     await expect(office.getByText(/no animals.*per-head/i)).toBeVisible();
   });
@@ -94,13 +103,20 @@ test.describe(prompt.title, () => {
         result.stateHashBefore,
         'the rejected call leaves the canonical hash unchanged',
       ).toBe(result.stateHash);
+      // Ajv strictNumbers also rejects non-finite numbers at the boundary.
+      for (const value of ['NaN', 'Infinity']) {
+        const nonFinite = await submitTurn(request, sessionId, [
+          { name: 'end_phase', args: { wake_in_days: value } },
+        ]);
+        expect(nonFinite.ok, `${value} is refused at the schema`).toBe(false);
+      }
     } finally {
       await stopSession(request, sessionId);
     }
     const office = await fieldsDesk(page);
     test.fail(
       true,
-      'gap: the Guided Farm offers no number field that accepts NaN or Infinity text - the native type="number" input drops it - so those boundary rejections cannot be exercised from the UI',
+      'gap: LOW-1 - the Guided Farm offers no number field that accepts NaN or Infinity text - the native type="number" input drops it - so those boundary rejections cannot be exercised from the UI, and fractional kilograms pass the generated schema only to be rejected later by the invariant guard',
     );
     await expect(
       office.getByText(/NaN is not a number the farm can use/i),
@@ -137,9 +153,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no season summary with a finite badge or a NAV reconciliation is shown after a probe, so a poisoned score could not be seen',
+      'gap: no season summary with a finite badge or a NAV reconciliation is shown after a probe, so a poisoned score could not be seen; the engine already rejects a NAV breakdown whose buckets or total are not safe integers and re-checks the profit identity on read',
     );
     await expect(office.getByText(/all values finite/i)).toBeVisible();
+    await expect(office.getByText(/reconcil/i).first()).toBeVisible();
   });
 
   test('No player surface ever renders `NaN`, `Infinity` or a negative lot; a non-finite result reads "unavailable" with its source.', async ({
@@ -166,10 +183,14 @@ test.describe(prompt.title, () => {
     await quantity.fill('0');
     await expect(action.getByRole('alert')).toContainText(/at least 1/i);
     await expect(action.getByText(/Whole units/).first()).toBeVisible();
+    // The invalid entry is still visible as text before blur.
+    await expect(quantity).toHaveValue('0');
     test.fail(
       true,
       'gap: the control is a native type="number" that cannot hold NaN as text, and on blur it clamps and rounds without a message - the invalid text is not kept as text',
     );
+    await quantity.blur();
+    await expect(action.getByText(/rounded to|clamped/i)).toBeVisible();
     await expect(quantity).toHaveValue('NaN');
   });
 
@@ -191,7 +212,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: the refusal has no card carrying the unchanged hash and NAV witnesses plus a next valid action - the outcome banner is transient',
+      'gap: the refusal has no card carrying the unchanged hash and NAV witnesses plus a next valid action - the outcome banner is transient, though the dispatcher already drops the mutated state before adopting it',
     );
     await expect(
       page.getByRole('button', { name: /try a valid value/i }),
@@ -206,7 +227,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Quick actions').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the safe-integer boundary is never shown or labelled on any player surface - money is branded internally but the limit is a magic number to the player',
+      'gap: the safe-integer boundary is never shown or labelled on any player surface - money is a safe-integer brand internally, canonical encoding throws on unsafe numbers, but the limit is a magic number to the player',
     );
     await expect(office.getByText(/largest exact integer/i)).toBeVisible();
   });

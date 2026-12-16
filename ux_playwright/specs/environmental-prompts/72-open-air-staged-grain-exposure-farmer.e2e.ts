@@ -16,6 +16,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * store, dry and settle flows with capacity and dockage; but staged grain has
  * no board, no cover state, no staged-at clock, and its Night loss posts
  * silently.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/open-air-staged-grain-exposure-farmer):
+ * verdict PASS WITH FINDINGS; findings 1 high, 3 medium, 3 low - OAS-01 no
+ * staged-lot cover or vermin state and no tool to change either, OAS-02 staged
+ * exposure ignores rain and weather, OAS-03 damp staged grain bypasses
+ * wet-bin spoilage, OAS-04 the readout disagrees with the Night writer.
  */
 const prompt = loadPrompt('environmental-prompts/72-open-air-staged-grain-exposure-farmer.md');
 
@@ -37,7 +43,7 @@ test.describe(prompt.title, () => {
     await expect(binsCard.getByText('diesel')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no staging board - the bin strip shows crop and moisture only, with no cover state or hours staged per lot',
+      'gap: there is no staging board - the bin strip shows crop and moisture only, with no cover state or hours staged per lot; OAS-01: cover and vermin are hard-wired multipliers, not persisted stage state, and OAS-05: the staged branch always prices a full day regardless of hours staged',
     );
     await expect(binsCard.getByText(/hours staged/i)).toBeVisible();
   });
@@ -51,7 +57,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no exposure estimate with named multipliers exists, and the Night post has no itemised bushel loss or grade change for staged lots - the wet-holding spoilage notice is a bare number',
+      'gap: no exposure estimate with named multipliers exists, and the Night post has no itemised bushel loss or grade change for staged lots - the wet-holding spoilage notice is a bare number; OAS-02: a rain night and a dry night are identical, and OAS-04: the readout\'s spoilage estimate disagrees with the Night writer (about 11x too high for staged lots)',
     );
     await expect(office.getByText(/exposure/i).first()).toBeVisible();
   });
@@ -65,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no wet-bin clock on intake or in the bin, and no drying action tied to clearing it',
+      'gap: there is no wet-bin clock on intake or in the bin, and no drying action tied to clearing it; OAS-03: the staged branch returns before the wet-bin branch, so a freshly harvested 18-20% lot in the yard is priced at about 0.21%/day instead of about 2.4%/day of wet-bin exposure',
     );
     await expect(office.getByText(/wet-bin clock/i)).toBeVisible();
   });
@@ -79,7 +85,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: a lot carries a holding-window badge and wet hours, but no settled Night shrink line and no post-shrink regrade is shown',
+      'gap: a lot carries a holding-window badge and wet hours, but no settled Night shrink line and no post-shrink regrade is shown; the Night writer itself does mutate quantity, value and grade and posts one realized loss (stage 4), but no player surface shows it and OAS-04 says the readout does not reproduce it',
     );
     await expect(office.getByText(/regraded/i)).toBeVisible();
   });
@@ -95,7 +101,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no staging board exists, so cover state is neither tracked nor honestly declared, and no hauling action is offered as protection',
+      'gap: no staging board exists, so cover state is neither tracked nor honestly declared, and no hauling action is offered as protection; OAS-01: the engine persists no cover or vermin state and offers no covering or baiting path for staged lots',
     );
     await expect(office.getByText(/cover not tracked/i)).toBeVisible();
   });
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no staging board or picker; bin chips print raw lot and structure ids in mono',
+      'gap: there is no staging board or picker; bin chips print raw lot and structure ids in mono; OAS-04: staged lots are omitted from the storage view entirely, so they cannot even be listed',
     );
     await expect(page.getByRole('combobox', { name: /bin/i })).toBeVisible();
   });
@@ -144,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(haul).toBeVisible();
     test.fail(
       true,
-      'gap: no bushels input is offered while there are no saleable lots, so it has no bounds, no clamp reason and no unit chip',
+      'gap: no bushels input is offered while there are no saleable lots, so it has no bounds, no clamp reason and no unit chip; OAS-06: whole-bushel rounding zeroes the staged loss below about 239 bu, so a bounded small-lot haul has nothing observable to protect',
     );
     await expect(haul.getByLabel(/bushels/i)).toBeVisible();
   });
@@ -162,7 +168,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no haul preview exists with bin fill after, haul hours or the wet clock, and no receipt repeats them',
+      'gap: no haul preview exists with bin fill after, haul hours or the wet clock, and no receipt repeats them; OAS-05: without a staged-hours clock the preview cannot price the exposure a delay adds',
     );
     await expect(haul.getByText(/bin fill after/i)).toBeVisible();
   });
@@ -178,7 +184,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: there is no tonight's-exposure line, no multiplier names and no separate settled Night post; cover is not modelled at all",
+      "gap: there is no tonight's-exposure line, no multiplier names and no separate settled Night post; cover is not modelled at all; OAS-01: the multipliers are fixed constants, and OAS-02: no weather enters the staged loss",
     );
     await expect(office.getByText(/Tonight \(est\.\)/)).toBeVisible();
     await expect(office.getByText(/uncovered/)).toBeVisible();
@@ -218,7 +224,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no staging or intake flow exists to post a Night loss, regrade the lot or start a wet-bin clock',
+      'gap: no staging or intake flow exists to post a Night loss, regrade the lot or start a wet-bin clock; the Night writer does apply 0.001 x uncovered 1.5 x vermin 1.4 and regrades the lot (stage 4), but OAS-03 leaves the wet-bin clock out of the staged branch',
     );
     await expect(office.getByText(/itemised Night loss/i)).toBeVisible();
   });

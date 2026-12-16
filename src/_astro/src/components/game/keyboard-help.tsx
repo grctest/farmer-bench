@@ -3,7 +3,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { TRAY_TABS } from '@/game/tray-tabs';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
-// @lat: [[operator-dashboard#Web client#Components#Keyboard shortcuts dialog]]
+// @lat: [[web-client#Web client#Components#Keyboard shortcuts dialog]]
 const FIXED_SHORTCUTS: readonly (readonly [string, string])[] = [
   ['?', 'Open this shortcut list'],
   ['n', 'Next phase'],

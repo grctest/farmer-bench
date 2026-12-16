@@ -1,6 +1,6 @@
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Flower cull tray]]
+// @lat: [[web-client#Web client#Game logic#Flower cull tray]]
 /** One flower lot as the storage slice publishes it, narrowed for the tray. */
 export interface FlowerCullLot {
   readonly lotId: string;
@@ -131,8 +131,7 @@ export function flowerCullActions(
       (action) =>
         action.propertyKeys.some(
           (key) => LOT_TARGET_KEY.test(key) || PRODUCT_TARGET_KEY.test(key),
-        ) ||
-        /waste|dispos|compost/i.test(`${action.toolName} ${action.label}`),
+        ) || /waste|dispos|compost/i.test(`${action.toolName} ${action.label}`),
     )
     .sort(
       (left, right) =>

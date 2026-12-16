@@ -1,7 +1,8 @@
+import { match } from 'ts-pattern';
 import { asRecord } from './format';
 import type { SaleGateBlock, SaleGateView } from './herd-plan';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Dairy plan]]
+// @lat: [[web-client#Web client#Game logic#Dairy plan]]
 /**
  * Display bands for the bulk-tank temperature on the Dairy desk.
  *
@@ -30,16 +31,12 @@ export function tankBand(tempC: number | undefined): TankBand {
 
 /** Human label for a band, so meaning is never carried by color alone. */
 export function tankBandLabel(band: TankBand): string {
-  switch (band) {
-    case 'no-reading':
-      return 'No reading';
-    case 'cool':
-      return 'Cool';
-    case 'warm':
-      return 'Warm';
-    case 'critical':
-      return 'Critical';
-  }
+  return match(band)
+    .with('no-reading', () => 'No reading')
+    .with('cool', () => 'Cool')
+    .with('warm', () => 'Warm')
+    .with('critical', () => 'Critical')
+    .exhaustive();
 }
 
 /**
@@ -446,45 +443,56 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
             remedy: 'get_dairy_status',
           }
         : { id: 'milk-hold', label: 'Milk hold', status: 'open' },
-    row.coolerWorking === false
-      ? {
+    match({ coolerWorking: row.coolerWorking, band: row.tankBand })
+      .with(
+        { coolerWorking: false },
+        (): SaleGateBlock => ({
           id: 'cold-chain',
           label: 'Cold chain',
           status: 'blocked',
           detail:
             'The bulk-tank cooler is down; milk cannot be held at temperature.',
           remedy: 'manage_dairy',
-        }
-      : row.tankBand === 'critical'
-        ? {
-            id: 'cold-chain',
-            label: 'Cold chain',
-            status: 'warn',
-            detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the safe maximum; the engine may dump milk.`,
-            remedy: 'manage_dairy',
-          }
-        : row.tankBand === 'warm'
-          ? {
-              id: 'cold-chain',
-              label: 'Cold chain',
-              status: 'warn',
-              detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the cooling target.`,
-              remedy: 'manage_dairy',
-            }
-          : row.tankBand === 'no-reading'
-            ? {
-                id: 'cold-chain',
-                label: 'Cold chain',
-                status: 'not-published',
-                detail:
-                  'No bulk-tank temperature is reported for this herd; the cooler and dump share are the only cold-chain truth on the row.',
-              }
-            : {
-                id: 'cold-chain',
-                label: 'Cold chain',
-                status: 'open',
-                detail: `Bulk tank ${row.tankTempC ?? '?'} °C.`,
-              },
+        }),
+      )
+      .with(
+        { band: 'critical' },
+        (): SaleGateBlock => ({
+          id: 'cold-chain',
+          label: 'Cold chain',
+          status: 'warn',
+          detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the safe maximum; the engine may dump milk.`,
+          remedy: 'manage_dairy',
+        }),
+      )
+      .with(
+        { band: 'warm' },
+        (): SaleGateBlock => ({
+          id: 'cold-chain',
+          label: 'Cold chain',
+          status: 'warn',
+          detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the cooling target.`,
+          remedy: 'manage_dairy',
+        }),
+      )
+      .with(
+        { band: 'no-reading' },
+        (): SaleGateBlock => ({
+          id: 'cold-chain',
+          label: 'Cold chain',
+          status: 'not-published',
+          detail:
+            'No bulk-tank temperature is reported for this herd; the cooler and dump share are the only cold-chain truth on the row.',
+        }),
+      )
+      .otherwise(
+        (): SaleGateBlock => ({
+          id: 'cold-chain',
+          label: 'Cold chain',
+          status: 'open',
+          detail: `Bulk tank ${row.tankTempC ?? '?'} °C.`,
+        }),
+      ),
     {
       id: 'buyer-test',
       label: 'Buyer residue test',

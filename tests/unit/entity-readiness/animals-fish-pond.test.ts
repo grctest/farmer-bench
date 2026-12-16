@@ -40,6 +40,7 @@ import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fa
 import { aquacultureForField } from '../../../src/farmbench/tools/registry/w3-read-tools.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-fish-pond]]
 const catalog = await loadCatalogBundle();
 
 function ownedRich(day: number): FarmState {

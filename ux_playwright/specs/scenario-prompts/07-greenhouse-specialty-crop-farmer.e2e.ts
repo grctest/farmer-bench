@@ -22,6 +22,12 @@ import {
  * the grade ladder; but protected cultivation has no map card, no dedicated
  * desk, no climate "tonight" preview or energy estimate, the sticky count is a
  * bare integer, and trim loss appears nowhere.
+ *
+ * Results (prompt_results/agent-readiness-v6/greenhouse-specialty-crop-farmer):
+ * partially functional; findings 0 critical, 1 high, 0 medium, 1 low - the
+ * protected-cultivation stack is real, but GRH-01 has no enterprise margin or
+ * capital-repayment view and GRH-06 silently waives Night energy and scouting
+ * when cash is short; GRH-03/05 are resolved in current source.
  */
 const prompt = loadPrompt('scenario-prompts/07-greenhouse-specialty-crop-farmer.md');
 
@@ -54,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Field desk' })).toBeVisible();
     test.fail(
       true,
-      'gap: manage_greenhouse is specialist-only and nothing says what Night will do - no greenhouse energy figure is read anywhere in the dashboard, so there is no itemized energy line either',
+      'gap: manage_greenhouse is specialist-only and nothing says what Night will do - no greenhouse energy figure is read anywhere in the dashboard, so there is no itemized energy line either; GRH-06 silently waives the Night energy and scouting when cash is short',
     );
     await expect(office.getByText(/what Night will do/i)).toBeVisible();
   });
@@ -68,7 +74,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Nursery', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the Nursery card is the only batch surface - it shows plugs, health and a window, but no per-tray cell cap and no bonus at plant-out, and the plant form does not pick the batch from the tray list',
+      'gap: the Nursery card is the only batch surface - it shows plugs, health and a window, but no per-tray cell cap and no bonus at plant-out, and the plant form does not pick the batch from the tray list; GRH-05 resolved the engine transplant alerts that the desk does not render',
     );
     await expect(office.getByText(/establishment bonus/i)).toBeVisible();
     await expect(office.getByText(/expiry|expires/i)).toBeVisible();
@@ -85,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sticky count is printed as an exact integer even though the engine projection is noise-scaled and capped - no band, trend or "estimate from sticky cards" note exists',
+      'gap: the sticky count is printed as an exact integer even though the engine projection is noise-scaled and capped - no band, trend or "estimate from sticky cards" note exists; GRH-03 resolved the disease-factor projection in manage_greenhouse status, but the desk still shows no band',
     );
     await expect(office.getByText(/sticky/i).first()).toBeVisible();
   });
@@ -144,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no protected-enterprise margin card at all, so no honest unavailable state is rendered - the recap only shows farm-wide money rows',
+      'gap: there is no protected-enterprise margin card at all, so no honest unavailable state is rendered - the recap only shows farm-wide money rows; GRH-01 finds no enterprise budget or payback observation exists',
     );
     await expect(office.getByText(/not enough settled data yet/i)).toBeVisible();
   });

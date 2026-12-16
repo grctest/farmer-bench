@@ -8,6 +8,7 @@ import {
   remainingReceivingBu,
 } from '../src/farmbench/tools/registry/logistics.ts';
 
+// @lat: [[unit-root#Top-level tests#haul-capacity]]
 const catalog = await loadCatalogBundle();
 const SEED = 'haul-capacity';
 const context = { catalog, seed: SEED };

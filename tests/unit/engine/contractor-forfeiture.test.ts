@@ -17,6 +17,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#contractor-forfeiture]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractor-forfeiture';
 const LOCKED_COST_CENTS = 4_000;

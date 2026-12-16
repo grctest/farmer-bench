@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import type { GameActionView } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
-// @lat: [[operator-dashboard#Web client#Components#Tool index dialog]]
+// @lat: [[web-client#Web client#Components#Tool index dialog]]
 export function ToolIndexDialog({
   open,
   actions,

@@ -321,6 +321,7 @@ export function sprayRainWashoffFactor(input: {
   return Math.round(rainShare * SPRAY_WASHOFF_MAX_PCT * 1000) / 1000;
 }
 
+// @lat: [[community-welfare#Community and welfare#Community standing]]
 export function sprayComplaintMagnitude(exposureFactor: number): number {
   const exposure = Math.max(0, Math.min(1, exposureFactor));
   return Math.round((0.5 + exposure) * 1000) / 1000;
@@ -334,6 +335,7 @@ const BEARING_DEG: Readonly<Record<string, number>> = {
   west: 270,
 };
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /**
  * Turns actual completed-spray wind/distance geometry into neighbour
  * complaints. The label setback is the buffer; only neighbours downwind in the

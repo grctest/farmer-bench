@@ -20,6 +20,7 @@ import {
   stringArg,
 } from '../registry-types.ts';
 
+// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
 /** Keys a caller must not be able to self-certify on a lab screen. */
 const FORBIDDEN_RESULT_ARGS = [
   'passed',
@@ -357,6 +358,5 @@ const clearHoneyResidue: OrderedToolDefinition = {
 };
 
 /** Residue-lab tool entries wired once into the canonical tool registry. */
-// @lat: [[scheduler#Contractor service contracts]]
 export const foodSafetyResidueLabToolEntries: readonly OrderedToolDefinition[] =
   [runResidueTest, cancelResidueTest, clearHoneyResidue];

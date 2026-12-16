@@ -17,6 +17,7 @@ import { assertDiversifiedState } from '../../../src/farmbench/engine/state/inva
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-energy-structure-sale]]
 const catalog = await loadCatalogBundle();
 
 function dataOf(result: { readonly data?: unknown }): Record<string, unknown> {

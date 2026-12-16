@@ -1,9 +1,11 @@
+import { isString, sortBy, take, uniqueBy } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { apiaryHives } from './apiary-plan';
 import { wildlifeFieldChips } from './pest-plan';
 import { humanToolName } from './tool-labels';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Farm suggestions]]
+// @lat: [[web-client#Web client#Game logic#Farm suggestions]]
 export interface GameSuggestion {
   readonly id: string;
   readonly title: string;
@@ -30,9 +32,9 @@ const MAX_SUGGESTIONS = 8;
 
 const STORE_GRAIN_ACTION_ID = 'store-grain';
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -70,7 +72,7 @@ function alertText(alert: Record<string, unknown>): string {
   return normalized(
     ['id', 'code', 'message']
       .map((key) => alert[key])
-      .filter((value): value is string => typeof value === 'string')
+      .filter(isString)
       .join(' '),
   );
 }
@@ -451,13 +453,11 @@ export function buildSuggestions(
     }),
   );
 
-  const seen = new Set<string>();
-  return suggestions
-    .sort((left, right) => left.priority - right.priority)
-    .filter((suggestion) => {
-      if (seen.has(suggestion.id)) return false;
-      seen.add(suggestion.id);
-      return true;
-    })
-    .slice(0, Math.max(0, Math.min(limit, MAX_SUGGESTIONS)));
+  return take(
+    uniqueBy(
+      sortBy(suggestions, (suggestion) => suggestion.priority),
+      (suggestion) => suggestion.id,
+    ),
+    Math.max(0, Math.min(limit, MAX_SUGGESTIONS)),
+  );
 }

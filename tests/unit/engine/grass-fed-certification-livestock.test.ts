@@ -18,6 +18,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit-engine#Engine unit tests#grass-fed-certification-livestock]]
 const SEED = 'grass-fed-certification-livestock';
 const catalog = await loadCatalogBundle();
 const grassFedDefinition = catalog.certifications.certifications.find(

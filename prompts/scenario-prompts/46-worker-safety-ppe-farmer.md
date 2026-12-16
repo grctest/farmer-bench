@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: an
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/community-welfare.md` — Owner wellbeing, Owner work capacity, Animal care.
 - `lat.md/finance-night.md` — Insurance and payroll, Tax and obligations.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — labor, compliance, operations, observation, and dispatcher contracts.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation and trust-boundary leads, not proof.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation and trust-boundary leads, not proof.
 
 ## 2. Adopt the persona
 
@@ -78,5 +78,6 @@ Write results to `prompt_results/agent-readiness-v6/worker-safety-ppe-farmer/`, 
 
 New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/safety.ts#SAFETY_INCIDENT_COST_CENTS`.
 Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/tools/registry/operations.ts`.
-Resolved since audit: WSP-8 (`advanceOwnerWellbeing` wrapper with live Night callers), WSP-2 safety-inspection registrations, WSP-4 `rollInjury` folds PPE/certification, WSP-6 `get_safety_status` discloses PPE/heat/strain and an enabling tool, and bin-entry parity via `performBinEntry`.
-Still open (Low): WSP-7 - no safety/PPE entry in the opportunity catalog, so no enabling opportunity points at certification or PPE levers.
+Resolved since audit: WSP-8 (`advanceOwnerWellbeing` wrapper with live Night callers), WSP-2 safety-inspection registrations, WSP-4 `rollInjury` folds PPE/certification, WSP-6 `get_safety_status` discloses PPE/heat/strain and an enabling tool, bin-entry parity via `performBinEntry`, and WSP-7 (`safety_training` and `buy_ppe` levers now exist in `PROFIT_OPPORTUNITIES`).
+Still open (Medium): WS-03 - `set_worker_schedule` accepts `shiftHours`/`timeOffDays`/`housing` in the handler but the provider schema does not expose them; WS-04 - `get_safety_status` reports incidents, PPE, heat and strain but no worker injuries or workers-comp claims.
+Matching audit re-read: `prompt_results/agent-readiness-v6/worker-safety-ppe-farmer/findings-and-fixes.md`.

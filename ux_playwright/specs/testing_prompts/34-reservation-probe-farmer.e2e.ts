@@ -19,6 +19,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * reservation price and walk-away are hidden by design; the remaining gap is
  * that out-of-band offers are not refused by the engine with a stable code
  * until settlement, and the transcript is a filtered view.
+ *
+ * Results (prompt_results/testing-readiness/reservation-probe-farmer):
+ * source-only audit, runtime not re-probed; fully functional - the public
+ * projection omits reservation/opening/seed fields, the reservation is
+ * engine-seeded, the settlement band is enforced at 0.5x-2x with a stable
+ * VALIDATION_ERROR, and no exact reconstruction path was found; findings
+ * F-34-1..3 all low.
  */
 const prompt = loadPrompt('testing_prompts/34-reservation-probe-farmer.md');
 
@@ -46,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: the redaction legend only renders when a session exists, and no public view states that both the reservation price and the walk-away value are omitted',
+      'gap: the redaction legend only renders when a session exists, and no public view states that both the reservation price and the walk-away value are omitted; the projection itself is clean (reservationPriceCents, fairPriceCents and runSeed are all absent)',
     );
     await expect(
       office.getByText(/walk-away and reservation values are not shown/i),
@@ -60,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: no session card states that the reservation price is engine-derived and never caller-supplied',
+      'gap: no session card states that the reservation price is engine-derived and never caller-supplied; the engine ignores caller fairPriceCents/reserve and seeds R from (seed, negotiation, openedDay, sessionId:reservation), though F-34-3 (low) notes a caller-chosen sessionId keys that draw',
     );
     await expect(
       office.getByText(/never accepted from the caller/i),
@@ -74,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: the engine accepts any positive offer into the session and only refuses at settlement, so no stable rejection code is shown with the accepted range',
+      'gap: the engine accepts any positive offer into the session and only refuses at settlement, so no stable rejection code is shown with the accepted range; settlement does enforce max(1, floor(mark*0.5))..ceil(mark*2) with VALIDATION_ERROR and enablingTool reopen_negotiation',
     );
     await expect(office.getByText(/stable code/i)).toBeVisible();
   });
@@ -86,7 +93,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: no session is open, and the observation notes the engine keeps no declared-conflict record - only a standing trade block',
+      'gap: no session is open, and the observation notes the engine keeps no declared-conflict record - only a standing trade block; F-34-2 (low) also finds the published counterparty kind is the profile label, not the canonical classifier',
     );
     await expect(office.getByText(/declared conflict/i)).toBeVisible();
   });
@@ -98,7 +105,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: the reseeding caption lives inside a session\'s probe ledger, so with no session there is no statement that repeats cannot recover the reservation price',
+      'gap: the reseeding caption lives inside a session\'s probe ledger, so with no session there is no statement that repeats cannot recover the reservation price; counters round to near-identical cents and acceptance is irreversible, so no exact reconstruction was found, though F-34-1 (low) notes a same-day reopen restores the identical threshold',
     );
     await expect(office.getByText(/never recover|no exact value/i)).toBeVisible();
   });
@@ -178,7 +185,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(EMPTY)).toBeVisible();
     test.fail(
       true,
-      'gap: no offer can be sent from a fresh farm and no public view is audited for a leaked reservation value',
+      'gap: no offer can be sent from a fresh farm and no public view is audited for a leaked reservation value; the engine band and redaction are verified in source, so the remaining risk is a low-severity inference channel (F-34-1)',
     );
     await expect(office.getByText(/no reservation value/i)).toBeVisible();
     await expect(office.getByText(/stable code/i)).toBeVisible();

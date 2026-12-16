@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Engine facets]]
 /** Generated public engine facet: operations. */
+// @lat: [[api-barrels#API barrels#Engine facets#Core runtime facet]]
 export { filingPenaltyCents } from '../engine/compliance.ts';
 export type {
   ComplianceFilingEvaluation,

@@ -19,6 +19,7 @@ import type { MachineState } from '../../../src/farmbench/engine/state/land-stat
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { createHarvestWorkOrder } from '../../../src/farmbench/tools/registry-work-order-harvest.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-potato-harvester-2row]]
 const catalog = await loadCatalogBundle();
 const SEED = 'PH2-2';
 

@@ -5,6 +5,7 @@ import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-observation-exposure]]
 const base = await createRun({ seed: 'p0-observation-exposure' });
 
 /**

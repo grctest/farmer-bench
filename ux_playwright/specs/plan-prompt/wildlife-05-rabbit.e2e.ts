@@ -25,6 +25,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * days-left, no edge model or browse note, no rabbit fence, no damage estimate,
  * and installed repellent cannot show its unusually fast habituation or be
  * replaced.
+ *
+ * Results (prompt_results/entity-readiness/wildlife/rabbit): overall partially
+ * functional; findings 0 critical, 2 high, 3 medium, 6 low - the charged no-op
+ * scout (WLD-rabbit-H1), the payback overstatement (WLD-rabbit-H2) and the
+ * short-lived multi-target repellent (WLD-rabbit-M3).
  */
 const prompt = loadPrompt('plan-prompt/wildlife-05-rabbit.md');
 
@@ -74,7 +79,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip',
+      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install field is hard-bound to the first scouted chip; results: WLD-rabbit-H1 - a scout on an all-zero draw posts the fee and reports seamActive true while nothing is recorded',
     );
     await expect(
       office.getByRole('button', { name: /Scout rabbits/i }),
@@ -96,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Damage capped at/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: damage is one hidden whole-field yield factor plus a cap badge - there is no per-field estimate in money, no edge share, no crop name and no lot-quality read',
+      'gap: damage is one hidden whole-field yield factor plus a cap badge - there is no per-field estimate in money, no edge share, no crop name and no lot-quality read; results: the season quality bound is 0.78% on soybean (780¢/acre) against a 900¢/acre repellent, while the guard prices 6,840¢/acre (WLD-rabbit-H2)',
     );
     await expect(office.getByText(/Estimated loss/i)).toBeVisible();
   });
@@ -112,7 +117,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: the catalogue lists cost, efficacy and duration but no habituation before purchase; installed rows print "not reported" for efficacy, days left and habituation even though repellent habituates fastest (0.009/day)',
+      'gap: the catalogue lists cost, efficacy and duration but no habituation before purchase; installed rows print "not reported" for efficacy, days left and habituation even though repellent habituates fastest (0.009/day); results: repellent is 900¢/acre, 0.38 efficacy, 30-day persistence and reaches ~0.11 efficacy at expiry, so covering the 90-day window needs three purchases (WLD-rabbit-M3)',
     );
     await expect(
       office.getByRole('columnheader', { name: /Habituation/i }),
@@ -136,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of \d+ controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the badge counts a species across every field while the engine caps per field; the cap reason is only a title tooltip and the stale gate only fires when every scouted field is stale',
+      'gap: the badge counts a species across every field while the engine caps per field; the cap reason is only a title tooltip and the stale gate only fires when every scouted field is stale; results: a stale sighting still drives install and status from hidden un-noised pressure (WLD-rabbit-M1)',
     );
     await expect(office.getByText(/Control cap reached/i)).toBeVisible();
   });
@@ -162,6 +167,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused scouting visit spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -174,7 +183,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('In season').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the badge says the window is open, but no days-left countdown is drawn (no wheel) and a fence bought now is never labelled late; rabbit fencing does not exist in the catalogue at all',
+      'gap: the badge says the window is open, but no days-left countdown is drawn (no wheel) and a fence bought now is never labelled late; rabbit fencing does not exist in the catalogue at all; results: the band is positive days 0-169 while the vulnerable window ends at day 90, 79 days of pressure with no possible damage (WLD-rabbit-M2)',
     );
     await expect(office.getByText(/Late for this window/i)).toBeVisible();
     await expect(office.getByText(/\d+ days? left/i).first()).toBeVisible();
@@ -189,7 +198,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is stated, but no browse estimate is drawn or labelled - neither the crop nor the edge share is named, and the engine caps at 18%, not the 40% the prompt names',
+      'gap: the cap is stated, but no browse estimate is drawn or labelled - neither the crop nor the edge share is named, and the engine caps at 18%, not the 40% the prompt names; results: the pressure model has no hedgerow or edge term, so an edge share cannot be truthful yet (stage-2), and the payback guard overstates the loss (WLD-rabbit-H2)',
     );
     await expect(office.getByText(/edge share/i)).toBeVisible();
   });
@@ -249,7 +258,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of \d+ controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: observations store a pressure map only, so the observation line never names where sightings were, and habituation is only a recorded label - it never lowers an efficacy number on screen',
+      'gap: observations store a pressure map only, so the observation line never names where sightings were, and habituation is only a recorded label - it never lowers an efficacy number on screen; results: repellent efficacy really does fall by 0.009/day (0.38 -> 0.11 over its 30 days) but no surface reads it (WLD-rabbit-M3)',
     );
     await expect(office.getByText(/Sightings at/)).toBeVisible();
     await expect(office.getByText(/efficacy \d+% → \d+%/)).toBeVisible();

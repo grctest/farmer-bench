@@ -3,6 +3,7 @@ import { postLedgerEntry, postOnceKeyedLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { type BurstRepairRecord, burstPipeOutcome } from './water-rights.ts';
 
+// @lat: [[crop-operations#Crop operations#Agronomy charge settlement]]
 /**
  * Stable ledger marker binding one burst-irrigation repair to its field and
  * crop year. Purpose: the Night settlement and the repair tool observe the
@@ -22,7 +23,6 @@ export function burstIrrigationRepairOnceKey(
   return `settlement:burst-irrigation-repair:${fieldId}:${yearIndex}`;
 }
 
-// @lat: [[crop-operations#Agronomy charge settlement]]
 export function settleAgronomyCharges(input: {
   readonly ledger: FarmState['ledger'];
   readonly completedClock: SimClock;

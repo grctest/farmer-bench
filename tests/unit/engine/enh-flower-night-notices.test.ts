@@ -16,6 +16,7 @@ import {
   processValueAddedBatch,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-flower-night-notices]]
 const catalog = await loadCatalogBundle();
 const DAYS_PER_CROP_YEAR = 365;
 

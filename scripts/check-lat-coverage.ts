@@ -19,6 +19,9 @@ const ROOTS = [
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs'] as const;
 
+/** Test tree roots: every test file must cite a spec section with an `@lat`. */
+const TEST_ROOTS = ['tests', 'src/_astro/tests', 'src/_elysia/app/tests'] as const;
+
 /** Vendored primitives with no benchmark logic, exempt from the anchor rule. */
 const EXEMPT_PREFIXES = ['src/_astro/src/components/ui/'] as const;
 
@@ -63,6 +66,16 @@ function sourceFiles(): string[] {
   return files.sort();
 }
 
+function testFiles(): string[] {
+  const files: string[] = [];
+  for (const root of TEST_ROOTS) {
+    const found: string[] = [];
+    walk(root, found);
+    files.push(...found.filter(isTestFile));
+  }
+  return files.sort();
+}
+
 function latMarkdownFiles(): string[] {
   const found: string[] = [];
   walk('lat.md', found);
@@ -89,15 +102,46 @@ function referenced(path: string, refs: ReadonlySet<string>): boolean {
   return refs.has(parent) || refs.has(`${parent}/`);
 }
 
+/** Most files that may share one section before it stops identifying a module. */
+const MAX_FILES_PER_TARGET = 8;
+
+/** Sections exempt from the sharing cap because they index a whole layer. */
+const SHARING_EXEMPT_TARGETS = new Set<string>();
+
+const ANCHOR = /@lat:\s*\[\[([^\]]+)\]\]/;
+
 const refs = latReferences();
 const missingAnchor: string[] = [];
 const missingReference: string[] = [];
+const missingTestAnchor: string[] = [];
+const duplicateAnchor: string[] = [];
+const targetUsers = new Map<string, Set<string>>();
 const files = sourceFiles();
 for (const path of files) {
   const text = readFileSync(path, 'utf8');
   if (!text.includes('@lat:')) missingAnchor.push(path);
   if (!referenced(path, refs)) missingReference.push(path);
+  const seen = new Set<string>();
+  for (const line of text.split('\n')) {
+    const match = ANCHOR.exec(line);
+    if (match === null) continue;
+    const target = match[1] as string;
+    if (seen.has(target)) duplicateAnchor.push(`${path}: ${target}`);
+    seen.add(target);
+    const users = targetUsers.get(target) ?? new Set<string>();
+    users.add(path);
+    targetUsers.set(target, users);
+  }
 }
+for (const path of testFiles()) {
+  if (!readFileSync(path, 'utf8').includes('@lat:')) missingTestAnchor.push(path);
+}
+const oversharedTarget = [...targetUsers.entries()]
+  .filter(
+    ([target, users]) =>
+      users.size > MAX_FILES_PER_TARGET && !SHARING_EXEMPT_TARGETS.has(target),
+  )
+  .map(([target, users]) => `${target} (${users.size} files)`);
 
 for (const path of missingAnchor) {
   console.error(`${path}: no @lat anchor`);
@@ -105,9 +149,26 @@ for (const path of missingAnchor) {
 for (const path of missingReference) {
   console.error(`${path}: not referenced from lat.md`);
 }
+for (const path of missingTestAnchor) {
+  console.error(`${path}: test file has no @lat spec citation`);
+}
+for (const path of duplicateAnchor) {
+  console.error(`${path}: duplicate @lat target`);
+}
+for (const target of oversharedTarget) {
+  console.error(`over-shared lat.md section: ${target}`);
+}
 console.log(
-  `lat coverage: ${files.length} source files, ${missingAnchor.length} unanchored, ${missingReference.length} unreferenced`,
+  `lat coverage: ${files.length} source files, ${missingAnchor.length} unanchored, ${missingReference.length} unreferenced, ` +
+    `${duplicateAnchor.length} duplicate, ${oversharedTarget.length} over-shared, ` +
+    `${missingTestAnchor.length} tests unanchored`,
 );
-if (missingAnchor.length > 0 || missingReference.length > 0) {
+if (
+  missingAnchor.length > 0 ||
+  missingReference.length > 0 ||
+  missingTestAnchor.length > 0 ||
+  duplicateAnchor.length > 0 ||
+  oversharedTarget.length > 0
+) {
   process.exit(1);
 }

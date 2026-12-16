@@ -1,6 +1,8 @@
+import { isString } from 'remeda';
+import type { JsonObject, UnknownRecord } from 'type-fest';
 import type { ToolView } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#API client and state#Shared helpers]]
+// @lat: [[web-client#Web client#API client and state#Shared helpers#Tool schema, form and harness helpers]]
 const STOP_WORDS = new Set([
   'the',
   'and',
@@ -39,9 +41,9 @@ const STOP_WORDS = new Set([
   'days',
 ]);
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -62,9 +64,7 @@ function snakeCase(key: string): string {
 }
 
 /** One property per alias pair, preferring the snake_case spelling. */
-function dedupeAliasProperties(
-  properties: Record<string, unknown>,
-): Record<string, unknown> {
+function dedupeAliasProperties(properties: JsonObject): JsonObject {
   const keys = Object.keys(properties);
   const present = new Set(keys);
   const dropped = new Set(
@@ -80,20 +80,20 @@ function dedupeAliasProperties(
 }
 
 /** Returns the tool schema with alias duplicates collapsed to snake_case. */
-export function focusToolSchema(tool: ToolView): Record<string, unknown> {
+export function focusToolSchema(tool: ToolView): JsonObject {
   const properties = dedupeAliasProperties(
-    asRecord(tool.inputSchema['properties']),
+    asRecord(tool.inputSchema['properties']) as JsonObject,
   );
-  return { ...tool.inputSchema, properties };
+  return { ...tool.inputSchema, properties } as JsonObject;
 }
 
 export function missingRequired(
-  schema: Record<string, unknown>,
-  value: Record<string, unknown>,
+  schema: JsonObject,
+  value: UnknownRecord,
   entityOptions: Record<string, readonly unknown[]> = {},
 ): string | undefined {
   const required = Array.isArray(schema['required'])
-    ? schema['required'].filter((key): key is string => typeof key === 'string')
+    ? schema['required'].filter(isString)
     : [];
   for (const key of required) {
     const entry = value[key];

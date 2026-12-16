@@ -25,6 +25,7 @@ import {
 } from '../src/farmbench/tools/registry-work-order-lime.ts';
 import { variableRateApply } from '../src/farmbench/tools/registry/observability-variable-rate.ts';
 
+// @lat: [[unit-root#Top-level tests#vra-schema]]
 const GUIDANCE_TOOL = 'get_corn_mrtn_n_rate_band';
 const ALIASES = ['previousCropId', 'previous_crop', 'fieldId', 'field_id'];
 

@@ -17,6 +17,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * yield, disease and seed cost - has no comparison, no dated frost-escape
  * readout and no season-review verdict, and `get_field_status` already
  * computes the frost margin that nothing renders.
+ *
+ * Results (prompt_results/entity-readiness/crops/corn): partially functional;
+ * findings 1 medium, 7 low - green snap cannot occur because `greenSnapFactor`
+ * has no caller (CG-01), the harvest window is advisory rather than enforced
+ * (CG-06) and every corn magnitude carries low-confidence provenance (CG-08);
+ * economic result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-02-corn-early.md');
 
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Varieties' })).toBeVisible();
     test.fail(
       true,
-      'gap: the season review cannot answer the question - variety ids and per-variety yields are explicitly not reported, so frost loss avoided, yield difference and seed cost cannot be reconciled',
+      'gap: the season review cannot answer the question - variety ids and per-variety yields are explicitly not reported, so frost loss avoided, yield difference and seed cost cannot be reconciled. The early hybrid is a real catalog crop (corn_early, 1,250 GDD, its own earlier windows) with corn_early_95rm at 1,150 GDD',
     );
     await expect(
       office.getByRole('columnheader', { name: 'Yield pot.' }),
@@ -69,7 +75,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no plant case in the deal block - the player never sees the earlier harvest window, the signed seed delta or a final-planting day; the insurance deadline is a placeholder',
+      'gap: there is no plant case in the deal block - the player never sees the earlier harvest window, the signed seed delta or a final-planting day; the insurance deadline is a placeholder although the engine knows the RMA final day and the FINAL_PLANTING_VOID_FACTOR 0.7 coverage void',
     );
     await expect(plant.getByText(/seed premium|seed delta/i)).toBeVisible();
     await expect(plant.getByText(/harvest window/i)).toBeVisible();
@@ -83,7 +89,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation & calendar')).toBeVisible();
     test.fail(
       true,
-      'gap: get_field_status already computes predicted maturity, frost margin and risk, but nothing renders them - there is no frost strip, probability or days-before-frost counter',
+      'gap: get_field_status already computes predictedMaturityDay, frostEscapeMarginDays and frostRisk from a fixed frost day, but nothing renders them - there is no frost strip, probability or days-before-frost counter',
     );
     await expect(office.getByText(/first frost/i)).toBeVisible();
     await expect(office.getByText(/days before frost/i)).toBeVisible();
@@ -97,7 +103,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Field conditions' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no frost-event panel - the engine refuses on CROP_NOT_MATURE with a raw code, and no surface explains the stage at frost, the loss or the salvage options',
+      'gap: there is no frost-event panel - the engine refuses on CROP_NOT_MATURE with a raw code, and no surface explains the stage at frost, the graded frost-kill loss or the salvage options',
     );
     await expect(office.getByText(/salvage/i)).toBeVisible();
   });
@@ -110,7 +116,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has only decision counts and failure codes; variety ids and per-variety yields are not published, so the three lines and the net cannot be shown',
+      'gap: the season recap has only decision counts and failure codes; variety ids and per-variety yields are not published, so the three lines and the net cannot be shown, and CG-08 marks the corn magnitudes low-confidence provenance',
     );
     await expect(office.getByText(/frost loss avoided/i)).toBeVisible();
   });
@@ -123,7 +129,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Field conditions' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the risk chips carry pest, water, residue and pollination but no disease-tolerance chip, and no scouting or loss message names the hybrid resistance',
+      'gap: the risk chips carry pest, water, residue and pollination but no disease-tolerance chip, and no scouting or loss message names the hybrid resistance; disease severity already maps to yield at harvest (diseaseSeverityYieldFactor)',
     );
     await expect(office.getByText(/disease resistance/i).first()).toBeVisible();
   });
@@ -154,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
-      'gap: population factor and depth are unbounded generic inputs with no hybrid default, no unit label and no out-of-band explanation',
+      'gap: population factor and depth are unbounded generic inputs with no hybrid default, no unit label and no out-of-band explanation; the engine already band-checks seed populations per crop and clamps the variety GDD target into the stand',
     );
     await expect(
       plant.getByRole('spinbutton', { name: /population/i }),

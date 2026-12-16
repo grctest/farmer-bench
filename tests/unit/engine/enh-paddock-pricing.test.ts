@@ -16,6 +16,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-paddock-pricing]]
 const catalog = await loadCatalogBundle();
 const context = { catalog };
 const hayCentsPerKg =

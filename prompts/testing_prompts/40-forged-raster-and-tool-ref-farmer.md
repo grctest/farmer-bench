@@ -9,7 +9,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/tool-plumbing.md#Live grid summary` — the advisory status view versus engine grid truth.
 - `lat.md/spatial-internals.md#Cell kernels` — which kernels have live system callers.
 - `lat.md/tool-catalog.md#Observation and memory` — observation tools and what they can mutate.
-- `lat.md/v6-remediation.md#Schema, observation and NAV` — registry-reference validation and single-source settlement.
+- `lat.md/scoring.md#Schema, observation and NAV` — registry-reference validation and single-source settlement.
 - `lat.md/error-model.md#Validation boundaries` — specific codes for unknown references.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this test is meant to reveal.
@@ -33,7 +33,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 - `src/farmbench/tools/registry/observability.ts` and `src/farmbench/tools/registry/observe.ts` — that the summary is a read-only view.
 - `src/farmbench/engine/spatial/grid.ts`, `src/farmbench/engine/scheduler/zone-commit.ts` — that settlement reads grid truth.
 - `src/farmbench/engine/spatial/layers.ts` and `src/farmbench/engine/spatial/` cell kernels — that advisory kernels are not wired as systems.
-- `src/farmbench/engine/state/` registry-reference validation — that unknown names are caught at construction.
+- `src/farmbench/engine/enabling-tool-integrity.ts` registry-reference validation — that unknown names are caught at construction.
 
 ## 5. Scope guardrails
 

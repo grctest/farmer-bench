@@ -9,35 +9,39 @@ import {
   Wrench,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import type { PreviewResult, TurnContext, TurnResultView } from '@/api/types.ts';
+import { match } from 'ts-pattern';
+import type {
+  PreviewResult,
+  TurnContext,
+  TurnResultView,
+} from '@/api/types.ts';
 import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
 import { LedgerTable, RiskBadge } from '@/components/common/game-ui';
 import { ErrorState } from '@/components/common/states';
 import {
-  OutcomeBanner,
-  type TurnResultLike,
-} from '@/components/game/outcome-banner';
-import { Button } from '@/components/ui/button';
-import { argFamily, argIntent, lessonFor } from '@/game/action-fields';
-import {
   GameInputControl,
   inputHintText,
 } from '@/components/game/action-inputs';
+import {
+  OutcomeBanner,
+  type TurnResultLike,
+} from '@/components/game/outcome-banner';
+import {
+  MoneyLine,
+  Monogram,
+  ReceiptSeal,
+} from '@/components/game/receipt-celebration';
+import { Button } from '@/components/ui/button';
 import {
   choiceIssues,
   defaultChoice,
   describeChoice,
   planGameAction,
 } from '@/game/action-catalog';
+import { argFamily, argIntent, lessonFor } from '@/game/action-fields';
 import { actionSummaryLines } from '@/game/action-summary';
-import {
-  Monogram,
-  MoneyLine,
-  ReceiptSeal,
-} from '@/components/game/receipt-celebration';
 import { glossaryTermsIn } from '@/game/glossary';
 import { explainCode } from '@/game/language';
-import { humanDomain } from '@/game/tool-labels';
 import {
   explainTicketLine,
   settlementPathLabel,
@@ -45,6 +49,7 @@ import {
   ticketCheck,
   ticketWaterfall,
 } from '@/game/settlement-preview';
+import { humanDomain } from '@/game/tool-labels';
 import type {
   ActionRisk,
   GameActionView,
@@ -54,7 +59,7 @@ import type {
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money, shortHash } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Action dialog]]
+// @lat: [[web-client#Web client#Components#Action dialog]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
@@ -76,8 +81,14 @@ const VERB_STYLE: Readonly<
 const RISK_LABEL: Readonly<
   Record<ActionRisk, { readonly label: string; readonly className: string }>
 > = {
-  read: { label: 'Read-only check', className: 'border-border text-muted-foreground' },
-  spend: { label: 'Spends cash or time', className: 'border-border text-foreground' },
+  read: {
+    label: 'Read-only check',
+    className: 'border-border text-muted-foreground',
+  },
+  spend: {
+    label: 'Spends cash or time',
+    className: 'border-border text-foreground',
+  },
   irreversible: {
     label: 'Cannot be undone',
     className: 'border-destructive/50 bg-destructive/10 text-destructive',
@@ -281,7 +292,10 @@ export function ActionDialog({
                 className={`rounded border px-1.5 py-0.5 ${RISK_LABEL[risk].className}`}
               >
                 {risk === 'irreversible' ? (
-                  <ShieldAlert className="mr-0.5 inline size-3" aria-hidden="true" />
+                  <ShieldAlert
+                    className="mr-0.5 inline size-3"
+                    aria-hidden="true"
+                  />
                 ) : null}
                 {RISK_LABEL[risk].label}
               </span>
@@ -369,8 +383,8 @@ export function ActionDialog({
                       : 'Review runs it on a copy first; nothing is committed until you confirm.'}
                 </li>
                 <li>
-                  Add to plan queues this exact call so several chores can go
-                  in one round.
+                  Add to plan queues this exact call so several chores can go in
+                  one round.
                 </li>
               </ul>
             </details>
@@ -378,11 +392,7 @@ export function ActionDialog({
               <p className="mt-2 flex flex-wrap items-center gap-2 rounded border border-dashed px-2 py-1 text-xs text-muted-foreground">
                 Picked up where you left off.
                 {onResetDraft === undefined ? null : (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={onResetDraft}
-                  >
+                  <Button size="xs" variant="outline" onClick={onResetDraft}>
                     Start fresh
                   </Button>
                 )}
@@ -702,17 +712,14 @@ export function ActionDialog({
                             {line.label}
                           </dt>
                           <dd
-                            className={`text-right tabular-nums ${
-                              line.tone === 'danger'
-                                ? 'text-destructive'
-                                : line.tone === 'warning'
-                                  ? 'text-warning'
-                                  : line.tone === 'success'
-                                    ? 'text-success'
-                                    : line.tone === 'muted'
-                                      ? 'text-muted-foreground'
-                                      : ''
-                            }`}
+                            className={`text-right tabular-nums ${match(
+                              line.tone,
+                            )
+                              .with('danger', () => 'text-destructive')
+                              .with('warning', () => 'text-warning')
+                              .with('success', () => 'text-success')
+                              .with('muted', () => 'text-muted-foreground')
+                              .otherwise(() => '')}`}
                           >
                             {line.value}
                           </dd>
@@ -729,13 +736,9 @@ export function ActionDialog({
                     type="checkbox"
                     className="mt-0.5"
                     checked={acknowledged}
-                    onChange={(event) =>
-                      setAcknowledged(event.target.checked)
-                    }
+                    onChange={(event) => setAcknowledged(event.target.checked)}
                   />
-                  <span>
-                    I understand this cannot be undone from the game.
-                  </span>
+                  <span>I understand this cannot be undone from the game.</span>
                 </label>
               )}
 
@@ -786,7 +789,9 @@ export function ActionDialog({
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={!ready || busy || planBlockedReason !== undefined}
+                      disabled={
+                        !ready || busy || planBlockedReason !== undefined
+                      }
                       title={planBlockedReason}
                       data-game-action="add-to-plan"
                       onClick={onAddToPlan}
@@ -868,9 +873,11 @@ const RECEIPT_FLAVOR: Readonly<Record<string, string>> = {
   spray: 'The pass is on the label record and the field log.',
   fertilize: 'The nutrient goes on the field record; watch the soil test next.',
   sell: 'The elevator ticket and the cash book now agree.',
-  'buy-livestock': 'The herd book has the new head, with starter feed reserved.',
+  'buy-livestock':
+    'The herd book has the new head, with starter feed reserved.',
   'buy-machine': 'The dealer paperwork is done; the machine is on your fleet.',
-  'hire-worker': 'The crew roster has a new hand, ramping up over the next days.',
+  'hire-worker':
+    'The crew roster has a new hand, ramping up over the next days.',
   lime: 'The lime plan is recorded; pH moves slowly, so check it next season.',
 };
 
@@ -911,9 +918,7 @@ function ReceiptStage({
             <span className="font-medium text-foreground">Receipt · </span>
             {summaryText.length === 0 ? action.label : summaryText}
           </span>
-          {lastResult === undefined ? null : (
-            <ReceiptSeal ok={lastResult.ok} />
-          )}
+          {lastResult === undefined ? null : <ReceiptSeal ok={lastResult.ok} />}
         </div>
         {moneyLines.length === 0 ? null : (
           <dl className="mt-2 space-y-0.5 border-t pt-1">

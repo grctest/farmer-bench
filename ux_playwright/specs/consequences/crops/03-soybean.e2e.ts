@@ -25,6 +25,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * identity gate, the combine-speed shatter trade-off and the Sep 25-Nov 15
  * harvest window have no surface, and the soybean shatter number the engine
  * already computes is never read.
+ *
+ * Results (prompt_results/consequences/crops/03-soybean): overall Partially
+ * functional; gates 2-3 and 7-10 pass (1 with one boundary gap; 4-6 partial);
+ * findings 2 high, 3 medium, 1 low - the harvest window is advisory for
+ * soybean (SB-H1), unharvested soybean is invisible to carryover, rotation and
+ * alerts (SB-H2), termination erases a standing failure for free (SB-M1) and
+ * the IP premium is not conditioned on realized grade/moisture (SB-M2).
  */
 const prompt = loadPrompt('consequences/crops/03-soybean.md');
 
@@ -61,7 +68,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no rotation-credit card exists - the N planner prints a zero legume credit and the timeline says the ledger is not published; there is no pending/posted/void status, source or successor field',
+      'gap: SB-H2 - no rotation-credit card exists: the N planner prints a zero legume credit and the timeline says the ledger is not published; unharvested soybean is invisible to rotation, and there is no pending/posted/void status, source or successor field even though the 40 lb/ac legume credit (44.834 kg/ha) and the x1.02 successor bonus are live in the engine',
     );
     await expect(
       office.getByRole('region', { name: /rotation credit/i }),
@@ -78,9 +85,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Harvest readiness')).toBeVisible();
     test.fail(
       true,
-      'gap: harvest readiness is moisture-only - the engine shatter bushels and limiter are never read, and there is no combine speed to commit',
+      'gap: SB-M3 - harvest readiness is moisture-only: the engine shatter bushels (0.5 bu/ac per point below 11%, factor floored at 0.5) and limiter are never read, and there is no combine speed to commit',
     );
     await expect(office.getByText(/shatter/i).first()).toBeVisible();
+    // The documented shatter rule: 0.5 bu/ac per point below 11% moisture.
+    await expect(office.getByText(/0\.5 bu\/ac/).first()).toBeVisible();
     await expect(office.getByText(/combine speed/i)).toBeVisible();
   });
 
@@ -92,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: the hazard is only a risk chip when the engine publishes a bloom-spray event; there is no pollination card with required hives or a book-hives/adjust-spray action',
+      'gap: Gate 4 (Partial) - the hazard is only a risk chip when the engine publishes a bloom-spray event; there is no pollination card with required hives (0.25 hives/acre, light sensitivity) or a book-hives/adjust-spray action',
     );
     await expect(office.getByText(/pollination/i).first()).toBeVisible();
     await expect(office.getByText(/hive distance/i)).toBeVisible();
@@ -106,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Bins & dryer')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no food-grade identity gate - the grain sale gate carries contract, PHI, traceability, moisture, sample grade and buyer test only, so a relabel cannot be refused',
+      'gap: SB-M2 - there is no food-grade identity gate: the grain sale gate carries contract, PHI, traceability, moisture, sample grade and buyer test only, the IP premium is not conditioned on realized grade/moisture, so a relabel cannot be refused',
     );
     await expect(office.getByText(/food.grade/i).first()).toBeVisible();
   });
@@ -119,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rotation timeline')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no N-credit ledger line to carry and no pathogen-pressure carry line; prior seasons are current-run only, so double-posting cannot be prevented',
+      'gap: SB-H2 and Gate 5 (Partial) - there is no N-credit ledger line to carry and no pathogen-pressure carry line; prior seasons are current-run only, so double-posting cannot be prevented',
     );
     await expect(office.getByText(/year boundary/i)).toBeVisible();
     await expect(office.getByText(/double.post/i)).toBeVisible();
@@ -135,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('combobox', { name: 'Operator' })).toBeVisible();
     test.fail(
       true,
-      'gap: harvest takes only machine and operator - no mph-labelled combine-speed slider, no advisory default and no shatter estimate updating before Confirm',
+      'gap: SB-M3 - harvest takes only machine and operator: no mph-labelled combine-speed slider, no advisory default and no shatter estimate updating before Confirm',
     );
     await expect(
       action.getByRole('slider', { name: /combine speed/i }),
@@ -150,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the harvest dialog is a generic tool form - its preview keeps no lot, grade, moisture, shatter line or credit status',
+      'gap: SB-H1 - the harvest dialog is a generic tool form: its preview keeps no lot, grade, moisture, shatter line or credit status, and the Sep 25-Nov 15 window is advisory rather than a gate',
     );
     await expect(action.getByText(/shatter/i)).toBeVisible();
     await expect(action.getByText(/credit status/i)).toBeVisible();

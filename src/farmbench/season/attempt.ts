@@ -73,6 +73,7 @@ import type {
   SeasonModelPreflight,
 } from './orchestration.ts';
 
+// @lat: [[scoring#Scoring and benchmark#Failure attribution]]
 /** Maps a provider-day failure label onto the season failure taxonomy.
  *
  * Exported for contract tests: the day-outcome → season-class mapping is a
@@ -144,11 +145,13 @@ export interface TerminalSettlementPosting {
   readonly cashAfterCents: number;
 }
 
+// @lat: [[provenance-integrity#Provenance and integrity#Manifest and result sealing]]
 /** Attempt manifest augmented with the optional terminal settlement posting. */
 export interface AttemptSettlementManifest extends AttemptManifest {
   readonly terminalSettlement?: TerminalSettlementPosting;
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /**
  * Posts a terminal settlement only on the forced-liquidation basis. Holding
  * attempts return undefined so golden and reference artifacts stay unchanged.
@@ -315,7 +318,6 @@ export function fallbackHarnessManifest(
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
-// @lat: [[scoring#Season orchestration]]
 
 /** Builds sealed publication provenance for one persisted attempt. */
 function buildAttemptProvenance(input: {

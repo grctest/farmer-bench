@@ -413,6 +413,7 @@ const CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'drill',
 ];
 
+// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Display labels for published contractor services. */
 export const CONTRACTOR_SERVICE_LABELS: Record<ContractorService, string> = {
   combine_harvest: 'Custom combine harvest',
@@ -615,7 +616,7 @@ function deliveryQueuePosition(state: FarmState, leadTimeDays: number): number {
   return pending + (leadTimeDays > 0 ? 1 : 0);
 }
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /**
  * Caller price labels a direct machine sale never reads. Purpose: echo them
@@ -636,6 +637,7 @@ const IGNORED_SELL_MACHINE_PRICE_KEYS = [
   'repairQuoteCents',
 ] as const;
 
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 /** Shared machinery tool entries constant used across machinery calculations. */
 export const machineryToolEntries: readonly OrderedToolDefinition[] = [
   {

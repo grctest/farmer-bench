@@ -18,6 +18,7 @@ import {
   rankabilityVerificationTelemetry,
 } from '../src/farmbench/runner/rankability.ts';
 
+// @lat: [[unit-root#Top-level tests#verification-telemetry]]
 const catalog = await loadCatalogBundle();
 const SEED = 'verification-telemetry';
 

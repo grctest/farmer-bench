@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice, openTray } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  openTray,
+  stopSession,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { noEngineIds } from '../../support/probes.ts';
 
@@ -17,11 +23,22 @@ import { noEngineIds } from '../../support/probes.ts';
  * setting is adjustable anywhere in the player UI, no header can be chosen in
  * the harvest order, and nothing previews a lever's effect on loss or cracked
  * grain before booking.
+ *
+ * Results (prompt_results/agent-readiness-v6/combine-settings-farmer):
+ * partially ready; the harvest/settings/header/rock chain is live - settings
+ * validate against the exported schema, persist into the work-order effect and
+ * are priced at completion by combineLossFromSettings, header mismatch is
+ * refused by default and priced only with an explicit override, and rock
+ * ingestion sets a real downtime seam the machinery Night clears - findings
+ * 1 medium, 1 low: settings are penalty-only with no work-rate cost (C32-R2)
+ * and the machinery Night loss copy is shadowed with a percent/fraction unit
+ * mismatch (C32-R1); economics not established.
  */
 const prompt = loadPrompt('scenario-prompts/32-combine-settings-farmer.md');
 
 /** The Equipment desk with the first machine's dossier open. */
 async function machineDossier(page: import('@playwright/test').Page) {
+  await startFarm(page);
   await openOffice(page, 'Equipment');
   const office = page.getByRole('dialog', { name: 'Farm office' });
   await expect(
@@ -43,6 +60,25 @@ test.describe(prompt.title, () => {
     const office = await machineDossier(page);
     // The dossier does read back header and loss fields...
     await expect(office.getByRole('heading', { name: 'Header & loss' })).toBeVisible();
+    // Engine authority (stage 1): the readiness reads are phase-free and
+    // read-only, so every readiness fact is available before booking.
+    const { sessionId } = await createSession(page.request, { seed: '42' });
+    try {
+      const context = await turnContext(page.request, sessionId);
+      for (const name of [
+        'get_field_status',
+        'get_machinery_status',
+        'get_action_capacity',
+        'get_work_orders',
+      ]) {
+        const tool = context.tools?.find((entry) => entry.name === name);
+        expect(tool, `${name} is advertised`).toBeDefined();
+        expect(tool?.readOnly, `${name} only reads`).toBe(true);
+        expect(tool?.phase, `${name} works in every phase`).toBe('*');
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no combine settings panel exists - action-catalog.ts:259 gives the harvest order only machine and operator, and no concave, fan, rotor, sieve or ground-speed control exists in src/_astro/src, so no lever is adjustable and none is explicitly unavailable',
@@ -74,6 +110,11 @@ test.describe(prompt.title, () => {
     await expect(header.getByText(/power/i)).toBeVisible();
     await expect(header.getByText(/switch time/i)).toBeVisible();
     await expect(header.getByText(/rock trap/i)).toBeVisible();
+    // Engine authority (stage 4): an incompatible header is refused with
+    // IMPLEMENT_INCOMPATIBLE and configure_machine as the enabling tool; the
+    // priced override is 18% field loss plus 5% dockage.
+    await expect(header.getByText(/not compatible/i).first()).toBeVisible();
+    await expect(header.getByText(/18% .*5%/i).first()).toBeVisible();
   });
 
   test('The harvest report separates header, rotor, cracked-grain and moisture losses.', async ({
@@ -90,6 +131,10 @@ test.describe(prompt.title, () => {
     for (const cause of ['Header loss', 'Rotor loss', 'Cracked grain', 'Moisture loss']) {
       await expect(report.getByText(cause)).toBeVisible();
     }
+    // C32-R1 (Low): the machinery Night copy of the loss formula is shadowed
+    // by the harvest stamp and has a percent/fraction unit mismatch; the
+    // report must come from one shared formula.
+    await expect(report.getByText(/one loss formula/i)).toBeVisible();
   });
 
   test('A rock strike costs repair time and money and appears in the ledger.', async ({
@@ -107,6 +152,11 @@ test.describe(prompt.title, () => {
     await expect(repair.getByText(/rock/i)).toBeVisible();
     await expect(repair.getByText(/downtime|days/i)).toBeVisible();
     await expect(repair.getByText(/\$/)).toBeVisible();
+    // Engine authority (stage 4/7): ingestion without a trap posts the
+    // ROCK_INGESTION_DAMAGE_CENTS bill ($250) and two downtime days, then the
+    // machinery Night clears the seam.
+    await expect(repair.getByText(/two downtime days|2 days/i)).toBeVisible();
+    await expect(repair.getByText(/\$250/)).toBeVisible();
   });
 
   test('A grounded machine pauses its work orders and resumes them after repair.', async ({
@@ -123,6 +173,9 @@ test.describe(prompt.title, () => {
     await expect(paused).toBeVisible();
     await expect(paused.getByText(/grounded|out of service/i).first()).toBeVisible();
     await expect(paused.getByRole('button', { name: /repair/i }).first()).toBeVisible();
+    // Engine authority (stage 2): completeReadyRepairs resumes the dependent
+    // orders automatically when the repair's ready tick elapses.
+    await expect(paused.getByText(/resumes automatically/i)).toBeVisible();
   });
 
   test('The work window is revalidated when a queued order runs.', async ({
@@ -136,6 +189,11 @@ test.describe(prompt.title, () => {
       'gap: no queue row shows a revalidated work window at activation, nor the reason when the window closed',
     );
     await expect(page.getByText(/revalidat/i).first()).toBeVisible();
+    // Engine authority (stage 5): the scheduler re-checks qualification,
+    // trafficability and operator state and pauses with a reason.
+    await expect(
+      page.getByText(/paused (for weather|for the operator)|window closed/i).first(),
+    ).toBeVisible();
   });
 
   test("The operator's skill is shown on the order and reflected in completion.", async ({
@@ -150,6 +208,9 @@ test.describe(prompt.title, () => {
     const operator = office.getByRole('region', { name: 'Operator' });
     await expect(operator).toBeVisible();
     await expect(operator.getByText(/skill/i)).toBeVisible();
+    // Engine authority (stage 5): workerSkillFactor feeds the completion
+    // quality, so the order shows the same skill the settlement uses.
+    await expect(operator.getByText(/skill factor/i)).toBeVisible();
   });
 
   test('Fuel, wear and repair post to the ledger.', async ({ page }) => {
@@ -168,6 +229,9 @@ test.describe(prompt.title, () => {
     await expect(ledger.getByText(/fuel/i).first()).toBeVisible();
     await expect(ledger.getByText(/wear/i).first()).toBeVisible();
     await expect(ledger.getByText(/repair/i).first()).toBeVisible();
+    // Engine authority (stage 6): the operation completion ledger posts the
+    // harvest cost, fuel, wear and repair lines against the order.
+    await expect(ledger.getByText(/harvest order/i).first()).toBeVisible();
   });
 
   test('The season view compares settings by crop with the resulting losses.', async ({
@@ -210,6 +274,12 @@ test.describe(prompt.title, () => {
     await expect(settings).toBeVisible();
     await expect(settings.getByText(/recommended/i).first()).toBeVisible();
     await expect(settings.getByText(/out of range|min|max/i).first()).toBeVisible();
+    // Engine authority (stage 3): the exported schema bounds agree with
+    // combineSettingsInBounds - concave 0-30 mm, fan 400-1500 rpm, speed
+    // 2-12 km/h - and out-of-range returns COMBINE_SETTINGS_OUT_OF_BOUNDS.
+    await expect(settings.getByText(/0-30 mm/).first()).toBeVisible();
+    await expect(settings.getByText(/400-1500 rpm/).first()).toBeVisible();
+    await expect(settings.getByText(/2-12 km\/h/).first()).toBeVisible();
   });
 
   test('The current machine state (condition, fuel, header, operator) sits beside each choice, and the estimate losses are visually distinct from the settled report.', async ({
@@ -242,5 +312,10 @@ test.describe(prompt.title, () => {
     await expect(settings.getByText(/rotor loss/i)).toBeVisible();
     await expect(settings.getByText(/cracked grain/i)).toBeVisible();
     await expect(settings.getByRole('button', { name: 'Reset to recommended' })).toBeVisible();
+    // C32-R2 (Medium): settings are penalty-only - no setting beats the
+    // no-settings default and ground speed has no work-rate cost, so the
+    // optimum is the minimum speed. The panel must show the two-sided
+    // trade-off instead.
+    await expect(settings.getByText(/slower pass costs hours/i)).toBeVisible();
   });
 });

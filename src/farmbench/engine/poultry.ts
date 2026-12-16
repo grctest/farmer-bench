@@ -4,7 +4,6 @@
  * The seam is per-herd and optional. Herds without `poultryCycle` keep the
  * existing head-count purchase and daily product-unit accrual unchanged.
  */
-// @lat: [[livestock#Poultry lifecycle and hatchery]]
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
@@ -19,6 +18,7 @@ import type {
   PoultryCycleState,
 } from './state/types.ts';
 
+// @lat: [[livestock#Livestock and apiary#Poultry lifecycle and hatchery]]
 declare module './state/herd-state.ts' {
   interface PoultryBatchState {
     /** Added to the placement-derived age when the placement stamp is clamped. */
@@ -718,6 +718,7 @@ function clampFloorEggPct(value: number, max: number): number {
   return Math.round(Math.max(0, Math.min(max, value)) * 1000) / 1000;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Species-specific husbandry#Egg grading, cold chain and guardian-dog readiness#Floor eggs and broodiness]]
 /**
  * Pure floor-egg degradation for one age/litter/temperature observation: a short
  * grace period keeps fresh eggs premium; wet litter and warmth accelerate aging.
@@ -1048,7 +1049,7 @@ export function poultryFlockObservation(
   };
 }
 
-// @lat: [[livestock#Poultry lifecycle and hatchery]]
+// @lat: [[tool-plumbing#Tool plumbing#System tool groups#Time and foundation]]
 export function poultryNextActions(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';

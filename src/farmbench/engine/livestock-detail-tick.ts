@@ -61,6 +61,7 @@ export interface HerdDetailTickInput {
   readonly treatmentIds?: ReadonlySet<string>;
 }
 
+// @lat: [[livestock#Livestock and apiary#Herds]]
 /**
  * Pen SEIR prevalence from the per-head table: exposed + infected over active
  * head, clamped to 0..100. An empty or sentinel table is not a whole-herd
@@ -200,6 +201,7 @@ function appendDeltaGenetics(
 }
 
 // @lat: [[livestock#Livestock and apiary#Detail levels]]
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 /**
  * Advances cohorts and individuals for one herd tick, attaching detail state and
  * resolving per-head prevalence and dairy authority back onto the herd. Head,

@@ -30,6 +30,7 @@ import {
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-10b]]
 type Field = FarmState['fields'][number];
 
 /** Field without a pivot reading, keeping every other persisted value. */

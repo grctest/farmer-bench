@@ -1,5 +1,6 @@
 /** Adapts the opencode OpenAI-compatible inference API to the benchmark's agent-provider contract. */
 
+import type { UnknownRecord } from 'type-fest';
 import { requestMessages, toOpenAiMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
@@ -60,7 +61,7 @@ const defaultHttp: OpencodeHttp = async (url, request) => {
   return response;
 };
 
-// @lat: [[providers#Providers#Adapters]]
+// @lat: [[providers#Providers#Adapters#Live model adapters]]
 /** Hosted opencode LLM provider adapter implementing the shared provider contract. */
 export class OpencodeProvider implements ProviderAdapter {
   readonly name = 'opencode';
@@ -257,9 +258,9 @@ function chatRequestBody(request: ProviderRequest): Record<string, unknown> {
 }
 
 /** Coerces an unknown value to a record for defensive response parsing. */
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

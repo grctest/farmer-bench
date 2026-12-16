@@ -1,4 +1,4 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Species label]]
+// @lat: [[web-client#Web client#Game logic#Species label]]
 const SPECIES_LABELS = [
   ['guardian', 'Guardian dogs'],
   ['dog', 'Guardian dogs'],

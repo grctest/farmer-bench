@@ -11,6 +11,7 @@ import {
   TANK_OVERFILL_CODE,
 } from '../src/farmbench/engine/machinery.ts';
 
+// @lat: [[unit-root#Top-level tests#fuel-pricing]]
 describe('fuel delivery price floor', () => {
   test('the default quote stays above the floor after fee and bulk tier', () => {
     expect(fuelDeliveryCostCents(1000)).toBe(128_250);

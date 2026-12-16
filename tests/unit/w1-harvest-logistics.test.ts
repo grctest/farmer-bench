@@ -15,6 +15,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#w1-harvest-logistics]]
 const catalog = await loadCatalogBundle();
 
 function stateWithOrders(ids: readonly string[]): FarmState {

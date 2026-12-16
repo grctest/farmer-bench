@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -17,7 +17,7 @@ Focus especially on:
 - `lat.md/machinery-labor.md` — Inputs and upkeep.
 - `lat.md/compliance-trade.md` — Specialty contracts and identity preservation.
 - `lat.md/marketing-channels.md` — Specialty contracts.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a variety-matched planting is supposed to be able to do.
 
@@ -41,8 +41,8 @@ Classify a stage as **fully functional** only when all applicable gates pass:
 
 For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
 
-1. **Orientation** — use `get_field_status` (`*`) for soil class, compaction, stone load, lime status, water, and field history. Use `get_variety_ranking` (`*`) for the registered ranking and `get_market_offers` (`*`) separately for destination prices; the ranking tool does not take a field or market destination.
-2. **Ranking** — call `get_variety_ranking` with `crop`/`cropId`/`crop_id`, `remainingGdd`, and `frostRisk`. Verify `rankVarieties` maturity/cold-risk tradeoffs, then compare them with per-field stress and market information; do not claim the ranking itself consumes field or destination state.
+1. **Orientation** — use `get_field_status` (`*`) for soil class, compaction, stone load, lime status, water, and field history. Use `get_variety_ranking` (`*`) for the registered ranking and `get_market_offers` (`*`) separately for destination prices; the ranking tool takes an optional `fieldId` (soil-class multiplier) but no market destination.
+2. **Ranking** — call `get_variety_ranking` with `crop`/`cropId`/`crop_id`, `remainingGdd`, and `frostRisk`. Verify `rankVarieties` maturity/cold-risk tradeoffs, then compare them with per-field stress and market information; do not claim the ranking itself consumes destination state (field soil class enters only at the tool layer).
 3. **Ordering** — use `order_input` (`M/A/E`) with seed `product`/`item`, `quantity`/`qty`, optional `variety`/`varietyId`/`variety_id`, and refuge arguments. Verify next-morning delivery, deposit, refuge gate, variety stock window, supplier shock/strike, stock caps, COD, and `pendingInputs` before planting.
 4. **Planting** — use `plant_field` (`*`, mutation blocked during non-interactive Night) with required `field_id`/`fieldId`, `crop`/`cropId`/`crop_id`, and `seed_units`/`seedUnits`, plus `variety`/`varietyId`/`variety_id` and optional `seedLotId`/`seed_lot_id`. Verify machine/operator binding or queueing, seed charged only on a bound order, variety identity, class-scaled yield potential, and inventory-unit normalization.
 5. **Stewardship** — trace `order_input` refuge checks and `plant_field` contract/seed-SKU/seed-lot gates into `refugeComplianceMet`, `cleanoutHoursRequired`, `stewardshipAudit`, and `seedSkuGateMet`. Use `file_specialty_document`, `record_isolation`, and `relicense_seed` (`M/A/E`) only where their current schemas apply; verify actual planted refuge and cleanout evidence rather than accepting caller attestations.
@@ -78,5 +78,6 @@ Write results to `prompt_results/agent-readiness-v6/variety-selection-farmer/`, 
 
 New/relevant symbols: none map directly to variety ranking; re-verified canonical symbols are `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` and `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`.
 Changed files: `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
-Resolved since audit: none - every prior variety-selection finding remains open in this re-run.
-Still open (Medium): VS-01 - `rankVarieties` has no field/destination parameter so no persisted ranking decision; VS-02 `plant_field` requires machine_id and operator with no auto-bind fallback.
+Resolved since audit: VS-02 - `plant_field`/`bindRunnableCropWorkOrder` now auto-bind capacity resources with a queue fallback; VS-01 is partially addressed - `get_variety_ranking` accepts `fieldId` and applies the field's soil-class multiplier.
+Still open (Medium): VS-01 - `rankVarieties` itself takes no field or market-destination input and no ranking decision is persisted.
+Matching audit re-read: `prompt_results/agent-readiness-v6/variety-selection-farmer/findings-and-fixes.md`.

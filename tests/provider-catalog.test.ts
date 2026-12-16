@@ -12,6 +12,7 @@ import { INSURANCE_ADJUSTER_SERVICE } from '../src/farmbench/engine/insurance-en
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#provider-catalog]]
 const SEED = 'provider-catalog';
 const bundle = await loadCatalogBundle();
 const state = await buildStartingState(bundle);

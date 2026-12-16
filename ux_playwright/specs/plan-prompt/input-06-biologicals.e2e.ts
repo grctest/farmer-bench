@@ -28,6 +28,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the seed-treatment purchase path is an unexposed engine seam, there is no
  * `Treat seed` planting step, no product-purpose cards and no reapplication
  * flow, so the "quiet edge at planting" never reaches the player.
+ *
+ * Results (prompt_results/entity-readiness/inputs/biologicals): partially
+ * ready; overall Partially functional, economics not evidenced; findings
+ * 0 critical, 2 high (BIO-1, BIO-2), 2 medium (BIO-3, BIO-4), 5 low
+ * (BIO-5, BIO-6, BIO-7, BIO-8, BIO-9).
  */
 const prompt = loadPrompt('plan-prompt/input-06-biologicals.md');
 
@@ -45,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the drawer prints numbers only (uptake, water, N, lasts, $/ac) - nothing separates the 60-day early-season seed treatment from the 120-day root partner by timing or purpose',
+      'gap: BIO-5 - the drawer prints numbers only (uptake, water, N, lasts, $/ac) - nothing separates the 60-day early-season seed treatment from the 120-day root partner by timing or purpose, and the profile and catalog each carry a price authority',
     );
     await expect(office.getByText(/inoculant/i).first()).toBeVisible({
       timeout: 2_000,
@@ -61,7 +66,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: slots and the uptake cap render only from existing amendment records, and the apply dialog shows no slots-after or uptake-after - nothing is shown before applying',
+      'gap: BIO-3 - slots and the uptake cap render only from existing amendment records, and the apply dialog shows no slots-after or uptake-after - nothing is shown before applying; expired records are never pruned, so the cap becomes permanent',
     );
     await expect(office.getByText(/slots after/i)).toBeVisible({
       timeout: 2_000,
@@ -77,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the field chip aggregates every amendment into `Amended N active` and the expiry alert is a plain Journal row - no per-product boost chip and no Expired state exist',
+      'gap: BIO-2/BIO-3 - the field chip aggregates every amendment into `Amended N active` and the expiry alert is a plain Journal row - no per-product boost chip and no Expired state exist; the prepaid planting path bypasses the record cap and expired records are never pruned',
     );
     await expect(office.getByText(/boost/i).first()).toBeVisible({
       timeout: 2_000,
@@ -93,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the suggestion engine has no amendment or expiry rule, so no expiry suggestion and no one-action reapplication exist',
+      'gap: BIO-3 - the suggestion engine has no amendment or expiry rule, so no expiry suggestion and no one-action reapplication exist; expired records are never pruned',
     );
     await expect(
       office.getByRole('button', { name: /Reapply|Renew/ }).first(),
@@ -109,7 +114,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no biological application receipt reconciles one inventory move to one cash posting',
+      'gap: BIO-7 - no biological application receipt reconciles one inventory move to one cash posting; partial inventory is ignored in favour of a full cash charge, and there is no acre or zone scoping (BIO-8)',
     );
     await expect(office.getByText(/posted once/)).toBeVisible({ timeout: 2_000 });
   });
@@ -146,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Amendments', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no biologicals product list or picker with price, duration and purpose exists, and the picker that does labels options `${name} (${id})`',
+      'gap: BIO-9 - no biologicals product list or picker with price, duration and purpose exists, and the picker that does labels options `${name} (${id})`; the fallback schema also advertises keys the handler never reads',
     );
     await expect(
       office.getByRole('combobox', { name: /Product/ }),
@@ -196,7 +201,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the seed-treatment loop is engine-only - nothing can buy or set a treated seed lot, and the planting wizard has no Treat seed step with an irreversible notice or a price in the summary',
+      'gap: BIO-2 - the seed-treatment loop is engine-only - nothing can buy or set a treated seed lot, and the planting wizard has no Treat seed step with an irreversible notice or a price in the summary; the prepaid planting path bypasses the amendment record cap',
     );
     await expect(office.getByText(/irreversible/i)).toBeVisible({
       timeout: 2_000,

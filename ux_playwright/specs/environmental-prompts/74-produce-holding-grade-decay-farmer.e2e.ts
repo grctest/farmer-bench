@@ -15,6 +15,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * outlet; the Storage desk shows the current grade, clamp word, temperature,
  * humidity and holding window, but it never projects the next grade, never
  * shows the clamp multiplier, and offers no sell-now-versus-hold comparison.
+ *
+ * Results (prompt_results/agent-environmental-readiness-v2/produce-holding-grade-decay-farmer):
+ * verdict PASS WITH FINDINGS; findings 0 high, 3 medium, 3 low - PRD-01 produce
+ * holding ignores the linked cooler and actual weather, PRD-02 paid
+ * protect_clamp is a no-op on produce, PRD-03 no produce row or projected
+ * grade in the consolidated observation; PRD-04..PRD-06 are low.
  */
 const prompt = loadPrompt('environmental-prompts/74-produce-holding-grade-decay-farmer.md');
 
@@ -33,7 +39,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Lot passport')).toBeVisible();
     test.fail(
       true,
-      'gap: lots show held days and risk words, but there is no clamp condition and no projected grade beside the current grade',
+      'gap: lots show held days and risk words, but there is no clamp condition and no projected grade beside the current grade; PRD-03: the consolidated observation has no produce row and no projected grade, and PRD-06: hold_produce can report zero loss before the first stored stamp',
     );
     await expect(office.getByText(/projected grade/i)).toBeVisible();
   });
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: no decay profile is displayed at all, so it is neither attributed to the crop catalog nor distinguishable from a caller label',
+      'gap: no decay profile is displayed at all, so it is neither attributed to the crop catalog nor distinguishable from a caller label; the engine selects the catalog produce profile by crop id (stage 2), but the desk shows neither the profile nor its basis',
     );
     await expect(office.getByText(/decay profile/i)).toBeVisible();
   });
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: the desk shows holding days and a holding-window badge, but no persisted holding-loss line on the lot and no journal line tying the days to the grade',
+      'gap: the desk shows holding days and a holding-window badge, but no persisted holding-loss line on the lot and no journal line tying the days to the grade; the Night pass itself writes loss, chilling share, grade and value back onto the lot (stage 3), but quantity is not reduced and none of the write is surfaced',
     );
     await expect(office.getByText(/holding loss/i)).toBeVisible();
   });
@@ -75,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no clamp card and no loss multiplier readout, so clamp condition can never be shown to reduce it (the engine prices warm, wet and frozen clamps at 1.8x, 2.4x and 3x)',
+      'gap: there is no clamp card and no loss multiplier readout, so clamp condition can never be shown to reduce it (the engine prices warm, wet and frozen clamps at 1.8x, 2.4x and 3x); PRD-02: protect_clamp charges a produce lot but changes no decay multiplier, and PRD-01: the linked cooler and the day\'s weather are ignored, so only a manual hold reading can cool the lot',
     );
     await expect(office.getByText(/loss multiplier/i)).toBeVisible();
   });
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(sale).toBeVisible();
     test.fail(
       true,
-      'gap: the guided sale shows one estimate and a price ladder; no outlet comparison shows the decayed grade pricing lower at every outlet',
+      'gap: the guided sale shows one estimate and a price ladder; no outlet comparison shows the decayed grade pricing lower at every outlet; the engine does price the decayed grade through GRADE_DISCOUNTS at every outlet (stage 5), but no player surface reconciles it',
     );
     await expect(sale.getByText(/every outlet/i)).toBeVisible();
   });
@@ -103,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(recap).toBeVisible();
     test.fail(
       true,
-      'gap: the season recap has no clamp counterfactual and no holding-loss summary',
+      'gap: the season recap has no clamp counterfactual and no holding-loss summary; PRD-05: no paired clamp/cool counterfactual lens exists, and hold_produce overwrites the real record so a what-if cannot be persisted separately',
     );
     await expect(recap.getByText(/clamp counterfactual/i)).toBeVisible();
   });
@@ -131,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no clamp dialog - no temperature or humidity inputs with bounds, units or safe-band defaults, and no hold-days input',
+      'gap: there is no clamp dialog - no temperature or humidity inputs with bounds, units or safe-band defaults, and no hold-days input; hold_produce accepts temperature and humidity but is absent from the action catalog, and PRD-01 means a cooler setting would be ignored anyway',
     );
     await expect(office.getByLabel(/humidity/i)).toBeVisible();
   });
@@ -145,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no hold-or-sell comparison, so sell-now is never set against hold-to-target with a grade-drop risk, and no receipt repeats grade and net',
+      'gap: there is no hold-or-sell comparison, so sell-now is never set against hold-to-target with a grade-drop risk, and no receipt repeats grade and net; PRD-03: the projection exists only behind the write action hold_produce',
     );
     await expect(office.getByText(/hold-to-target/i)).toBeVisible();
   });
@@ -159,7 +165,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no grade projection at all, so it carries no estimate label, no confidence note and no unavailable state',
+      'gap: there is no grade projection at all, so it carries no estimate label, no confidence note and no unavailable state; PRD-03: no read-only produce projection is published, and PRD-04: a zero-hour cold reading already grades chilled',
     );
     await expect(office.getByText(/confidence/i)).toBeVisible();
   });
@@ -197,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no clamp to cool, no Night grade write shown and no outlet comparison, so the whole chain is unexercisable',
+      'gap: there is no clamp to cool, no Night grade write shown and no outlet comparison, so the whole chain is unexercisable; PRD-01: a cooler does not slow the decay and PRD-02: protecting the clamp changes nothing for produce',
     );
     await expect(office.getByText(/prices lower at every outlet/i)).toBeVisible();
   });

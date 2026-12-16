@@ -158,6 +158,7 @@ export function wasteDutyCostCents(kind: WasteDutyKind): number {
   return cost;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /**
  * Posts the published handling cost of one waste duty, so collection, containment
  * and disposal actually debit cash from one cost authority. A supplied `onceKey`
@@ -397,6 +398,7 @@ export function noticeToComplyPassed(
   return currentDay > noticeToComplyDeadline(issuedDay);
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /** Returns the fine accrued while a notice-to-comply is ignored. */
 export function noticeFineCents(
   issuedDay: number,

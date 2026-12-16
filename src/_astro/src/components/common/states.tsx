@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ApiClientError } from '@/api/client';
 
-// @lat: [[operator-dashboard#Web client#Components#Shared Page States]]
+// @lat: [[web-client#Web client#Components#Shared Page States]]
 export function PageHeader({
   title,
   description,

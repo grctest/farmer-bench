@@ -1,4 +1,5 @@
 /** Defines provider request, response, and capability types shared by agent adapters. */
+import { match } from 'ts-pattern';
 import { canonicalHash } from '../core/canonical.ts';
 import type { providerAttribution } from '../runner/failure-classification.ts';
 
@@ -105,18 +106,18 @@ export const PROVIDER_ATTRIBUTION_LABELS: Readonly<
 };
 
 export function attributionLabelFor(code: ProviderErrorCode): string {
-  switch (code) {
-    case 'RATE_LIMIT':
-    case 'TIMEOUT':
-    case 'UNKNOWN':
-    case 'AUTH':
-    case 'MODEL_NOT_FOUND':
-      return PROVIDER_ATTRIBUTION_LABELS.provider;
-    case 'CONTEXT_OVERFLOW':
-      return PROVIDER_ATTRIBUTION_LABELS.agent;
-    case 'NOT_CONFIGURED':
-      return PROVIDER_ATTRIBUTION_LABELS.harness;
-  }
+  return match(code)
+    .with(
+      'RATE_LIMIT',
+      'TIMEOUT',
+      'UNKNOWN',
+      'AUTH',
+      'MODEL_NOT_FOUND',
+      () => PROVIDER_ATTRIBUTION_LABELS.provider,
+    )
+    .with('CONTEXT_OVERFLOW', () => PROVIDER_ATTRIBUTION_LABELS.agent)
+    .with('NOT_CONFIGURED', () => PROVIDER_ATTRIBUTION_LABELS.harness)
+    .exhaustive();
 }
 
 export type ProviderAttributionAudit = ReturnType<typeof providerAttribution>;

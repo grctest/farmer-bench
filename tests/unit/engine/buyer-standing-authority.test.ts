@@ -24,6 +24,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#buyer-standing-authority]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

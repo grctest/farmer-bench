@@ -44,7 +44,7 @@ Disclosure checks fail closed on evidence that cannot be inspected: [[src/farmbe
 
 ## Human play
 
-Human play uses the same registered tools and dispatcher as model runs.
+The same registered tools and dispatcher that serve model runs also drive human play.
 
 The CLI entry [[src/farmbench/cli/commands/play.ts#runPlayCommand]] opens the loop, and [[src/farmbench/runner/play.ts#runPlayCommand]] executes each briefing/call/phase line through the same registered tools a model uses, which keeps manual probing and model evaluation on one contract.
 

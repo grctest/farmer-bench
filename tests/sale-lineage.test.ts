@@ -28,6 +28,7 @@ import {
 import { communityToolEntries } from '../src/farmbench/tools/registry/community.ts';
 import type { ToolInvocationContext } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#sale-lineage]]
 const catalog = await loadCatalogBundle();
 const SEED = 'sale-lineage';
 const context: ToolInvocationContext = { catalog, seed: SEED };

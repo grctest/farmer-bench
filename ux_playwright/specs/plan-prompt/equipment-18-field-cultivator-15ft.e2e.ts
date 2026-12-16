@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,13 @@ import {
  * dashboard never shows it: the cultivator shares the generic `till` form with
  * the plow and subsoiler, so the player cannot see the seedbed score, the weed
  * trade-off or whether the field is ready to plant.
+ *
+ * Results (prompt_results/entity-readiness/equipment/field-cultivator-15ft):
+ * partially functional; the cultivate loop is source-verified end to end and
+ * economics are not established; findings include COMMON-01 (a second buy of a
+ * starting-fleet id is not refused), COLD-EXPOSURE-CAP, USED-BASIS and the low
+ * COLD-WEAR-VALUE, TRAFFIC-REFUSAL-VS-QUEUE and WEED-FLUSH-NUANCE (the "flush"
+ * is a direct seedbank reduction, tillWeedMultiplier 0.6-0.97).
  */
 const prompt = loadPrompt('plan-prompt/equipment-18-field-cultivator-15ft.md');
 
@@ -144,9 +157,38 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await cultivatorDesk(page);
+    // Engine authority (stage 1): the catalog unit is 1,200,000 c with a
+    // zero-day lead, and one order posts its cash once.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const bought = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'field_cultivator_15ft' } },
+      ]);
+      expect(
+        bought.ok,
+        `the 15 ft cultivator should be orderable: ${bought.code}`,
+      ).toBe(true);
+      const details = bought.results[0]?.details ?? {};
+      expect(details['equipmentId']).toBe('field_cultivator_15ft');
+      expect(details['purchasePriceCents']).toBe(1_200_000);
+      expect(details['leadTimeDays']).toBe(0);
+      expect(details['delivered'], 'zero-day lead delivers immediately').toBe(
+        true,
+      );
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'one order debits the catalog price once',
+      ).toBe(1_200_000);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: no cultivation receipt shows fuel, hours, condition and cash settling exactly once',
+      'gap: no cultivation receipt shows fuel, hours, condition and cash settling exactly once; COLD-EXPOSURE-CAP also leaves the winter exposure bounded per night (8%) but not per year',
     );
     await expect(
       page.getByRole('region', { name: 'Settled cultivation receipt' }),
@@ -193,7 +235,7 @@ test.describe(prompt.title, () => {
     await cultivatorDesk(page);
     test.fail(
       true,
-      'gap: no seedbed delta and no flush interval are shown - the engine models no germination interval, so the UI has no estimate to label',
+      'gap: no seedbed delta and no flush interval are shown - the engine models no germination interval (WEED-FLUSH-NUANCE: the pass directly cuts the seedbank, tillWeedMultiplier 0.6-0.97), so the UI has no estimate to label',
     );
     await expect(page.getByText(/about \d+-\d+ days/i)).toBeVisible();
   });

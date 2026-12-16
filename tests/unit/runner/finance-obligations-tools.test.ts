@@ -6,6 +6,7 @@ import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-runner#Runner unit tests#finance-obligations-tools]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

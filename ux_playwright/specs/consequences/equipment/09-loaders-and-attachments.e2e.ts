@@ -21,6 +21,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * and an asset-watch list, but there is no construct job planner, no rated-load
  * or tip card, no attachment suitability text and no defect-to-storm story in
  * the loader flow.
+ *
+ * Results (prompt_results/consequences/equipment/09-loaders-and-attachments):
+ * overall Partially functional - fitting, construct gain, storm/flood,
+ * inspection/repair, fire and spill seams exist, but suitability, overload wear
+ * and tip hazard are computed and never settled; findings 2 medium (F1-F2),
+ * 5 low (F3-F7), none high.
  */
 const prompt = loadPrompt('consequences/equipment/09-loaders-and-attachments.md');
 
@@ -43,7 +49,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/^Machines \(\d+\)/)).toBeVisible();
     test.fail(
       true,
-      'gap: the opening fleet has no loader, and even with one the slot card shows only Available/Mounted - suitableConstructTasks and ratedLoadT are never projected, so no task can be refused with its reason',
+      'gap: the opening fleet has no loader, and even with one the slot card shows only Available/Mounted - suitableConstructTasks and ratedLoadT are never projected, so no task can be refused with its reason (report; F2: construct work orders carry no subTask, so the suitability gate never runs on real work)',
     );
     await expect(
       office.getByText(/unsuitable attachment/i).first(),
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no load input, rated-load bar, tip band or slope readout exists anywhere in the bay, and no construct action is curated to carry them',
+      'gap: no load input, rated-load bar, tip band or slope readout exists anywhere in the bay, and no construct action is curated to carry them (report; F1: wearUpliftPct, tipHazardPct and injuryRiskPct are echoed but loaderHazardFires has no caller and applyMachineWear never receives loadT/ratedLoadT)',
     );
     await expect(office.getByText(/tip hazard/i).first()).toBeVisible();
   });
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: defects are invisible - the asset rows show condition, due and service state, but nothing draws a suspected construct defect on the asset or offers an inspect-then-repair path',
+      'gap: defects are invisible - the asset rows show condition, due and service state, but nothing draws a suspected construct defect on the asset or offers an inspect-then-repair path (report; F5: construction applies a flat gain with no seeded defect roll)',
     );
     await expect(office.getByText(/construct defect/i).first()).toBeVisible();
   });
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Drainage', { exact: true })).toBeVisible();
     test.fail(
       true,
-      "gap: the drainage card lists per-field facts and retention, but not the downstream fields and structures a blocked ditch or culvert would flood, and no neighbour liability is posted against the asset",
+      "gap: the drainage card lists per-field facts and retention, but not the downstream fields and structures a blocked ditch or culvert would flood, and no neighbour liability is posted against the asset (report; gate 4 proves failed access/drainage assets do block field work and derate drainage engine-side)",
     );
     await expect(office.getByText(/neighbour liability/i).first()).toBeVisible();
   });
@@ -110,7 +116,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: storm damage and flood protection are readouts on a structure - no card compares forecast exposure with sandbag cost before an event, and no receipt proves one posting per event',
+      'gap: storm damage and flood protection are readouts on a structure - no card compares forecast exposure with sandbag cost before an event, and no receipt proves one posting per event (report; verification passes storm/flood damage reaching condition once per event stamp)',
     );
     await expect(office.getByText(/protection comparison/i).first()).toBeVisible();
   });
@@ -125,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no fuel, repair, labour or violation lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no fuel, repair, labour or violation lines settle once where the player can read them (report; gate 9 finds the source-level once-key design holds for construct gains, storms and repairs)',
     );
     await expect(office.getByText(/labour/i).first()).toBeVisible();
   });
@@ -158,7 +164,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no load, fuel or hours input exists for loader work, so no bounds, units or defaults are applied',
+      'gap: no load, fuel or hours input exists for loader work, so no bounds, units or defaults are applied (report; F1: the booked load is a caller argument, and F4: purchased attachments get a phantom 70 L loader tank)',
     );
     await expect(office.getByText(/unit-labelled/i).first()).toBeVisible();
   });
@@ -174,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no construct dialog - no condition-gain, load-versus-rating, tip-hazard, fuel or cash-before block and no receipt with "Do another"',
+      'gap: there is no construct dialog - no condition-gain, load-versus-rating, tip-hazard, fuel or cash-before block and no receipt with "Do another" (report; F7: the infrastructure gain needs a second tool call after the paid work order)',
     );
     await expect(office.getByText(/load versus rating/i).first()).toBeVisible();
   });

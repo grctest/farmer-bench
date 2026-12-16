@@ -1,7 +1,7 @@
 /** Renders the canonical provider conversation into adapter wire shapes. */
 import type { ProviderMessage, ProviderRequest } from './types.ts';
 
-// @lat: [[providers#Adapters]]
+// @lat: [[providers#Providers#Adapters]]
 /** Messages to send: the conversation when present, else the single prompt. */
 export function requestMessages(
   request: Pick<ProviderRequest, 'prompt' | 'messages'>,

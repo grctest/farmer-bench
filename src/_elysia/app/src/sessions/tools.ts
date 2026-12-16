@@ -1,7 +1,7 @@
 import { availableTools, listTools, type ToolSession } from '../benchmark.ts';
 import type { ToolView } from '../protocol.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Preview and tools]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Preview and tools#Tool views]]
 export interface ToolFilter {
   readonly domain?: string;
   readonly phase?: string;

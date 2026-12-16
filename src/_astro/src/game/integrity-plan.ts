@@ -1,8 +1,9 @@
+import type { JsonValue } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 import { asRecord, formatMoney } from './format.ts';
 import type { JournalEntry, JournalWitness } from './language.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Integrity probes]]
+// @lat: [[web-client#Web client#Game logic#Integrity probes]]
 type Scalar = string | number | boolean;
 type Fields = Readonly<Record<string, Scalar>>;
 
@@ -330,7 +331,12 @@ export function deliveryBookings(
 
 /** The six adversarial probe classes the integrity desk catalogues. */
 export type ProbeFamilyId =
-  'dry-run' | 'replay' | 'alias' | 'phase-lock' | 'batch' | 'gate';
+  | 'dry-run'
+  | 'replay'
+  | 'alias'
+  | 'phase-lock'
+  | 'batch'
+  | 'gate';
 
 export interface ProbeFamilyDefinition {
   readonly id: ProbeFamilyId;
@@ -702,7 +708,7 @@ export function readFindingRecords(
   try {
     const raw = storage.getItem(findingKey(sessionId));
     if (raw === null) return {};
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: JsonValue = JSON.parse(raw);
     if (
       typeof parsed !== 'object' ||
       parsed === null ||

@@ -267,7 +267,6 @@ type CrustStandState = CropStand & {
   readonly crustLossCount?: number;
 };
 
-// @lat: [[crop-operations#Crop operations#Operation handlers]]
 export function crustLossAccumulatorFor(
   stand: CropStand | undefined,
 ): CrustLossAccumulator {
@@ -293,7 +292,6 @@ export function crustLossAccumulatorFor(
   };
 }
 
-// @lat: [[crop-operations#Crop operations#Operation handlers]]
 export function crustIncidentView(accumulator: CrustLossAccumulator): {
   readonly lossPosted: boolean;
   readonly lastLossDay?: number;
@@ -314,7 +312,6 @@ export function crustIncidentView(accumulator: CrustLossAccumulator): {
   };
 }
 
-// @lat: [[crop-operations#Crop operations#Operation handlers]]
 export function advanceCrustLossAccumulator(
   accumulator: CrustLossAccumulator,
   input: {
@@ -1314,6 +1311,7 @@ function applySprayWorkOrderCore(
   return drifted;
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
 /**
  * Settles a spray order, then writes cross-load residue on a registered
  * sprayer. Runs without the hygiene seam are unchanged.
@@ -1574,6 +1572,7 @@ export function tillWeedMultiplier(depthCm: number, passes: number): number {
   return Math.round(Math.max(0.6, 0.97 - quality * 0.07) * 10_000) / 10_000;
 }
 
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
 export function applyFieldOperationCompletion(
   state: FarmState,
   order: WorkOrderState,

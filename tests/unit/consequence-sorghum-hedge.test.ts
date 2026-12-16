@@ -19,6 +19,7 @@ import {
   waterStressStageFor,
 } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#consequence-sorghum-hedge]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

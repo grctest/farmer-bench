@@ -26,6 +26,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-lawyer]]
 const SEED = 'contractors-lawyer';
 const SHORT_BRIEF = 'review terms';
 const LONG_BRIEF =

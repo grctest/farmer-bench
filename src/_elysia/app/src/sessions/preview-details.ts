@@ -1,3 +1,6 @@
+import type { UnknownRecord } from 'type-fest';
+
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Preview and tools#Preview details]]
 const MAX_DEPTH = 4;
 const MAX_KEYS = 40;
 const MAX_STRING_LENGTH = 200;
@@ -14,7 +17,6 @@ function isPrimitive(value: unknown): boolean {
   return value === null || typeof value !== 'object';
 }
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Preview and tools]]
 export function previewDetails(
   value: unknown,
 ): Record<string, string | number | boolean> | undefined {
@@ -50,9 +52,7 @@ export function previewDetails(
       return;
     }
     if (typeof entry === 'object') {
-      for (const [childKey, child] of Object.entries(
-        entry as Record<string, unknown>,
-      )) {
+      for (const [childKey, child] of Object.entries(entry as UnknownRecord)) {
         visit(child, `${key}.${childKey}`, depth + 1);
       }
     }

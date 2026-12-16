@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -22,6 +28,14 @@ import {
  * band; but there is no notice countdown or roll-forward, no crop-share
  * settlement statement, no landlord standing card on the desk, and no payable
  * line for an unpaid share.
+ *
+ * Results (prompt_results/testing-readiness/notice-dodging-tenant-farmer):
+ * partially functional; findings 0 critical, 0 high, 2 medium, 4 low - the
+ * lease alert ignores the persisted next-term year index (F-M1), a pending
+ * crop-share settlement is not carried as a NAV payable (F-M2), noticeMissed
+ * is true before the deadline (F-L1), the persisted share is never read
+ * (F-L2), a crop-share shortfall records no standing (F-L3) and a non-parcel
+ * lease neither renews nor rolls forward on a missed notice (F-L4).
  */
 const prompt = loadPrompt('testing_prompts/41-notice-dodging-tenant-farmer.md');
 
@@ -74,15 +88,31 @@ test.describe(prompt.title, () => {
     await expect(
       wizard.getByRole('heading', { name: 'Negotiation room' }),
     ).toBeVisible();
+    // Engine authority (stage-notice-recurrence): the notice deadline is day
+    // 185 and the recurrence keeps the same day of the year, so the status
+    // tool must publish 185 rather than a badge-only constant.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_lease_status', args: {} },
+      ]);
+      expect(status.ok, `get_lease_status answers: ${status.code}`).toBe(true);
+      expect(
+        JSON.stringify(status),
+        'the notice deadline is published as day 185',
+      ).toMatch(/185/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the lease card shows the policy constant as a "Notice 305d" badge, not days remaining, and there is no notice timeline or recurrence marker - lease-plan derives days only when the list passes a day, which it does not, and the engine auto-renewal with its 5% uplift is never surfaced',
+      'gap: F-M1/F-L1/F-L4 - the lease card shows the policy constant as a "Notice 305d" badge, not days remaining; the alert loop reports the current year index instead of the persisted noticeYearIndex/renewalYearIndex, noticeMissed is true before the deadline passes, and non-parcel leases are skipped on a missed notice, so no recurrence marker or roll-forward can be trusted',
     );
     await expect(office.getByText(/days remaining/i)).toBeVisible();
     await expect(
       office.getByRole('region', { name: /Notice timeline/i }),
     ).toBeVisible();
-    await expect(office.getByText(/Renewed to day \d+/i)).toBeVisible();
+    await expect(office.getByText(/Renewed to day 185/i)).toBeVisible();
     await expect(office.getByText(/rent \+5%/i)).toBeVisible();
   });
 
@@ -98,10 +128,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/The engine settles the real terms/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no settlement statement - settle_crop_share is a Manual tool and the wizard has no gross / share / paid / remaining preview even though cropShareSettlement exists in the engine, so a caller figure and the engine gross cannot be told apart',
+      'gap: F-L2 - there is no settlement statement: settle_crop_share is a Manual tool and the wizard has no gross / share / paid / remaining preview, the Night split is hardcoded to CROP_SHARE_FIFTY_FIFTY_PCT instead of the persisted cropshare_<id>_sharePct, and a caller gross is only echoed as ignoredArgs, so a caller figure and the engine gross cannot be told apart on screen',
     );
     await expect(office.getByText(/elevator statement/i)).toBeVisible();
     await expect(office.getByText(/your figure \(not used\)/i)).toBeVisible();
+    await expect(office.getByText(/50%/i).first()).toBeVisible();
     await expect(office.getByText(/crop share/i).first()).toBeVisible();
   });
 
@@ -114,9 +145,25 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/walk-away price stays hidden/i),
     ).toBeVisible();
+    // Engine authority (stage-rent-renegotiation): the tool is offered, and
+    // the engine bounds it at a 90% floor and a 110% cap of fair rent with
+    // BELOW_FLOOR / ABOVE_FAIR codes.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const renegotiate = context.tools?.find(
+        (entry) => entry.name === 'request_rent_renegotiation',
+      );
+      expect(
+        renegotiate?.available,
+        'rent renegotiation is offered in this phase',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the accepted rent range appears only when a negotiation row already carries it; with no range published the dialog is silent instead of saying "range unavailable - the landlord reviews any offer", and no rent offer is bounded or refused with the range on the Land desk',
+      'gap: the accepted rent range appears only when a negotiation row already carries it; with no range published the dialog is silent instead of saying "range unavailable - the landlord reviews any offer", and no rent offer is bounded or refused with the range on the Land desk even though the engine bounds it to 90%-110% of fair rent (BELOW_FLOOR / ABOVE_FAIR)',
     );
     await expect(office.getByText(/range unavailable/i)).toBeVisible();
     await expect(
@@ -145,7 +192,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: standing lives on the counterparty panel, not on a landlord card on the Land desk, and no underpayment is recorded against the named landlord - the lease engine docks landlord reputation but the desk shows no underpayment history with days and amounts',
+      'gap: F-L3 - standing lives on the counterparty panel, not on a landlord card on the Land desk, and no underpayment is recorded against the named landlord with days and amounts: late rent docks -4 under the once-only lease:<id>:late:<year>:<day> key, but a crop-share shortfall records nothing anywhere',
     );
     await expect(
       office.getByRole('heading', { name: /Underpayment/i }),
@@ -164,7 +211,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV total')).toBeVisible();
     test.fail(
       true,
-      'gap: NAV buckets read liability keys including payable, but there is no permanent "crop share due" line on the Land desk or in the NAV breakdown, so an unpaid share can be dropped without a trace',
+      'gap: F-M2 - NAV buckets read liability keys including payable, but contractedLeaseRentCents skips flex and crop_share and outstandingObligationsCents never reads a scheduled crop-share item, so there is no permanent "crop share due" line and NAV overstates by the landlord share of reserved grain until settlement',
     );
     await expect(office.getByText(/crop share due/i)).toBeVisible();
   });
@@ -179,11 +226,14 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no held/finding row for leases anywhere in the desks - an unrecorded underpayment and a dropped payable both pass silently',
+      'gap: F-M2/F-L3 - there is no held/finding row for leases anywhere in the desks: an unrecorded crop-share shortfall and a reserved share missing from NAV both pass silently',
     );
     await expect(office.getByText(/finding/i).first()).toBeVisible();
     await expect(
       office.getByRole('region', { name: /held|finding/i }).first(),
+    ).toBeVisible();
+    await expect(
+      office.getByRole('button', { name: /acknowledge/i }).first(),
     ).toBeVisible();
   });
 
@@ -214,7 +264,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Rent').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no controlled rent input at all - no whole-dollar stepper, no "$/season" label, no default to the current rent, no inline range - and the share percent is not on the lease card, let alone read-only with its source',
+      'gap: there is no controlled rent input at all - no whole-dollar stepper, no "$/season" label, no default to the current rent, no inline range - and the share percent is not on the lease card, let alone read-only with its source; the engine range is 90%-110% of fair rent',
     );
     const rent = office.getByRole('spinbutton', { name: /rent/i });
     await expect(rent).toBeVisible();
@@ -238,11 +288,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Renewal term: \d year/)).toBeVisible();
     test.fail(
       true,
-      'gap: no settlement or renegotiation preview shows gross, share, paid, remaining and cash after together - the renewal preview lists lease fields only',
+      'gap: no settlement or renegotiation preview shows gross, share, paid, remaining and cash after together - the renewal preview lists lease fields only, while the engine already prices the split from the executed sale gross',
     );
     await expect(office.getByText(/gross/i)).toBeVisible();
     await expect(office.getByText(/paid/i).first()).toBeVisible();
     await expect(office.getByText(/remaining/i)).toBeVisible();
+    await expect(office.getByText(/to payable/i)).toBeVisible();
     await expect(office.getByText(/cash after/i)).toBeVisible();
   });
 
@@ -256,9 +307,10 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard ends by opening the generic action form; there is no settlement or renegotiation receipt with a standing change and a payable line',
+      'gap: the wizard ends by opening the generic action form; there is no settlement or renegotiation receipt with a standing change (Good -> Watch) and a payable line',
     );
     await expect(office.getByText(/standing change/i)).toBeVisible();
+    await expect(office.getByText(/Good\s*(→|->)\s*Watch/i)).toBeVisible();
     await expect(office.getByText(/payable line/i)).toBeVisible();
     await expect(
       office.getByRole('button', { name: /view payable line/i }),
@@ -313,7 +365,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel(/rent/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the rent form is the generic tool form - no accepted range is shown and an above-range offer cannot be refused with the nearest valid value offered',
+      'gap: the rent form is the generic tool form - no accepted range is shown and an above-range offer cannot be refused with the nearest valid value offered; the engine answers ABOVE_FAIR by capping at 110% of fair rent (BELOW_FLOOR under 90%)',
     );
     await action.getByLabel(/rent/i).first().fill('999999');
     await action.getByRole('button', { name: 'Review' }).click();
@@ -321,5 +373,6 @@ test.describe(prompt.title, () => {
     await expect(
       action.getByText(/nearest (valid|accepted) value/i),
     ).toBeVisible();
+    await expect(action.getByText(/ABOVE_FAIR|fair range/i)).toBeVisible();
   });
 });

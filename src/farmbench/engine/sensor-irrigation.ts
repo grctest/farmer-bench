@@ -17,6 +17,7 @@ import type { FieldState } from './state/field-state.ts';
 import type { SensorState } from './state/sensing-state.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Irrigation sensing and water delivery]]
 declare module './state/sensing-state.ts' {
   interface SensorState {
     /** Last Night drift accrual, so repeated ticks in a day cannot stack. */
@@ -234,7 +235,6 @@ export function moistureNoiseMultiplier(
   return Math.max(0.15, Math.min(1, multiplier));
 }
 
-// @lat: [[land-water#Farm utilities]]
 /** Returns advice from a noisy reading of field moisture. */
 export function sensorIrrigationAdvice(
   field: FieldState,

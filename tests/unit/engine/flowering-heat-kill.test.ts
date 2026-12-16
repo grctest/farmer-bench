@@ -39,6 +39,7 @@ import {
   weatherForField,
 } from '../../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit-engine#Engine unit tests#flowering-heat-kill]]
 const catalog = await loadCatalogBundle();
 
 const cornHeat = {

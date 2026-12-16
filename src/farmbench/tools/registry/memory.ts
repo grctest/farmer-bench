@@ -351,6 +351,7 @@ function readMemory(
 }
 
 // @lat: [[tool-catalog#Tool catalog#Observation and memory]]
+// @lat: [[agent-memory#Agent memory]]
 /** Shared memory tool entries constant used across memory calculations. */
 export const memoryToolEntries: readonly OrderedToolDefinition[] = [
   {

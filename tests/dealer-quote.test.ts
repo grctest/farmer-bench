@@ -13,6 +13,7 @@ import type {
   ToolInvocationResult,
 } from '../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-root#Top-level tests#dealer-quote]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

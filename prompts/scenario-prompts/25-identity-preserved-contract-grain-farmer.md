@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow production e
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Specialty contracts, Forward contracts and collections, Elevator and freight; `lat.md/events-markets.md` — Markets and prices.
 - `lat.md/machinery-labor.md` — Inputs and upkeep; `lat.md/scheduler.md` — Work orders, Scheduling loop, Carry-over and resume.
 - `lat.md/tool-catalog.md` — Markets and logistics, Info, compliance, and systems; `lat.md/tool-plumbing.md` — Work-order variants, Machinery and operations tools; `lat.md/tool-domains.md` — Schema fallbacks, Argument normalization.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation map and prior-audit leads only; re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a contract-grain enterprise is supposed to be able to do.
 
@@ -75,5 +75,5 @@ Write results to `prompt_results/agent-readiness-v6/identity-preserved-contract-
 
 New/relevant symbols: `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`.
 Changed files: `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/markets-specialty.ts`.
-Resolved since audit: none - every prior identity-preserved finding still reproduces in current source.
-Still open (Medium): F25-01 - `specialtyContractDeadlines` has no caller; `namedDeadlines` scans only `state.market.contracts`, so signed specialty deliveries never appear.
+Resolved since audit: F25-01's deadline gap is fixed - `namedDeadlines` now scans signed specialty contracts and surfaces `specialty:delivery:<id>` with `settle_specialty_contract` as the enabling tool.
+Still open (Medium): F25-01 is narrowed to `specialtyContractDeadlines` in `src/farmbench/tools/registry/markets-specialty.ts`, which still has no caller.

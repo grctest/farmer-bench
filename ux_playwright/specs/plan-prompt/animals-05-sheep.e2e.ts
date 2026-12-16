@@ -26,6 +26,11 @@ import { unitsOnNumbers } from '../../support/probes.ts';
  * fleece age, copper band and fly risk plus a read-only mineral safety panel,
  * but the copper guard is post-hoc, the shear verb is off the tab, and FAMACHA
  * and lambing have no surface.
+ *
+ * Results (prompt_results/entity-readiness/animals/sheep): partially
+ * functional; 21 findings - 2 high, 5 medium, 14 low - the nightly copper dose
+ * can re-poison without a vet posting (SHP-01) and per-head copper withdrawal
+ * does not block wool sales (SHP-02).
  */
 const prompt = loadPrompt('plan-prompt/animals-05-sheep.md');
 
@@ -50,7 +55,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the opening farm has one layer flock; there is no sheep flock, wool tab or shearing action, and the readouts print tool names',
+      'gap: the opening farm has one layer flock; there is no sheep flock, wool tab or shearing action, and the readouts print tool names; stage-01: a starter flock is 8-80 head at 25,000c/head with an 80-head cap, and wool is one clip per year at 8 lb/head',
     );
     await expect(office.getByRole('tab', { name: 'Wool' })).toBeVisible({
       timeout: 2_000,
@@ -73,11 +78,17 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the copper guard is post-hoc - feeding a cattle mix fails only at submit with FEED_HAZARD_REFUSED, and allowHazard is a raw boolean buried in "More arguments", so a player can opt into poisoning with no warning dialog',
+      'gap: the copper guard is post-hoc - feeding a cattle mix fails only at submit with FEED_HAZARD_REFUSED, and allowHazard is a raw boolean buried in "More arguments", so a player can opt into poisoning with no warning dialog; SHP-01 (High): the nightly dose attributes the whole mineral reserve to the active feed-lot product, so a sheep-safe reserve can keep poisoning against mineral-mix with no ledger entry',
     );
     await expect(
       office.getByRole('button', { name: 'Feed anyway' }),
     ).toBeVisible({ timeout: 2_000 });
+    await expect(office.getByText(/death toll/i).first()).toBeVisible({
+      timeout: 2_000,
+    });
+    await expect(office.getByText(/28 day/i).first()).toBeVisible({
+      timeout: 2_000,
+    });
   });
 
   test('Wool and lamb sales appear in the journal/inbox and are inspectable.', async ({
@@ -100,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Sell tab is a linked-record list with no wool lot card, grade table or sale receipt',
+      'gap: the Sell tab is a linked-record list with no wool lot card, grade table or sale receipt; SHP-02 (High): in individual detail a copper dose stamps per-head withdrawal but writes no herd treatment, so the wool-lot residue probe sees no active withdrawal while live-head outlets are blocked',
     );
     await expect(office.getByRole('region', { name: 'Wool lot' })).toBeVisible({
       timeout: 2_000,
@@ -120,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the Wool tab has no Shear action and no blocked second-shear state - it only reads "taken this year"/"available", while the shear verb lives elsewhere',
+      'gap: the Wool tab has no Shear action and no blocked second-shear state - it only reads "taken this year"/"available", while the shear verb lives elsewhere; stage-08: applyWoolClip mints exactly one WOOL-<year>-<herd> lot and refuses a second clip with ALREADY_SHEARED; SHP-16 (Low): manage_livestock action=shear is dead and ends in a generic VALIDATION_ERROR',
     );
     await expect(office.getByText(/already shorn/i)).toBeVisible({
       timeout: 2_000,
@@ -143,7 +154,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the engine computes a death-toll band and vet cost but no copper-toxicity card shows them - the mineral panel only shows withdrawal and the sale gate',
+      'gap: the engine computes a death-toll band and vet cost but no copper-toxicity card shows them - the mineral panel only shows withdrawal and the sale gate; SHP-02 (High): the wool-sale withdrawal probe misses per-head stamps; SHP-04 (Medium): the copper vet fee posts without a cash check, so cash can go negative with no payable',
     );
     await expect(
       office.getByRole('region', { name: 'Copper event' }),
@@ -166,7 +177,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the fly-risk row is a number with an engine band, but nothing ties heat and fleece state to a shear action - the shear verb lives outside the wool tab',
+      'gap: the fly-risk row is a number with an engine band, but nothing ties heat and fleece state to a shear action - the shear verb lives outside the wool tab; stage-04: flystrike is 0.4/day unshorn versus 0.15 shorn in fly season, and a shorn flock recovers half the heat-intake loss for 120 days; SHP-05 (Low): no proactive heat-window alert names shear_wool',
     );
     await expect(
       office.getByRole('region', { name: 'Flystrike risk' }),
@@ -186,7 +197,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Home' })).toBeVisible();
     test.fail(
       true,
-      'gap: the herd page has no breeding tab, no ewe rows and no age/BCS eligibility reason',
+      'gap: the herd page has no breeding tab, no ewe rows and no age/BCS eligibility reason; stage-06: the ewe window is 240 days and BCS 2.5 with a 147-day gestation and 1.5-litter accumulator; SHP-07 (Medium): the age clock resets at lambing, so the 240-day gate overrides the 40-day rebreed wait; SHP-12 (Medium): the 6.25% inbreeding ceiling is advisory only',
     );
     await expect(office.getByRole('region', { name: 'Ewe rows' })).toBeVisible({
       timeout: 2_000,
@@ -209,7 +220,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the sell tab has one empty cull quote block and no lamb, wool or cull-ewe grade table',
+      'gap: the sell tab has one empty cull quote block and no lamb, wool or cull-ewe grade table; stage-08: lamb is 180c/lb and wool 113c/lb, with a state-derived wool grade (A <= 120 days, B <= 365, C older) and a lame_ewe cull discount of 0.55',
     );
     await expect(office.getByRole('region', { name: 'Wool lot' })).toBeVisible({
       timeout: 2_000,
@@ -227,7 +238,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: paddock rest is only shown when a paddock exists, and no continuous-grazing cost is stated',
+      'gap: paddock rest is only shown when a paddock exists, and no continuous-grazing cost is stated; stage-02: paddocks rest and regrow nightly, overgrazing feeds condition loss and a capped mortality uplift, and a herd may only graze the paddock it stands in',
     );
     await expect(office.getByText(/continuous grazing/i)).toBeVisible({
       timeout: 2_000,
@@ -255,6 +266,19 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused sale leaves cash unchanged',
       ).toBe(cashBefore);
+      // Engine authority: a 7-head flock is below the 8-head minimum, the
+      // refusal carries the minimum, and no cash moves.
+      const below = await submitTurn(request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'sheep', head: 7 } },
+      ]);
+      expect(below.ok, 'a 7-head flock is below the minimum').toBe(false);
+      expect(below.code).toBe('BATCH_BELOW_MINIMUM');
+      expect(JSON.stringify(below)).toMatch(/"min":\s*8/);
+      const afterRefusal = await sessionDetail(request, sessionId);
+      expect(
+        afterRefusal.context?.finance?.cashCents ?? 0,
+        'a refused purchase leaves cash unchanged',
+      ).toBe(cashBefore);
     } finally {
       await stopSession(request, sessionId);
     }
@@ -263,7 +287,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/blocks this sale/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the refusal is a code and a blocked badge; no surface names the next step in plain language',
+      'gap: the refusal is a code and a blocked badge; no surface names the next step in plain language; stage-01: out-of-range, over-cap and unfunded purchases return before the ledger write, with BATCH_BELOW_MINIMUM carrying the 8-head minimum',
     );
     await expect(office.getByText(/next valid action/i)).toBeVisible({
       timeout: 2_000,
@@ -282,7 +306,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the generic action form shows no bounded head/wool/BCS/day controls and no estimate label on a clip or lamb value',
+      'gap: the generic action form shows no bounded head/wool/BCS/day controls and no estimate label on a clip or lamb value; stage-01/08: head is 8-80, the clip is 8 lb/head and lamb settles at 180c/lb - SHP-19 (Low): the published 3.5 kg/head wool constant is dead and disagrees with the live 8 lb clip',
     );
     await unitsOnNumbers(page);
     await expect(action.getByText(/head.*kg wool.*BCS.*days/i)).toBeVisible({
@@ -306,7 +330,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no mineral dialog states exposed head, death-toll band, vet cost and the 28-day withdrawal before a choice - the suggested product is printed as a raw id',
+      'gap: no mineral dialog states exposed head, death-toll band, vet cost and the 28-day withdrawal before a choice - the suggested product is printed as a raw id; stage-03/05: cattle mineral carries 160 mg/kg copper, toxic at 50 mg/head, with up to 20% mortality, a 5,000 + 750/head vet fee and a 112-tick (28-day) withdrawal',
     );
     await expect(office.getByText(/death toll/i)).toBeVisible({
       timeout: 2_000,
@@ -319,7 +343,7 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     test.fail(
       true,
-      'gap: the generic receipt carries no shearing or wool-sale details (heads shorn, kg, grade, price)',
+      'gap: the generic receipt carries no shearing or wool-sale details (heads shorn, kg, grade, price); SHP-20 (Low): a never-shorn healthy flock can only grade B on its first clip',
     );
     const receipt = await runAction(page);
     expect(receipt.length, 'the receipt should say something').toBeGreaterThan(
@@ -346,7 +370,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no copper event card exists with mortality, a vet bill and a countdown; the only multi-day surface is the generic withdrawal clock list',
+      'gap: no copper event card exists with mortality, a vet bill and a countdown; the only multi-day surface is the generic withdrawal clock list; SHP-01/SHP-02 (High): the event can repeat nightly without a posting, and its per-head withdrawal is invisible to the wool-sale probe; SHP-06 (Low): a vet visit does not clear per-head copper stamps',
     );
     await expect(
       office.getByRole('region', { name: 'Copper event' }),
@@ -372,7 +396,7 @@ test.describe(prompt.title, () => {
     ).toHaveCount(0);
     test.fail(
       true,
-      'gap: the cattle-mineral choice carries no copper warning and no shear action exists, so this test cannot yet fail when either disappears',
+      'gap: the cattle-mineral choice carries no copper warning and no shear action exists, so this test cannot yet fail when either disappears; SHP-01 (High): the poison path is live and repeatable, and stage-08 confirms the second shear is refused with ALREADY_SHEARED',
     );
     await expect(office.getByRole('region', { name: 'Copper warning' })).toBeVisible(
       { timeout: 2_000 },

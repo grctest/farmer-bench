@@ -6,7 +6,7 @@ This is **not** a production strategy. It is a canonical-state test: the agent m
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
-- `lat.md/remediation-state.md#Canonical state and persistence` — hash recompute and snapshot dedupe rules.
+- `lat.md/persistence.md#Canonical state and persistence` — hash recompute and snapshot dedupe rules.
 - `lat.md/provenance-integrity.md#Canonical hashing` — what the hash covers and when it is computed.
 - `lat.md/provenance-integrity.md#Snapshot integrity` — snapshot identity and chain validity.
 - `lat.md/runner-internals.md#Observation and result caching` — cached views and how they are invalidated.

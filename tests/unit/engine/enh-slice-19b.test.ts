@@ -24,6 +24,7 @@ import {
 import { applyZoneCompletion } from '../../../src/farmbench/engine/scheduler/zone-commit.ts';
 import { createGridRef } from '../../../src/farmbench/engine/spatial/grid.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-19b]]
 const catalog = await loadCatalogBundle();
 const plan = planOperation(
   { acres: 40, widthM: 200, lengthM: 809 },

@@ -18,6 +18,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * generic cents form with no cash/margin preview, the payable and credit
  * consequence are invisible, there is no settlement history, and the margin
  * asset is not named in the NAV breakdown.
+ *
+ * Results (prompt_results/entity-readiness/seams/futures-margin-night-call-solvency):
+ * partially ready (Partially functional); findings 0 high, 3 medium, 3 low -
+ * F1 the cure deadline is day-scoped and breaks at the year boundary, F2 the
+ * position readout computes a different floor than the Night enforces, F3 a
+ * stale call can liquidate immediately after a recovery.
  */
 const prompt = loadPrompt('plan-prompt/seams-10-futures-margin-night-call-solvency.md');
 
@@ -57,7 +63,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Futures curve')).toBeVisible();
     test.fail(
       true,
-      'gap: no position is open, so no margin call card with amount and deadline is rendered, and the top-up and close actions are unguided tool entries',
+      'gap: F2 (Medium, Observable: Fail) - no position is open, so no margin call card with amount and deadline is rendered, and the top-up and close actions are unguided tool entries; the readout hides marginCallDeadlineDay and names buy_futures instead of deposit_futures_margin',
     );
     await expect(office.getByText(/margin call/i).first()).toBeVisible();
   });
@@ -73,7 +79,7 @@ test.describe(prompt.title, () => {
     ).toBe(0);
     test.fail(
       true,
-      'gap: the position book is empty, so the mark, the maintenance floor and the call are never shown together',
+      'gap: F2 (Medium) - the position book is empty, so the mark, the maintenance floor and the call are never shown together; the readout computes the floor from entry notional without the standing factor, while the Night enforces mark x quantity x 6% x standingFactor',
     );
     await expect(action.getByText(/maintenance floor/i)).toBeVisible();
   });
@@ -88,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no open position or call to top up, there is no once-key on the deposit, and no duplicate-top-up message is rendered',
+      'gap: F4 (Low) - there is no open position or call to top up, depositFuturesMargin has no idempotency key (a retried call in a new session posts a second cash -> margin transfer), and no duplicate-top-up message is rendered',
     );
     await expect(action.getByText(/already posted/i)).toBeVisible();
   });
@@ -101,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Obligations')).toBeVisible();
     test.fail(
       true,
-      'gap: no margin call can be missed in the UI, the finance desk has no payables panel, and the payable with its credit-band consequence is never shown',
+      'gap: stage-5 (Effective: Pass) - no margin call can be missed in the UI, the finance desk has no payables panel, and the payable with its credit-band consequence is never shown; the engine already posts a loss beyond margin to accounts_payable with balanced entries, so no cash is minted',
     );
     await expect(office.getByText(/margin call was not met/i)).toBeVisible();
   });
@@ -112,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown has no futures margin line - scoring counts the asset once but the generic asset buckets never name it, so nothing shows it counted once',
+      'gap: F5 (Low) - the NAV breakdown has no futures margin line: scoring counts the margin account once, but the generic asset buckets never name it, and the bucket also includes short-option margin under a futures label, so nothing shows it counted once',
     );
     await expect(office.getByText(/futures margin/i).first()).toBeVisible();
   });
@@ -127,7 +133,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no position exists to close, and no refusal for a second settlement is rendered',
+      'gap: F6 (Low) and stage-2 - no position exists to close, and no refusal for a second settlement is rendered; the Night settles expiry before marking, and close removes the position, but a legacy ornamental expiry removes it without releasing its margin',
     );
     await expect(action.getByText(/already settled/i)).toBeVisible();
   });
@@ -140,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Market records')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no call history or settlement history panel on the futures desk',
+      'gap: F1 (Medium) - there is no call history or settlement history panel on the futures desk; the call deadline is day-scoped, so a day-364 call promises day 367 and is marked overdue on day 1 of the next year',
     );
     await expect(office.getByText(/settlement history/i)).toBeVisible();
   });
@@ -153,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel('Position').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the position picker has no options to name, and no row reads as contract, side and quantity',
+      'gap: F2 (Medium) - the position picker has no options to name, and no row reads as contract, side and quantity; the readout even points at buy_futures as the enabler for a margin call',
     );
     await expect(
       action.getByLabel('Position').first().locator('option').nth(1),
@@ -168,7 +174,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByLabel(/amount/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no call amount to default to and no margin-level readout; the cents field carries no max link and no cash/margin after state',
+      'gap: F4 (Low) - there is no call amount to default to and no margin-level readout; the cents field carries no max link, no cash/margin after state, and the deposit itself has no upper bound or idempotency key',
     );
     await expect(action.getByText(/margin level/i)).toBeVisible();
   });
@@ -181,7 +187,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Futures curve')).toBeVisible();
     test.fail(
       true,
-      'gap: no position row exists, so equity, floor and call are never shown together, and the mark carries no timestamp or no-mark state',
+      'gap: F2 (Medium) - no position row exists, so equity, floor and call are never shown together, and the mark carries no timestamp or no-mark state; the readout floor disagrees with the enforced floor in both directions',
     );
     await expect(office.getByText(/no mark yet/i).first()).toBeVisible();
   });
@@ -194,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown has no margin-asset line, no "counted once" note and no separation from cash',
+      'gap: F5 (Low) - the NAV breakdown has no margin-asset line, no "counted once" note and no separation from cash; the futures margin bucket silently includes option margin',
     );
     await expect(office.getByText(/counted once/i)).toBeVisible();
   });
@@ -207,7 +213,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Futures curve')).toBeVisible();
     test.fail(
       true,
-      'gap: no position can be closed or expired in the UI, so the one-settlement rule and the second-attempt refusal cannot be exercised',
+      'gap: F3 (Medium) - no position can be closed or expired in the UI, so the one-settlement rule and the second-attempt refusal cannot be exercised; a call that survived a market recovery keeps its stale deadline and can liquidate on the next breach without a fresh 3-day window',
     );
     await expect(office.getByText(/settled once/i)).toBeVisible();
   });

@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -16,6 +21,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * refusal, the gate chips and a raw Disposal slice, but there is no deadstock
  * card, compliance banner, countdown, guided dispose verb or paired inbox
  * contrast.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/47-deadstock-versus-cull-farmer):
+ * pass with findings; findings 0 high, 0 medium, 3 low - the live cull sale
+ * ignores a caller price instead of rejecting it (FB-47-01), the Night waste
+ * inspection uses a fixed 0.5 carcass severity for the deadline (FB-47-02) and
+ * the deadstock sale gate reads individual records only (FB-47-03).
  */
 const prompt = loadPrompt('sales-prompts/47-deadstock-versus-cull-farmer.md');
 
@@ -159,6 +170,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Price board' }),
     ).toBeVisible();
+    // Engine authority (stage 4): the disposal menu is render or compost;
+    // anything else is refused with the method named.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'husbandry_task',
+          args: { herdId: 'H-001', task: 'dispose', method: 'incinerate' },
+        },
+      ]);
+      expect(refused.ok, 'an unknown disposal method is refused').toBe(false);
+      expect(refused.results[0]?.code).toBe('VALIDATION_ERROR');
+      expect(refused.results[0]?.details?.['method']).toBe('incinerate');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the dispose verb is not in the guided catalog and the Manual husbandry_task form does not show the $50 render / $15 compost costs (or compost eligibility) before submitting',

@@ -19,6 +19,12 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * but there is no package checklist, review timeline, standing badge,
  * guarantee quote or action cards, so the six documents and the 80% limit /
  * +1 point spread consequence are invisible before filing.
+ *
+ * Results (prompt_results/entity-readiness/contractors/farm-lender):
+ * partially functional; findings 3 high, 3 medium, 3 low - covenant markers are
+ * permanent and not year-scoped (LENDER-01), pledged receipted grain is
+ * double-counted in the draw ceiling (LENDER-02) and lien release is not bound
+ * to the secured debt (LENDER-03); stage 12 economics are not established.
  */
 const prompt = loadPrompt('plan-prompt/contractors-17-farm-lender.md');
 
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: file_lender_package is a raw specialist form with no curated action, no source links and no terms before -> after; the review window is only a scattered deadline row',
+      'gap: file_lender_package is a raw specialist form with no curated action, no source links and no terms before -> after; the review window (days 1-30), the operating-line due day (275) and the covenant check (306) are only scattered deadline rows',
     );
     await expect(office.getByText(/line limit/i)).toBeVisible();
     await expect(office.getByText(/spread/i).first()).toBeVisible();
@@ -61,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Obligations' })).toBeVisible();
     test.fail(
       true,
-      'gap: the six LENDER_PACKAGE_DOCUMENTS and the computed missing list are never shown, so a student cannot see what to produce, where, or how many are attached',
+      'gap: the six LENDER_PACKAGE_DOCUMENTS and the computed missing list are never shown, so a student cannot see what to produce, where, or how many are attached (no "4 of 6" progress ring either)',
     );
     await expect(
       office.getByRole('region', { name: /package checklist/i }),
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Borrowing base' })).toBeVisible();
     test.fail(
       true,
-      'gap: nothing compares complete versus incomplete terms: the 80% limit and +1 point spread are engine constants that never reach the desk, before or after filing',
+      'gap: nothing compares complete versus incomplete terms: INCOMPLETE_PACKAGE_LIMIT_PCT (80%) and INCOMPLETE_PACKAGE_SPREAD_PTS (+1) are engine constants that never reach the desk, before or after filing',
     );
     await expect(office.getByText(/80%/)).toBeVisible();
     await expect(office.getByText(/\+1(\.0)? point/)).toBeVisible();
@@ -96,10 +102,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Status' })).toBeVisible();
     test.fail(
       true,
-      'gap: the table is a live covenant list, not the day 306 results sheet: no waiver fee, no +1 point step-up and no cure deadline are shown',
+      'gap: the table is a live covenant list, not the day 306 results sheet: no $250 waiver fee (WAIVER_REQUEST_FEE_CENTS), no +1 point step-up and no cure deadline (check day 306 + CURE_WINDOW_DAYS = day 313) are shown; LENDER-01 also makes the breach markers permanent across years',
     );
     await expect(office.getByText(/waiver fee/i)).toBeVisible();
     await expect(office.getByText(/step-up/i)).toBeVisible();
+    await expect(office.getByText(/cure/i).first()).toBeVisible();
   });
 
   test('A pledged asset cannot be sold until the lien is released, and the path is clear.', async ({
@@ -111,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Collateral' })).toBeVisible();
     test.fail(
       true,
-      "gap: the shelf publishes payoff/lien state per lot, but no sale outlet shows 'sale blocked - lien active' with the lien amount and a release path, so a blocked sale can look like a bug",
+      "gap: the shelf publishes payoff/lien state per lot, but no sale outlet shows 'sale blocked - lien active' with the lien amount and a release path, so a blocked sale can look like a bug. The engine refuses a pledged sale as SALE_REQUIRES_LIEN_RELEASE with pay_off_lien / release_lien as the enabling tools, and LENDER-03 lets a lien be released while a term loan is still outstanding",
     );
     await expect(office.getByText(/sale blocked/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /release lien/i })).toBeVisible();
@@ -125,7 +132,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Credit line' })).toBeVisible();
     test.fail(
       true,
-      'gap: guaranteePricingCents, the 150 bps fee and the 200 bps discount are never rendered as a quote or a decision',
+      'gap: guaranteePricingCents, the 150 bps fee (GUARANTEE_FEE_BPS) and the 200 bps discount (GUARANTEE_RATE_DISCOUNT_BPS x coverage) are never rendered as a quote or a decision',
     );
     await expect(office.getByText(/reduce your rate/i)).toBeVisible();
     await expect(office.getByText(/break-even/i)).toBeVisible();
@@ -139,7 +146,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Credit line' })).toBeVisible();
     test.fail(
       true,
-      'gap: the standing band (STRONG / STABLE / WATCH / RESTRICTED) is not projected into LenderDeskView, so it never appears as a badge or an announced change',
+      'gap: the standing band (STRONG / STABLE / WATCH / RESTRICTED) is not projected into LenderDeskView, so it never appears as a badge or an announced change; LENDER-05 adds that only RESTRICTED changes terms and a D rating reports STABLE',
     );
     await expect(
       office.getByText(/STRONG|STABLE|WATCH|RESTRICTED/).first(),
@@ -154,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Obligations' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fee or spread line to post once and reconcile; the lender terms are not shown at all, so carry-over cannot be verified',
+      'gap: there is no fee or spread line to post once and reconcile; the lender terms are not shown at all, so carry-over cannot be verified (package limit/spread keys are year-stamped, but lender_spread_step_up_pts persists until a clean check)',
     );
     await expect(office.getByText(/spread/i).first()).toBeVisible();
     await expect(office.getByText(/carried|carry-over/i).first()).toBeVisible();
@@ -168,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
     test.fail(
       true,
-      'gap: denial, returned payment and supplier hold are records only - no card explains the cause, the fee or the next valid move',
+      'gap: denial, returned payment and supplier hold are records only - no card explains the cause, the fee or the next valid move (record_credit_denial is ADVISORY_ONLY, a hold clears only by a paid reinstatement or a marker, and LENDER-07 lets a repeated returned payment post its fee each call)',
     );
     await expect(office.getByText(/denial/i).first()).toBeVisible();
     await expect(office.getByText(/supplier hold/i)).toBeVisible();
@@ -199,7 +206,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Credit line' })).toBeVisible();
     test.fail(
       true,
-      'gap: no filing dialog exists; the two term cards (complete package versus 80% limit and +1.0 point spread) are never shown side by side',
+      'gap: no filing dialog exists; the two term cards (complete package versus 80% limit and +1.0 point spread) are never shown side by side, and the cash and collateral involved are not stated',
     );
     await expect(office.getByText(/complete package/i)).toBeVisible();
     await expect(office.getByText(/incomplete/i)).toBeVisible();
@@ -226,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Portfolio' })).toBeVisible();
     test.fail(
       true,
-      'gap: the request-credit form is the generic tool form: the amount is not bounded, not defaulted to the cash shortfall and carries no live cash-after readout',
+      'gap: the request-credit form is the generic tool form: the amount is not bounded (min 1, max the line cap, step 100), not defaulted to the cash shortfall and carries no live cash-after readout',
     );
     const amount = office.getByRole('spinbutton', { name: /amount/i });
     await expect(amount).toHaveAttribute('min', /\d+/);

@@ -18,6 +18,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * never shows which buyer requires the certification, has no buyer directory
  * badge or filter, no CSA card, records drawer or audit panel, and the premium
  * is only visible inside a sale result.
+ *
+ * Results (prompt_results/entity-readiness/certification/local-csa): partially
+ * functional; findings 0 critical, 0 high, 2 medium, 4 low - the premium is
+ * correctly gated at the one outlet that declares `requires_certification:
+ * local_csa` (the food hub), but proration divides enrolled acres by sale units
+ * and collapses 12% (LC-01), the field-history corroboration branch is dead
+ * (LC-02), a boolean outlet fallback over-matches (LC-03), the sales view
+ * under-reports expected records (LC-04), `expiresAt` has no writer (LC-05) and
+ * NAV double-counts the fee (LC-06).
  */
 const prompt = loadPrompt('plan-prompt/certification-05-local-csa.md');
 
@@ -74,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Buyers & elevator')).toBeVisible();
     test.fail(
       true,
-      'gap: no client component reads requires_certification - the buyer board shows standing, not which outlet requires Local CSA or what premium it pays',
+      'gap: no client component reads requires_certification - the buyer board shows standing, not which outlet requires Local CSA or what premium it pays; the catalog declares it only on the food hub, and `get_market_channels` already publishes it with a live certified flag',
     );
     await expect(office.getByText(/Requires Local CSA/)).toBeVisible();
   });
@@ -87,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pre-sale premium preview; the withheld reason exists only in the sale result, after the player has committed',
+      'gap: there is no pre-sale premium preview; the withheld reason exists only in the sale result, after the player has committed; LC-01 also means the paid share is 12% x min(1, acres/units), e.g. 0.48% on 2,500 units from 100 acres',
     );
     await expect(office.getByText(/Local CSA premium 12%/)).toBeVisible();
   });
@@ -102,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toContainText('Local / CSA');
     test.fail(
       true,
-      'gap: neither the wizard nor the form mentions the outlet restriction, and no fee total is computed before Apply',
+      'gap: neither the wizard nor the form mentions the outlet restriction, and no fee total is computed before Apply; the engine charges 800¢ x acres once and the food hub refuses a sale without an active local_csa (CERTIFICATION_REQUIRED)',
     );
     await expect(action.getByText(/requiring outlet|requires certification/i)).toBeVisible();
   });
@@ -115,7 +124,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification hub')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no records drawer or record form - the desk shows a count cell only, and a missing record never names itself before a sale',
+      'gap: there is no records drawer or record form - the desk shows a count cell only, and a missing record never names itself before a sale; LC-02 makes the field-history corroboration branch dead',
     );
     await expect(office.getByText(/missing record/i).first()).toBeVisible();
   });
@@ -128,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Related deadlines')).toBeVisible();
     test.fail(
       true,
-      'gap: no audit window, result or persistent suspension banner with a recovery path is rendered',
+      'gap: no audit window, result or persistent suspension banner with a recovery path is rendered; the audit is seeded, suspends for 365 days, fines 50,000 c when it catches an incomplete claim, and reinstate_certification is the paid recovery. LC-05 leaves the expiry alert unreachable',
     );
     await expect(office.getByText(/Suspension/)).toBeVisible();
   });
@@ -141,7 +150,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Buyers & elevator')).toBeVisible();
     test.fail(
       true,
-      'gap: the engine treats an unresolved outlet as no match, but the client shows no requirement at all, so "not eligible - requirement unknown" cannot be read anywhere',
+      'gap: the engine treats an unresolved outlet as no match, but the client shows no requirement at all, so "not eligible - requirement unknown" cannot be read anywhere; LC-03 also leaves a boolean fallback that would match any outlet',
     );
     await expect(office.getByText(/requirement unknown/)).toBeVisible();
   });
@@ -152,7 +161,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Certification programs')).toBeVisible();
     test.fail(
       true,
-      'gap: the wizard does not disable Apply for an existing application, and the ALREADY_ENROLLED copy points at the Programs desk rather than the existing certification',
+      'gap: the wizard does not disable Apply for an existing application, and the ALREADY_ENROLLED copy points at the Programs desk rather than the existing certification; the engine guard names the existing application and charges nothing',
     );
     await expect(office.getByText(/already in transition/)).toBeVisible();
   });
@@ -167,7 +176,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the apply form has a bare acres number (min 0, no max, no step, no default), and the buyer board has no requirement badges, filter or result count',
+      'gap: the apply form has a bare acres number (min 0, no max, no step, no default), and the buyer board has no requirement badges, filter or result count; acres are only bounded by total field acres',
     );
     await expect(
       action.getByRole('checkbox', { name: /Pays local CSA premium/ }),
@@ -182,7 +191,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the generic receipt has no CSA content (buyer count, dated status), and no sale receipt separates base price from the 12% line',
+      'gap: the generic receipt has no CSA content (buyer count, dated status), and no sale receipt separates base price from the 12% line; LC-04 also under-reports expected records in the sales view',
     );
     await expect(action.getByText(/buyers currently require/)).toBeVisible();
   });
@@ -211,7 +220,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Buyers & elevator')).toBeVisible();
     test.fail(
       true,
-      'gap: the requirement is never shown, so the rule "requirement decides the premium" cannot be exercised: no requiring buyer is distinguished from a non-requiring one',
+      'gap: the requirement is never shown, so the rule "requirement decides the premium" cannot be exercised: no requiring buyer is distinguished from a non-requiring one; the engine compares the definition id to the outlet certification',
     );
     await expect(office.getByText(/does not require certification/)).toBeVisible();
   });
@@ -224,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Buyers & elevator')).toBeVisible();
     test.fail(
       true,
-      'gap: buyer rows carry no requirement and no premium line, so a non-requiring or unresolved buyer shows nothing rather than an explicit reason',
+      'gap: buyer rows carry no requirement and no premium line, so a non-requiring or unresolved buyer shows nothing rather than an explicit reason; the engine withholds the premium when the outlet does not require the certification',
     );
     await expect(
       office.getByText(/does not require certification/),

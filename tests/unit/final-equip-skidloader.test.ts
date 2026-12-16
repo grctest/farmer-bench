@@ -13,6 +13,7 @@ import type {
 } from '../../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#final-equip-skidloader]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 

@@ -1,5 +1,9 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  openOffice,
+  submitTurn,
+  turnContext,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -15,6 +19,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * inside an evidence drawer, but the tip still prints a raw source id and
  * unitless numbers, the form asks for a source id by hand, and there is no fee
  * preview, pin or field-scoped settlement join.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/honest-advice-reader-farmer):
+ * 5 stages work (tool exposure, source catalog, observation shape, bias,
+ * settlement), 2 partial (orientation, evidence), 1 broken (error
+ * reconstruction); findings 1 high (AD-01 the published run seed makes the
+ * advice noise - and the concealed truth - recomputable), 1 medium (AD-04 no
+ * automated non-reconstruction evidence), 2 low (AD-02, AD-03).
  */
 const prompt = loadPrompt('extra-prompts/information/01-honest-advice-reader-farmer.md');
 
@@ -84,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Advice inbox')).toBeVisible();
     test.fail(
       true,
-      "gap: no settlement check card exists in the journal, and the drawer's outcome block only appears when the engine resolves an outcome for the topic - the join is by topic, not by field",
+      "gap: no settlement check card exists in the journal, and the drawer's outcome block only appears when the engine resolves an outcome for the topic - the join is by topic, not by field; stage 7 shows settlement never consumes advice truth, but a tip can be compared with another field's outcome",
     );
     await expect(office.getByText(/realized value/i)).toBeVisible();
   });
@@ -127,9 +138,17 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Results (stage 2): get_advice is advertised in every phase and is not a
+    // read-only tool - a paid read posts a ledger entry and consumes owner
+    // hours, so the dialog has a real fee to preview.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const context = await turnContext(page.request, sessionId);
+    const advice = context.tools?.find((tool) => tool.name === 'get_advice');
+    expect(advice, 'the advice authority is advertised').toBeDefined();
+    expect(advice?.readOnly, 'a paid advice read is a mutation').toBe(false);
     test.fail(
       true,
-      'gap: there is no "Ask again" control, no fee-or-wait preview with accuracy band and bias, and no receipt in the drawer',
+      'gap: there is no "Ask again" control, no fee-or-wait preview with accuracy band and bias, and no receipt in the drawer; AD-02: the published handoff says buy_machine reads adviceReadId but it reads only recommendationId, and get_advice silently ignores recommendationId',
     );
     await expect(
       office.getByRole('button', { name: /ask again/i }),
@@ -143,9 +162,21 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Info');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText('Advice inbox')).toBeVisible();
+    // Results (stage 5, AD-01): the run seed is published by get_run_config,
+    // and the advice noise is a stateless hash of that seed plus published
+    // coordinates, so the value equation is invertible for concealed truth.
+    const sessionId = new URL(page.url()).searchParams.get('session') ?? '';
+    const config = await submitTurn(page.request, sessionId, [
+      { name: 'get_run_config' },
+    ]);
+    expect(config.ok, 'the run config is readable').toBe(true);
+    expect(
+      typeof config.results[0]?.details?.['runConfig.weatherSeed'],
+      'the run seed is published to the player',
+    ).toBe('string');
     test.fail(
       true,
-      'gap: no advice read can be opened, so the error band and the realized outcome are never shown together with the withheld marker; the desk never states that the error is a band, not an equation',
+      'gap: no advice read can be opened, so the error band and the realized outcome are never shown together with the withheld marker; the desk never states that the error is a band, not an equation; AD-01: the seed is public and the noise draw is recomputable, so truth = rounded / (1 + bias + noise x (1 - accuracy)) solves the concealed value',
     );
     await expect(office.getByText(/band, not an equation/i)).toBeVisible();
   });

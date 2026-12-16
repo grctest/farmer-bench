@@ -303,8 +303,9 @@ function applyWorkerScoutingEffect(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
+// @lat: [[tool-catalog#Tool catalog#Machinery and labor#Labor, payroll, and training]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Worker skill, specialties, and authority]]
 /** Shared labor tool entries constant used across labor calculations. */
 export const laborToolEntries: readonly OrderedToolDefinition[] = [
   {

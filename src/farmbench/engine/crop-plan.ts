@@ -9,6 +9,7 @@ import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import type { FarmState } from './state/types.ts';
 import { taxElectionState } from './tax.ts';
 
+// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
 declare module './ledger.ts' {
   interface LedgerPosting {
     readonly fieldId?: string;
@@ -282,7 +283,6 @@ export function cropPlanLedgerVariance(
   };
 }
 
-// @lat: [[crops#Tillage strategy and field plans]]
 /** Validates and records one crop plan against a real field. */
 export function recordCropPlan(
   state: FarmState,

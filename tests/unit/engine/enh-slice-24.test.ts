@@ -20,6 +20,7 @@ import type {
   ValidityReleaseReport,
 } from '../../../src/farmbench/validity/gates.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-24]]
 function score(total: number) {
   const nav = {
     cash: total,

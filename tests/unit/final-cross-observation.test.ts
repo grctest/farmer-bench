@@ -13,6 +13,7 @@ import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { createSoilTestRecord } from '../../src/farmbench/engine/soil-test.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#final-cross-observation]]
 const catalog = await loadCatalogBundle();
 const seed = 'final-cross-observation-seed';
 

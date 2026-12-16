@@ -52,7 +52,6 @@ import {
   stringArgAny,
 } from '../../registry-types.ts';
 
-// @lat: [[scheduler#Contractor service contracts]]
 /**
  * Services whose hire records cost and crew-days only.
  * Purpose: flags bookings and responses that move no grain and need a separate
@@ -133,6 +132,7 @@ function bookedCrewDaysForWeek(
     }, 0);
 }
 
+// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
 /** Agent-specific contractor capacity context derived from state. */
 export function contractorContext(
   state: FarmState,

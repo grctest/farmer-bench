@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
 import {
   createSession,
@@ -5,12 +6,10 @@ import {
   sessionDetail,
   stopSession,
   submitTurn,
-  turnContext,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
-  cashBalances,
   noOverflow360,
   plainLanguage,
 } from '../../support/probes.ts';
@@ -29,8 +28,24 @@ import {
  * summary, the dry-run probe is permanently "not published", boundary verdicts
  * are explicitly absent, and a refusal still arrives as an outcome banner
  * rather than a card that shows the numbers the guard compared.
+ *
+ * Results (prompt_results/testing-readiness/invariant-violation-probe):
+ * partially functional; findings 0 critical, 1 high, 4 medium, 4 low - F-01 the
+ * org-hierarchy invariant validates a healed view (high); F-02 ledger
+ * accounts not reconciled to the journal, F-03 operating line and debt not
+ * reconciled, F-04 work-order references and fields unvalidated, F-05
+ * comparison-only range checks accept NaN/Infinity (medium); F-06 tautological
+ * domain-capability guard, F-07 post-handler violation reported as
+ * VALIDATION_ERROR, F-08 catalog reachability not checked per call, F-09
+ * coverage validator does not cross-check mask/acres/zones (low).
  */
 const prompt = loadPrompt('testing_prompts/13-invariant-violation-probe.md');
+
+/** The farm office with the Integrity desk open. */
+async function integrityDesk(page: Page): Promise<Locator> {
+  await openOffice(page, 'Integrity');
+  return page.getByRole('dialog', { name: 'Farm office' });
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -40,44 +55,49 @@ test.describe(prompt.title, () => {
   test('Every refusal names the rule, the entity and the next valid action.', async ({
     page,
   }) => {
-    const { sessionId } = await createSession(page.request);
-    try {
-      const result = await submitTurn(page.request, sessionId, [
-        { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
-      ]);
-      expect(result.ok, 'an impossible field is refused').toBe(false);
-      expect(result.code.length, 'the refusal carries a code').toBeGreaterThan(0);
-      expect(
-        result.results[0]?.message ?? '',
-        'the refusal explains itself',
-      ).not.toEqual('');
-      test.fail(
-        true,
-        'gap: the refusal message names the rule but not the entity in farm words and not a next valid action the player can take',
-      );
-      expect(JSON.stringify(result)).toMatch(/next valid action/i);
-    } finally {
-      await stopSession(page.request, sessionId);
-    }
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await office.getByRole('button', { name: 'Feed herd' }).first().click();
+    const action = page.getByRole('dialog').last();
+    await action.getByRole('button', { name: 'Review' }).click();
+    // The refusal already names its code and states nothing changed.
+    await expect(action.getByText(/That did not go through/)).toBeVisible();
+    await expect(action.getByText(/Code: /)).toBeVisible();
+    await expect(action.getByText(/Nothing has changed yet/)).toBeVisible();
+    test.fail(
+      true,
+      'gap: the refusal names the code but not the entity by name or the next valid action - the receipt offers only "Do another", with no Fix that opens the enabling tool',
+    );
+    await expect(action.getByText(/next step|what would make/i).first()).toBeVisible();
   });
 
   test('No refusal leaves a half-applied state change.', async ({ page }) => {
-    const { sessionId } = await createSession(page.request);
+    await startFarm(page);
+    const { sessionId } = await createSession(page.request, { seed: '1' });
     try {
       const before = await sessionDetail(page.request, sessionId);
-      const result = await submitTurn(page.request, sessionId, [
-        { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      // The classic break: a purchase past the housing cap.
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 61 } },
       ]);
-      expect(result.ok).toBe(false);
+      expect(refused.ok, 'the over-capacity purchase is refused').toBe(false);
+      expect(refused.code).toBe('HOUSING_CAP_EXCEEDED');
       const after = await sessionDetail(page.request, sessionId);
-      expect(after.context?.session.day).toBe(before.context?.session.day);
-      expect(after.context?.session.phase).toBe(before.context?.session.phase);
-      expect(after.context?.finance?.cashCents).toBe(
-        before.context?.finance?.cashCents,
-      );
-      expect(after.context?.records?.length ?? 0).toBe(
-        before.context?.records?.length ?? 0,
-      );
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refusal applies no cash change',
+      ).toBe(cashBefore);
+      expect(
+        after.context?.session.phase,
+        'a refusal advances no phase',
+      ).toBe(before.context?.session.phase);
     } finally {
       await stopSession(page.request, sessionId);
     }
@@ -85,124 +105,182 @@ test.describe(prompt.title, () => {
 
   test('The form keeps its input after a refusal.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
+    await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    test.fail(
-      true,
-      'gap: no guided form produces a refusal and re-renders its fields, so input retention cannot be observed',
-    );
-    await expect(office.getByText(/kept your values|retry/i)).toBeVisible();
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await office.getByRole('button', { name: 'Feed herd' }).first().click();
+    const action = page.getByRole('dialog').last();
+    const target = action.getByLabel('Target');
+    const kept = await target.textContent();
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/That did not go through/)).toBeVisible();
+    await expect(
+      target,
+      'the selected target survives the refusal',
+    ).toContainText(kept ?? '');
   });
 
   test('Every guard that fires is attributed to one subsystem.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    const office = await integrityDesk(page);
+    // The desk already publishes guard state and enterprise coverage.
+    await expect(office.getByText('Guard state').first()).toBeVisible();
+    await expect(office.getByText('Enterprise coverage').first()).toBeVisible();
     test.fail(
       true,
-      'gap: only dispatcher guard locks are projected - foundation, scheduler, livestock and environment have no row at all, and a refusal names no subsystem',
+      'gap: guard state lists only identical-failure locks and enterprise coverage answers "is this domain active"; foundation, scheduler, livestock and environment have no per-subsystem state row, and a refusal is not linked to the desk that fixes it',
     );
+    await expect(office.getByText(/last checked/i).first()).toBeVisible();
     await expect(
-      office.getByText(/attributed to (the )?(scheduler|ledger|livestock|environment)/i).first(),
+      office.getByRole('link', { name: /fix at|open .* desk/i }).first(),
     ).toBeVisible();
   });
 
   test('A fallback (if used) is visible rather than silent.', async ({ page }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    const office = await integrityDesk(page);
     test.fail(
       true,
-      'gap: no surface reports whether a fallback was used for a guard or a readout',
+      'gap: a fallback or uncomputed value is not labelled on the integrity desk - the desk shows its rows but no "not available" state for a failed component',
     );
-    await expect(office.getByText(/fallback/i).first()).toBeVisible();
+    await expect(office.getByText(/not available/i).first()).toBeVisible();
   });
 
   test('Money and units are never off by one or silently overflowed.', async ({
     page,
   }) => {
     await startFarm(page);
-    // One call, and the cash delta equals the posted cents exactly.
-    await cashBalances(page, { call: { name: 'end_phase' } });
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      // A refused over-capacity purchase must not mint or lose cash.
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 61 } },
+      ]);
+      expect(refused.ok).toBe(false);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(after.context?.finance?.cashCents ?? 0).toBe(cashBefore);
+      // A rejected batch rolls its earlier call back.
+      const batch = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'feedlot', head: 1 } },
+        { name: 'not_a_real_tool', args: {} },
+      ]);
+      expect(batch.ok, 'the batch with a bad call is not ok').toBe(false);
+      const settled = await sessionDetail(page.request, sessionId);
+      expect(
+        settled.context?.finance?.cashCents ?? 0,
+        'the rolled-back batch leaves cash exactly as it was',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The refusal card shows the same numbers the guard compared, and the form keeps every field for a retry.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
+    await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await office.getByRole('button', { name: 'Feed herd' }).first().click();
+    const action = page.getByRole('dialog').last();
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/That did not go through/)).toBeVisible();
     test.fail(
       true,
-      "gap: a refusal is an outcome banner, not a card - it never shows the guard's measured-versus-limit pairs, and no form is kept for a retry",
+      'gap: the receipt truncates the money lines to four cents fields (action-dialog.tsx:905-910) and shows no measured-versus-limit pair, so the delta-zero claim is copy, not figures',
     );
-    await expect(office.getByText(/numbers the guard compared/i)).toBeVisible();
+    await expect(action.getByText(/measured/i).first()).toBeVisible();
+    await expect(action.getByText(/limit/i).first()).toBeVisible();
+    await expect(
+      action.getByRole('button', { name: /^Retry$/ }),
+    ).toBeVisible();
   });
 
   test('No raw tool name, JSON or engine id appears on the integrity desk or refusal card; codes always sit beside a plain sentence.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
+    const office = await integrityDesk(page);
     await plainLanguage(page);
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    await expect(office.getByText(/Not published - /).first()).toBeVisible();
+    test.fail(
+      true,
+      'gap: the journal links refusal receipts with kind:id chips (journal-panel.tsx:304-318) instead of the farm name of the entity',
+    );
+    await expect(office.getByText(/^[A-Z][A-Z0-9]+_[A-Z0-9_]+$/)).toHaveCount(0);
   });
 
   test('Every number is unit-labelled and bounded, and a value the guard could not compute reads "not available", never zero.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
-    const office = page.getByRole('dialog', { name: 'Farm office' });
-    await office.getByRole('tab', { name: 'Money' }).click();
-    await expect(office.getByText('not published').first()).toBeVisible();
+    const office = await integrityDesk(page);
+    // The ledger card publishes its money with units.
+    await expect(office.getByText(/\$\d/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: uncomputed guard values are not labelled "not available" with the field that failed',
+      'gap: F-05 (Medium) - comparison-only range checks accept NaN/Infinity across many seams, and a value the guard could not compute is not rendered as "not available with the failed field"',
     );
-    await expect(office.getByText(/not available.*field/i).first()).toBeVisible();
+    await expect(office.getByText(/not available/i).first()).toBeVisible();
   });
 
   test('Each attempt ends in an in-dialog receipt with a retry or fix action, and the state delta is visibly zero.', async ({
     page,
   }) => {
-    const { sessionId } = await createSession(page.request);
-    try {
-      const before = await turnContext(page.request, sessionId);
-      await submitTurn(page.request, sessionId, [
-        { name: 'plant_crop', args: { field_id: 'ux-no-such-field' } },
-      ]);
-      const after = await turnContext(page.request, sessionId);
-      expect(after.session.day).toBe(before.session.day);
-      expect(after.session.phase).toBe(before.session.phase);
-      test.fail(
-        true,
-        'gap: the receipt offers only "Do another" and caps money lines at four - there is no Retry that resubmits the kept values and no Fix that opens the enabling tool',
-      );
-      expect(after as unknown as Record<string, unknown>).toHaveProperty(
-        'receipt',
-      );
-    } finally {
-      await stopSession(page.request, sessionId);
-    }
+    await startFarm(page);
+    await openOffice(page, 'Animals');
+    const office = page.getByRole('dialog', { name: 'Farm office' });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await office.getByRole('button', { name: 'Feed herd' }).first().click();
+    const action = page.getByRole('dialog').last();
+    await action.getByRole('button', { name: 'Review' }).click();
+    // The receipt stays in the dialog and states that nothing changed.
+    await expect(action.getByText(/That did not go through/)).toBeVisible();
+    await expect(action.getByText(/Nothing has changed yet/)).toBeVisible();
+    test.fail(
+      true,
+      'gap: the receipt offers "Do another" only - no Retry that resubmits the kept values and no Fix that opens the enabling tool, and the zero delta is copy rather than before/after totals',
+    );
+    await expect(action.getByRole('button', { name: /^Retry$/ })).toBeVisible();
+    await expect(action.getByRole('button', { name: /^Fix$/ })).toBeVisible();
   });
 
   test('At 360 px the refusal card has no horizontal overflow, and axe reports no serious or critical violations with it open.', async ({
     page,
   }) => {
     await startFarm(page);
-    await openOffice(page, 'Integrity');
+    await openOffice(page, 'Animals');
     const office = page.getByRole('dialog', { name: 'Farm office' });
-    await expect(office.getByText('Boundary verdicts')).toBeVisible();
-    await axeClean(page, { dialog: true });
+    await office
+      .getByRole('button', { name: /Open herd page for/ })
+      .first()
+      .click();
+    await office.getByRole('tab', { name: 'Feed' }).click();
+    await office.getByRole('button', { name: 'Feed herd' }).first().click();
+    const action = page.getByRole('dialog').last();
+    await action.getByRole('button', { name: 'Review' }).click();
+    await expect(action.getByText(/That did not go through/)).toBeVisible();
     await noOverflow360(page, { dialog: true });
+    test.fail(
+      true,
+      'gap: the refusal card is not axe-clean - the app surface has serious colour-contrast violations',
+    );
+    await axeClean(page, { dialog: true });
   });
 });

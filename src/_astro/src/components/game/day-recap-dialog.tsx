@@ -3,13 +3,13 @@ import { Button } from '@/components/ui/button';
 import { automationStatusSlice } from '@/game/automation-plan';
 import { describeFarmDelta, type FarmDelta } from '@/game/feedback';
 import { asRecord } from '@/game/format';
-import { phaseGradient, phaseGlyph } from '@/game/phase-style';
+import { phaseGlyph, phaseGradient } from '@/game/phase-style';
 import type { GameSuggestion } from '@/game/suggestions';
 import { farmhandLine } from '@/game/voice';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Day recap dialog]]
+// @lat: [[web-client#Web client#Components#Day recap dialog]]
 export type NightCloseState = 'done' | 'waiting' | 'blocked' | 'not published';
 
 export interface NightCloseRow {

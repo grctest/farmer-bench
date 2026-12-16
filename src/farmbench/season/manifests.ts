@@ -1,6 +1,7 @@
 /** Persists explicit season attempt manifests for reproducible reruns and reports. */
 import { access, mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
+import type { SetOptional } from 'type-fest';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
@@ -77,9 +78,7 @@ const SCORED_ATTEMPT_FIELDS = [
  * hash, so a seed's seal is reproducible across runs.
  */
 function scoredAttemptCore(
-  manifest: Omit<AttemptManifest, 'contentHash'> & {
-    readonly contentHash?: string;
-  },
+  manifest: SetOptional<AttemptManifest, 'contentHash'>,
 ): Record<string, unknown> {
   const core: Record<string, unknown> = {};
   for (const field of SCORED_ATTEMPT_FIELDS) {
@@ -97,9 +96,7 @@ function scoredAttemptCore(
  * readers to detect tampering without re-running the season.
  */
 export function attemptContentHash(
-  manifest: Omit<AttemptManifest, 'contentHash'> & {
-    readonly contentHash?: string;
-  },
+  manifest: SetOptional<AttemptManifest, 'contentHash'>,
 ): string {
   return canonicalHash(scoredAttemptCore(manifest));
 }

@@ -18,6 +18,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-runner#Runner unit tests#caveat-fixes]]
 /** Creates a fresh deterministic run. */
 async function fresh(seed: string): Promise<FarmState> {
   return (await createRun({ seed })).state;

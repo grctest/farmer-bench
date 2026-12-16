@@ -32,6 +32,7 @@ import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { CALIBRATED_PLANTING_WINDOWS } from '../../src/farmbench/engine/timing-curves.ts';
 import { WATER_STRESS_KY } from '../../src/farmbench/engine/yield.ts';
 
+// @lat: [[unit#Unit test suite#crop-fixes-verification]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
 beforeAll(async () => {
   catalog = await loadCatalogBundle();

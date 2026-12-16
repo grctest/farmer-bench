@@ -46,6 +46,7 @@ import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { enableWorkWindows } from './work-windows.ts';
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 /**
  * Single frost-hardiness authority (°C): the coldest settled minimum each crop
  * tolerates. Extend this table instead of adding a per-crop switch; water-rights
@@ -350,6 +351,7 @@ function dailyWetStatesForSeed(
   return states;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /** Resolves one day's calibrated Markov state. */
 export function wetStateForDay(
   seed: string,
@@ -762,6 +764,7 @@ export interface MicroclimateCatalogEntry {
   readonly drydownRatePctPerDay: number;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
 export const MICROCLIMATE_CATALOG: readonly MicroclimateCatalogEntry[] = [
   {
     id: 'ridge-south',
@@ -812,6 +815,7 @@ export const MICROCLIMATE_CATALOG: readonly MicroclimateCatalogEntry[] = [
 
 export const FROST_POCKET_OFFSET_LIMIT_C = 3;
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Field weather, frost, and pipe hazards]]
 export function frostPocketOffsetForProfile(
   profile?: FieldWeatherProfile,
 ): number {
@@ -1458,6 +1462,7 @@ export interface FrostHarvestGate {
   readonly warnings: readonly string[];
 }
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /**
  * Canonical frost-harvest verdict shared by every harvest gate: for frost-tender
  * crops it warns with an explicit override and bounded quality risk instead of
@@ -1698,6 +1703,7 @@ export function weatherYear(seed: string): DailyWeather[] {
   return out;
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Reachability and shared authorities]]
 export function weatherYearFor(
   seed: string,
   climate?: ClimateState | undefined,
@@ -2115,7 +2121,7 @@ function resolveWeatherForDay(input: {
   };
 }
 
-// @lat: [[weather#Weather and climate#Daily weather]]
+// @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 export function weatherForStateRead(input: {
   readonly seed: string | undefined;
   readonly climate?: ClimateState | undefined;

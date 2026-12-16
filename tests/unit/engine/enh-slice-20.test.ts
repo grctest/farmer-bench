@@ -33,6 +33,7 @@ import type {
   ValueAddedState,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-20]]
 const catalog = await loadCatalogBundle();
 
 function opening(): FarmState {

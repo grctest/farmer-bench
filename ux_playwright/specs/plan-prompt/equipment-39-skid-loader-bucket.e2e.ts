@@ -17,6 +17,12 @@ import { noEngineIds } from '../../support/probes.ts';
  * once-per-order 10% construct gain, but there is no guided construct job, no
  * +10% preview, no order receipt, and the used bucket's condition and hours are
  * invisible at the till.
+ *
+ * Results (prompt_results/entity-readiness/equipment/skid-loader): partially
+ * functional - 1 medium (SKL-F01), 3 low (SKL-F02, SKL-F03, SKL-F04), 0 high;
+ * the switch math, suitability/overload gates, +10% once-per-order guard and
+ * repair-after-construct chain are source-verified, but configure accepts an
+ * unowned catalog attachment (SKL-F01) and the bay shows no hours or reserve.
  */
 const prompt = loadPrompt('plan-prompt/equipment-39-skid-loader-bucket.md');
 
@@ -97,9 +103,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: the loader bay only says the configure action quotes hours, and ATTACH_SWITCH_HOURS = 0.5 h / 8 km/h never appear as a pill or in the Mount flow',
+      'gap: the loader bay only says the configure action quotes hours, and ATTACH_SWITCH_HOURS = 0.5 h / 8 km/h never appear as a pill or in the Mount flow (results stage 2: both are source-verified in checkMachineConfigure)',
     );
     await expect(office.getByText(/0\.5 h switch/)).toBeVisible();
+    await expect(office.getByText(/8 km\/h/)).toBeVisible();
   });
 
   test('A construct order changes structure condition by 10% exactly once.', async ({
@@ -126,6 +133,7 @@ test.describe(prompt.title, () => {
       'gap: no loader tank, fuel share or 5 L reserve line is shown for an attachment job',
     );
     await expect(office.getByText(/70 L tank/)).toBeVisible();
+    await expect(office.getByText(/5 L reserve/i)).toBeVisible();
   });
 
   test('Wear, service, repair and lay-up are reachable and settle once.', async ({
@@ -136,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Workshop')).toBeVisible();
     test.fail(
       true,
-      'gap: no bucket asset exists, so wear, service, repair and lay-up cannot be performed on it or shown to settle once',
+      'gap: no bucket asset exists, so wear, service, repair and lay-up cannot be performed on it or shown to settle once (results: the attachment is a catalog label with no ownership check - SKL-F01)',
     );
     await expect(
       office.getByRole('region', { name: 'Attachment service receipt' }),
@@ -204,7 +212,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no construct job card exists with a +10% preview, hours, fuel or site multiplier before binding',
+      'gap: no construct job card exists with a +10% preview, hours, fuel or site multiplier before binding (results stage 3: mud multiplies wear by 2.5 and the per-order wear cap is 5 points)',
     );
     await expect(office.getByText(/site multiplier/i)).toBeVisible();
   });

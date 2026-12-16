@@ -21,6 +21,7 @@ import {
 } from '../../../src/farmbench/tools/registry-types.ts';
 import { applySprayLabelChecks } from '../../../src/farmbench/tools/work-order-label-checks.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p2-observation-market-paths]]
 const catalog = await loadCatalogBundle();
 
 function requireTool(name: string) {

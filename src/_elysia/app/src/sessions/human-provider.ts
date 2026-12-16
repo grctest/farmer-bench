@@ -9,7 +9,7 @@ import type { Phase, SessionView, TurnContext } from '../protocol.ts';
 import { buildTurnContext } from './observation.ts';
 import type { TurnQueue } from './turn-queue.ts';
 
-// @lat: [[operator-dashboard#Human sessions and autonomy#Human provider and turn queue]]
+// @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Human provider and turn queue]]
 export interface TurnSeam {
   readonly session: ToolSession;
   readonly round: number;

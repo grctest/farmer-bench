@@ -39,6 +39,7 @@ import {
   providerVisibleTools,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#animals-dairy-cow]]
 const catalog = await loadCatalogBundle();
 
 function starter(): FarmState {

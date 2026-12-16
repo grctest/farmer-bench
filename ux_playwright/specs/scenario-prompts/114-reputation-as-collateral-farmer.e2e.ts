@@ -24,6 +24,13 @@ import {
  * posted-versus-your-terms preview, no professional fee quote that states
  * whether a discount applied, no persistent default record and no recovery
  * planner.
+ *
+ * Results (prompt_results/agent-readiness-v6/reputation-as-collateral-farmer):
+ * overall Partially functional; findings 0 critical, 0 high, 2 medium, 0 low
+ * (REP-01, REP-02); reputation is one persisted bounded authority that prices
+ * sales, terms and blocks across outlets and defaults are remembered, but the
+ * declared multiplier is not applied to every professional fee (REP-01) and a
+ * score-band blacklist has no remediation path (REP-02).
  */
 const prompt = loadPrompt('scenario-prompts/114-reputation-as-collateral-farmer.md');
 
@@ -77,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Counterparties', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the vet and nutritionist multiplier is engine-only - no fee quote states "standing discount applied" or "no standing discount at this provider"',
+      'gap: the vet and nutritionist multiplier is engine-only - no fee quote states "standing discount applied" or "no standing discount at this provider"; REP-01: the nutritionist and agronomist status readouts publish a price multiplier that never reaches cash (only the vet fee is discounted)',
     );
     await expect(office.getByText(/standing discount/i)).toBeVisible();
   });
@@ -93,7 +100,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the buyer card names a suspension band but links no alternative outlet and offers no remedy - the remedy lives only in the sale-gate banner',
+      'gap: the buyer card names a suspension band but links no alternative outlet and offers no remedy - the remedy lives only in the sale-gate banner; REP-02: a score-band blacklist has only a read-only enabling tool, unlike the persisted-list blacklist which has appeal_contract_default',
     );
     await expect(
       office.getByRole('button', { name: /alternative outlet|Try the co-op/i }),

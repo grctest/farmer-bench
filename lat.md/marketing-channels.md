@@ -52,7 +52,7 @@ The marketing observation keeps the latest delivered signal visible even when no
 
 ## Marketing plans
 
-Marketing plans and forecast submissions record intent and measure forecast accuracy.
+Intent is recorded and forecast accuracy measured through marketing plans and forecast submissions.
 
 [[src/farmbench/engine/marketing-plan.ts#createMarketingPlanRecord]] stores a plan and [[src/farmbench/engine/marketing-plan.ts#evaluateMarketingPlan]] scores it. [[src/farmbench/engine/marketing-plan.ts#createForecastSubmission]] captures price forecasts for later error analysis.
 

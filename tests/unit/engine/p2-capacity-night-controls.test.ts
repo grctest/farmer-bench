@@ -40,6 +40,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p2-capacity-night-controls]]
 const plan = planOperation(
   { acres: 10, widthM: 30, lengthM: 150 },
   { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },

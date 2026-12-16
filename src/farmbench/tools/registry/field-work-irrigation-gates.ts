@@ -16,13 +16,13 @@ import type {
 } from '../registry-types.ts';
 import { asRecord } from '../registry-types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Water rights]]
 /**
  * Validates a freshly created irrigation work order against field gates.
  * Purpose: keeps noisy sensor and expansion paths from bypassing the physical
  * irrigation checks. Owner: field-work tool registry. Sync: returns the created
  * order unchanged on success and mirrors `irrigate_field` rejection codes.
  */
-// @lat: [[land-water#Water rights]]
 export function assertIrrigationOrderGates(
   state: FarmState,
   created: ToolInvocationResult,

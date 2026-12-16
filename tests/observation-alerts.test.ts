@@ -21,6 +21,7 @@ import {
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { stripTrialAlerts } from '../src/farmbench/engine/strip-trials.ts';
 
+// @lat: [[unit-root#Top-level tests#observation-alerts]]
 const catalog = await loadCatalogBundle();
 
 function starter(): FarmState {

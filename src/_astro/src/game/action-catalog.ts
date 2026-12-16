@@ -1,4 +1,8 @@
+import { groupBy, isDefined, isString, partition } from 'remeda';
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
+import { money } from '@/lib/format';
 import {
   argFamily,
   entityKindFor,
@@ -8,7 +12,6 @@ import {
   looksNumericKey,
   PRODUCT_CATEGORIES_BY_TOOL,
 } from './action-fields.ts';
-import { money } from '@/lib/format';
 import { buildEntityOptions } from './entity-options.ts';
 import type {
   ActionRisk,
@@ -21,15 +24,15 @@ import type {
   GameTarget,
 } from './types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Guided action catalog]]
-function asRecord(value: unknown): Record<string, unknown> {
+// @lat: [[web-client#Web client#Game logic#Guided action catalog]]
+function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 
 function pickString(
-  record: Record<string, unknown>,
+  record: UnknownRecord,
   keys: readonly string[],
 ): string | undefined {
   for (const key of keys) {
@@ -1509,7 +1512,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
   {
     id: 'hire-market',
     verb: 'people',
-    label: "Browse the hire market",
+    label: 'Browse the hire market',
     description: 'Compare available workers, their asking wage and skills.',
     toolName: 'get_hire_market',
   },
@@ -1517,7 +1520,8 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     id: 'pay-payroll',
     verb: 'people',
     label: 'Pay payroll',
-    description: 'Settle wages, withholding and workers’ comp before the due day.',
+    description:
+      'Settle wages, withholding and workers’ comp before the due day.',
     toolName: 'pay_payroll',
   },
   {
@@ -1628,7 +1632,7 @@ function fieldTargets(context: TurnContext): GameTarget[] {
               stage,
               ph === undefined ? undefined : `pH ${ph}`,
             ]
-              .filter((entry): entry is string => entry !== undefined)
+              .filter(isDefined)
               .join(' · '),
           }),
     };
@@ -1673,7 +1677,7 @@ function incidentTargets(context: TurnContext): GameTarget[] {
         ? 'playbook complete'
         : `next: ${incident.remainingActions.join(', ')}`,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · '),
   }));
 }
@@ -1706,15 +1710,15 @@ function entityFamilies(context: TurnContext): ReadonlySet<string> {
 
 const productIndexCache = new WeakMap<
   TurnContext,
-  ReadonlyMap<string, Record<string, unknown>>
+  ReadonlyMap<string, UnknownRecord>
 >();
 
 function productIndex(
   context: TurnContext,
-): ReadonlyMap<string, Record<string, unknown>> {
+): ReadonlyMap<string, UnknownRecord> {
   let index = productIndexCache.get(context);
   if (index === undefined) {
-    const built = new Map<string, Record<string, unknown>>();
+    const built = new Map<string, UnknownRecord>();
     for (const raw of context.products) {
       const record = asRecord(raw);
       const id = pickString(record, ['productId', 'product_id', 'id']);
@@ -1756,7 +1760,7 @@ function productDetail(
     stock === undefined
       ? undefined
       : `on farm ${stock}${unit === undefined ? '' : ` ${unit}`}`,
-  ].filter((entry): entry is string => entry !== undefined);
+  ].filter(isDefined);
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
@@ -1766,16 +1770,14 @@ function entityDetail(
   value: string,
 ): string | undefined {
   if (family === 'machine') {
-    const machine = context.machines.find(
-      (entry) => entry.machineId === value,
-    );
+    const machine = context.machines.find((entry) => entry.machineId === value);
     if (machine === undefined) return undefined;
     return [
       `${machine.condition}% condition`,
       machine.fuelPct === undefined ? undefined : `${machine.fuelPct}% fuel`,
       machine.outOfService === true ? 'out of service' : undefined,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'herd') {
@@ -1786,39 +1788,47 @@ function entityDetail(
       herd.speciesId,
       herd.healthPct === undefined ? undefined : `${herd.healthPct}% health`,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'field') {
-    const field = context.fields.map(asRecord).find(
-      (entry) =>
-        pickString(entry, ['fieldId', 'field_id', 'id']) === value,
-    );
+    const field = context.fields
+      .map(asRecord)
+      .find(
+        (entry) => pickString(entry, ['fieldId', 'field_id', 'id']) === value,
+      );
     if (field === undefined) return undefined;
     return [
       typeof field['acres'] === 'number' ? `${field['acres']} ac` : undefined,
       pickString(field, ['cropId', 'crop', 'cropName']) ?? 'fallow',
       pickString(field, ['stage', 'growthStage', 'status']),
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'worker') {
-    const worker = context.workers.map(asRecord).find(
-      (entry) => pickString(entry, ['workerId', 'worker_id', 'id']) === value,
-    );
+    const worker = context.workers
+      .map(asRecord)
+      .find(
+        (entry) => pickString(entry, ['workerId', 'worker_id', 'id']) === value,
+      );
     if (worker === undefined) return undefined;
     return [
       pickString(worker, ['role']),
-      typeof worker['skill'] === 'number' ? `skill ${worker['skill']}` : undefined,
+      typeof worker['skill'] === 'number'
+        ? `skill ${worker['skill']}`
+        : undefined,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'housing') {
-    const housing = context.housings.map(asRecord).find(
-      (entry) => pickString(entry, ['housingId', 'housing_id', 'id']) === value,
-    );
+    const housing = context.housings
+      .map(asRecord)
+      .find(
+        (entry) =>
+          pickString(entry, ['housingId', 'housing_id', 'id']) === value,
+      );
     if (housing === undefined) return undefined;
     return [
       typeof housing['capacityHead'] === 'number'
@@ -1826,7 +1836,7 @@ function entityDetail(
         : undefined,
       pickString(housing, ['kind']),
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'species') {
@@ -1840,7 +1850,7 @@ function entityDetail(
         : `${money(species.purchasePriceCentsPerHead)}/head`,
       species.housing,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'equipment') {
@@ -1855,15 +1865,17 @@ function entityDetail(
         : `${money(machine.usedPriceCents)} used`,
       machine.leadTimeDays === 0 ? 'in stock' : `${machine.leadTimeDays}d lead`,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   if (family === 'lot') {
-    const lot = context.inventory.map(asRecord).find(
-      (entry) =>
-        pickString(entry, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
-        value,
-    );
+    const lot = context.inventory
+      .map(asRecord)
+      .find(
+        (entry) =>
+          pickString(entry, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
+          value,
+      );
     if (lot === undefined) return undefined;
     return [
       pickString(lot, ['productId', 'product_id']),
@@ -1871,7 +1883,7 @@ function entityDetail(
         ? `${lot['quantity']}${typeof lot['unit'] === 'string' ? ` ${lot['unit']}` : ''}`
         : undefined,
     ]
-      .filter((entry): entry is string => entry !== undefined)
+      .filter(isDefined)
       .join(' · ');
   }
   return undefined;
@@ -1896,7 +1908,10 @@ function entityOptions(
     Object.entries(all).find(([entry]) => argFamily(entry) === family)?.[1] ??
     (kind === undefined
       ? undefined
-      : (all[kind] ?? all[`${kind}Id`] ?? all[`${kind}_id`] ?? all[`${kind}s`]));
+      : (all[kind] ??
+        all[`${kind}Id`] ??
+        all[`${kind}_id`] ??
+        all[`${kind}s`]));
   if (options === undefined || options.length === 0) return undefined;
   const isProduct = family === 'product';
   return options.map((option) => {
@@ -1928,12 +1943,12 @@ function resolveTargetArg(tool: ToolView, preferred: string): string {
 }
 
 function missingRequiredKeys(
-  schema: Record<string, unknown>,
+  schema: UnknownRecord,
   provided: ReadonlySet<string>,
 ): string[] {
   const missing = new Set<string>();
   const required = Array.isArray(schema['required'])
-    ? schema['required'].filter((key): key is string => typeof key === 'string')
+    ? schema['required'].filter(isString)
     : [];
   for (const key of required) {
     if (!provided.has(key)) missing.add(key);
@@ -2076,7 +2091,7 @@ function dynamicOptions(
 
 function optionalKeyScore(
   key: string,
-  property: Record<string, unknown>,
+  property: UnknownRecord,
   families: ReadonlySet<string>,
   description: string,
 ): number {
@@ -2091,7 +2106,7 @@ function optionalKeyScore(
 function inputForArg(
   context: TurnContext,
   key: string,
-  property: Record<string, unknown>,
+  property: UnknownRecord,
   toolName?: string,
 ): GameInput | undefined {
   const curated =
@@ -2103,9 +2118,7 @@ function inputForArg(
   const rawOptions =
     dynamicOptions(toolName, key, context) ?? entityOptions(context, key);
   const allowedCategories =
-    toolName === undefined
-      ? undefined
-      : PRODUCT_CATEGORIES_BY_TOOL[toolName];
+    toolName === undefined ? undefined : PRODUCT_CATEGORIES_BY_TOOL[toolName];
   const options =
     rawOptions === undefined ||
     allowedCategories === undefined ||
@@ -2209,9 +2222,7 @@ function inputForArg(
     return {
       ...base,
       kind: 'boolean',
-      ...(booleanDefault === undefined
-        ? {}
-        : { defaultValue: booleanDefault }),
+      ...(booleanDefault === undefined ? {} : { defaultValue: booleanDefault }),
     };
   }
   const numericFallback =
@@ -2243,9 +2254,7 @@ function inputForArg(
         : undefined);
     const unit = curated?.unit ?? unitFor(key);
     const fallbackDefault =
-      typeof property['default'] === 'number'
-        ? property['default']
-        : undefined;
+      typeof property['default'] === 'number' ? property['default'] : undefined;
     const defaultValue = curated?.defaultValue ?? fallbackDefault;
     return {
       ...base,
@@ -2309,7 +2318,7 @@ function inputForArg(
 
 interface ClaimedArg {
   readonly key: string;
-  readonly property: Record<string, unknown>;
+  readonly property: UnknownRecord;
 }
 
 function deriveInputs(
@@ -2340,9 +2349,7 @@ function deriveInputs(
     if (seen.has(family)) return undefined;
     const candidates = familyIndex.get(family) ?? [];
     const propertyKey =
-      properties[key] === undefined
-        ? preferredFamilyKey(candidates)
-        : key;
+      properties[key] === undefined ? preferredFamilyKey(candidates) : key;
     if (propertyKey === undefined) {
       if (mode.allowSynthetic !== true) return undefined;
       if (fieldHintFor(tool.name, key) === undefined) return undefined;
@@ -2421,7 +2428,7 @@ function deriveInputs(
 function inputsForArg(
   context: TurnContext,
   key: string,
-  property: Record<string, unknown>,
+  property: UnknownRecord,
   toolName: string | undefined,
   depth = 0,
 ): GameInput[] {
@@ -2452,41 +2459,39 @@ export function inputValueError(
       ? undefined
       : 'This field is required.';
   }
-  if (input.kind === 'number') {
-    const number = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(number)) return 'Enter a number.';
-    if (input.min !== undefined && number < input.min) {
-      return `Must be at least ${input.min}.`;
-    }
-    if (input.max !== undefined && number > input.max) {
-      return `Must be at most ${input.max}.`;
-    }
-    if (input.integer === true && !Number.isInteger(number)) {
-      return 'Enter a whole number.';
-    }
-    return undefined;
-  }
-  if (input.kind === 'select' && input.options !== undefined) {
-    const known = input.options.some(
-      (option) => option.value === String(value),
-    );
-    if (!known) return 'Choose one of the listed options.';
-  }
-  if (
-    input.kind === 'multiselect' &&
-    !Array.isArray(value) &&
-    typeof value !== 'string'
-  ) {
-    return 'Choose at least one option.';
-  }
-  if (
-    input.kind === 'list' &&
-    !Array.isArray(value) &&
-    typeof value !== 'string'
-  ) {
-    return 'Enter a comma-separated list.';
-  }
-  return undefined;
+  return match(input.kind)
+    .with('number', () => {
+      const number = typeof value === 'number' ? value : Number(value);
+      if (!Number.isFinite(number)) return 'Enter a number.';
+      if (input.min !== undefined && number < input.min) {
+        return `Must be at least ${input.min}.`;
+      }
+      if (input.max !== undefined && number > input.max) {
+        return `Must be at most ${input.max}.`;
+      }
+      if (input.integer === true && !Number.isInteger(number)) {
+        return 'Enter a whole number.';
+      }
+      return undefined;
+    })
+    .with('select', () => {
+      if (input.options === undefined) return undefined;
+      const known = input.options.some(
+        (option) => option.value === String(value),
+      );
+      return known ? undefined : 'Choose one of the listed options.';
+    })
+    .with('multiselect', () =>
+      !Array.isArray(value) && typeof value !== 'string'
+        ? 'Choose at least one option.'
+        : undefined,
+    )
+    .with('list', () =>
+      !Array.isArray(value) && typeof value !== 'string'
+        ? 'Enter a comma-separated list.'
+        : undefined,
+    )
+    .otherwise(() => undefined);
 }
 
 /** Tools whose effects cannot be undone from the dialog. */
@@ -2561,12 +2566,23 @@ export function choiceIssues(
   const low = numberFor('p10');
   const high = numberFor('p90');
   if (low !== undefined && high !== undefined && low > high) {
-    if (highKey !== undefined) errors[highKey] = 'High bound must be at least the low bound.';
+    if (highKey !== undefined)
+      errors[highKey] = 'High bound must be at least the low bound.';
   } else {
-    if (lowKey !== undefined && low !== undefined && value !== undefined && low > value) {
+    if (
+      lowKey !== undefined &&
+      low !== undefined &&
+      value !== undefined &&
+      low > value
+    ) {
       errors[lowKey] = 'Low bound must be at most the forecast value.';
     }
-    if (highKey !== undefined && high !== undefined && value !== undefined && high < value) {
+    if (
+      highKey !== undefined &&
+      high !== undefined &&
+      value !== undefined &&
+      high < value
+    ) {
       errors[highKey] = 'High bound must be at least the forecast value.';
     }
   }
@@ -2590,15 +2606,18 @@ export function choiceIssues(
     const onHand = context.inventory
       .map(asRecord)
       .filter(
-        (record) => pickString(record, ['productId', 'product_id']) === productId,
+        (record) =>
+          pickString(record, ['productId', 'product_id']) === productId,
       )
       .reduce(
         (sum, record) =>
-          sum + (typeof record['quantity'] === 'number' ? record['quantity'] : 0),
+          sum +
+          (typeof record['quantity'] === 'number' ? record['quantity'] : 0),
         0,
       );
     if (onHand > 0 && quantity > onHand) {
-      warnings[quantityKey] = `Only ${onHand} in storage; the rest will be refused.`;
+      warnings[quantityKey] =
+        `Only ${onHand} in storage; the rest will be refused.`;
     }
   }
   return { errors, warnings };
@@ -2675,13 +2694,7 @@ export function buildGameActions(
   const specialist: GameActionView[] = context.tools
     .filter((tool) => tool.available && !covered.has(tool.name))
     .map((tool) => {
-      const derived = deriveInputs(
-        tool,
-        new Set<string>(),
-        context,
-        [],
-        true,
-      );
+      const derived = deriveInputs(tool, new Set<string>(), context, [], true);
       const required = derived.filter((input) => input.optional !== true);
       const optional = derived.filter((input) => input.optional === true);
       return {
@@ -2696,9 +2709,7 @@ export function buildGameActions(
         suggestedValues: {},
         targets: [],
         inputs: [...required, ...optional.slice(0, 6)],
-        ...(optional.length <= 6
-          ? {}
-          : { moreInputs: optional.slice(6) }),
+        ...(optional.length <= 6 ? {} : { moreInputs: optional.slice(6) }),
         acceptsDryRun: tool.acceptsDryRun,
         readOnly: tool.readOnly,
       };
@@ -2709,7 +2720,7 @@ export function buildGameActions(
 /** Reads a prefilled target id that belongs to the action's target argument. */
 export function targetFromValues(
   action: GameActionView,
-  values: Readonly<Record<string, unknown>>,
+  values: Readonly<UnknownRecord>,
 ): string | undefined {
   if (action.targetArg === undefined) return undefined;
   const family = argFamily(action.targetArg);
@@ -2728,9 +2739,9 @@ export function targetFromValues(
 /** Moves prefill values onto the keys the dialog actually renders. */
 export function remapToInputs(
   action: GameActionView,
-  values: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  values: Readonly<UnknownRecord>,
+): UnknownRecord {
+  const out: UnknownRecord = {};
   for (const [key, value] of Object.entries(values)) {
     const family = argFamily(key);
     const input = action.inputs.find(
@@ -2742,7 +2753,7 @@ export function remapToInputs(
 }
 
 export function defaultChoice(action: GameActionView): GameChoice {
-  const values: Record<string, unknown> = {};
+  const values: UnknownRecord = {};
   for (const input of action.inputs) {
     if (input.defaultValue !== undefined) {
       values[input.key] = input.defaultValue;
@@ -2801,11 +2812,7 @@ export function describeChoice(
 }
 
 /** Writes one value, expanding dotted keys into nested objects. */
-function assignArg(
-  args: Record<string, unknown>,
-  key: string,
-  value: unknown,
-): void {
+function assignArg(args: UnknownRecord, key: string, value: unknown): void {
   const path = key.split('.');
   const last = path[path.length - 1];
   if (last === undefined) return;
@@ -2823,7 +2830,7 @@ function assignArg(
     ) {
       cursor[part] = {};
     }
-    cursor = cursor[part] as Record<string, unknown>;
+    cursor = cursor[part] as UnknownRecord;
   }
   cursor[last] = value;
 }
@@ -2832,7 +2839,7 @@ export function planGameAction(
   action: GameActionView,
   choice: GameChoice,
 ): GameActionPlan {
-  const args: Record<string, unknown> = {};
+  const args: UnknownRecord = {};
   for (const [key, value] of Object.entries({
     ...action.fixedArgs,
     ...choice.values,
@@ -2908,11 +2915,13 @@ export function suggestedInputValue(input: {
     if (typeof lotIdValue !== 'string' || lotIdValue.length === 0) {
       return undefined;
     }
-    const lot = input.context.inventory.map(asRecord).find(
-      (record) =>
-        pickString(record, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
-        lotIdValue,
-    );
+    const lot = input.context.inventory
+      .map(asRecord)
+      .find(
+        (record) =>
+          pickString(record, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
+          lotIdValue,
+      );
     const quantity = lot === undefined ? undefined : lot['quantity'];
     return typeof quantity === 'number' && quantity > 0
       ? Math.round(quantity * 100) / 100
@@ -2968,27 +2977,20 @@ export interface GameActionGroup {
 export function gameActionsByVerb(
   actions: readonly GameActionView[],
 ): GameActionGroup[] {
-  const groups = new Map<string, GameActionView[]>();
-  for (const action of actions) {
-    const list = groups.get(action.verb) ?? [];
-    list.push(action);
-    groups.set(action.verb, list);
-  }
-  return [...groups.entries()].map(([verb, entries]) => ({
-    verb,
-    actions: entries,
-  }));
+  return Object.entries(groupBy(actions, (action) => action.verb)).map(
+    ([verb, entries]) => ({
+      verb,
+      actions: entries,
+    }),
+  );
 }
 
 export function partitionActionGroups(groups: readonly GameActionGroup[]): {
   readonly visible: GameActionGroup[];
   readonly hidden: GameActionGroup[];
 } {
-  const visible: GameActionGroup[] = [];
-  const hidden: GameActionGroup[] = [];
-  for (const group of groups) {
-    if (group.actions.some((action) => action.available)) visible.push(group);
-    else hidden.push(group);
-  }
+  const [visible, hidden] = partition(groups, (group) =>
+    group.actions.some((action) => action.available),
+  );
   return { visible, hidden };
 }

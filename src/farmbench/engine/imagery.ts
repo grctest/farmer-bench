@@ -19,7 +19,7 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { setVariableIrrigation } from './variable-irrigation.ts';
 
-// @lat: [[crops#Precision imagery and decision support]]
+// @lat: [[crops#Crops and soil#Precision imagery and decision support]]
 /** Published imagery products with provisional noise and revisit bands. */
 export const IMAGERY_PRODUCTS = {
   satellite_ndvi: {

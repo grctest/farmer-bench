@@ -19,6 +19,7 @@ import {
 } from '../../src/farmbench/tools/registry/field-work-resistance.ts';
 import { observabilityToolEntries } from '../../src/farmbench/tools/registry/observability.ts';
 
+// @lat: [[unit#Unit test suite#final-bio-weeds]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

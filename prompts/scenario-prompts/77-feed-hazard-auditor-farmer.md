@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/land-water.md` — **Farm utilities**; `lat.md/environmental-systems.md` — **Environmental readiness integration**.
 - `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/scoring.md` — **NAV and outcomes**.
 - `lat.md/tool-catalog.md` — **Observation and memory**, **Field and animals**, and **Markets and logistics**; `lat.md/tool-plumbing.md` — **Livestock tools** and **Machinery and operations tools**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night storage and herd passes, and the public tool surface are supposed to work, and what a hazard-free feeding program is supposed to be able to do.
 
@@ -84,7 +84,7 @@ Write results to `prompt_results/agent-readiness-v6/feed-hazard-auditor-farmer/`
 
 New/relevant symbols: `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`, `src/farmbench/engine/events.ts#activeHazardCount`.
 Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
-Resolved since audit: F1 (High) resolved - `manageLivestock` returns `FEED_HAZARD_REFUSED` with `hazard`/`assay`/enabling tool and unchanged state for moldy or copper-toxic lots; F2 (High) resolved - `moldRisk` derives from `feedSafetyAssay` and takes max(assay, caller), so a clean lot cannot be relabelled to escape the penalty.
+Resolved since audit: F1 (High) resolved - `manageLivestock` returns `FEED_HAZARD_REFUSED` with `hazard`/`assay`/enabling tool and unchanged state for moldy or copper-toxic lots; F2 (High) resolved - `moldRisk` derives from `feedSafetyAssay` and takes max(assay, caller), so a clean lot cannot be relabelled to escape the penalty; F3 (Medium) resolved - `feedSafetyAction` is in the provider key table for `manage_livestock` and the tool description names `manage_feed_safety`.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) F3 - `manage_livestock` exported schema key set has no `feedSafetyAction` and the tool description omits `manage_feed_safety`; F4 `FEED_HAZARD_LOT` has no alert projection.
+Still open: (Medium) F4 - `FEED_HAZARD_LOT` has no alert projection; `allowHazard`/`allowIncompleteRation`/`rationPolicy` are read by `feedLivestock` but absent from the exported schema; hazard-lot notices are suppressed for damp, spoiled, wet-holding and copper-flagged lots; `mix_tmr` launders hazard and quarantine labels into the mixed lot; feed-safety disposal posts an inverted ledger entry and copper-poisoning head loss posts no livestock write-off.

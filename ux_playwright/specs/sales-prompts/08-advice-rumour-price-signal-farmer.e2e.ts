@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,11 @@ import {
  * evidence drawer, and a marketing signal card), but they are scattered across
  * two desks with no signal picker in the sale flow, no visible ±1% cap, and no
  * preview of how a signal changes the net.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/advice-rumour-price-signal-farmer):
+ * partially functional; findings 0 high, 1 medium, 3 low; AR-1 makes rumours
+ * briefing-only with no engine consumer, AR-2 caps the advice edge at 1% on
+ * sell_spot only and AR-4's error band is not a decision interval.
  */
 const prompt = loadPrompt('sales-prompts/08-advice-rumour-price-signal-farmer.md');
 
@@ -57,9 +67,21 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Bias' })).toBeVisible();
     await expect(office.getByRole('columnheader', { name: 'Cost' })).toBeVisible();
     await expect(office.getByRole('columnheader', { name: 'Lag' })).toBeVisible();
+    // Engine authority (stage 1/2): the five published sources carry real
+    // accuracy, bias, lag, cost and owner hours, reachable through the tool.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_of_information', args: {} },
+      ]);
+      expect(turn.ok, `the value read should answer: ${turn.code}`).toBe(true);
+      expect(turn.results[0]?.details).toBeTruthy();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the source catalog is a dead table - no Request button, no topic scoping and no expected wait before paying',
+      'gap: the source catalog is a dead table - no Request button, no topic scoping and no expected wait before paying; the published error band is also not a guaranteed upper bound (AR-4)',
     );
     await expect(
       office.getByRole('button', { name: /^Ask/ }).first(),
@@ -90,7 +112,7 @@ test.describe(prompt.title, () => {
     await office.getByRole('button', { name: 'Guided sale' }).click();
     test.fail(
       true,
-      'gap: no signal picker exists in the sell dialog, so attachment and refusal cannot be exercised',
+      'gap: no signal picker exists in the sell dialog, so attachment and refusal cannot be exercised; the engine rejects unknown or stale signalRefs, but only sell_spot consumes a signal (AR-2)',
     );
     await expect(
       office.getByText(/this signal is about .* not /i).first(),
@@ -105,7 +127,7 @@ test.describe(prompt.title, () => {
     await office.getByRole('button', { name: 'Guided sale' }).click();
     test.fail(
       true,
-      'gap: there is no signal attachment or bounded adjustment on the sale preview or ticket - the cap is applied inside the engine at the sale gate',
+      'gap: there is no signal attachment or bounded adjustment on the sale preview or ticket - the cap is applied inside the engine at the sale gate; ADVICE_SALE_PRICE_CAP_BPS = 100 and only the sell_spot path applies it (AR-2)',
     );
     await expect(office.getByText(/signal adjustment/i).first()).toBeVisible();
   });
@@ -123,6 +145,11 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/published band|reliability not published/).first(),
     ).toBeVisible();
+    test.fail(
+      true,
+      'gap: the band is shown, but a rumour is briefing-only - it is never persisted and no advice, signal or sale reads it, and its confidence is a seeded draw times the band, not a calibrated probability (AR-1); early-season claims can also be absent or arbitrarily stale (AR-3)',
+    );
+    await expect(office.getByText(/verify with/i).first()).toBeVisible();
   });
 
   test('The same seed produces the same signals and the same applied adjustments.', async ({
@@ -161,7 +188,7 @@ test.describe(prompt.title, () => {
     await office.getByRole('button', { name: 'Guided sale' }).click();
     test.fail(
       true,
-      'gap: the wizard has no signal picker, no with/without net comparison and no detach state',
+      'gap: the wizard has no signal picker, no with/without net comparison and no detach state; the 1% advice edge is spot-only (AR-2)',
     );
     await expect(office.getByText(/without the signal/i).first()).toBeVisible();
   });

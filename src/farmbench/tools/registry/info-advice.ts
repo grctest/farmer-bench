@@ -66,7 +66,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
-// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
+// @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Information, advice, and read-only diagnostics]]
 /** Published number of days an advice read stays current after purchase. */
 export const ADVICE_FRESHNESS_DAYS = 3;
 
@@ -230,6 +230,7 @@ function staleRead(
     : read;
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Advice and rumours]]
 /** Shared info advice tool entries constant used across info advice calculations. */
 export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
   {

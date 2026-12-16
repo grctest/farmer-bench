@@ -6,11 +6,11 @@ This is **not** a production strategy. It is an accumulation test: the agent ove
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
-- `lat.md/environmental-systems.md#Manure storage` — pit capacity, daily accrual and hauling.
+- `lat.md/environmental-systems.md#Manure storage and valorization` — pit capacity, daily accrual and hauling.
 - `lat.md/environmental-systems.md#Waste handling` — dead-stock deadlines and pathogen consequences.
 - `lat.md/livestock-systems.md#Predation and barn hygiene` — predation introduction and hygiene risk.
 - `lat.md/invariants.md#Sensing, water, waste, manure` — storage invariants that must hold after every tick.
-- `lat.md/finance-night.md#Night settlement` — where overflow and disposal charges post.
+- `lat.md/finance.md#Night settlement` — where overflow and disposal charges post.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this test is meant to reveal.
 

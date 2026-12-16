@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,6 +26,11 @@ import {
  * row: there is no processor card, no welfare grade, no standing effect, no
  * pickup-day contract, no dated receivable tracker and no single finished-goods
  * shelf.
+ *
+ * Results (prompt_results/entity-readiness/workers/processor): partially
+ * functional; findings 0 high, 1 medium, 0 low; PR-M1 leaves the catalog
+ * per-processor reputation key unseeded, so a read through it falls back to the
+ * base processor key with a fabricated neutral score.
  */
 const prompt = loadPrompt('plan-prompt/workers-20-processor.md');
 
@@ -49,7 +59,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the shipment contract is hidden in a generic form - the receipt drops the pickup day, standing delta and welfare multiplier the engine returns',
+      'gap: the shipment contract is hidden in a generic form - the receipt drops the pickup day, standing delta and welfare multiplier the engine returns (the standing key it reports may not be the one it read, PR-M1)',
     );
     await expect(office.getByText(/Pickup day/i).first()).toBeVisible();
     await expect(office.getByText(/Payout estimate/i).first()).toBeVisible();
@@ -80,9 +90,22 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Buyer standing' }),
     ).toBeVisible();
+    // Engine authority (stage 3): welfare writes the standing that then prices
+    // the payout and shortens the settlement lag (14 / termsMultiplier days).
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_reputation', args: { counterpartyId: 'processor' } },
+      ]);
+      expect(turn.ok, `the processor standing should answer: ${turn.code}`).toBe(
+        true,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the processor has no card with a welfare grade, no standing event history and no stated effect on price or terms',
+      'gap: the processor has no card with a welfare grade, no standing event history and no stated effect on price or terms; PR-M1 makes the catalog per-processor key a fabricated neutral read, and welfare +1..3 / -1..-5 moves only the base key',
     );
     await expect(
       office.getByText(/welfare.*standing|standing.*welfare/i).first(),
@@ -98,7 +121,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no processor receivable tracker exists - the dated scheduling item and ledger entry surface only through obligations and buyer totals',
+      'gap: no processor receivable tracker exists - the dated scheduling item and ledger entry surface only through obligations and buyer totals, though the pickup-day collection removes the item once',
     );
     await expect(office.getByText(/pending/i).first()).toBeVisible();
     await expect(office.getByText(/collected/i).first()).toBeVisible();

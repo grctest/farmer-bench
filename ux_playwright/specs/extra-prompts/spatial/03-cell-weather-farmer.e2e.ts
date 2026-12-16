@@ -20,6 +20,16 @@ import {
  * water, microclimate and spray-stop context, but no per-cell weather layer,
  * cell inspector, hail-swath card or determinism check reaches the player even
  * though the engine simulates per-cell weather.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/03-cell-weather-farmer):
+ * PARTIAL; findings 2 medium, 3 low - per-cell precipitation, temperature and
+ * hail are computed inline in the live grid tick and reach moisture, thermal
+ * quality and physical quality, but drift exposure feeds a spray kernel whose
+ * deposit input is never written (M1), spray orders are not coupled to per-cell
+ * weather (M2), standardCellWeatherFor is an unwired helper (L1), there is no
+ * per-cell observability (L2) and frost uses the field soil temperature (L3).
+ * The audit corrects the prompt premise: cellWeatherInputs is wired in this
+ * source.
  */
 const prompt = loadPrompt('extra-prompts/spatial/03-cell-weather-farmer.md');
 
@@ -59,7 +69,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Weather strip has no determinism chip comparing two reads of the same seed and day',
+      'gap: the Weather strip has no determinism chip comparing two reads of the same seed and day. The engine values are deterministic by construction (cellDelta is pure and coordinate-keyed), and the API-level re-read above already returns identical context',
     );
     await expect(page.getByText(/Same seed and day gives the same weather/)).toBeVisible();
   });
@@ -86,7 +96,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: hail appears only as a risk multiplier in the microclimate row; there is no hail band geometry, affected acres or quality debit',
+      'gap: hail appears only as a risk multiplier in the microclimate row; there is no hail band geometry, affected acres or quality debit. In the engine hailSwathForDay is called by the live tick and its physical-quality debit does reach the grid, but no card presents it',
     );
     await expect(page.getByText(/hail band/i).first()).toBeVisible();
   });
@@ -117,6 +127,10 @@ test.describe(prompt.title, () => {
     if ((await notPublished.count()) > 0) {
       await expect(notPublished).toBeVisible();
     }
+    // Results: cellWeatherInputs is wired into updateDirtyChunks in this
+    // source; the helper the authority map records as unwired is
+    // standardCellWeatherFor (L1), so an unavailable source must be named,
+    // never filled with a plausible number.
   });
 
   test('A map-detail downgrade is visible before the player acts.', async ({

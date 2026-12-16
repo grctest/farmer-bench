@@ -89,6 +89,7 @@ export const BASE_RATE_CENTS: Record<ContractorService, number> = {
   drill: 2800,
 };
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Contractor capacity]]
 /** Week of the March-1 crop year at which NPC demand for each service peaks. */
 export const PEAK_WEEK: Record<ContractorService, number> = {
   combine_harvest: 30,
@@ -354,6 +355,7 @@ export function contractorWeekQuote(
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /**
  * Attempts to book contractor capacity for a week. The offered price is accepted
  * only to prove that raising it cannot create crews; the offer never prices the job.

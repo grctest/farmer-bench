@@ -1,9 +1,10 @@
+import { isDefined, isString, unique } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import type { EntityOption } from '@/components/forms/schema-form';
 import { asRecord } from './format.ts';
 import { waterSourceOptions } from './water-plan.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Entity options]]
+// @lat: [[web-client#Web client#Game logic#Entity options]]
 function pickString(
   record: Record<string, unknown>,
   keys: readonly string[],
@@ -20,14 +21,14 @@ function pickNumber(
   key: string,
 ): number | undefined {
   const value = record[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
 }
 
 function stringList(record: Record<string, unknown>, key: string): string[] {
   const value = record[key];
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : [];
+  return Array.isArray(value) ? value.filter(isString) : [];
 }
 
 const WORKER_GROUP_ORDER = [
@@ -70,27 +71,27 @@ function workerReadout(raw: unknown): WorkerReadout | undefined {
     shiftHours !== undefined &&
     shiftHours > 0 &&
     hoursUsed >= shiftHours;
-  const group: WorkerGroup = injured || ill
-    ? 'Unavailable'
-    : timeOffDays > 0
-      ? 'Off today'
-      : offShift
-        ? 'Off shift'
-        : fatigue !== undefined && fatigue >= 70
-          ? 'Tired'
-          : 'Available';
-  const reason =
-    injured
-      ? 'injured'
-      : ill
-        ? 'ill'
-        : timeOffDays > 0
-          ? `${timeOffDays} day${timeOffDays === 1 ? '' : 's'} off`
-          : offShift
-            ? `${hoursUsed}/${shiftHours} h used`
-            : group === 'Tired'
-              ? `fatigue ${Math.round(fatigue ?? 0)}%`
-              : undefined;
+  const group: WorkerGroup =
+    injured || ill
+      ? 'Unavailable'
+      : timeOffDays > 0
+        ? 'Off today'
+        : offShift
+          ? 'Off shift'
+          : fatigue !== undefined && fatigue >= 70
+            ? 'Tired'
+            : 'Available';
+  const reason = injured
+    ? 'injured'
+    : ill
+      ? 'ill'
+      : timeOffDays > 0
+        ? `${timeOffDays} day${timeOffDays === 1 ? '' : 's'} off`
+        : offShift
+          ? `${hoursUsed}/${shiftHours} h used`
+          : group === 'Tired'
+            ? `fatigue ${Math.round(fatigue ?? 0)}%`
+            : undefined;
   const detailParts = [
     owner ? 'you' : role,
     skill === undefined ? undefined : `skill ${skill}`,
@@ -104,14 +105,12 @@ function workerReadout(raw: unknown): WorkerReadout | undefined {
     specialty === undefined ? undefined : `specialty: ${specialty}`,
     qualified.length === 0 ? undefined : `${qualified.length} qualified ops`,
     reason,
-  ].filter((entry): entry is string => entry !== undefined);
+  ].filter(isDefined);
   return {
     option: {
       value: id,
       label: name,
-      ...(detailParts.length === 0
-        ? {}
-        : { detail: detailParts.join(' · ') }),
+      ...(detailParts.length === 0 ? {} : { detail: detailParts.join(' · ') }),
       group,
       ...(group === 'Available' || group === 'Tired' ? {} : { disabled: true }),
     },
@@ -258,8 +257,8 @@ export function buildEntityOptions(
       (session) => session.counterpartyId,
     ),
   );
-  for (const standing of context.desks?.sales?.buyerStanding
-    ?.counterparties ?? []) {
+  for (const standing of context.desks?.sales?.buyerStanding?.counterparties ??
+    []) {
     counterparties.add(standing.counterpartyId);
   }
   for (const raw of context.records ?? []) {
@@ -278,7 +277,9 @@ export function buildEntityOptions(
   const channels = (context.records ?? [])
     .map(asRecord)
     .filter((record) =>
-      String(record['kind'] ?? '').toLowerCase().includes('channel'),
+      String(record['kind'] ?? '')
+        .toLowerCase()
+        .includes('channel'),
     )
     .flatMap((record) => {
       const id = typeof record['id'] === 'string' ? record['id'] : undefined;
@@ -351,12 +352,7 @@ export function buildEntityOptions(
   const inventoryLots: EntityOption[] = (context.inventory ?? []).flatMap(
     (raw) => {
       const lot = asRecord(raw);
-      const id = pickString(lot, [
-        'lotId',
-        'lot_id',
-        'inventoryLotId',
-        'id',
-      ]);
+      const id = pickString(lot, ['lotId', 'lot_id', 'inventoryLotId', 'id']);
       if (id === undefined) return [];
       const product = pickString(lot, ['productId', 'product_id']) ?? id;
       const quantity =
@@ -395,13 +391,11 @@ export function buildEntityOptions(
     base['ticket_id'] = tickets;
   }
 
-  const elevatorIds = [
-    ...new Set(
-      (context.desks?.sales?.elevator?.slots ?? []).map(
-        (slot) => slot.elevatorId,
-      ),
+  const elevatorIds = unique(
+    (context.desks?.sales?.elevator?.slots ?? []).map(
+      (slot) => slot.elevatorId,
     ),
-  ];
+  );
   if (elevatorIds.length > 0) {
     const elevatorOptions = elevatorIds.map((id) => ({
       value: id,
@@ -411,11 +405,9 @@ export function buildEntityOptions(
     base['destination'] = elevatorOptions;
     base['elevatorId'] = elevatorOptions;
   }
-  const slotIds = [
-    ...new Set(
-      (context.desks?.sales?.elevator?.slots ?? []).map((slot) => slot.slotId),
-    ),
-  ];
+  const slotIds = unique(
+    (context.desks?.sales?.elevator?.slots ?? []).map((slot) => slot.slotId),
+  );
   if (slotIds.length > 0) {
     base['slotId'] = slotIds.map((id) => ({ value: id, label: `Slot ${id}` }));
   }

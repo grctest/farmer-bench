@@ -1,4 +1,7 @@
-// @lat: [[operator-dashboard#Web client#Game logic#Language and journal]]
+import { isDefined } from 'remeda';
+import type { JsonObject, JsonValue } from 'type-fest';
+
+// @lat: [[web-client#Web client#Game logic#Language and journal]]
 export type JournalCategory = 'crops' | 'animals' | 'money' | 'other';
 
 const CODE_TEXT: Record<string, string> = {
@@ -30,7 +33,8 @@ const CODE_TEXT: Record<string, string> = {
   WITHDRAWAL_BLOCKED: 'A treatment withdrawal blocks this action.',
   WITHDRAWAL_TOO_SHORT: 'Not enough time has passed since the last treatment.',
   COHORT_MIXED_WITHDRAWAL: 'Some animals in the group are still in withdrawal.',
-  HONEY_WITHDRAWAL_ACTIVE: 'A hive treatment withdrawal blocks this honey sale.',
+  HONEY_WITHDRAWAL_ACTIVE:
+    'A hive treatment withdrawal blocks this honey sale.',
   EGG_COLD_CHAIN: 'The eggs broke the cold chain and cannot be sold as fresh.',
   DELIVERY_REQUIRED: 'The sale needs a delivery or haul booking first.',
   DEADSTOCK_NOT_SALEABLE: 'Deadstock cannot be sold as a normal product.',
@@ -121,8 +125,7 @@ const CODE_TEXT: Record<string, string> = {
     'A certification is required for this sale. Apply in the Certification desk.',
   UNKNOWN_CERTIFICATION:
     'That certification was not recognized. Check the Certification desk.',
-  UNKNOWN_PROGRAM:
-    'That program was not recognized. Check the Programs desk.',
+  UNKNOWN_PROGRAM: 'That program was not recognized. Check the Programs desk.',
   UNKNOWN_PROGRAMME:
     'That program was not recognized. Check the Programs desk.',
   SALE_REQUIRES_LIEN_RELEASE:
@@ -141,7 +144,8 @@ const CODE_TEXT: Record<string, string> = {
     'An option margin call is open. Add margin or settle the position.',
   FUTURES_EXPIRY_SETTLED: 'The futures position expired and settled.',
   UNKNOWN_POSITION: 'That position was not found.',
-  CROP_NOT_MATURE: 'The crop is not mature yet. Wait for it to ripen, then retry.',
+  CROP_NOT_MATURE:
+    'The crop is not mature yet. Wait for it to ripen, then retry.',
   CONTRACTOR_CROP_NOT_MATURE:
     'The contractor crew waits for a mature stand. Check the field stage, then rebook the week if the window will be missed.',
   CONTRACTOR_UNAVAILABLE:
@@ -168,7 +172,8 @@ const CODE_TEXT: Record<string, string> = {
     'No published custom-work offer matches this call. Quote the offers first.',
   ALREADY_ACCEPTED:
     'This job was already accepted; the earlier settlement stands.',
-  UNKNOWN_LEASE: 'That lease was not found. Check the Land desk for the lease id.',
+  UNKNOWN_LEASE:
+    'That lease was not found. Check the Land desk for the lease id.',
   ADVICE_EXPIRED:
     'The advice has expired. Refresh the consult before acting on it.',
   BELOW_ACTION_THRESHOLD:
@@ -281,8 +286,7 @@ const CODE_TEXT: Record<string, string> = {
   CARE_OVERDUE: 'A care task is overdue. Attend the herd.',
   HERD_INFECTION:
     'An infection is spreading in the herd. Treat it or call a vet.',
-  HERD_HUNGER_THIRST:
-    'The herd is short on feed or water. Refill reserves.',
+  HERD_HUNGER_THIRST: 'The herd is short on feed or water. Refill reserves.',
   HERD_ATTRITION: 'The herd lost animals. Check the cause in the herd records.',
   DRENCH_RESISTANCE:
     'Drench resistance is building. Rotate the product or check a FEC first.',
@@ -316,20 +320,21 @@ const CODE_TEXT: Record<string, string> = {
     'Heating grain is spreading to nearby bins. Isolate and cool the hot bin.',
   STORAGE_PEST_SPREAD: 'Storage pests are spreading between lots. Fumigate.',
   BIN_FULL: 'That bin is full. Pick another bin or empty it first.',
-  STORAGE_FULL: 'All storage is full. Sell or move grain before harvesting more.',
+  STORAGE_FULL:
+    'All storage is full. Sell or move grain before harvesting more.',
   MYCOTOXIN_RISK:
     'Moisture and wet holding put this lot at mycotoxin risk. Dry it and test before sale.',
   UNSELLABLE_CROP:
     'This crop has no quoted price and cannot settle as a saleable lot.',
   CROP_QUALITY_REFUSED:
     'The lot failed the crop-quality check. Inspect it before offering it again.',
-  NO_CONTRACT:
-    'This crop needs a signed buyer contract before it can be sold.',
+  NO_CONTRACT: 'This crop needs a signed buyer contract before it can be sold.',
   QUALITY_REFUSED: 'The lot was refused on quality. Inspect and re-grade it.',
   LOT_REFUSED: 'The lot was refused. Read the refusal reason before retrying.',
   LOT_BLOCKED: 'The lot is blocked from sale. Clear the block first.',
   LOT_QUARANTINED: 'The lot is quarantined and cannot be sold.',
-  UNACCEPTED_GRADE: 'The buyer does not accept this grade. Improve or re-grade it.',
+  UNACCEPTED_GRADE:
+    'The buyer does not accept this grade. Improve or re-grade it.',
   EXPIRED_STOCK: 'The stock is expired and cannot be sold as fresh.',
   NO_MARKET_QUOTE: 'No market quote exists for this product yet.',
   UNPRICED_CROP: 'The market has no price for this crop.',
@@ -351,7 +356,8 @@ const CODE_TEXT: Record<string, string> = {
   PRODUCT_SPECIES_MISMATCH:
     'The product does not match the herd species. Check the lot.',
   NOT_SELLABLE: 'That lot is not sellable in its current state.',
-  DEAD_FISH_NOT_SALEABLE: 'Dead fish cannot be sold. Remove them from the pond.',
+  DEAD_FISH_NOT_SALEABLE:
+    'Dead fish cannot be sold. Remove them from the pond.',
   // Aquaculture
   POND_LIMIT_REACHED: 'The pond limit is reached. Harvest or sell first.',
   POND_NOT_STOCKED: 'That pond has no fish yet. Stock fingerlings first.',
@@ -459,7 +465,7 @@ function storageKey(sessionId: string): string {
 
 function parseWitness(value: unknown): JournalWitness | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
+  const record = value as JsonObject;
   if (typeof record['ok'] !== 'boolean') return undefined;
   const dedupe = record['dedupe'];
   const details = record['details'];
@@ -510,7 +516,7 @@ function parseWitness(value: unknown): JournalWitness | undefined {
 
 function parseEntry(value: unknown): JournalEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
+  const record = value as JsonObject;
   if (
     typeof record['id'] !== 'string' ||
     typeof record['at'] !== 'string' ||
@@ -540,9 +546,7 @@ function parseEntry(value: unknown): JournalEntry | undefined {
     ...(typeof record['calls'] === 'string' ? { calls: record['calls'] } : {}),
     ...(Array.isArray(record['witness'])
       ? {
-          witness: record['witness']
-            .map(parseWitness)
-            .filter((entry): entry is JournalWitness => entry !== undefined),
+          witness: record['witness'].map(parseWitness).filter(isDefined),
         }
       : {}),
   };
@@ -553,11 +557,9 @@ export function readJournal(sessionId: string): JournalEntry[] {
   try {
     const raw = window.localStorage.getItem(storageKey(sessionId));
     if (raw === null) return [];
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: JsonValue = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(parseEntry)
-      .filter((entry): entry is JournalEntry => entry !== undefined);
+    return parsed.map(parseEntry).filter(isDefined);
   } catch {
     return [];
   }

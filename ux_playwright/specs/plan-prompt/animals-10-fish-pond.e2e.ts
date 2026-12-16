@@ -16,6 +16,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * objective exist; but a new player cannot build or sell a pond from the
  * guided UI, the season window has no band, delivered water and work-order
  * status are absent, and the harvest is not a graded receipt.
+ *
+ * Results (prompt_results/entity-readiness/animals/fish-pond): partially
+ * functional; findings 1 high, 3 medium, 8 low - grade-C lots are unsellable
+ * and undisposable so the 0.85 multiplier is dead (FP-06), pond chores do not
+ * bind labour (FP-02), stocking capital is never relieved (FP-05) and the
+ * season gates only stock/harvest while Night growth runs year-round (FP-07).
  */
 const prompt = loadPrompt('plan-prompt/animals-10-fish-pond.md');
 
@@ -111,7 +117,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: no season band or season chip exists, and no pond action is disabled with a plain out-of-season reason in its accessible name - the card only prints "In season: yes/no" rows, and reasons are hover-only titles',
+      'gap: no season band or season chip exists, and no pond action is disabled with a plain out-of-season reason in its accessible name - the card only prints "In season: yes/no" rows, and reasons are hover-only titles; FP-07 (Medium): only stock and harvest call `pondActionInSeason` (AQUACULTURE_SEASON_CHAIN days 60-330), while Night growth/mortality/water/disease and care/aerate/treat/sale run year-round',
     );
     await expect(page.getByRole('region', { name: 'Season band' })).toBeVisible();
   });
@@ -123,7 +129,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: delivered water is not published on the pond card (it says so), there is no gauge against the daily requirement and no drought note, even though the engine computes farm-wide supply and drought severity',
+      'gap: delivered water is not published on the pond card (it says so), there is no gauge against the daily requirement (2,000 L/acre/day) and no drought note, even though the engine computes farm-wide supply and drought severity (a drought can curtail supply by up to 75% and a shortage over 5% already emits POND_WATER_SHORTAGE); FP-09 also leaves `pondWaterDeliveredL` absent and `pondDroughtSeverity` private',
     );
     await expect(page.getByRole('region', { name: 'Water gauge' })).toBeVisible();
     await expect(page.getByText(/drought/i).first()).toBeVisible();
@@ -138,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/work.?order/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the pond card shows no work-order status and no "Book harvest" verb - the harvest tool takes a workOrderId and the engine can return QUEUED, but the UI explains neither',
+      'gap: the pond card shows no work-order status and no "Book harvest" verb - the harvest tool takes a workOrderId and the engine can return QUEUED, but the UI explains neither; FP-11 also lets `createFishHarvestWorkOrder` book an order for an unstocked, immature or out-of-season pond that harvest later refuses',
     );
     await expect(
       page.getByRole('button', { name: /Book harvest/i }),
@@ -152,7 +158,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: no pond exists to grade, and the card prints only a persisted past grade labelled "(persisted)" - gradeBasis is published but not shown and no forecast from health is offered',
+      'gap: no pond exists to grade, and the card prints only a persisted past grade labelled "(persisted)" - gradeBasis is published but not shown and no forecast from health is offered; the engine grades A at health >= 85, B at >= 70, else C with multipliers 1.1/1.0/0.85, and harvest weight is `round(surviving * 1.5 * min(1, growthDays/120))` lb',
     );
     await expect(page.getByText(/grade forecast/i)).toBeVisible();
     await expect(page.getByText(/multiplier/i).first()).toBeVisible();
@@ -165,7 +171,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: no fish lot or grade multiplier is shown anywhere, so the 0.85 low-grade path is not explained and unsellable fish have no stated no-cash outcome',
+      'gap: FP-06 (High) - a grade-C fish lot is refused with UNSOUND_LOT by `fishLotConsumptionBlock` and has no diversion, compost, render or discard path, so the published 0.85 multiplier is unreachable; no fish lot or grade multiplier is shown anywhere, so the low-grade path is not explained and unsellable fish have no stated no-cash outcome',
     );
     await expect(page.getByText(/0\.85/)).toBeVisible();
     await expect(page.getByText(/no cash/i)).toBeVisible();
@@ -203,7 +209,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: no pond exists and no build verb is in the guided catalog, so a second stocking cycle cannot be started from the UI',
+      'gap: no pond exists and no build verb is in the guided catalog, so a second stocking cycle cannot be started from the UI - the engine itself keeps the pond structure after harvest and allows restocking',
     );
     await expect(page.getByRole('button', { name: /Build a pond/i })).toBeVisible();
   });
@@ -215,7 +221,7 @@ test.describe(prompt.title, () => {
     await animals(page);
     test.fail(
       true,
-      'gap: no pond form exists with bounded acres, fingerlings against the 500/acre cap, lb or day fields, and no harvest weight or grade is labelled an estimate until the harvest posts',
+      'gap: no pond form exists with bounded acres, fingerlings against the 500/acre cap, lb or day fields, and no harvest weight or grade is labelled an estimate until the harvest posts; the engine caps are 20 ponds (`POND_LIMIT_REACHED`), 500 fingerlings/acre (`FINGERLING_CAP_EXCEEDED`) and 120 grow-out days',
     );
     await expect(page.getByText(/500 per acre/i)).toBeVisible();
     await expect(page.getByText(/estimate until/i)).toBeVisible();

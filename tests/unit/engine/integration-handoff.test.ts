@@ -42,6 +42,7 @@ import {
 } from '../../../src/farmbench/tools/registry/grid.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#integration-handoff]]
 const catalog = await loadCatalogBundle();
 const soils = {
   nitrogenKgHa: 52.5,

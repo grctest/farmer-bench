@@ -7,8 +7,8 @@ This is **not** a production strategy. It is a documentation-versus-artifact tes
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
 - `lat.md/validity-evidence.md#Counterfactual lens harness` — the claim that only profitable seeds are graded.
-- `lat.md/environmental-sales-remediation.md#NAV and counterfactual evidence` — the conflicting claim about seed 3 and losing seeds.
-- `lat.md/agent-readiness.md#V4 scenario sweep (current implemented state)` — a cited seed-3 NAV figure.
+- `lat.md/scoring.md#NAV and counterfactual evidence` — the conflicting claim about seed 3 and losing seeds.
+- `lat.md/scoring.md#Rankability and validity gates` — a cited seed-3 NAV figure.
 - `lat.md/scoring.md#NAV and outcomes` — how profit and NAV are defined for a lens.
 - `lat.md/validity.md#Publication gates` — what the published artifact is allowed to assert.
 

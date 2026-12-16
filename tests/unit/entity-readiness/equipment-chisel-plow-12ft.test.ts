@@ -35,6 +35,7 @@ import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fa
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-chisel-plow-12ft]]
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
 

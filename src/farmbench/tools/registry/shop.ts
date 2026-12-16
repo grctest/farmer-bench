@@ -1,5 +1,4 @@
 /** Agent tool for shop parts, maintenance and repair jobs. */
-// @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
 import {
   completeRepairJob,
   maintenanceDue,
@@ -19,6 +18,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Shop, parts and preventive maintenance]]
 /** Single entry point for the opt-in farm shop domain. */
 export const shopToolEntries: readonly OrderedToolDefinition[] = [
   {

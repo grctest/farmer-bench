@@ -13,7 +13,7 @@ import {
 } from '../registry-types.ts';
 import { honeyStorageEconomics } from './registry-apiary-upkeep.ts';
 
-// @lat: [[tool-domains#Bee and apiary actions]]
+// @lat: [[tool-domains#Tool domains#Bee and apiary actions]]
 export function manageBeesStorage(
   state: FarmState,
   input: Record<string, unknown>,

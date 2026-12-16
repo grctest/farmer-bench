@@ -33,6 +33,7 @@ import {
 import { fieldWorkToolEntries } from '../../src/farmbench/tools/registry/field-work.ts';
 import { createSprayWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#w2-spray]]
 const FIELD = 'F-001';
 const SEED = 'w2-spray';
 const catalog = await loadCatalogBundle();

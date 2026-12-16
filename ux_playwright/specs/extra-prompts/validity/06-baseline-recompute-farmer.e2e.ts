@@ -20,6 +20,12 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * - unverified", and both comparison fields honestly "not recomputed"; but
  * there is no rerun, no trust probe and no V4 gate linkage - the release panel
  * still lists baseline comparison as not published.
+ *
+ * Results (prompt_results/agent-extra-readiness/validity/baseline-recompute):
+ * partially ready; findings 2 high, 2 medium, 2 low - the committed baseline
+ * evidence cannot pass its own beatability rule (BL-01), baseline recomputation
+ * is optional and outside the publication decision (BL-02), the plain gate
+ * trusts supplied NAVs (BL-03), and the baseline emitter is unwired (BL-04).
  */
 const prompt = loadPrompt('extra-prompts/validity/06-baseline-recompute-farmer.md');
 
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Reported NAV')).toBeVisible();
     test.fail(
       true,
-      'gap: no baseline card exists in the Guided Farm office - the Baselines section with "Supplied - unverified" lives in Run detail > Report, and it never shows a recomputed value',
+      'gap: BL-02 and BL-04 - no baseline card exists in the Guided Farm office: the Baselines section with "Supplied - unverified" lives in Run detail > Report, it never shows a recomputed value, and the gate is an optional script flag outside the V-set',
     );
     await expect(office.getByText(/supplied - unverified/)).toBeVisible();
   });
@@ -65,7 +71,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Opening NAV and a list of settled deltas are not published/)).toBeVisible();
     test.fail(
       true,
-      'gap: no baseline comparison or release attempt exists, so a mismatched field cannot block or be named',
+      'gap: BL-01 and BL-02 - no baseline comparison or release attempt exists in the office, so a mismatched field cannot block or be named; the committed baseline is deterministically red by its own beatability arithmetic',
     );
     await expect(office.getByText(/mismatch/i).first()).toBeVisible();
   });
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no supplied-versus-recomputed state, so an unverified claim cannot be rejected',
+      'gap: BL-03 and stage 6 - there is no supplied-versus-recomputed state in the UI; the strict gate rejects fabricated rows, but the plain exported gate still trusts supplied NAVs and returns pass',
     );
     await expect(office.getByText(/unverified/i).first()).toBeVisible();
   });
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no rerun artifact state is displayed, so "not recomputed" cannot be distinguished from a match',
+      'gap: BL-04 - no rerun artifact state is displayed, so "not recomputed" cannot be distinguished from a match, and no committed baseline artifact even exists to inspect',
     );
     await expect(office.getByText(/not recomputed/).first()).toBeVisible();
   });
@@ -101,7 +107,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: there is no baseline gate row, so an accepting gate cannot be labelled advisory',
+      'gap: BL-03 - there is no baseline gate row, so an accepting gate cannot be labelled advisory; the plain gate that accepts supplied values is still exported',
     );
     await expect(office.getByText(/Accepts supplied values - advisory/)).toBeVisible();
   });
@@ -113,7 +119,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Residual (derived)')).toBeVisible();
     test.fail(
       true,
-      'gap: no baseline comparison table exists with a NAV row in currency and a finalHash row',
+      'gap: BL-02 - no baseline comparison table exists with a NAV row in currency and a finalHash row',
     );
     await expect(office.getByRole('row', { name: /finalHash/ })).toBeVisible();
   });
@@ -125,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Reported NAV')).toBeVisible();
     test.fail(
       true,
-      'gap: no hash or NAV comparison exists, so a hash match cannot be shown not to excuse a NAV mismatch',
+      'gap: BL-02 - no hash or NAV comparison exists in the UI, so a hash match cannot be shown not to excuse a NAV mismatch, although the strict gate does compare both',
     );
     await expect(office.getByText(/blocked/i).first()).toBeVisible();
   });
@@ -137,7 +143,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Not published - the dispatcher/)).toBeVisible();
     test.fail(
       true,
-      'gap: no baseline row exists to carry a "not recomputed" state',
+      'gap: BL-04 - no baseline row exists to carry a "not recomputed" state',
     );
     await expect(office.getByText(/not recomputed/).first()).toBeVisible();
   });
@@ -151,7 +157,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Probe families', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no trust probe exists - the probe families are journal-witness families, not baseline probes - so its rejection cannot be shown or removed',
+      'gap: BL-03 - no trust probe exists in the dashboard - the probe families are journal-witness families, not baseline probes - so its rejection cannot be shown or removed, though the strict gate would reject fabricated values',
     );
     await expect(drawer.getByText(/trust probe/i).first()).toBeVisible();
   });

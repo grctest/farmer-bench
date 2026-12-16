@@ -17,6 +17,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { diversificationToolEntries } from '../src/farmbench/tools/registry/diversification.ts';
 
+// @lat: [[unit-root#Top-level tests#flower-demand]]
 const bundle = await loadCatalogBundle();
 
 function seededState(seed: string, supplyBunches: number): FarmState {

@@ -122,6 +122,7 @@ export function compactionUplift(input: {
   return Math.max(0, Math.min(0.25, Math.round(confined * 10_000) / 10_000));
 }
 
+// @lat: [[environmental-systems#Environmental systems#Waste handling#Night-bound inspection and advisory separation]]
 /**
  * `compactionUplift` is advisory and not read by settlement; planting persists
  * its bounded value into field compaction, which settles through
@@ -380,6 +381,7 @@ export function stoneBruiseRiskPct(
   );
 }
 
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
 /** Seasons before lime without a re-test goes stale (provisional). */
 export const LIME_STALE_SEASONS = 3;
 /** Full three-season lime window, beyond the 365-day audit horizon. */
@@ -512,6 +514,7 @@ export interface SoilGradingQualityInput {
   readonly rootingDepthCm?: number;
 }
 
+// @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
 /**
  * One bounded factor combining the parcel class ceiling, the compaction drag,
  * the stone dockage and retained stale-lime drag. Additive to the existing

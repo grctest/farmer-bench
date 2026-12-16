@@ -7,6 +7,7 @@ import { infrastructureRegistrationCostCents } from './infrastructure-assets.ts'
 import { manureFacilityRegistrationCostCents } from './manure-storage.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /** Clamps a finite number into [min, max], else returns the fallback. */
 export function bounded(
   value: unknown,
@@ -19,7 +20,6 @@ export function bounded(
     : fallback;
 }
 
-// @lat: [[scoring#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /**
  * Book value of registered infrastructure: registration cost scaled by condition,
  * with a failed asset carrying one repair-cost write-down. Absent seam is neutral.

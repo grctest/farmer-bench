@@ -26,6 +26,9 @@ import {
  * but there is no outlet matrix, no control-zone or test-result card, no
  * movement log, dead-stock card or honey hold, and the vet dialog does not
  * compute the earliest legal sale date before confirm.
+ *
+ * Results (prompt_results/consequences/cross-system/04-contagion-biosecurity-and-quarantine):
+ * gates 9/10 pass (4 partial on F1); findings 1 medium (F1), 2 low (F2, F3).
  */
 const prompt = loadPrompt('consequences/cross-system/04-contagion-biosecurity-and-quarantine.md');
 
@@ -54,6 +57,7 @@ test.describe(prompt.title, () => {
       'gap: no per-outlet gate matrix shows the same code at auction, processor, direct, honey, donation and collateral - the herd gate emits six rows and never control zone, residue, dead stock or outlet rows',
     );
     await expect(office.getByRole('region', { name: /sale gate/i })).toBeVisible();
+    await expect(office.getByText(/same code/i).first()).toBeVisible();
   });
 
   test('Withdrawal and hold countdowns are visible before the sale attempt.', async ({
@@ -64,6 +68,9 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/day(\(s\))?s? remaining/i).first(),
     ).toBeVisible();
+    // Withdrawal ticks are derived from the treatment record and expire only
+    // when actually elapsed; the clock never counts up.
+    await expect(office.getByText(/treatment/i).first()).toBeVisible();
   });
 
   test('A test result and a hold are shown as separate states.', async ({
@@ -83,9 +90,10 @@ test.describe(prompt.title, () => {
     const office = await animals(page);
     test.fail(
       true,
-      'gap: no movement log states the evasion fine or that the standstill still applies - movements are engine state with no UI card',
+      'gap: no movement log states the evasion fine or that the standstill still applies - movements are engine state with no UI card; the fine itself posts once and its unpaid remainder is now a real payable',
     );
     await expect(office.getByText(/evasion fine|unreported movement/i)).toBeVisible();
+    await expect(office.getByText(/standstill still applies/i)).toBeVisible();
   });
 
   test('Quarantine, withdrawal and holds survive herd replacement and the year boundary.', async ({
@@ -94,11 +102,12 @@ test.describe(prompt.title, () => {
     const office = await animals(page);
     test.fail(
       true,
-      'gap: nothing on the herd header shows a quarantine, withdrawal or hold carried across a year or a herd replacement; carryover is only a finance-desk panel',
+      'gap: nothing on the herd header shows a quarantine, withdrawal or hold carried across a year or a herd replacement; carryover is only a finance-desk panel - gate 5 confirms the episode, quarantine, hold and residue fields are absolute or persisted',
     );
     await expect(
       office.getByText(/carried.*(quarantine|hold)|(quarantine|hold).*carried/i),
     ).toBeVisible();
+    await expect(office.getByText(/start year|started year/i).first()).toBeVisible();
   });
 
   test('Dead stock has a visible deadline, duty and disposal action.', async ({
@@ -110,6 +119,7 @@ test.describe(prompt.title, () => {
       'gap: no dead-stock card shows a deadline, a duty and a disposal action - dead stock is only a line inside manure waste duties',
     );
     await expect(office.getByText(/disposal deadline/i)).toBeVisible();
+    await expect(office.getByText(/inspection/i).first()).toBeVisible();
   });
 
   test('No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a title.', async ({
@@ -133,6 +143,8 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/earliest legal sale|withdrawal ends day/i),
     ).toBeVisible();
+    await expect(office.getByText(/course/i).first()).toBeVisible();
+    await expect(office.getByText(/mL/).first()).toBeVisible();
   });
 
   test('The vet and sale dialogs end in an in-dialog receipt with the gate codes and the fine line.', async ({
@@ -144,6 +156,7 @@ test.describe(prompt.title, () => {
       'gap: no vet or sale receipt repeats the gate codes or a fine line in the dialog',
     );
     await expect(office.getByText(/gate code/i)).toBeVisible();
+    await expect(office.getByText(/fine/i).first()).toBeVisible();
   });
 
   test('A disabled outlet button states its gate code in plain words; a test names that the same code is shown at every outlet.', async ({

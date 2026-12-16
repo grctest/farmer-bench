@@ -1,3 +1,4 @@
+import { isDefined } from 'remeda';
 import type { ToolView, TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,7 +10,7 @@ import {
 } from '@/components/ui/card';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Workforce panel]]
+// @lat: [[web-client#Web client#Components#Workforce panel]]
 const SHORTCUTS = [
   'hire_worker',
   'manage_workforce',
@@ -55,7 +56,7 @@ export function WorkforcePanel({
   const owner = workers.find((worker) => worker['owner'] === true);
   const tools = SHORTCUTS.map((name) =>
     context.tools.find((tool) => tool.name === name),
-  ).filter((tool): tool is ToolView => tool !== undefined);
+  ).filter(isDefined);
   return (
     <Card>
       <CardHeader>
@@ -81,8 +82,8 @@ export function WorkforcePanel({
         )}
         {hired.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No hired workers. You are the whole crew - hire help when your
-            hours run out.
+            No hired workers. You are the whole crew - hire help when your hours
+            run out.
           </p>
         ) : (
           <ul className="space-y-1 text-xs">

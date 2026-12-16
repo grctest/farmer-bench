@@ -15,6 +15,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * stages, certifications and leases are each readable on their own desk, but
  * there is no New Year review, no continuity ledger, no stewardship report and
  * no year-on-year comparison.
+ *
+ * Results (prompt_results/testing-readiness/multi-year-continuity-farmer):
+ * partially functional; the year coordinate, carry-over ageing, stored
+ * quality, perennials, certification ordinals, lease renewal and snapshot
+ * commits are year-index aware, but MYF-01 repeats weather every crop year and
+ * MYF-02 restarts the time-weighted upkeep clock at day 1 (2 medium, 7 low,
+ * 2 info).
  */
 const prompt = loadPrompt('testing_prompts/05-multi-year-continuity-farmer.md');
 
@@ -33,7 +40,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No carryover is reported yet/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the first boundary is 365 days away and no New Year review exists, so an off-by-one at day 365 cannot be observed from the dashboard even though the clock rolls correctly',
+      'gap: the first boundary is 365 days away and no New Year review exists, so an off-by-one at day 365 cannot be observed from the dashboard even though the clock rolls correctly; Results verification confirms absoluteRunDay is zero-based and monotonic and the clock rolls yearIndex exactly once at day 365 Night',
     );
     await expect(office.getByText(/day 365|day 366/i).first()).toBeVisible();
   });
@@ -47,7 +54,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tablist', { name: 'History sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: no New Year review exists with per-item tags (persisted, expired, cancelled, aged) and a day; the History desk only shows run history and committed snapshots',
+      'gap: no New Year review exists with per-item tags (persisted, expired, cancelled, aged) and a day; the History desk only shows run history and committed snapshots; Results MYF-01 (Medium) also repeats the weather sequence every crop year, so "aged" rows would replay year 0',
     );
     await expect(office.getByText(/persisted.*expired|expired.*persisted/i).first()).toBeVisible();
   });
@@ -61,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the carry-over card lists paused/overdue orders but has no resume check that shows pass or the failing fresh-state condition before it applies',
+      'gap: the carry-over card lists paused/overdue orders but has no resume check that shows pass or the failing fresh-state condition before it applies; Results verification confirms the engine caps carry-over at 5/21/21/7 and autoResumeDecision re-validates window, plow, pause, gates, work window and availability in order',
     );
     await expect(office.getByText(/resume check/i).first()).toBeVisible();
   });
@@ -75,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(farmOffice.getByText('Storage records').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no continuity ledger pairs before/after values for stored quality, perennial stage, certification days, lease notice or upkeep debt - the carry-over projection fills orders only and lifecycleAges is never populated',
+      'gap: no continuity ledger pairs before/after values for stored quality, perennial stage, certification days, lease notice or upkeep debt - the carry-over projection fills orders only and lifecycleAges is never populated; Results MYF-02 (Medium) shows the time-weighted upkeep clock restarts at day 1, and MYF-05..MYF-08 add single-year assumptions',
     );
     await expect(
       farmOffice.getByRole('heading', { name: /Continuity ledger/i }),
@@ -92,7 +99,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Committed snapshots' })).toBeVisible();
     test.fail(
       true,
-      'gap: the History desk lists committed snapshots and rollback seams but has no chain-validity verdict for a broken chain and no year comparison that refuses a mismatched pair',
+      'gap: the History desk lists committed snapshots and rollback seams but has no chain-validity verdict for a broken chain and no year comparison that refuses a mismatched pair; Results verification confirms snapshots stay content-hashed and archive roots are order-independent, while the comparison surface is absent',
     );
     await expect(office.getByText(/chain (is )?broken|not comparable/i).first()).toBeVisible();
   });
@@ -134,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no renewal, sale or service action shows the cost now against the cost if deferred past the boundary, and no receipt repeats it',
+      'gap: no renewal, sale or service action shows the cost now against the cost if deferred past the boundary, and no receipt repeats it; Results MYF-02 shows a deferred item\'s time-weighted accrual silently stops across the boundary',
     );
     await expect(office.getByText(/cost now.*cost after|deferred past/i).first()).toBeVisible();
   });
@@ -148,7 +155,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tablist', { name: 'History sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no year-boundary review with tagged rows and no year comparison that can refuse a mismatched pair - the Compare screen takes two runs, not two years',
+      'gap: there is no year-boundary review with tagged rows and no year comparison that can refuse a mismatched pair - the Compare screen takes two runs, not two years; Results MYF-06 (Low) also keeps a single-365-day horizon assumption in the certification gate',
     );
     await expect(office.getByText(/not comparable/i).first()).toBeVisible();
   });

@@ -31,6 +31,7 @@ import { landAuctionsToolEntries } from '../../src/farmbench/tools/registry/land
 import { machineryToolEntries } from '../../src/farmbench/tools/registry/machinery.ts';
 import { forageToolEntries } from '../../src/farmbench/tools/registry-work-order-forage.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-crossfile]]
 /** Requires a defined value in a test fixture. */
 function requireDefined<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('missing test fixture');

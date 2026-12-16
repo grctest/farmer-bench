@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +22,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * real gated engine action; but no screen shows the haircut or the collection
  * delay, the appeal is a generic one-field form with no evidence checklist or
  * restoration preview, and the marker change never lands on a receipt.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/35-contract-default-appeal-farmer):
+ * not reachable end-to-end without injected state; findings 1 high, 4 medium,
+ * 2 low - no production code writes the `buyer_default:` marker (Q35-01), the
+ * collection delay is dead (Q35-02), the appeal is always granted (Q35-03), a
+ * score-band blacklist has no appeal path (Q35-04) and seller shortfalls write
+ * buyer-default counters (Q35-05).
  */
 const prompt = loadPrompt('sales-prompts/35-contract-default-appeal-farmer.md');
 
@@ -83,6 +96,29 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await marketDesk(page);
     await expect(office.getByText(/Appeal evidence/)).toBeVisible();
+    // Engine authority (stage 6): with no blacklist marker - and Q35-01 says
+    // nothing in a real run writes one - the appeal is refused before the
+    // evidence gate, costs nothing and changes nothing.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'appeal_contract_default', args: { buyer: 'spot_elevator' } },
+      ]);
+      expect(refused.ok, 'an appeal with no default is refused').toBe(false);
+      expect(refused.results[0]?.code).toBe('VALIDATION_ERROR');
+      expect(refused.results[0]?.details?.['reason']).toBe(
+        'buyer is not blacklisted',
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'no filing fee is charged for an appeal that cannot proceed',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the engine returns APPEAL_DENIED with a reason and evidenceTool: file_force_majeure, but the banner shows the generic CLAIM_DENIED/code text and no appeal can be filed from the UI to name the missing items',

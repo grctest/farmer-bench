@@ -1,5 +1,4 @@
 /** Tools for security controls, patrols and alarm response. */
-// @lat: [[land-water#Farm security]]
 import {
   installSecurityControl,
   investigateSecurityAlarm,
@@ -14,6 +13,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Farm security]]
 /** Tool entries for the optional farm-security surface. */
 export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
   {

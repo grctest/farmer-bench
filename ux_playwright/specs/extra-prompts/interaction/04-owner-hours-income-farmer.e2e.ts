@@ -27,8 +27,38 @@ import { loadPrompt } from '../../../support/prompts.ts';
  * but the dial is a single ring, the ancillary form checks a flat 12-hour
  * constant rather than the farm's remaining hours, and there is no preview,
  * cap bar, split receipt or history.
+ *
+ * Results (prompt_results/agent-extra-readiness/interaction/owner-hours-income-farmer):
+ * PARTIAL - the cap machinery is real (phase caps, the season ceiling and the
+ * dominance guard) and custom work requires machine-bound harvest evidence,
+ * but the owner-hour bound is not one authority and the two settlement paths
+ * keep independent ledgers; findings 3 high, 2 medium, 1 low (F1-F6).
  */
 const prompt = loadPrompt('extra-prompts/interaction/04-owner-hours-income-farmer.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request, { seed: 'ux-owner-results' });
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
+
+/** Submit one read-only tool call and return its serialized result. */
+async function toolResult(
+  page: Page,
+  sessionId: string,
+  name: string,
+): Promise<string> {
+  const result = await submitTurn(page.request, sessionId, [{ name }]);
+  expect(result.ok, `${name} answers: ${result.code}`).toBe(true);
+  return JSON.stringify(result);
+}
 
 /** The People desk, where the Owner's day and Side income cards live. */
 async function ownerDesk(page: Page): Promise<Locator> {
@@ -103,6 +133,16 @@ test.describe(prompt.title, () => {
         details['phaseCapCents'],
         'the result reports the phase cap it settled against',
       ).toBeGreaterThan(0);
+      // Results layer (findings "What works"): the cap truncates gross and the
+      // truncated amount is returned, so the parts cannot exceed the whole.
+      expect(
+        recorded,
+        'the recorded amount never exceeds the gross',
+      ).toBeLessThanOrEqual(details['grossCents'] as number);
+      expect(
+        details['cappedCents'] as number,
+        'the capped amount never exceeds the gross',
+      ).toBeLessThanOrEqual(details['grossCents'] as number);
       const after = await sessionDetail(page.request, sessionId);
       expect(
         (after.context?.finance?.cashCents ?? 0) - cashBefore,
@@ -120,9 +160,30 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Side income').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the settlement receipt is the generic action summary; it never prints hours booked, gross, cap applied and net together',
+      'gap: the settlement receipt is the generic action summary; it never prints hours booked, gross, cap applied and net together; F6 (low) - a wage-only settlement has no once-key, so an identical call in a later round can post a second time',
     );
     await expect(office.getByText(/hours booked/i)).toBeVisible();
+    // F6 reproduction: the same wage call submitted twice in two rounds is not
+    // refused as already settled (only the phase cap bounds it).
+    await engineSession(page, async (sessionId) => {
+      const first = await submitTurn(page.request, sessionId, [
+        {
+          name: 'record_ancillary_income',
+          args: { offFarmHours: 1, wageCentsPerHour: 1000 },
+        },
+      ]);
+      expect(first.ok, 'the first wage settlement is accepted').toBe(true);
+      const second = await submitTurn(page.request, sessionId, [
+        {
+          name: 'record_ancillary_income',
+          args: { offFarmHours: 1, wageCentsPerHour: 1000 },
+        },
+      ]);
+      expect(
+        second.ok,
+        'the identical second settlement is refused as already settled',
+      ).toBe(false);
+    });
   });
 
   test('A capped payment is reported as paid-with-cap, never as a rejection.', async ({
@@ -144,13 +205,17 @@ test.describe(prompt.title, () => {
         details['cappedCents'],
         'the engine reports the capped portion',
       ).toBeGreaterThan(0);
+      expect(
+        details['remainingPhaseCapCents'],
+        'the engine reports the remaining phase cap',
+      ).toBeDefined();
       await openSession(page, sessionId);
       await openOffice(page, 'People');
       const office = page.getByRole('dialog', { name: 'Farm office' });
       await expect(office.getByText('Side income').first()).toBeVisible();
       test.fail(
         true,
-        'gap: the UI has no capped-payment wording - the result carries cappedCents but the Side income card only shows the season cap left, so a cap is never distinguished from a rejection on screen',
+        'gap: the UI has no capped-payment wording - the result carries cappedCents but the Side income card only shows the season cap left, so a cap is never distinguished from a rejection on screen; F2 (high) shows the accept_custom_job path does not update the phase total, and F3 (high) keeps two independent season ledgers',
       );
       await expect(office.getByText(/paid .*capped|paid in part/i)).toBeVisible();
     } finally {
@@ -203,7 +268,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Side income').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the action dialog previews engine fields, but no shift preview shows hours left before -> after with gross, cap and net',
+      'gap: the action dialog previews engine fields, but no shift preview shows hours left before -> after with gross, cap and net; F4 (medium) - ancillary settlement never consumes owner hours, so the "after" value would not move even if it were shown',
     );
     await expect(office.getByText(/hours left before|hours after/i)).toBeVisible();
   });
@@ -215,7 +280,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Side income').first()).toBeVisible();
     test.fail(
       true,
-      'gap: receipts are generic result summaries; the paid/capped split and a ledger line id are not shown',
+      'gap: receipts are generic result summaries; the paid/capped split and a ledger line id are not shown; F6 (low) - wage-only settlements carry no once-key in their ledger entry',
     );
     await expect(office.getByText(/ledger line/i)).toBeVisible();
   });
@@ -238,11 +303,40 @@ test.describe(prompt.title, () => {
     expect(usedInText, 'the text equivalent matches the visible dial').toBe(
       usedInHeader,
     );
+    // Results layer (F5): get_owner_status does publish the owner's workload.
+    await engineSession(page, async (sessionId) => {
+      const text = await toolResult(page, sessionId, 'get_owner_status');
+      expect(text, 'the owner status publishes hours worked').toContain(
+        'hoursWorked',
+      );
+      expect(text, 'the owner status publishes a workload band').toContain(
+        'band',
+      );
+    });
     test.fail(
       true,
-      'gap: the dial is never reconciled with the get_owner_status tool output, so a disagreement would have no explanation',
+      'gap: the dial is never reconciled with the get_owner_status tool output, so a disagreement would have no explanation; F4 (medium) - off-farm and custom work never write wellbeing.workedHoursToday, so the tool reports the same hours before and after ancillary work',
     );
     await expect(office.getByText(/the tool reports/i)).toBeVisible();
+    await engineSession(page, async (sessionId) => {
+      const before = await toolResult(page, sessionId, 'get_owner_status');
+      const workedBefore = Number(
+        before.match(/"hoursWorked":([\d.]+)/)?.[1],
+      );
+      const settled = await submitTurn(page.request, sessionId, [
+        {
+          name: 'record_ancillary_income',
+          args: { offFarmHours: 2, wageCentsPerHour: 1500 },
+        },
+      ]);
+      expect(settled.ok, 'the shift settles').toBe(true);
+      const after = await toolResult(page, sessionId, 'get_owner_status');
+      const workedAfter = Number(after.match(/"hoursWorked":([\d.]+)/)?.[1]);
+      expect(
+        workedAfter,
+        'the settled off-farm hours are charged to the owner',
+      ).toBeGreaterThan(workedBefore);
+    });
   });
 
   test('The custom-job acceptance shows the evidence checklist before the accept control.', async ({
@@ -264,6 +358,17 @@ test.describe(prompt.title, () => {
       seed: 'ux-owner-hours-guard',
     });
     try {
+      // Results layer (F5): the observation publishes the owner-hour budget,
+      // so a real-hour bound is computable even though the ancillary paths use
+      // a fixed 12-hour constant.
+      const observed = await submitTurn(page.request, sessionId, [
+        { name: 'get_observation' },
+      ]);
+      expect(observed.ok, 'the observation answers').toBe(true);
+      expect(
+        JSON.stringify(observed),
+        'the observation publishes owner hours used and budget',
+      ).toMatch(/ownerHoursUsed/);
       const before = await sessionDetail(page.request, sessionId);
       const cashBefore = before.context?.finance?.cashCents ?? 0;
       const result = await submitTurn(page.request, sessionId, [

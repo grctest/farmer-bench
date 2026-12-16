@@ -7,7 +7,7 @@ import {
 } from './entity-choices';
 import { asRecord } from './format';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Herd plan]]
+// @lat: [[web-client#Web client#Game logic#Herd plan]]
 export type HerdTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface HerdLine {
@@ -141,7 +141,8 @@ export interface ReproEntry {
   readonly label: string;
   readonly day?: number;
   readonly daysLeft?: number;
-}export interface LinkedRow {
+}
+export interface LinkedRow {
   readonly id: string;
   readonly kind: string;
   readonly label: string;
@@ -1135,7 +1136,8 @@ export function speciesModule(speciesId: string | undefined): SpeciesModule {
       label: 'Bees',
       tabs: ['home', 'feed', 'health', 'history'],
       sellable: false,
-      sellNote: 'Hives are managed through the apiary tools, not sold as a herd.',
+      sellNote:
+        'Hives are managed through the apiary tools, not sold as a herd.',
       redirect: 'Open the Apiary desk to manage hives, queens and honey.',
     };
   }
@@ -1216,9 +1218,7 @@ export function flockReadout(herd: HerdSnapshot): FlockReadout | undefined {
       : asNumber(daysToMolt) === undefined
         ? {}
         : { daysToMolt: asNumber(daysToMolt) }),
-    ...(moltRecoveryRemaining === undefined
-      ? {}
-      : { moltRecoveryRemaining }),
+    ...(moltRecoveryRemaining === undefined ? {} : { moltRecoveryRemaining }),
     ...(enablingTool === undefined ? {} : { enablingTool }),
   };
 }
@@ -1455,7 +1455,9 @@ export interface NutritionReadout {
 }
 
 /** Body condition, published reserve days and market readiness. */
-export function nutritionReadout(herd: HerdSnapshot): NutritionReadout | undefined {
+export function nutritionReadout(
+  herd: HerdSnapshot,
+): NutritionReadout | undefined {
   const record = asRecord(herd.nutrition);
   if (Object.keys(record).length === 0) return undefined;
   const conditionScore = asNumber(record['conditionScore']);
@@ -1659,9 +1661,7 @@ const WELFARE_COMPONENTS: readonly (readonly [string, string])[] = [
  * Welfare band plus the component scores the engine reports. The tile shows
  * the band; the components say why it is low without inventing a reason.
  */
-export function welfareReadout(
-  herd: HerdSnapshot,
-): WelfareReadout | undefined {
+export function welfareReadout(herd: HerdSnapshot): WelfareReadout | undefined {
   const record = asRecord(herd.welfare);
   if (Object.keys(record).length === 0) return undefined;
   const band = asText(record['band']);
@@ -1702,9 +1702,7 @@ export interface TreatmentClock {
  * The generic withdrawal walker labels fields by key path; this reads the
  * engine's `withdrawalClocks` so the herd page can name the treatment itself.
  */
-export function treatmentClocks(
-  herd: HerdSnapshot,
-): readonly TreatmentClock[] {
+export function treatmentClocks(herd: HerdSnapshot): readonly TreatmentClock[] {
   const clocks = Array.isArray(herd.withdrawalClocks)
     ? herd.withdrawalClocks
     : [];
@@ -1750,9 +1748,7 @@ export function poultryBatchTimeline(
   currentDay?: number,
   currentYearIndex?: number,
 ): readonly PoultryBatchStage[] {
-  const batches = Array.isArray(herd.poultryBatches)
-    ? herd.poultryBatches
-    : [];
+  const batches = Array.isArray(herd.poultryBatches) ? herd.poultryBatches : [];
   const now =
     currentDay === undefined
       ? undefined
@@ -1780,7 +1776,11 @@ export function poultryBatchTimeline(
         ? undefined
         : (asNumber(batch['moltYearIndex']) ?? 0) * 365 +
           (asNumber(batch['moltDay']) ?? 0);
-    if (phase === 'incubating' && hatchOrdinal !== undefined && now !== undefined) {
+    if (
+      phase === 'incubating' &&
+      hatchOrdinal !== undefined &&
+      now !== undefined
+    ) {
       daysLeft = Math.max(0, hatchOrdinal - now);
       note = 'to hatch';
     } else if (
@@ -1864,11 +1864,14 @@ export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
         ? undefined
         : `${herd.tankTempC} °C`,
     );
-    push('Cooler', asText(herd.coolerWorking) === undefined
-      ? undefined
-      : herd.coolerWorking === true
-        ? 'working'
-        : 'down');
+    push(
+      'Cooler',
+      asText(herd.coolerWorking) === undefined
+        ? undefined
+        : herd.coolerWorking === true
+          ? 'working'
+          : 'down',
+    );
     push(
       'Dump share',
       asNumber(herd.dumpShare) === undefined
@@ -1918,7 +1921,11 @@ export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
           : 'stale',
       herd.beddingDry === false ? 'warning' : undefined,
     );
-    push('Cold-wet risk', herd.coldWetRisk === true ? 'yes' : undefined, 'danger');
+    push(
+      'Cold-wet risk',
+      herd.coldWetRisk === true ? 'yes' : undefined,
+      'danger',
+    );
   }
   if (family === 'feedlot' || family === 'beef') {
     const nutrition = nutritionReadout(herd);

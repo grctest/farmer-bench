@@ -12,6 +12,7 @@ import {
 } from '../../../src/farmbench/engine/supply-shocks.ts';
 import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
 
+// @lat: [[unit-engine#Engine unit tests#v3-crossfile-impl]]
 const catalog = await loadCatalogBundle();
 
 describe('v3 cross-file: finance tools are state-derived', () => {

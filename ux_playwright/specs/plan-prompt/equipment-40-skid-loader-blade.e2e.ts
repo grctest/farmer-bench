@@ -18,6 +18,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * bay never shows the 0.5 h / 8 km/h switch, the attachment has no detail page
  * for service, lay-up or sale, and no surface warns about wet-site wear or the
  * 5 L reserve.
+ *
+ * Results (prompt_results/entity-readiness/equipment/skid-loader): partially
+ * functional - 1 medium (SKL-F01), 3 low (SKL-F02, SKL-F03, SKL-F04), 0 high;
+ * the switch quote, suitability/overload gates, +10% once-per-order guard and
+ * repair-after-construct chain are source-verified, but configure accepts an
+ * unowned catalog attachment (SKL-F01) and no surface shows the used condition
+ * or the six-exposure cold cap (SKL-F03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-40-skid-loader-blade.md');
 
@@ -96,9 +103,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: the loader bay only says the configure action quotes hours, and ATTACH_SWITCH_HOURS = 0.5 h / 8 km/h never appear as a pill or in the Mount flow',
+      'gap: the loader bay only says the configure action quotes hours, and ATTACH_SWITCH_HOURS = 0.5 h / 8 km/h never appear as a pill or in the Mount flow (results stage 2: both are source-verified in checkMachineConfigure)',
     );
     await expect(office.getByText(/0\.5 h switch/)).toBeVisible();
+    await expect(office.getByText(/8 km\/h/)).toBeVisible();
   });
 
   test('A construct order adds 10% exactly once.', async ({ page }) => {
@@ -123,6 +131,7 @@ test.describe(prompt.title, () => {
       'gap: no loader tank, fuel share or 5 L reserve line is shown for an attachment job',
     );
     await expect(office.getByText(/70 L tank/)).toBeVisible();
+    await expect(office.getByText(/5 L reserve/i)).toBeVisible();
   });
 
   test('Service/repair/lay-up settle once.', async ({ page }) => {
@@ -131,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Workshop')).toBeVisible();
     test.fail(
       true,
-      'gap: no blade asset exists, so service, repair and lay-up cannot be performed on it or shown to settle once',
+      'gap: no blade asset exists, so service, repair and lay-up cannot be performed on it or shown to settle once (results: the attachment is a catalog label with no ownership check - SKL-F01)',
     );
     await expect(
       office.getByRole('region', { name: 'Attachment service receipt' }),
@@ -230,7 +239,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Fleet')).toBeVisible();
     test.fail(
       true,
-      'gap: no work order can complete once and no reserve-fuel refusal exists to name',
+      'gap: no work order can complete once and no reserve-fuel refusal exists to name (results: SKL-F02 Low - cold wear is ×4 in source, not the prompt\'s ×2)',
     );
     await expect(office.getByText(/5 L fuel reserve/)).toBeVisible();
   });

@@ -25,6 +25,7 @@ import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/wor
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-06]]
 const catalog = await loadCatalogBundle();
 
 function withField(

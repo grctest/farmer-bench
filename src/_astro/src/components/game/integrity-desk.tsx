@@ -11,12 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   asRecord,
   formatMoney,
@@ -58,7 +53,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { LensLibrary } from './lens-library';
 
-// @lat: [[operator-dashboard#Web client#Components#Integrity desk]]
+// @lat: [[web-client#Web client#Components#Integrity desk]]
 type Scalar = string | number | boolean;
 type Entry = { readonly label: string; readonly value: Scalar };
 type Chain = readonly [label: string, kind: RegExp, links: readonly RegExp[]];
@@ -109,9 +104,7 @@ function formatValue(key: string, value: Scalar): string {
     : /pct|percent/i.test(key)
       ? formatQuantity(value, '%', basis)
       : formatQuantity(value, undefined, basis);
-  return honest.basis === 'estimated'
-    ? `${honest.text} (est.)`
-    : honest.text;
+  return honest.basis === 'estimated' ? `${honest.text} (est.)` : honest.text;
 }
 function FieldList({
   entries,
@@ -690,7 +683,9 @@ function LenderCard({ lender }: { lender: LenderDeskView | undefined }) {
               state instead; a sale is blocked while the lien is held.
             </p>
             {lender.enablingTool === undefined ? null : (
-              <Badge variant="outline">enabling tool {lender.enablingTool}</Badge>
+              <Badge variant="outline">
+                enabling tool {lender.enablingTool}
+              </Badge>
             )}
           </>
         )}
@@ -765,7 +760,10 @@ function CarryoverCard({
                 const id =
                   typeof order['id'] === 'string' ? order['id'] : 'order';
                 return (
-                  <tr key={`${id}-${index}`} className="border-t border-border/50">
+                  <tr
+                    key={`${id}-${index}`}
+                    className="border-t border-border/50"
+                  >
                     <th
                       scope="row"
                       className="py-1 text-left font-mono font-normal"
@@ -1352,524 +1350,568 @@ export function IntegrityDesk({
           <TabsTrigger value="lens">Lens library</TabsTrigger>
         </TabsList>
         <TabsContent value="boundaries" className="space-y-3">
-      <Card size="sm">
-        <CardContent className="space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="secondary">Chains: {CHAINS.length}</Badge>
-            <span className={`text-xs ${MUTED}`}>
-              Link presence only; no solvency or settlement claim.
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="ml-auto"
-              onClick={() => setTryOpen(true)}
-            >
-              Try it{openFindings === 0 ? '' : ` · ${openFindings}`}
-            </Button>
+          <Card size="sm">
+            <CardContent className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary">Chains: {CHAINS.length}</Badge>
+                <span className={`text-xs ${MUTED}`}>
+                  Link presence only; no solvency or settlement claim.
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto"
+                  onClick={() => setTryOpen(true)}
+                >
+                  Try it{openFindings === 0 ? '' : ` · ${openFindings}`}
+                </Button>
+              </div>
+              <Input
+                aria-label="Search chain records"
+                placeholder="Search kind, id or label…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </CardContent>
+          </Card>
+          <GuardSummary guards={context.guards} />
+          <DomainCoverageCard
+            coverage={context.desks?.domainCoverage}
+            opportunities={context.opportunities}
+            opportunityCandidates={context.opportunityCandidates}
+            opportunityCatalog={context.opportunityCatalog}
+          />
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {views.map((view) => (
+              <ChainCard
+                key={view.chain[0]}
+                chain={view.chain}
+                records={view.matched}
+                needle={needle}
+                selected={picked}
+                onSelect={select}
+              />
+            ))}
           </div>
-          <Input
-            aria-label="Search chain records"
-            placeholder="Search kind, id or label…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </CardContent>
-      </Card>
-      <GuardSummary guards={context.guards} />
-      <DomainCoverageCard
-        coverage={context.desks?.domainCoverage}
-        opportunities={context.opportunities}
-        opportunityCandidates={context.opportunityCandidates}
-        opportunityCatalog={context.opportunityCatalog}
-      />
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {views.map((view) => (
-          <ChainCard
-            key={view.chain[0]}
-            chain={view.chain}
-            records={view.matched}
-            needle={needle}
-            selected={picked}
-            onSelect={select}
-          />
-        ))}
-      </div>
-      <BoundaryCard />
+          <BoundaryCard />
         </TabsContent>
         <TabsContent value="money" className="space-y-3">
-      <LedgerCard
-        ledger={ledger}
-        nonZero={nonZeroLedger}
-        cashDifference={cashDifference}
-      />
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium">NAV residual</h3>
-              {nav === undefined ? null : (
-                <Badge variant={nav.ok ? 'secondary' : 'destructive'}>
-                  {nav.ok ? 'pass' : 'fail'}
-                </Badge>
-              )}
-            </div>
-            {nav === undefined ? (
-              <p className={`text-sm ${MUTED}`}>
-                Assets, liabilities and NAV must all be reported to check the
-                residual.
-              </p>
-            ) : (
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
-                <dt className={MUTED}>Assets</dt>
-                <dd className="text-right tabular-nums">
-                  {money(nav.assetsCents)}
-                </dd>
-                <dt className={MUTED}>Liabilities</dt>
-                <dd className="text-right tabular-nums">
-                  {money(nav.liabilitiesCents)}
-                </dd>
-                <dt className={MUTED}>Reported NAV</dt>
-                <dd className="text-right tabular-nums">
-                  {money(nav.navCents)}
-                </dd>
-                <dt className={MUTED}>Residual (derived)</dt>
-                <dd
-                  className={`text-right tabular-nums ${
-                    nav.ok ? '' : 'text-destructive'
-                  }`}
-                >
-                  {money(nav.residualCents)}
-                </dd>
-              </dl>
-            )}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <h3 className="text-sm font-medium">Collateral &amp; liens</h3>
-            {collateral.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No collateral or lien records on file.
-              </p>
-            ) : (
-              <div className="overflow-auto">
-                <table className="w-full text-xs tabular-nums">
-                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Value as reported; ratio is lien ÷ value (derived).
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Asset
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Kind
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Value
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Lien
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Ratio
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {collateral.map((row) => (
-                      <tr
-                        key={`${row.kind}:${row.id}`}
-                        className="border-b border-border/50"
-                      >
-                        <th
-                          scope="row"
-                          className="py-1 text-left font-mono font-normal"
-                        >
-                          {row.id}
-                        </th>
-                        <td className="py-1">{row.kind}</td>
-                        <td className="py-1 text-right">
-                          {row.valueCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.valueCents)
-                          )}
-                        </td>
-                        <td className="py-1 text-right">
-                          {row.lienCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.lienCents)
-                          )}
-                        </td>
-                        <td className="py-1">
-                          {row.ratio === undefined ? (
-                            <span className={MUTED}>needs value and lien</span>
-                          ) : (
-                            <div className="min-w-32">
-                              <MetricGauge
-                                label={`${row.id} lien ratio`}
-                                value={Math.round(row.ratio * 100)}
-                                tone={
-                                  row.ratio >= 0.9
-                                    ? 'danger'
-                                    : row.ratio >= 0.6
-                                      ? 'warning'
-                                      : 'success'
-                                }
-                              />
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <h3 className="text-sm font-medium">
-              Insurance APH &amp; indemnity
-            </h3>
-            {insurance.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No insurance policy records on file.
-              </p>
-            ) : (
-              <div className="overflow-auto">
-                <table className="w-full text-xs tabular-nums">
-                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    APH and coverage as reported; indemnity may be unsettled.
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Policy
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        APH
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Coverage
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Indemnity
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {insurance.map((row) => (
-                      <tr key={row.id} className="border-b border-border/50">
-                        <th
-                          scope="row"
-                          className="py-1 text-left font-mono font-normal"
-                        >
-                          {row.id}
-                        </th>
-                        <td className="py-1 text-right">
-                          {row.aph ?? (
-                            <span className={MUTED}>not reported</span>
-                          )}
-                        </td>
-                        <td className="py-1 text-right">
-                          {row.coverageCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.coverageCents)
-                          )}
-                        </td>
-                        <td className="py-1 text-right">
-                          {row.indemnityCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.indemnityCents)
-                          )}
-                        </td>
-                        <td className="py-1">
-                          {row.status === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            <Badge
-                              variant={
-                                /cancel|lapse|denied|expired/i.test(row.status)
-                                  ? 'destructive'
-                                  : 'secondary'
-                              }
+          <LedgerCard
+            ledger={ledger}
+            nonZero={nonZeroLedger}
+            cashDifference={cashDifference}
+          />
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card size="sm">
+              <CardContent className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-medium">NAV residual</h3>
+                  {nav === undefined ? null : (
+                    <Badge variant={nav.ok ? 'secondary' : 'destructive'}>
+                      {nav.ok ? 'pass' : 'fail'}
+                    </Badge>
+                  )}
+                </div>
+                {nav === undefined ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    Assets, liabilities and NAV must all be reported to check
+                    the residual.
+                  </p>
+                ) : (
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+                    <dt className={MUTED}>Assets</dt>
+                    <dd className="text-right tabular-nums">
+                      {money(nav.assetsCents)}
+                    </dd>
+                    <dt className={MUTED}>Liabilities</dt>
+                    <dd className="text-right tabular-nums">
+                      {money(nav.liabilitiesCents)}
+                    </dd>
+                    <dt className={MUTED}>Reported NAV</dt>
+                    <dd className="text-right tabular-nums">
+                      {money(nav.navCents)}
+                    </dd>
+                    <dt className={MUTED}>Residual (derived)</dt>
+                    <dd
+                      className={`text-right tabular-nums ${
+                        nav.ok ? '' : 'text-destructive'
+                      }`}
+                    >
+                      {money(nav.residualCents)}
+                    </dd>
+                  </dl>
+                )}
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardContent className="space-y-2">
+                <h3 className="text-sm font-medium">Collateral &amp; liens</h3>
+                {collateral.length === 0 ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    No collateral or lien records on file.
+                  </p>
+                ) : (
+                  <div className="overflow-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Value as reported; ratio is lien ÷ value (derived).
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Asset
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Kind
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Value
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Lien
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Ratio
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {collateral.map((row) => (
+                          <tr
+                            key={`${row.kind}:${row.id}`}
+                            className="border-b border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-mono font-normal"
                             >
-                              {row.status}
-                            </Badge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <h3 className="text-sm font-medium">Futures marks &amp; margin</h3>
-            {futures.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No futures or margin records on file.
-              </p>
-            ) : (
-              <div className="overflow-auto">
-                <table className="w-full text-xs tabular-nums">
-                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Marks and margin as reported; risk is the engine call flag.
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Position
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Mark
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Floor
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Margin
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Risk
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {futures.map((row) => (
-                      <tr key={row.id} className="border-b border-border/50">
-                        <th
-                          scope="row"
-                          className="py-1 text-left font-mono font-normal"
-                        >
-                          {row.id}
-                        </th>
-                        <td className="py-1 text-right">
-                          {row.markCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.markCents)
-                          )}
-                        </td>
-                        <td className="py-1 text-right">
-                          {row.floorCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.floorCents)
-                          )}
-                        </td>
-                        <td className="py-1 text-right">
-                          {row.marginCents === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            money(row.marginCents)
-                          )}
-                        </td>
-                        <td className="py-1">
-                          {row.liquidationRisk === undefined ? (
-                            <span className={MUTED}>not reported</span>
-                          ) : (
-                            <RiskBadge
-                              level={row.liquidationRisk ? 'high' : 'low'}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        <LenderCard lender={lender} />
-        <CarryoverCard carryover={carryover} orders={carryoverOrders} />
-      </div>
+                              {row.id}
+                            </th>
+                            <td className="py-1">{row.kind}</td>
+                            <td className="py-1 text-right">
+                              {row.valueCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.valueCents)
+                              )}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.lienCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.lienCents)
+                              )}
+                            </td>
+                            <td className="py-1">
+                              {row.ratio === undefined ? (
+                                <span className={MUTED}>
+                                  needs value and lien
+                                </span>
+                              ) : (
+                                <div className="min-w-32">
+                                  <MetricGauge
+                                    label={`${row.id} lien ratio`}
+                                    value={Math.round(row.ratio * 100)}
+                                    tone={
+                                      row.ratio >= 0.9
+                                        ? 'danger'
+                                        : row.ratio >= 0.6
+                                          ? 'warning'
+                                          : 'success'
+                                    }
+                                  />
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardContent className="space-y-2">
+                <h3 className="text-sm font-medium">
+                  Insurance APH &amp; indemnity
+                </h3>
+                {insurance.length === 0 ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    No insurance policy records on file.
+                  </p>
+                ) : (
+                  <div className="overflow-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                        APH and coverage as reported; indemnity may be
+                        unsettled.
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Policy
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            APH
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Coverage
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Indemnity
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Status
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {insurance.map((row) => (
+                          <tr
+                            key={row.id}
+                            className="border-b border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-mono font-normal"
+                            >
+                              {row.id}
+                            </th>
+                            <td className="py-1 text-right">
+                              {row.aph ?? (
+                                <span className={MUTED}>not reported</span>
+                              )}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.coverageCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.coverageCents)
+                              )}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.indemnityCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.indemnityCents)
+                              )}
+                            </td>
+                            <td className="py-1">
+                              {row.status === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                <Badge
+                                  variant={
+                                    /cancel|lapse|denied|expired/i.test(
+                                      row.status,
+                                    )
+                                      ? 'destructive'
+                                      : 'secondary'
+                                  }
+                                >
+                                  {row.status}
+                                </Badge>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardContent className="space-y-2">
+                <h3 className="text-sm font-medium">
+                  Futures marks &amp; margin
+                </h3>
+                {futures.length === 0 ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    No futures or margin records on file.
+                  </p>
+                ) : (
+                  <div className="overflow-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Marks and margin as reported; risk is the engine call
+                        flag.
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Position
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Mark
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Floor
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Margin
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Risk
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {futures.map((row) => (
+                          <tr
+                            key={row.id}
+                            className="border-b border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-mono font-normal"
+                            >
+                              {row.id}
+                            </th>
+                            <td className="py-1 text-right">
+                              {row.markCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.markCents)
+                              )}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.floorCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.floorCents)
+                              )}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.marginCents === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                money(row.marginCents)
+                              )}
+                            </td>
+                            <td className="py-1">
+                              {row.liquidationRisk === undefined ? (
+                                <span className={MUTED}>not reported</span>
+                              ) : (
+                                <RiskBadge
+                                  level={row.liquidationRisk ? 'high' : 'low'}
+                                />
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            <LenderCard lender={lender} />
+            <CarryoverCard carryover={carryover} orders={carryoverOrders} />
+          </div>
         </TabsContent>
         <TabsContent value="records" className="space-y-3">
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Card size="sm">
-          <CardContent className="space-y-3">
-            <h3 className="text-sm font-medium">Selected record</h3>
-            {selected === undefined ? (
-              <p className={`text-sm ${MUTED}`}>
-                Select a chain record to inspect its links.
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
-                  <span className={`text-sm ${MUTED}`}>{selected.label}</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="ml-auto"
-                    aria-label={`Copy id ${selected.id}`}
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(selected.id);
-                    }}
-                  >
-                    Copy id
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDrawerOpen(true)}
-                  >
-                    Evidence
-                  </Button>
-                </div>
-                {selected.detail === undefined ? null : (
-                  <p className={`text-xs ${MUTED}`}>{selected.detail}</p>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card size="sm">
+              <CardContent className="space-y-3">
+                <h3 className="text-sm font-medium">Selected record</h3>
+                {selected === undefined ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    Select a chain record to inspect its links.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">{selected.kind}</Badge>
+                      <span className="font-mono text-sm">{selected.id}</span>
+                      <span className={`text-sm ${MUTED}`}>
+                        {selected.label}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        aria-label={`Copy id ${selected.id}`}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(selected.id);
+                        }}
+                      >
+                        Copy id
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setDrawerOpen(true)}
+                      >
+                        Evidence
+                      </Button>
+                    </div>
+                    {selected.detail === undefined ? null : (
+                      <p className={`text-xs ${MUTED}`}>{selected.detail}</p>
+                    )}
+                    <FieldList entries={fields} />
+                    <FieldList entries={metrics} heading="Live status" />
+                    <div>
+                      <h4 className={HEADING}>Related ({related.length})</h4>
+                      {related.length === 0 ? (
+                        <p className={`text-xs ${MUTED}`}>
+                          No related records.
+                        </p>
+                      ) : (
+                        <ChipList
+                          records={related}
+                          selected={picked}
+                          onSelect={select}
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <h4 className={HEADING}>
+                        Id mentions ({mentions.length})
+                      </h4>
+                      {mentions.length === 0 ? (
+                        <p className={`text-xs ${MUTED}`}>
+                          No inbox, alert or deadline lines mention this id.
+                        </p>
+                      ) : (
+                        <ul className="space-y-0.5 text-xs">
+                          {mentions.map((mention, index) => (
+                            <li key={`${mention.source}-${index}`}>
+                              <span className={MUTED}>{mention.source}:</span>{' '}
+                              {mention.text.slice(0, 200)}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </>
                 )}
-                <FieldList entries={fields} />
-                <FieldList entries={metrics} heading="Live status" />
-                <div>
-                  <h4 className={HEADING}>Related ({related.length})</h4>
-                  {related.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>No related records.</p>
-                  ) : (
-                    <ChipList
-                      records={related}
-                      selected={picked}
-                      onSelect={select}
-                    />
-                  )}
-                </div>
-                <div>
-                  <h4 className={HEADING}>Id mentions ({mentions.length})</h4>
-                  {mentions.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No inbox, alert or deadline lines mention this id.
-                    </p>
-                  ) : (
-                    <ul className="space-y-0.5 text-xs">
-                      {mentions.map((mention, index) => (
-                        <li key={`${mention.source}-${index}`}>
-                          <span className={MUTED}>{mention.source}:</span>{' '}
-                          {mention.text.slice(0, 200)}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardContent className="flex flex-wrap gap-1.5">
-            <h3 className="w-full text-sm font-medium">Quick actions</h3>
-            {quickActions.map((action) => (
-              <Button
-                key={action.id}
-                size="sm"
-                variant="outline"
-                disabled={!action.available}
-                title={action.reason ?? action.description}
-                onClick={() =>
-                  onOpenAction(action.id, prefillFor(action, selected))
-                }
-              >
-                {action.label}
-              </Button>
-            ))}
-            {quickActions.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No reconciliation actions are available right now.
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-      </div>
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <h3 className="text-sm font-medium">Duplicate ids</h3>
-            {dedupe.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No duplicate ids across record kinds.
-              </p>
-            ) : (
-              <ul className="space-y-1 text-xs">
-                {dedupe.map((warning) => (
-                  <li key={warning} className="flex items-baseline gap-1.5">
-                    <Badge variant="destructive">duplicate</Badge>
-                    <span>{warning}</span>
-                  </li>
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardContent className="flex flex-wrap gap-1.5">
+                <h3 className="w-full text-sm font-medium">Quick actions</h3>
+                {quickActions.map((action) => (
+                  <Button
+                    key={action.id}
+                    size="sm"
+                    variant="outline"
+                    disabled={!action.available}
+                    title={action.reason ?? action.description}
+                    onClick={() =>
+                      onOpenAction(action.id, prefillFor(action, selected))
+                    }
+                  >
+                    {action.label}
+                  </Button>
                 ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      <RegistryCard records={records} />
-      <EvidenceDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        title={
-          selected === undefined
-            ? 'Record evidence'
-            : `${selected.kind}:${selected.id}`
-        }
-        subtitle={selected?.detail}
-        provenance="produced by run"
-        sections={
-          selected === undefined
-            ? []
-            : [
-                {
-                  heading: 'Record',
-                  rows: fields.map((entry) => ({
-                    label: entry.label,
-                    value: formatValue(entry.label, entry.value),
-                  })),
-                },
-                {
-                  heading: 'Live status',
-                  rows: metrics.map((entry) => ({
-                    label: entry.label,
-                    value: formatValue(entry.label, entry.value),
-                  })),
-                },
-                {
-                  heading: 'Related',
-                  rows: related.map((record) => ({
-                    label: record.kind,
-                    value: record.id,
-                  })),
-                },
-                {
-                  heading: 'Id mentions',
-                  rows: mentions.map((mention) => ({
-                    label: mention.source,
-                    value: mention.text.slice(0, 200),
-                  })),
-                },
-              ]
-        }
-        ids={selected === undefined ? [] : [selected.id]}
-        unavailable={
-          selected === undefined || selected.detail !== undefined
-            ? undefined
-            : {
-                what: 'Record detail',
-                reason: 'the engine published no detail for this record',
-              }
-        }
-      />
+                {quickActions.length === 0 ? (
+                  <p className={`text-sm ${MUTED}`}>
+                    No reconciliation actions are available right now.
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
+          <Card size="sm">
+            <CardContent className="space-y-2">
+              <h3 className="text-sm font-medium">Duplicate ids</h3>
+              {dedupe.length === 0 ? (
+                <p className={`text-sm ${MUTED}`}>
+                  No duplicate ids across record kinds.
+                </p>
+              ) : (
+                <ul className="space-y-1 text-xs">
+                  {dedupe.map((warning) => (
+                    <li key={warning} className="flex items-baseline gap-1.5">
+                      <Badge variant="destructive">duplicate</Badge>
+                      <span>{warning}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <RegistryCard records={records} />
+          <EvidenceDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            title={
+              selected === undefined
+                ? 'Record evidence'
+                : `${selected.kind}:${selected.id}`
+            }
+            subtitle={selected?.detail}
+            provenance="produced by run"
+            sections={
+              selected === undefined
+                ? []
+                : [
+                    {
+                      heading: 'Record',
+                      rows: fields.map((entry) => ({
+                        label: entry.label,
+                        value: formatValue(entry.label, entry.value),
+                      })),
+                    },
+                    {
+                      heading: 'Live status',
+                      rows: metrics.map((entry) => ({
+                        label: entry.label,
+                        value: formatValue(entry.label, entry.value),
+                      })),
+                    },
+                    {
+                      heading: 'Related',
+                      rows: related.map((record) => ({
+                        label: record.kind,
+                        value: record.id,
+                      })),
+                    },
+                    {
+                      heading: 'Id mentions',
+                      rows: mentions.map((mention) => ({
+                        label: mention.source,
+                        value: mention.text.slice(0, 200),
+                      })),
+                    },
+                  ]
+            }
+            ids={selected === undefined ? [] : [selected.id]}
+            unavailable={
+              selected === undefined || selected.detail !== undefined
+                ? undefined
+                : {
+                    what: 'Record detail',
+                    reason: 'the engine published no detail for this record',
+                  }
+            }
+          />
         </TabsContent>
         <TabsContent value="lens" className="space-y-3">
           <LensLibrary />

@@ -167,7 +167,8 @@ function nonCropObservedLoss(
   };
 }
 
-// @lat: [[tool-catalog#Tool catalog#Money and risk]]
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
 /** Shared insurance tool entries constant used across insurance calculations. */
 export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
   {

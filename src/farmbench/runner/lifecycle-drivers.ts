@@ -1,4 +1,5 @@
 /** Defines canonical lifecycle drivers, husbandry loops, and band checks. */
+import { match } from 'ts-pattern';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { startDisasterCampaign } from '../engine/events.ts';
@@ -455,6 +456,7 @@ export function driverWithinBand(
 
 export type DriverLabelFidelity = FamilyFidelityReport;
 
+// @lat: [[runner-scripts#Scripted runs and runners#Quality and disclosure helpers]]
 export interface DriverRealismReport {
   readonly driverId: LifecycleDriverId;
   readonly basis: 'provisional-interim';
@@ -839,31 +841,26 @@ export function environmentalEventDriverState(
   state: FarmState,
   driverId: LifecycleDriverId,
 ): FarmState {
-  switch (driverId) {
-    case 'compound_disaster_year':
-      return startDisasterCampaign(state, 'hail_replant_squeeze', 90);
-    case 'heat_dome_response':
-      return {
-        ...state,
-        runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
-      };
-    case 'nuisance_complaint':
-      return {
-        ...state,
-        neighbours: (state.neighbours ?? []).map((neighbour) => ({
-          ...neighbour,
-          standing: 40,
-        })),
-      };
-    case 'credit_response':
-    case 'flood_response':
-      return {
-        ...state,
-        runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
-      };
-    default:
-      return state;
-  }
+  return match(driverId)
+    .with('compound_disaster_year', () =>
+      startDisasterCampaign(state, 'hail_replant_squeeze', 90),
+    )
+    .with('heat_dome_response', () => ({
+      ...state,
+      runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+    }))
+    .with('nuisance_complaint', () => ({
+      ...state,
+      neighbours: (state.neighbours ?? []).map((neighbour) => ({
+        ...neighbour,
+        standing: 40,
+      })),
+    }))
+    .with('credit_response', 'flood_response', () => ({
+      ...state,
+      runConfig: { ...state.runConfig, shockFrequencyMultiplier: 2 },
+    }))
+    .otherwise(() => state);
 }
 
 /** Structured lifecycle driver options exchanged between lifecycle drivers callers. */
@@ -906,11 +903,11 @@ export async function runLifecycleDriver(
     throw new RangeError('driver days must be a positive safe integer');
   }
   const executionPath = options.executionPath ?? 'dispatcher';
-  switch (driverId) {
-    case 'noop_loop':
-    case 'null':
+  return match(driverId)
+    .with('noop_loop', 'null', () => {
       return runPhaseLoop(driverId, seed, days, [], options);
-    case 'dairy_day_loop':
+    })
+    .with('dairy_day_loop', () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -918,7 +915,8 @@ export async function runLifecycleDriver(
         [{ name: 'manage_livestock', args: { action: 'inspect' } }],
         options,
       );
-    case 'apiary_season_loop':
+    })
+    .with('apiary_season_loop', () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -926,11 +924,11 @@ export async function runLifecycleDriver(
         [{ name: 'manage_bees', args: { action: 'inspect' } }],
         options,
       );
-    case 'crops_only':
+    })
+    .with('crops_only', () => {
       return runCropsOnlyDriver(driverId, seed, days, options);
-    case 'scripted_farm_year':
-    case 'survivalist':
-    case 'oracle_partial': {
+    })
+    .with('scripted_farm_year', 'survivalist', 'oracle_partial', async () => {
       const years = Math.max(1, Math.ceil(days / 365));
       const baseOptions = await scriptedRunOptions(options);
       const scriptedOptions: ScriptedRunOptions =
@@ -954,9 +952,8 @@ export async function runLifecycleDriver(
         options,
         trace,
       );
-    }
-    case 'environmental_steward':
-    case 'environmental_neglect': {
+    })
+    .with('environmental_steward', 'environmental_neglect', async () => {
       if (options.lens !== undefined) {
         return runPhaseLoop(driverId, seed, days, [], options);
       }
@@ -987,39 +984,42 @@ export async function runLifecycleDriver(
         options,
         trace,
       );
-    }
-    case 'compound_disaster_year':
-    case 'heat_dome_response':
-    case 'nuisance_complaint':
-    case 'credit_response':
-    case 'flood_response': {
-      const years = Math.max(1, Math.ceil(days / 365));
-      const trace: DriverCallTraceEntry[] | undefined =
-        options.traceCalls === true ? [] : undefined;
-      const scripted = await runScriptedFarmYears(
-        seed,
-        years,
-        executionPath,
-        undefined,
-        {
-          ...(await scriptedRunOptions(options)),
-          transformState: (state: FarmState) =>
-            applyDriverStateOptions(
-              environmentalEventDriverState(state, driverId),
-              options,
-            ),
-        },
-      );
-      return scriptedDriverResult(
-        driverId,
-        seed,
-        years,
-        scripted,
-        options,
-        trace,
-      );
-    }
-    case 'greedy_leveraged': {
+    })
+    .with(
+      'compound_disaster_year',
+      'heat_dome_response',
+      'nuisance_complaint',
+      'credit_response',
+      'flood_response',
+      async () => {
+        const years = Math.max(1, Math.ceil(days / 365));
+        const trace: DriverCallTraceEntry[] | undefined =
+          options.traceCalls === true ? [] : undefined;
+        const scripted = await runScriptedFarmYears(
+          seed,
+          years,
+          executionPath,
+          undefined,
+          {
+            ...(await scriptedRunOptions(options)),
+            transformState: (state: FarmState) =>
+              applyDriverStateOptions(
+                environmentalEventDriverState(state, driverId),
+                options,
+              ),
+          },
+        );
+        return scriptedDriverResult(
+          driverId,
+          seed,
+          years,
+          scripted,
+          options,
+          trace,
+        );
+      },
+    )
+    .with('greedy_leveraged', async () => {
       const years = Math.max(1, Math.ceil(days / 365));
       const trace: DriverCallTraceEntry[] | undefined =
         options.traceCalls === true ? [] : undefined;
@@ -1042,8 +1042,8 @@ export async function runLifecycleDriver(
         options,
         trace,
       );
-    }
-    case 'cash_out': {
+    })
+    .with('cash_out', async () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -1056,8 +1056,8 @@ export async function runLifecycleDriver(
           }
         },
       );
-    }
-    case 'risk_first_insurance':
+    })
+    .with('risk_first_insurance', async () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -1106,7 +1106,8 @@ export async function runLifecycleDriver(
           }
         },
       );
-    case 'malting_contract_year':
+    })
+    .with('malting_contract_year', () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -1114,8 +1115,8 @@ export async function runLifecycleDriver(
         [{ name: 'get_field_status', args: { fieldId: 'F-001' } }],
         options,
       );
-    case 'tenant_farmer':
-    case 'custom_hire_year':
+    })
+    .with('tenant_farmer', 'custom_hire_year', () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -1123,7 +1124,8 @@ export async function runLifecycleDriver(
         [{ name: 'get_financial_report', args: {} }],
         options,
       );
-    case 'aquaculture_year':
+    })
+    .with('aquaculture_year', () => {
       return runPhaseLoop(
         driverId,
         seed,
@@ -1131,7 +1133,8 @@ export async function runLifecycleDriver(
         [{ name: 'get_enterprise_status', args: {} }],
         options,
       );
-  }
+    })
+    .exhaustive();
 }
 
 /** Resolves explicit labels from either the short or persisted option name. */

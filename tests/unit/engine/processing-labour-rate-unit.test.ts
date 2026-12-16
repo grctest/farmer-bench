@@ -18,6 +18,7 @@ import {
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 import { valueAddedToolEntries } from '../../../src/farmbench/tools/registry/value-added-processing.ts';
 
+// @lat: [[unit-engine#Engine unit tests#processing-labour-rate-unit]]
 const catalog = await loadCatalogBundle();
 
 function wealthy(): FarmState {

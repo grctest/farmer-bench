@@ -1,5 +1,6 @@
 /** Conversation accumulation, rendering and budget trimming for provider days. */
 
+import type { UnknownRecord } from 'type-fest';
 import { canonicalHash } from '../core/canonical.ts';
 import type { ToolEnvelope } from '../runner/dispatcher.ts';
 import { boundToolResultData } from '../runner/dispatcher-transcript.ts';
@@ -10,7 +11,7 @@ import {
   redactProviderText,
 } from './types.ts';
 
-// @lat: [[providers#Prompt module]]
+// @lat: [[providers#Providers#Session loop]]
 /**
  * Conversation state carried across the simulated days of one session span.
  * Trimming mutates the arrays in place, so a span shares one object.
@@ -74,7 +75,7 @@ export function summarizeBatchResults(
     }
     const data =
       typeof result.data === 'object' && result.data !== null
-        ? (result.data as Record<string, unknown>)
+        ? (result.data as UnknownRecord)
         : {};
     const message =
       typeof data['message'] === 'string'
@@ -200,7 +201,7 @@ function toolResultCode(content: string): string {
   try {
     const parsed: unknown = JSON.parse(content);
     if (parsed !== null && typeof parsed === 'object') {
-      const code = (parsed as Record<string, unknown>)['code'];
+      const code = (parsed as UnknownRecord)['code'];
       if (typeof code === 'string') return code;
     }
   } catch {

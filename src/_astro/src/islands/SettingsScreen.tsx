@@ -23,7 +23,7 @@ import {
   themeStore,
 } from '@/state/ui-state';
 
-// @lat: [[operator-dashboard#Web client#Islands and pages#Settings screen]]
+// @lat: [[web-client#Web client#Islands and pages#Settings screen]]
 function SettingsScreenInner() {
   const config = useStore($config);
   const theme = useStore(themeStore);
@@ -122,6 +122,30 @@ function SettingsScreenInner() {
               <Row label="Version" value={config.data.version} />
             </>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Operator session</CardTitle>
+          <CardDescription>
+            This browser authenticates with an HttpOnly cookie; no token is kept
+            in browser storage.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void api
+                .endSession()
+                .catch(() => undefined)
+                .then(() => window.location.assign('/'));
+            }}
+          >
+            Sign out
+          </Button>
         </CardContent>
       </Card>
 

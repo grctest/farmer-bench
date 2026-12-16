@@ -1,2 +1,2 @@
-v6:5bce5b29a42d05d5336dad1d5c6eaa42f7b24c60
-{"path":"src/farmbench/tools/registry/shop.ts","symbols":[{"name":"shopToolEntries","kind":"const","startLine":23,"endLine":134,"signature":"const shopToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.6080189999993308,"hashMs":0.033699999999953434,"cacheReadMs":1.264219000000594,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.961038000001281}}
+v6:73a1de4afe6e552b048ec7d7efaed71b36ed6214
+{"path":"src/farmbench/tools/registry/shop.ts","symbols":[{"name":"shopToolEntries","kind":"const","startLine":23,"endLine":134,"signature":"const shopToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4928520000030403,"hashMs":0.03742999999667518,"cacheReadMs":2.6766759999954957,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9163709999993443}}

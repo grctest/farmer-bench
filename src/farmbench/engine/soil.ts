@@ -186,7 +186,7 @@ const INITIAL_NUTRIENTS: Record<
   clay: { p: 20, k: 150, ph: 5.9 },
 };
 
-// @lat: [[crops#Crops and soil#Soil]]
+// @lat: [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]]
 /** Creates a soil profile for a given texture. */
 export function createSoil(texture: SoilTexture): SoilState {
   const fieldCapacityMm = fieldCapacityMmForTexture(texture);
@@ -290,6 +290,7 @@ export function hydraulicConductivityMmPerHour(
   return base[texture] * (1 + organicMatterPct / 100);
 }
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Estimates infiltration capacity for a texture and organic matter level. */
 export function infiltrationCapacityMm(
   texture: SoilTexture,
@@ -344,6 +345,7 @@ export function saturationWaterMm(soil: SoilState): number {
   return soil.saturation * 1000;
 }
 
+// @lat: [[environmental-systems#Environmental systems#Environmental readiness integration]]
 /**
  * Dynamic water-filled pore space from current water (plus transient ponding)
  * over the profile's pore volume. This replaces any static saturation constant
@@ -514,6 +516,7 @@ export function nitrateLeachingKgHa(input: {
   return leachable * Math.min(0.15, input.drainageMm / basis);
 }
 
+// @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
 /** Advances soil water and temperature by one day and reports nutrient losses. */
 export function updateSoilWithFlux(
   soil: SoilState,
@@ -673,6 +676,7 @@ export function waterStress(soil: SoilState): number {
   return Math.max(0, Math.min(1, 1 - fraction));
 }
 
+// @lat: [[weather#Weather and climate#Work windows]]
 /** Returns whether the field is trafficable (not too wet/frozen). */
 export function isTrafficable(soil: SoilState): boolean {
   return soilTrafficabilityReason(soil) === 'trafficable';
@@ -718,6 +722,7 @@ export function withOrganicMatter(
  */
 export const LIME_NEUTRAL_PH = 6.8;
 
+// @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /**
  * Applies agricultural lime (t/acre): pH moves partway toward neutral 6.8.
  * Provisional rate response; acidifying nitrogen is applied separately.
@@ -742,6 +747,7 @@ export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
  */
 export const PH_OPTIMAL_BAND = { min: 6, max: 7 } as const;
 
+// @lat: [[enterprise-economics#Enterprise economics#Varieties and soil grading]]
 export function phQualityFactor(ph: number): number {
   if (!Number.isFinite(ph)) {
     throw new RangeError('soil pH must be finite');
@@ -753,6 +759,7 @@ export function phQualityFactor(ph: number): number {
   return Math.max(0.7, 1 - ((ph - PH_OPTIMAL_BAND.max) / 1) * 0.3);
 }
 
+// @lat: [[crop-operations#Crop operations#Specialty post-harvest and protected cultivation]]
 /** Applies validated application, uptake, and loss fluxes to the soil pools. */
 export function applyNutrientFlux(
   soil: SoilState,
@@ -948,6 +955,7 @@ export function dailyDenitrificationLossKgHa(input: {
   return Math.min(nitrate, loss);
 }
 
+// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
 /** Estimates nitrogen credit from a terminated cover crop. */
 export function coverCropNitrogenCredit(
   biomassKgHa: number,
@@ -1379,6 +1387,7 @@ export function coverFractionForField(field: {
   );
 }
 
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 export function runoffForField(input: {
   readonly field: {
     readonly soilClass: string;

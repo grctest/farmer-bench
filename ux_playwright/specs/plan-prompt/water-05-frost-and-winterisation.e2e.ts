@@ -29,6 +29,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * is no at-risk field list, no protection dialog or capacity meter, no morning
  * frost report, no pre-deadline countdown, no line-level winterisation and no
  * frost history.
+ *
+ * Results (prompt_results/entity-readiness/water/frost-and-winterisation):
+ * overall partially functional; the burst money path is fully functional, with
+ * findings 0 critical, 0 high, 1 medium and 9 low - the frost guard and hazard
+ * observability retain the gaps (FW-01, FW-06, FW-09).
  */
 const prompt = loadPrompt('plan-prompt/water-05-frost-and-winterisation.md');
 
@@ -110,7 +115,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/arms selected|arms left|of 4 arms/i)).toHaveCount(0);
     test.fail(
       true,
-      'gap: the nightly cap is only enforced inside the invocation and echoed in the receipt data - no surface shows "selected of available" or how many fields can still be protected tonight',
+      'gap: the nightly cap is only enforced inside the invocation and echoed in the receipt data - no surface shows "selected of available" or how many fields can still be protected tonight; results: MAX_FROST_ARMS_PER_NIGHT is 4 (stage-07) and the arm id is not unique per arm (FW-04)',
     );
     await expect(
       office.getByText(/you can protect \d+ of \d+ fields tonight/i),
@@ -126,7 +131,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Journal notices' })).toBeVisible();
     test.fail(
       true,
-      'gap: the Night outcome is one notice line ("Frost protection on F-3: survival 0.70"), not a per-field report comparing protected, untouched and hit fields',
+      'gap: the Night outcome is one notice line ("Frost protection on F-3: survival 0.70"), not a per-field report comparing protected, untouched and hit fields; results: frostProtectionOutcome caps survival at 0.85 (severe) or 0.70, and FW-02 multiplies the guard factor into thermal quality even on nights that never froze',
     );
     await expect(page.getByText(/Morning frost report/i)).toBeVisible();
   });
@@ -139,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: the winterisation panel is a read-only card - there is no "Winterise all" confirm, the 6,000¢ per-field fee is hidden until after the call and no receipt posts the date and cost',
+      'gap: the winterisation panel is a read-only card - there is no "Winterise all" confirm, the 6,000¢ per-field fee is hidden until after the call and no receipt posts the date and cost; results: FW-09 posts the fee at booking, so a cancelled order keeps the charge without the stamp, and FW-01 fires the overdue alert on dryland fields',
     );
     await expect(
       office.getByRole('button', { name: /Winterise all/i }),
@@ -154,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('button', { name: /Repair now/i })).toHaveCount(0);
     test.fail(
       true,
-      'gap: the burst banner depends on a record carrying burst text - burstUntilDay is a field stamp not projected to the desk, the blocked field is not named, and the repair-window countdown appears only when a record happens to carry it',
+      'gap: the burst banner depends on a record carrying burst text - burstUntilDay is a field stamp not projected to the desk, the blocked field is not named, and the repair-window countdown appears only when a record happens to carry it; results: FW-06 - the notice claims an emergency repair was posted although only the 65,000¢ bill posted, it names no enabling tool, and no burst alert is emitted',
     );
     const banner = office.getByRole('alert').filter({ hasText: /burst/i });
     await expect(banner.getByText(/irrigation blocked/i)).toBeVisible();
@@ -210,6 +215,14 @@ test.describe(prompt.title, () => {
       expect(after.context?.session.day, 'no day passes on a refusal').toBe(
         dayBefore,
       );
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
+      expect(
+        after.context?.session.phase,
+        'a refusal leaves the phase unchanged',
+      ).toBe(before.context?.session.phase);
     } finally {
       await stopSession(request, sessionId);
     }
@@ -256,7 +269,7 @@ test.describe(prompt.title, () => {
     const office = await openFrostWatch(page);
     test.fail(
       true,
-      'gap: no expected-loss figure and no morning report exist, so nothing is labelled expected or reconciled field by field',
+      'gap: no expected-loss figure and no morning report exist, so nothing is labelled expected or reconciled field by field; results: FW-02 applies the guard survival factor on warm nights too, so the promised reduction cannot reconcile against what happened',
     );
     const report = office.getByRole('region', { name: /Morning frost report/i });
     await expect(report.getByText(/expected .*loss/i)).toBeVisible();

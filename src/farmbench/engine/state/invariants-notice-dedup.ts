@@ -2,8 +2,8 @@
  * Notice dedup stable-id validity (12-F2).
  */
 import { stableNoticeId, uniqueNoticeId } from '../../core/ids.ts';
-// @lat: [[invariants#Invariant hub]]
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 export interface NoticeDedupFinding {
   readonly eventKey: string;
   readonly ids: readonly string[];

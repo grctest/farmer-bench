@@ -24,6 +24,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * violation be recorded deliberately; but there is no application map, no lb
  * converter, no field-need bounded rate, no P-index or construction review, no
  * deadline strip with per-item amounts, and no receipt.
+ *
+ * Results (prompt_results/agent-readiness-v6/manure-nutrient-plan-farmer):
+ * partially functional; findings 5 medium, 2 low - the status cadence readout
+ * disagrees with the Night's 30-day grace (MF-01), `apply_manure` stamps
+ * `storageDrawn: true` without verifying the draw (MF-08), winter, setback and
+ * incorporation rules are advisory only (MF-09), and construction review reads
+ * the frozen filed capacity rather than live animal units (MF-10).
  */
 const prompt = loadPrompt('scenario-prompts/52-manure-nutrient-plan-farmer.md');
 
@@ -82,9 +89,12 @@ test.describe(prompt.title, () => {
     // agency."
     test.fail(
       true,
-      'gap: the MMP status lives in the Compliance tab with no side-by-side synthetic N-plan card and no "simulation only - nothing is submitted to an agency" statement',
+      'gap: the MMP status lives in the Compliance tab with no side-by-side synthetic N-plan card and no "simulation only - nothing is submitted to an agency" statement; MF-10 (Medium): the construction-review sweep reads the capacity stamped at the last filing, not the live effective animal units',
     );
     await expect(office.getByText(/simulation only/i)).toBeVisible();
+    await expect(
+      office.getByText(/greater of .*design capacity.*live herd/i),
+    ).toBeVisible();
   });
 
   test('Every spread checks setback and winter rules and states clearly when it is a violation rather than a block.', async ({
@@ -103,9 +113,10 @@ test.describe(prompt.title, () => {
     // record publishes no setbacks."
     test.fail(
       true,
-      'gap: setback distances are typed by the player (the field record publishes none), there is no required-versus-available setback check, and the winter rule is a single status line rather than a stated violation',
+      'gap: setback distances are typed by the player (the field record publishes none), there is no required-versus-available setback check, and the winter rule is a single status line rather than a stated violation; MF-09 (Medium): the calibrated winter rule can return prohibited: true outside a recorded DNR variance, but the handler always proceeds and only halves efficacy and records a manure_window/manure_runoff violation',
     );
     await expect(office.getByText(/setback required/i)).toBeVisible();
+    await expect(office.getByText(/allowed, but a violation/i)).toBeVisible();
   });
 
   test('Nutrients delivered are shown gross and available, in kg and lb.', async ({
@@ -162,9 +173,10 @@ test.describe(prompt.title, () => {
     // with its cap" is only partial, and the fee quote is not published.
     test.fail(
       true,
-      'gap: the late penalty is a dollar amount only - the percentage and the cap are never stated in words',
+      'gap: the late penalty is a dollar amount only - the percentage (10%) and the cap (45,000c) are never stated in words (MMP_LATE_PENALTY_PCT 0.1, MMP_LATE_PENALTY_CAP_CENTS 45,000); MF-01 (Medium): get_mmp_status quotes the anniversary with grace 0 while the Night sweep enforces with a 30-day grace',
     );
-    await expect(office.getByText(/% (of|up to)|capped at/i)).toBeVisible();
+    await expect(office.getByText(/10%/)).toBeVisible();
+    await expect(office.getByText(/\$450|45,000/)).toBeVisible();
   });
 
   test('Fields, facilities and herds are pickers; no raw id or tool name appears on the Manure desk.', async ({

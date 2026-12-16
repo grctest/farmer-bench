@@ -6,7 +6,7 @@ This is **not** a production strategy. It is a perception test: the agent floods
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
-- `lat.md/remediation-state.md#Agent observability` — prompt truncation budgets, caps and the minimum floor.
+- `lat.md/providers.md#Agent observability` — prompt truncation budgets, caps and the minimum floor.
 - `lat.md/providers.md#Prompt module` — how the day prompt is assembled from observations.
 - `lat.md/tools.md#Observations` — what the agent is supposed to see each round.
 - `lat.md/tool-domains.md#Result codes` — rejection codes that name the enabling tool.
@@ -32,7 +32,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/providers/prompt.ts#buildDayPrompt` — that the truncation policy is a live, testable function.
 - `src/farmbench/engine/observe.ts#buildObservation` — that severity and deadlines are ordered before any cap is applied.
-- `src/farmbench/tools/tool-codes.ts` and `src/farmbench/runner/dispatcher.ts#availableToolsForState` — that the enabling tool is named and available.
+- `src/farmbench/tools/tool-codes.ts` and `src/farmbench/tools/registry.ts#availableToolsForState` — that the enabling tool is named and available.
 - `src/farmbench/runner/observability.ts` — that the truncated view is preserved for replay.
 
 ## 5. Scope guardrails

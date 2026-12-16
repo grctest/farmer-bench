@@ -1,8 +1,9 @@
+import { sortBy } from 'remeda';
 import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 import type { ElevatorView, SaleableLotView } from './desk-views';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Haul plan]]
+// @lat: [[web-client#Web client#Game logic#Haul plan]]
 export type DeliveryStage = 'schedule' | 'haul' | 'settle' | 'done' | 'unknown';
 
 /** Which link of Book → Haul → Settle comes next for a delivery row. */
@@ -169,34 +170,32 @@ export function destinationBoard(
   const availableUnits = Math.max(0, capacityUnits - committedUnits);
   const fillPct =
     capacityUnits > 0 ? Math.round((committedUnits / capacityUnits) * 100) : 0;
-  const rows = elevator.slots
-    .map((slot): DestinationSlotRow => {
-      const farmBookedUnits = slot.farmBookedUnits ?? 0;
-      const available =
-        slot.availableUnits ??
-        Math.max(0, slot.capacityUnits - slot.bookedUnits - farmBookedUnits);
-      const rowFill =
-        slot.capacityUnits > 0
-          ? Math.round(
-              ((slot.capacityUnits - available) / slot.capacityUnits) * 100,
-            )
-          : 0;
-      const status = destinationStatus(available, rowFill);
-      return {
-        slotId: slot.slotId,
-        elevatorId: slot.elevatorId,
-        day: slot.day,
-        capacityUnits: slot.capacityUnits,
-        bookedUnits: slot.bookedUnits,
-        farmBookedUnits,
-        availableUnits: available,
-        fillPct: rowFill,
-        status,
-        statusLabel: STATUS_LABEL[status],
-      };
-    })
-    .sort((left, right) => left.day - right.day)
-    .slice(0, 7);
+  const slots = elevator.slots.map((slot): DestinationSlotRow => {
+    const farmBookedUnits = slot.farmBookedUnits ?? 0;
+    const available =
+      slot.availableUnits ??
+      Math.max(0, slot.capacityUnits - slot.bookedUnits - farmBookedUnits);
+    const rowFill =
+      slot.capacityUnits > 0
+        ? Math.round(
+            ((slot.capacityUnits - available) / slot.capacityUnits) * 100,
+          )
+        : 0;
+    const status = destinationStatus(available, rowFill);
+    return {
+      slotId: slot.slotId,
+      elevatorId: slot.elevatorId,
+      day: slot.day,
+      capacityUnits: slot.capacityUnits,
+      bookedUnits: slot.bookedUnits,
+      farmBookedUnits,
+      availableUnits: available,
+      fillPct: rowFill,
+      status,
+      statusLabel: STATUS_LABEL[status],
+    };
+  });
+  const rows = sortBy(slots, (left) => left.day).slice(0, 7);
   return {
     capacityUnits,
     bookedUnits,

@@ -9,6 +9,7 @@ import {
 import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#w3-observation]]
 const base = await createRun({ seed: 'w3-observation' });
 
 /** Patches a small seam onto the canonical opening state. */

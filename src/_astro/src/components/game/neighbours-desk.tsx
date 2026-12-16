@@ -23,7 +23,7 @@ import { BuyerCard, receivablesByBuyer } from './buyer-card';
 import { CounterpartyPanel } from './counterparty-panel';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Neighbours desk]]
+// @lat: [[web-client#Web client#Components#Neighbours desk]]
 type RowProps = {
   record: EntityRecordView;
   active: boolean;
@@ -603,7 +603,10 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                           key={owner.ownerId}
                           className="border-t border-border/50"
                         >
-                          <th scope="row" className="py-1 text-left font-normal">
+                          <th
+                            scope="row"
+                            className="py-1 text-left font-normal"
+                          >
                             {owner.ownerId}
                           </th>
                           <td className="py-1 text-right tabular-nums">

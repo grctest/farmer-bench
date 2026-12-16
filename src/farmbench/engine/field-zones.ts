@@ -36,6 +36,7 @@ export const FIELD_ZONES_MAX = 6;
 export const ZONE_YIELD_POTENTIAL_MIN = 0;
 /** Shared zone yield potential max constant used across field zones calculations. */
 export const ZONE_YIELD_POTENTIAL_MAX = 200;
+// @lat: [[scheduler#Work scheduling#Work orders]]
 /** Tolerance matching invariants-advanced-systems zone-acres checks. */
 export const ZONE_ACRES_TOLERANCE = 0.01;
 
@@ -454,6 +455,7 @@ export function mergeZonedHistoryToField(
     }));
 }
 
+// @lat: [[land-water#Land, leases, and water#Crop history and rotation]]
 /** Atomically commits sampled or planned zones to one field: the single writer
  * for `zones`, `zoneSoils` and `zoneHistories`, so a rejected plan cannot leave
  * a half-updated field. Acres must fit the field; each zone soil starts as a

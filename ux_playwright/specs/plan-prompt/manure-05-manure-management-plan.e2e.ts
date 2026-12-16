@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   noEngineIds,
@@ -22,6 +27,14 @@ import {
  * the current herd, the fee quote and construction-review notice are declared
  * unpublished, the vault is a count, and the meter's copy leaks the tool name
  * `get_mmp_status`.
+ *
+ * Results (prompt_results/entity-readiness/manure/management-plan): partially
+ * functional; seed 42, realism_v1, 365 days, runtime not re-probed; 4 stages
+ * fully functional and 5 partial (1, 4, 5, 8, 9); findings 2 medium, 3 low -
+ * land return has no spreader capacity or cost (MMP-01), the late penalty is
+ * priced from the last filed capacity (MMP-02), the 500-AU boundary disagrees
+ * with the published wording (MMP-03) and NAV subtracts paid filing fees as a
+ * liability (MMP-04).
  */
 const prompt = loadPrompt('plan-prompt/manure-05-manure-management-plan.md');
 
@@ -53,6 +66,24 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByText(/^MMP (not )?filed$/),
     ).toBeVisible();
+    // Engine authority (stage 1): the status tool publishes the classification
+    // and the AU it derives from facilities, storage and herds.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const mmp = await submitTurn(page.request, sessionId, [
+        { name: 'get_mmp_status', args: {} },
+      ]);
+      expect(mmp.ok, `get_mmp_status answers: ${mmp.code}`).toBe(true);
+      const published = JSON.stringify(mmp);
+      expect(published, 'the classification is published').toMatch(
+        /mmp_required|safo_exempt/,
+      );
+      expect(published, 'the animal units are published').toMatch(
+        /animalUnits/i,
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the card shows MMP filed / not filed and an AU figure, but never a required or exempt verdict with a sentence of why - with no filing the farm cannot be classified (manure-desk.tsx:737-740)',
@@ -70,7 +101,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/AU not published/)).toBeVisible();
     test.fail(
       true,
-      'gap: animal units are not published for a farm with no filing - AU is the last filing snapshot (manure-desk.tsx:737-740), not the current herds plus storage (manure-management.ts:48-59)',
+      'gap: animal units are not published for a farm with no filing - AU is the last filing snapshot (manure-desk.tsx:737-740), not the current herds plus storage (manure-management.ts:48-59); MMP-02 shows the Night late penalty uses that same stale filed capacity',
     );
     await expect(
       office.getByRole('progressbar', { name: /Animal units/i }),
@@ -100,7 +131,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the vault counts application records and a retain-through year, but no receipt id or settlement line proves a filing or payment posted once, and there is no pay action',
+      'gap: the vault counts application records and a retain-through year, but no receipt id or settlement line proves a filing or payment posted once, and there is no pay action; MMP-04 adds that NAV subtracts the already-paid filing fee as a liability for the five-year retention window',
     );
     await expect(office.getByText(/receipt/i)).toBeVisible({ timeout: 2_000 });
   });

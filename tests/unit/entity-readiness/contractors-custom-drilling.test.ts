@@ -19,6 +19,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-drilling]]
 const SEED = 'contractors-custom-drilling';
 const run = await createRun({ seed: SEED });
 const base = run.state;

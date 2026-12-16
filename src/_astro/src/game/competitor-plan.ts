@@ -1,6 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Competitor board]]
+// @lat: [[web-client#Web client#Game logic#Competitor board]]
 type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
@@ -175,9 +175,7 @@ export function capacityDrawers(
             ? undefined
             : Math.max(0, capacity - booked - (farmBooked ?? 0)));
         const playerSharePct =
-          capacity === undefined ||
-          capacity <= 0 ||
-          farmBooked === undefined
+          capacity === undefined || capacity <= 0 || farmBooked === undefined
             ? undefined
             : Math.round((farmBooked / capacity) * 1000) / 10;
         const crewDays = firstNumber(facts, /crewDays|crew_days/i);

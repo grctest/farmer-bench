@@ -22,6 +22,12 @@ import {
  * strip, promise checklist, comparable outlet cards and a processing-aware
  * year-end recap are missing, and the batch preview defers labour and energy to
  * "posted by the engine".
+ *
+ * Results (prompt_results/agent-readiness-v6/value-added-direct-marketing-farmer):
+ * partially functional; findings 0 critical, 1 high, 0 medium, 0 low - the
+ * processing stack is real, but VA-04 lets selling a line's structure recover
+ * its capital while the line keeps processing; F10-01 is resolved (the sold
+ * lot gate now blocks spoilage at every outlet).
  */
 const prompt = loadPrompt('scenario-prompts/10-value-added-direct-marketing-farmer.md');
 
@@ -71,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('heading', { name: 'Price board' })).toBeVisible();
     test.fail(
       true,
-      'gap: outlet cards show no spoilage or withdrawal state before the ticket - the wizard offers channel buttons only after lot selection',
+      'gap: outlet cards show no spoilage or withdrawal state before the ticket - the wizard offers channel buttons only after lot selection; F10-01 is resolved engine-side (finishedGoodSaleGate returns EXPIRED_PRODUCT and every outlet calls it), so only the display is missing',
     );
     await expect(office.getByText(/spoiled|withdrawal/i).first()).toBeVisible();
   });
@@ -114,7 +120,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Processing lines', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: dialog validation keeps entered values, but no batch-specific duplicate-id or consumption receipt proves that a rejected batch consumed nothing',
+      'gap: dialog validation keeps entered values, but no batch-specific duplicate-id or consumption receipt proves that a rejected batch consumed nothing; no DUPLICATE_BATCH code exists - duplicate output ids are prevented by the monotonic VAL-BATCH sequence and the active-batch cap (RECORD_CAP_EXCEEDED)',
     );
     await expect(office.getByText(/kept in the form|nothing was consumed/i)).toBeVisible();
   });
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Packhouse', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: provenance lives in the line card oldest-batch inspector, not the lot tile - FinishedGoodView carries no batch or line id, so a second batch cannot be inspected',
+      'gap: provenance lives in the line card oldest-batch inspector, not the lot tile - FinishedGoodView carries no batch or line id, so a second batch cannot be inspected, although the engine finished lots do carry provenance',
     );
     await expect(office.getByText(/provenance/i)).toBeVisible();
   });

@@ -28,6 +28,7 @@ type SprayTicketEffect = Extract<
   { readonly kind: 'spray_field' }
 >;
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /** Precision fields a spray ticket can carry (T10); all optional. */
 export const SPRAY_TICKET_PRECISION_FIELDS = [
   'mapRef',

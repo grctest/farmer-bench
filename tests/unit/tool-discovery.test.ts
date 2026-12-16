@@ -3,6 +3,7 @@ import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { findTool, listTools } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#tool-discovery]]
 const catalog = await loadCatalogBundle();
 
 const DISCOVERY_TOOLS = [

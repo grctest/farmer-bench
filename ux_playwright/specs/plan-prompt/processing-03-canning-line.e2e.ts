@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -17,8 +22,27 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * surplus or low-grade lots first, the 365-day lesson is not actually
  * triggered by the ladder, and there is no premium-lot forgiveness preview,
  * batch queue or settled jar receipt.
+ *
+ * Results (prompt_results/entity-readiness/processing/canning-line): partially
+ * functional; findings 0 critical, 3 high, 6 medium, 3 low - CN-01 labour
+ * divides a per-minute rate by 60, CN-02 the direct channel pays book value,
+ * CN-03 an expired/spoiled graded lot is accepted as raw input and laundered
+ * into a fresh 365-day lot; the shelf-life/spoilage loop and NAV are complete.
  */
 const prompt = loadPrompt('plan-prompt/processing-03-canning-line.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Processing desk, where the canning line and batch wizard live. */
 async function processing(page: Page) {
@@ -87,6 +111,27 @@ test.describe(prompt.title, () => {
     await expect(canning.getByText(/90% yield/)).toBeVisible();
     await expect(canning.getByText(/365-day shelf/)).toBeVisible();
     await expect(canning.getByText(/sells near \$12/)).toBeVisible();
+    // Results layer (stage 01): the engine profile is the authority - 3,200,000c
+    // capital, 240 kg/day, 0.9 yield, 365-day shelf, 1,200c/kg - published by
+    // get_value_added_status from state.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      const profile = /"canning":\{[^}]*\}/.exec(text)?.[0] ?? '';
+      expect(profile, 'the canning profile is published').not.toBe('');
+      expect(profile, 'capital 3,200,000c').toContain('"capitalCents":3200000');
+      expect(profile, 'capacity 240 kg/day').toContain(
+        '"capacityKgPerDay":240',
+      );
+      expect(profile, 'yield 0.9').toContain('"yieldRatio":0.9');
+      expect(profile, 'shelf life 365 days').toContain('"shelfLifeDays":365');
+      expect(profile, 'register 1,200c/kg').toContain(
+        '"salePriceCentsPerKg":1200',
+      );
+    });
   });
 
   test('The sale price is read-only and consistent.', async ({ page }) => {
@@ -94,7 +139,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no canned lot exists to sell, so no read-only $12/kg price is shown anywhere in the desk',
+      'gap: no canned lot exists to sell, so no read-only $12/kg price is shown anywhere in the desk; the register authority exists at 1,200c/kg, but CN-02 pays the direct channel only book value and CN-04 applies a 5% haircut because preserved is not in GRADE_DISCOUNTS',
     );
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
     await expect(page.getByText(/\$12(\.00)?\/kg/).first()).toBeVisible();
@@ -117,7 +162,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: the preview uses the line profile only and the input grade is never compared with the output grade, so no quality is carried from a raw lot into a canned lot',
+      'gap: the preview uses the line profile only and the input grade is never compared with the output grade, so no quality is carried from a raw lot into a canned lot; CN-05 confirms a graded lot\'s state-derived grade, storage loss, bruise and chilling are discarded and the output is always preserved at a flat register',
     );
     await expect(page.getByText(/quality carried/i)).toBeVisible();
   });
@@ -127,7 +172,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no canning line or jar stock exists, so no NAV contribution is shown in the desk, let alone counted once',
+      'gap: no canning line or jar stock exists, so no NAV contribution is shown in the desk, let alone counted once; the structure is counted once in the structures bucket, but CN-12 lets sell_structure decapitalise a live line while the line keeps producing',
     );
     await expect(page.getByText(/NAV/).first()).toBeVisible();
   });
@@ -137,7 +182,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no canning failure can be triggered, and the desk shows no refusal-with-recovery pattern for a duplicate batch, capacity or a lien',
+      'gap: no canning failure can be triggered, and the desk shows no refusal-with-recovery pattern for a duplicate batch, capacity or a lien; CN-03 lets an expired graded lot through intake, CN-06 has no duplicate-batch guard, CN-07 blocks on the first matching lot and CN-08 turns an oversized direct sale into a HARNESS_ERROR',
     );
     await expect(page.getByText(/no double mint/i)).toBeVisible();
   });

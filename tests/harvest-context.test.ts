@@ -28,6 +28,7 @@ import {
   findTool,
 } from '../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-root#Top-level tests#harvest-context]]
 const catalog = await loadCatalogBundle();
 
 describe('harvest context and combine settings schema', () => {

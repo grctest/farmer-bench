@@ -1,5 +1,5 @@
-// @lat: [[api-barrels#API barrels#Operations facets]]
 /** Generated operational public facet: runner. */
+// @lat: [[api-barrels#API barrels#Operations facets#Configuration and versioning]]
 export type {
   ConductProfile,
   ConductSample,

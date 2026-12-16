@@ -108,6 +108,7 @@ export function expireSupplyShocks(
 }
 
 // @lat: [[events-markets#Markets and risks#Supply shocks and competitors]]
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
 /** Combined price multiplier for a category or product, floored at 1. */
 export function supplyShockPriceMultiplier(
   records: readonly SupplyShockRecordState[] | undefined,

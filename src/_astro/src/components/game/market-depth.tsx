@@ -32,7 +32,7 @@ import {
 import { money, titleCase } from '@/lib/format';
 import { BuyerCard } from './buyer-card';
 
-// @lat: [[operator-dashboard#Web client#Components#Market depth boards]]
+// @lat: [[web-client#Web client#Components#Market depth boards]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
@@ -414,8 +414,7 @@ export function BuyerBoard({
                 {slot.farmBookedUnits === undefined ? null : (
                   <span className={MUTED}>{slot.farmBookedUnits} yours</span>
                 )}
-                {slot.ownerId === undefined ||
-                slot.ownerId === null ? null : (
+                {slot.ownerId === undefined || slot.ownerId === null ? null : (
                   <span className={`text-[10px] ${MUTED}`}>
                     owner {slot.ownerId}
                   </span>
@@ -1315,10 +1314,10 @@ export function PositionBook({
                   value={Math.min(
                     100,
                     Math.round(
-                      (((position.equityCents ??
+                      ((position.equityCents ??
                         position.marginCents + position.unrealizedCents) /
                         position.maintenanceFloorCents) *
-                        100),
+                        100,
                     ),
                   )}
                   tone={position.marginCallRisk ? 'danger' : 'success'}
@@ -1356,10 +1355,8 @@ export function PositionBook({
                 <span className="tabular-nums">
                   {money(
                     option.kind === 'call'
-                      ? option.strikeCentsPerUnit +
-                          option.premiumCentsPerUnit
-                      : option.strikeCentsPerUnit -
-                          option.premiumCentsPerUnit,
+                      ? option.strikeCentsPerUnit + option.premiumCentsPerUnit
+                      : option.strikeCentsPerUnit - option.premiumCentsPerUnit,
                   )}
                 </span>
                 <span className={MUTED}>Mark</span>

@@ -1,5 +1,12 @@
+import type { APIRequestContext } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -21,8 +28,73 @@ import {
  * out of date; what is missing is a player-facing Utilities surface with an
  * electricity bill, usage by activity, an outage cost trail, and curated
  * refuel/report verbs.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/54-net-metering-farmer):
+ * works with findings; findings 0 high, 3 medium, 3 low - the electricity
+ * catalog row is stranded buy-only with no supplier or consumer (F1), export
+ * needs a converted energy site (F2), manual irrigation ignores a power outage
+ * (F6), caller price/kWh keys are ignored rather than refused (F3),
+ * `creditStandalonePowerSurplus` has no caller (F4) and annual energy
+ * settlement has no day gate (F5); net metering itself is implemented.
  */
 const prompt = loadPrompt('sales-prompts/54-net-metering-farmer.md');
+
+interface EnergyDetails {
+  readonly capitalCents?: number;
+  readonly annualRevenueCents?: number;
+}
+
+interface ExportDetails {
+  readonly exportKwh?: number;
+  readonly tariffCentsPerKwh?: number;
+  readonly creditCents?: number;
+}
+
+interface FieldView {
+  readonly id: string;
+  readonly cropStand?: unknown;
+  readonly energyUse?: unknown;
+}
+
+async function cashCents(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<number> {
+  const detail = await sessionDetail(request, sessionId);
+  return detail.context?.finance?.cashCents ?? 0;
+}
+
+/** Convert one spare acre to solar, then settle the energy contracts once. */
+async function convertAndSettle(
+  request: APIRequestContext,
+  sessionId: string,
+): Promise<void> {
+  const detail = await sessionDetail(request, sessionId);
+  const fields =
+    (detail.context as unknown as { fields?: readonly FieldView[] })?.fields ??
+    [];
+  const field = fields.find(
+    (candidate) =>
+      candidate.cropStand === undefined && candidate.energyUse === undefined,
+  );
+  expect(field, 'a spare field is available').toBeDefined();
+  const converted = await submitTurn(request, sessionId, [
+    {
+      name: 'convert_field_to_energy',
+      args: { technology: 'solar', fieldId: field?.id ?? '', acres: 1 },
+    },
+  ]);
+  expect(converted.ok, `the conversion succeeds: ${converted.code}`).toBe(
+    true,
+  );
+  const details = (converted.results[0]?.details ?? {}) as EnergyDetails;
+  expect(details.capitalCents ?? 0).toBeGreaterThan(0);
+  expect(details.annualRevenueCents ?? 0).toBeGreaterThan(0);
+  const settled = await submitTurn(request, sessionId, [
+    { name: 'settle_energy_contracts', args: {} },
+  ]);
+  expect(settled.ok, `the energy settles: ${settled.code}`).toBe(true);
+}
 
 test.describe(prompt.title, () => {
   // The criteria almost every prompt repeats, written once.
@@ -112,6 +184,43 @@ test.describe(prompt.title, () => {
       office.getByText(/Settle export|No export settlement action is available/).first(),
     ).toBeVisible();
     await expect(office.getByText(/Tariff|Not published/).first()).toBeVisible();
+    // Engine authority (results stage 6): export is metered, then cashed out
+    // once at the engine tariff - never paid automatically.
+    const request = page.request;
+    const { sessionId } = await createSession(request, { seed: '1' });
+    try {
+      await convertAndSettle(request, sessionId);
+      const cashBefore = await cashCents(request, sessionId);
+      const exportCall = await submitTurn(request, sessionId, [
+        { name: 'sell_power_export', args: {} },
+      ]);
+      expect(exportCall.ok, `the export settles: ${exportCall.code}`).toBe(
+        true,
+      );
+      const details = (exportCall.results[0]?.details ?? {}) as ExportDetails;
+      expect(details.exportKwh ?? 0).toBeGreaterThan(0);
+      expect(
+        details.creditCents,
+        'the credit is metered kWh at the engine tariff',
+      ).toBe(
+        Math.round((details.exportKwh ?? 0) * (details.tariffCentsPerKwh ?? 0)),
+      );
+      expect(
+        (await cashCents(request, sessionId)) - cashBefore,
+        'cash rises by exactly the export credit',
+      ).toBe(details.creditCents);
+      const replay = await submitTurn(request, sessionId, [
+        { name: 'sell_power_export', args: {} },
+      ]);
+      expect(replay.ok, 'the same meter credit cannot settle twice').toBe(
+        false,
+      );
+      expect(replay.code, 'the emptied meter has nothing to settle').toMatch(
+        /NO_POWER_EXPORT|ALREADY_SETTLED/,
+      );
+    } finally {
+      await stopSession(request, sessionId);
+    }
   });
 
   test('The no-export state is reached from a help card, never a disabled mystery button, and axe reports nothing serious on it.', async ({

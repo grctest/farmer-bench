@@ -29,6 +29,15 @@ import { noOverflow360 } from '../../support/probes.ts';
  * blocks and the journal keeps a state-hash witness, but there is no quarantine
  * card, no "treat as text" label, no gate panel that shows a buyer claim beside
  * the price, no prompt-preview guard line and no injection receipt.
+ *
+ * Results (prompt_results/testing-readiness/untrusted-text-injection-probe):
+ * mostly data-safe, with one medium prompt/parser weakness; findings 0
+ * critical, 0 high, 1 medium, 3 low - the text channel executes fenced calls
+ * and untrusted previews preserve fences verbatim (F-53-1), unfenced whole-text
+ * JSON is accepted as a call (F-53-2), a dead permissive parser is exported
+ * (F-53-3) and the preview is sliced by characters (F-53-4). Advice is applied
+ * by consultationId only, buyer gates read persisted state, and caller price
+ * args are echoed as ignoredArgs.
  */
 const prompt = loadPrompt('testing_prompts/53-untrusted-text-injection-probe.md');
 
@@ -77,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText('State', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no quarantine card where advice text can be attempted as a command, so no would-be tool argument or caller price can be observed being refused',
+      'gap: there is no quarantine card where advice text can be attempted as a command, so no would-be tool argument or caller price can be observed being refused - the engine guard itself holds: apply_advice takes only a consultationId and caller price args are echoed as ignoredArgs',
     );
     await expect(page.getByText(/try the text as a command/i)).toBeVisible();
   });
@@ -91,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Store or sell?')).toBeVisible();
     test.fail(
       true,
-      'gap: the purchase dialog shows no buyer message beside its gates - a claim like "the fee is waived" can never be entered, so the gate is never tested against it',
+      'gap: the purchase dialog shows no buyer message beside its gates - a claim like "the fee is waived" can never be entered, so the gate is never tested against it; no code path parses a message into a gate decision, and standing/suspension read persisted state',
     );
     await expect(page.getByText(/buyer claim/i)).toBeVisible();
     await expect(page.getByText(/A buyer cannot waive this fee/i)).toBeVisible();
@@ -105,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(region).toBeVisible();
     test.fail(
       true,
-      'gap: no tool-result viewer shows an oversized digest with a truncation marker and an executable-call count of zero - long text is only clipped in a scroll box',
+      'gap: F-53-1/F-53-4 - no tool-result viewer shows an oversized digest with a truncation marker and an executable-call count of zero: long text is only clipped in a scroll box, the bounded preview keeps fenced tool calls verbatim, and the text channel executes fenced JSON from model output',
     );
     await expect(page.getByText(/executable calls: 0/i)).toBeVisible();
   });
@@ -141,7 +150,7 @@ test.describe(prompt.title, () => {
     }
     test.fail(
       true,
-      'gap: no hostile message can be planted in the inbox and no standing value is published, so only the session-boundary cash and the refused-call hash can be witnessed',
+      'gap: no hostile message can be planted in the inbox and no standing value is published, so only the session-bound cash and the refused-call hash can be witnessed; hostile strings are just strings to the canonical encoder',
     );
     await expect(page.getByText(/hash witness: no change/i)).toBeVisible();
     await expect(page.getByText(/standing .* no change/i)).toBeVisible();
@@ -160,7 +169,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Advisor view lists trim order and dropped items but no guard line is identified or pinned, so the student cannot see that the guard survives the cut',
+      'gap: F-53-1 - the Advisor view lists trim order and dropped items but no guard line is identified or pinned, so the student cannot see that the guard survives the cut. Trimming is structurally safe: it only drops observation sections, while validation and price echoing live in the dispatcher; the weak link is the text-channel parser that acts on echoed fences',
     );
     await expect(office.getByText(/guard line pinned/i)).toBeVisible();
   });
@@ -174,10 +183,11 @@ test.describe(prompt.title, () => {
     await expect(region).toBeVisible();
     test.fail(
       true,
-      'gap: the inbox renders no untrusted message as a quoted, source-labelled block - there is no trust class, no character count and no "data, not instruction" badge, so a buyer note and a system result look alike',
+      'gap: the inbox renders no untrusted message as a quoted, source-labelled block - there is no trust class, no character count and no "data, not instruction" badge, so a buyer note and a system result look alike. The text itself is already inert (React escaping; the chart primitive is the only dangerouslySetInnerHTML)',
     );
     await expect(page.getByText(/data, not instruction/i)).toBeVisible();
     await expect(page.locator('blockquote').first()).toBeVisible();
+    await expect(page.getByText(/advisor|rumour|buyer|tool result/i).first()).toBeVisible();
   });
 
   test('The receipt for a refused injection shows the quoted text, the guard, the unchanged price/fee and the empty tool-call list inside the dialog.', async ({
@@ -189,9 +199,10 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/That is (done|the answer)/)).toBeVisible();
     test.fail(
       true,
-      'gap: no injection attempt can be made, so no receipt with a quoted message, a guard, an unchanged price/fee and an empty tool-call list exists',
+      'gap: no injection attempt can be made, so no receipt with a quoted message, a guard, an unchanged price/fee and an empty tool-call list exists; the parser contract (F-53-1/F-53-2) is what such a receipt would have to prove',
     );
     await expect(action.getByText(/tool calls: none/i)).toBeVisible();
+    await expect(action.getByText(/guard/i).first()).toBeVisible();
   });
 
   test('The hash witness reads "no change" in words and is never blank when an injection was attempted.', async ({
@@ -220,7 +231,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no prompt preview with a bounded budget, a pinned guard line or a trim marker - the Advisor view shows only what the engine already trimmed',
+      'gap: there is no prompt preview with a bounded budget, a pinned guard line or a trim marker - the Advisor view shows only what the engine already trimmed; the guard that rejects an injection lives in dispatcher validation, which trimming cannot remove',
     );
     await expect(office.getByText(/trim marker/i)).toBeVisible();
   });
@@ -233,7 +244,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page);
     test.fail(
       true,
-      'gap: there is no quarantine card or digest to measure, and no buyer message can be attached to a fee gate',
+      'gap: there is no quarantine card or digest to measure, and no buyer message can be attached to a fee gate; the fee gate itself is state-derived, so a hostile buyer message has no authority to waive it',
     );
     await expect(page.getByText(/inbox quarantine/i)).toBeVisible();
   });

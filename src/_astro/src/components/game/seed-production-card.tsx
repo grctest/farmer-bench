@@ -4,7 +4,7 @@ import { seedDesk } from '@/game/desk-views';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
-// @lat: [[operator-dashboard#Web client#Components#Seed production card]]
+// @lat: [[web-client#Web client#Components#Seed production card]]
 const MUTED = 'text-muted-foreground';
 const HEAD =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';

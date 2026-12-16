@@ -24,6 +24,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * density, paddock rest and a sale gate; but there is no Welfare Desk, no care
  * ledger with intervals and coverage, no outlet-level premium comparison, no
  * transport planner and no season reconciliation.
+ *
+ * Results (prompt_results/agent-readiness-v6/welfare-premium-farmer): partially
+ * functional; findings 4 medium, 2 low - a herd below the buyer minimum still
+ * sells at 0.9-1.0 on direct and auction outlets (WP-04), the auction records
+ * no transport welfare violation (WP-05), caller-declared transport condition
+ * and hours price the sale (WP-06), and manual calving bypasses the Night
+ * gestation authority (WP-07).
  */
 const prompt = loadPrompt('scenario-prompts/50-welfare-premium-farmer.md');
 
@@ -78,7 +85,7 @@ test.describe(prompt.title, () => {
     // improving the band."
     test.fail(
       true,
-      'gap: no band trend - the component values are shown once with no history, so whether care is improving the band cannot be read',
+      'gap: no band trend - the component values are shown once with no history, so whether care is improving the band cannot be read; WP-08 (Low): bedding staleness is scored only for poultry litter, so every mammal keeps the full bedding score even with very stale bedding',
     );
     await expect(
       office.getByRole('region', { name: /welfare trend/i }),
@@ -112,7 +119,7 @@ test.describe(prompt.title, () => {
     // Pasture board, which needs established paddocks.
     test.fail(
       true,
-      'gap: the Housing capacity card shows head against capacity only - rest days, residual and stocking density live on the separate Pasture board and need established paddocks',
+      'gap: the Housing capacity card shows head against capacity only - rest days, residual and stocking density live on the separate Pasture board and need established paddocks; WP-09 (Low): the welfare crowding score uses the global HERD_HOUSING_CAPS species cap, not the assigned housing capacityHead, so a herd legally inside a large barn can still score overstocked',
     );
     await expect(office.getByText(/AU\/ha/)).toBeVisible();
   });
@@ -131,7 +138,7 @@ test.describe(prompt.title, () => {
     // ignores caller values."
     test.fail(
       true,
-      "gap: no transport planner - the sale form's transport fields are accepted but ignored (the cull path fixes condition standard and 4 hours), so condition, hours used, shrink and mortality risk are never shown",
+      "gap: no transport planner - the sale form's transport fields are accepted but ignored (the cull path fixes condition standard and 4 hours), so condition, hours used, shrink and mortality risk are never shown; WP-06 (Medium): on sell/auction the caller-declared condition and hours do price the sale (declaring careful and 0 hours yields the 1.02 multiplier), and WP-05: the auction computes transport.violation but never records it while sell, cull and processor do",
     );
     await expect(office.getByText(/shrink/i)).toBeVisible();
   });
@@ -152,7 +159,7 @@ test.describe(prompt.title, () => {
     // for the same lot."
     test.fail(
       true,
-      'gap: the processor outlets are names only - no per-outlet treatment of the standard (welfare multiplier, processor floor, or ignores welfare) and no net for the same lot',
+      'gap: the processor outlets are names only - no per-outlet treatment of the standard (welfare multiplier, processor floor, or ignores welfare) and no net for the same lot; WP-04 (Medium): below WELFARE_MINIMUM_STANDARD the multiplier is 0.9 + score/min*0.1, so a cruel herd still sells at 0.9 at the ring or direct while only processor delivery refuses',
     );
     await expect(office.getByText(/processor floor/i)).toBeVisible();
   });
@@ -171,7 +178,7 @@ test.describe(prompt.title, () => {
     // estimate on the plan and settled on the ticket."
     test.fail(
       true,
-      'gap: no welfare rejection surface names the failing factors and the recovery - the gate is one sentence per check with no remedy for welfare',
+      'gap: no welfare rejection surface names the failing factors and the recovery - the gate is one sentence per check with no remedy for welfare; WP-04: only the processor floor refuses, so the live-animal outlets never name the failing factors either',
     );
     await expect(
       office.getByText(/welfare band is below the minimum standard/i),
@@ -242,7 +249,7 @@ test.describe(prompt.title, () => {
     // ticket."
     test.fail(
       true,
-      'gap: no per-outlet sale comparison and no estimate-to-settled premium line - the multiplier is a bare number on the herd tile',
+      'gap: no per-outlet sale comparison and no estimate-to-settled premium line - the multiplier is a bare number on the herd tile; the engine curve is continuous (0.9 at score 0, 1.0 at the minimum, rising only above 65 and capped at +8%), and only the processor enforces the floor',
     );
     await expect(office.getByText(/premium estimate/i)).toBeVisible();
   });

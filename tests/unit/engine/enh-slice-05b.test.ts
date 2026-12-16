@@ -13,6 +13,7 @@ import { rootOccupancyCwt } from '../../../src/farmbench/engine/storage-logistic
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-05b]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-slice-05b';
 

@@ -23,7 +23,7 @@ import {
   reprobeSeveritySample,
 } from './runtime-reprobe.ts';
 
-// @lat: [[validity-evidence#Counterfactual lens harness]]
+// @lat: [[validity-evidence#Validity evidence#Counterfactual lens harness]]
 export type PersonaLaneArm = 'careful' | 'control';
 
 /** One registered tool invocation shared by both arms of a persona lane. */

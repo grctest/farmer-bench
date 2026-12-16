@@ -1,5 +1,12 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -20,6 +27,15 @@ import {
  * shows records, financials and a timeline, but there is no programme board,
  * evidence checklist, credit ledger with payment paths or expiry calendar, and
  * the credit-sale form asks for a free-text record id.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/56-ecosystem-credit-sale-farmer):
+ * works with one high finding; findings 1 high, 2 medium, 3 low - clawback is
+ * advisory only with no cash debit, standing change or tool (F1), a settled
+ * record can never settle again after later-year re-verification (F2),
+ * `get_ecosystem_markets` NAV double-counts settled credits (F4), observation
+ * hardcodes payment and evidence fields to zero (F3), manual settlement does not
+ * stamp typed settlement fields (F5) and two auto-settlement paths use different
+ * price bases (F6); verified credits are a real NAV bucket.
  */
 const prompt = loadPrompt('sales-prompts/56-ecosystem-credit-sale-farmer.md');
 
@@ -93,7 +109,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a clawback can appear as a financial row, but there is no alert card with the reason, the multiplier and the due date, and no pay action',
+      'gap: F1 (High) - a clawback can appear as a financial row, but ecosystemPermanenceClawback has no live caller: no alert card with the reason, the multiplier and the due date, and no pay action that debits cash',
     );
     await expect(office.getByText(/2x|2×|multiplier/i).first()).toBeVisible();
   });
@@ -193,6 +209,30 @@ test.describe(prompt.title, () => {
     await action.getByRole('button', { name: 'Review' }).click();
     await action.getByRole('button', { name: /^(Do it|Run check)$/ }).click();
     await expect(action.getByText(/Receipt|That is done|That did not go through/)).toBeVisible();
+    // Engine authority (results stage 3): an unknown credit record is refused
+    // before any payment and moves no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const cashBefore =
+        (await sessionDetail(request, sessionId)).context?.finance?.cashCents ??
+        0;
+      const refused = await submitTurn(request, sessionId, [
+        {
+          name: 'settle_ecosystem_credits',
+          args: { recordId: 'ux-no-such-record' },
+        },
+      ]);
+      expect(refused.ok, 'an unknown credit record is refused').toBe(false);
+      expect(refused.code).toBe('UNKNOWN_RECORD');
+      expect(
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0,
+        'a refused sale pays nothing',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the receipt keeps four cents lines and offers only the generic do-another - no ledger row status, no units sold and no "Sell another"',

@@ -1,0 +1,2 @@
+v6:2f44acbdfd7c4a710562c532b8cacc5d229a2ff0
+{"path":"src/_astro/src/components/game/chain-view.tsx","symbols":[{"name":"ChainViewPanel","kind":"function","startLine":23,"endLine":327,"signature":"function ChainViewPanel({"},{"name":"Row","kind":"function","startLine":329,"endLine":336,"signature":"function Row({ label, value }: { label: string; value: string }) {"}],"timings":{"readMs":2.6176509999932023,"hashMs":0.03526099999726284,"cacheReadMs":2.569360000001325,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6000370000037947}}

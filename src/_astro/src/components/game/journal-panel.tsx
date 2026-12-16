@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import type {
   EntityRecordView,
   InboxEntryView,
@@ -15,8 +16,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { asRecord, summaryOf } from '@/game/format.ts';
 import { orderAlerts } from '@/game/alert-order';
+import { asRecord, summaryOf } from '@/game/format.ts';
 import {
   explainCode,
   type JournalEntry,
@@ -28,7 +29,7 @@ import {
 } from '@/game/office-links';
 import { money, shortHash, titleCase } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Farm journal]]
+// @lat: [[web-client#Web client#Components#Farm journal]]
 type Tab = 'turns' | 'inbox' | 'alerts' | 'deadlines' | 'notices';
 type Filter = 'all' | 'crops' | 'animals' | 'money';
 
@@ -82,22 +83,22 @@ export function JournalPanel({
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-1">
-          {(
-            ['turns', 'inbox', 'alerts', 'deadlines', 'notices'] as const
-          ).map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              onClick={() => setTab(entry)}
-              className={`fb-focus rounded border px-2 py-1 text-xs capitalize ${
-                tab === entry
-                  ? 'bg-foreground text-background'
-                  : 'hover:bg-muted'
-              }`}
-            >
-              {entry} ({counts[entry]})
-            </button>
-          ))}
+          {(['turns', 'inbox', 'alerts', 'deadlines', 'notices'] as const).map(
+            (entry) => (
+              <button
+                key={entry}
+                type="button"
+                onClick={() => setTab(entry)}
+                className={`fb-focus rounded border px-2 py-1 text-xs capitalize ${
+                  tab === entry
+                    ? 'bg-foreground text-background'
+                    : 'hover:bg-muted'
+                }`}
+              >
+                {entry} ({counts[entry]})
+              </button>
+            ),
+          )}
         </div>
 
         <select
@@ -219,7 +220,7 @@ function TurnsTab({
                   ? undefined
                   : `ignored: ${result.ignoredArgs.join(', ')}`,
               ]
-                .filter((part): part is string => part !== undefined)
+                .filter(isDefined)
                 .join(' · '),
               kind: result.ok ? 'credit' : 'debit',
             }))}
@@ -593,7 +594,9 @@ function DeadlinesTab({
                     {days < 0 ? `${-days}d late` : `in ${days}d`}
                   </span>
                 ) : (
-                  <span className="text-muted-foreground">date not published</span>
+                  <span className="text-muted-foreground">
+                    date not published
+                  </span>
                 )}
                 {typeof amount === 'number' ? (
                   <span className="tabular-nums">{money(amount)}</span>

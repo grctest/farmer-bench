@@ -1,0 +1,2 @@
+v6:94c3fab7c35ae7f32bcb21ca1317912cdf6d578e
+{"path":"src/_astro/src/components/game/achievements-panel.tsx","symbols":[{"name":"AchievementsPanel","kind":"function","startLine":13,"endLine":64,"signature":"function AchievementsPanel({"}],"timings":{"readMs":2.620345000002999,"hashMs":0.02769100000296021,"cacheReadMs":2.218245999996725,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.41592900000250665}}

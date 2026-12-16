@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * any non-bushel lot, the air temperature is engine-owned rather than a player
  * dial, and Sclerotinia pressure, splits and the 40 lb/ac N story never reach a
  * player surface.
+ *
+ * Results (prompt_results/entity-readiness/crops/dry-bean): partially
+ * functional; findings 2 high, 4 medium, 4 low - dry_batch and the Night dryer
+ * refuse pound dry-bean lots so the 35 C ceiling is unreachable (DRY-01), the
+ * seed SKU costs $1,050/ac against a $700/ac gross ceiling (DRY-02), zoned
+ * growth bypasses every quality channel (DRY-03) and zoned harvest omits the
+ * Sclerotinia branch (DRY-04).
  */
 const prompt = loadPrompt('plan-prompt/crops-10-dry-bean.md');
 
@@ -51,7 +58,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: the 35 °C bean ceiling is modelled in the drying engine but no surface states it - the dryer form has no air-temperature field at all',
+      'gap: the 35 °C bean ceiling is modelled in the drying engine but no surface states it - the dryer form has no air-temperature field at all. DRY-01: pound dry-bean lots are refused by both dry_batch and the Night dryer, so the ceiling and its heat-damage branch are unreachable.',
     );
     await expect(office.getByText(/35 °C/).first()).toBeVisible();
   });
@@ -66,7 +73,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: sclerotiniaPressure is published for dry bean and the shared-host note exists, but neither is rendered - the rotation timeline shows only a generic reason',
+      'gap: sclerotiniaPressure is published for dry bean and the shared-host note exists, but neither is rendered - the rotation timeline shows only a generic reason. Dry bean and sunflower share the sclerotinia host group with a 3-year rotation interval, so a sunflower predecessor raises the pressure with a named cause.',
     );
     await expect(office.getByText(/Sclerotinia/i).first()).toBeVisible();
   });
@@ -81,7 +88,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the nitrogen planner shows MRTN and credits but no crop note says dry beans fix much of their own N and that 40 lb/ac is a deliberate plan',
+      'gap: the nitrogen planner shows MRTN and credits but no crop note says dry beans fix much of their own N and that 40 lb/ac is a deliberate plan (fixation fraction 0.64, suppressed above 60 kg/ha soil N, and excess N halves fruit set above a 1.25 ratio)',
     );
     await expect(office.getByText(/40 lb\/ac/).first()).toBeVisible();
   });
@@ -96,7 +103,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: splits and foreign matter price the dock in the engine but are absent from the saleable-lot observation and the lot card, so the dollar effect is never shown',
+      'gap: splits and foreign matter price the dock in the engine (dryBeanDockCentsPerLb) but are absent from the saleable-lot observation and the lot card, so the dollar effect is never shown',
     );
     await expect(office.getByText(/foreign matter/i).first()).toBeVisible();
   });
@@ -156,7 +163,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dryer card - only a generic dry action with a moisture target, so days held, projected grade and cost are not shown before the batch',
+      'gap: there is no dryer card - only a generic dry action with a moisture target, so days held, projected grade and cost are not shown before the batch. The storage-sensitive 1.25x rot and the 15% safe band are live engine-side.',
     );
     await expect(office.getByText(/projected grade/i)).toBeVisible();
   });
@@ -169,7 +176,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Storage status')).toBeVisible();
     test.fail(
       true,
-      'gap: unavailable dryer/bin reasons and missing moisture readings are not rendered - a pound-denominated bean lot is refused only on submit',
+      'gap: unavailable dryer/bin reasons and missing moisture readings are not rendered - a pound-denominated bean lot is refused only on submit with NON_GRAIN_LOT (DRY-01)',
     );
     await expect(office.getByText(/not published/i).first()).toBeVisible();
   });

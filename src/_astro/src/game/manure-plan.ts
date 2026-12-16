@@ -1,9 +1,11 @@
+import { sort } from 'remeda';
+import type { UnknownRecord } from 'type-fest';
 import type { EntityRecordView } from '@/api/types.ts';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Manure plan]]
-type Fields = Readonly<Record<string, unknown>>;
+// @lat: [[web-client#Web client#Game logic#Manure plan]]
+type Fields = Readonly<UnknownRecord>;
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
@@ -133,7 +135,10 @@ export function compostStatus(
     if (!/compost/i.test(record.kind)) continue;
     const fields = record.fields ?? {};
     const windrows = numberLike(fields, /windrow/i);
-    const turn = numberLike(fields, /^turn$|turn.?count|turn.?index|turn.?number/i);
+    const turn = numberLike(
+      fields,
+      /^turn$|turn.?count|turn.?index|turn.?number/i,
+    );
     const turns = numberLike(fields, /turns/i);
     const curingDays = numberLike(fields, /curing/i);
     const cap = numberLike(fields, /cap|limit/i);
@@ -170,6 +175,7 @@ export interface WindrowCard {
   readonly stage: 'turning' | 'curing' | 'ready';
 }
 
+// @lat: [[environmental-systems#Environmental systems#Manure storage and valorization]]
 /** Turns required before a windrow can cure; mirrors the engine constant. */
 export const COMPOST_TURNS_REQUIRED = 3;
 /** Minimum days between turns; mirrors the engine turn interval. */
@@ -204,19 +210,18 @@ export function windrowCards(
           ? undefined
           : Math.max(
               0,
-              todayOrdinal - ((lastTurnYearIndex ?? todayYearIndex) * 365 + lastTurnDay),
+              todayOrdinal -
+                ((lastTurnYearIndex ?? todayYearIndex) * 365 + lastTurnDay),
             );
       const builtDay = numberLike(fields, /builtDay|built.?day/i);
-      const builtYearIndex = numberLike(
-        fields,
-        /builtYearIndex|built.?year/i,
-      );
+      const builtYearIndex = numberLike(fields, /builtYearIndex|built.?year/i);
       const ageDays =
         builtDay === undefined
           ? undefined
           : Math.max(
               0,
-              todayOrdinal - ((builtYearIndex ?? todayYearIndex) * 365 + builtDay),
+              todayOrdinal -
+                ((builtYearIndex ?? todayYearIndex) * 365 + builtDay),
             );
       const feedstockKg = numberLike(fields, /feedstock/i);
       const finishedKg = numberLike(fields, /finished/i);
@@ -229,9 +234,7 @@ export function windrowCards(
       return {
         id: record.id,
         ...(feedstockKg === undefined ? {} : { feedstockKg }),
-        ...(finishedKg === undefined || finishedKg <= 0
-          ? {}
-          : { finishedKg }),
+        ...(finishedKg === undefined || finishedKg <= 0 ? {} : { finishedKg }),
         ...(turnCount === undefined ? {} : { turnCount }),
         ...(temperatureC === undefined ? {} : { temperatureC }),
         cured,
@@ -317,21 +320,21 @@ export function penaltyNotices(
     readonly yearIndex: number;
   }[],
 ): PenaltyNotice[] {
-  return notices
-    .filter((notice) => PENALTY_NOTICE.test(notice.code))
-    .map((notice) => ({
-      id: notice.id,
-      code: notice.code,
-      message: notice.message,
-      day: notice.day,
-      yearIndex: notice.yearIndex,
-    }))
-    .sort(
-      (left, right) =>
-        right.yearIndex - left.yearIndex ||
-        right.day - left.day ||
-        left.id.localeCompare(right.id),
-    );
+  return sort(
+    notices
+      .filter((notice) => PENALTY_NOTICE.test(notice.code))
+      .map((notice) => ({
+        id: notice.id,
+        code: notice.code,
+        message: notice.message,
+        day: notice.day,
+        yearIndex: notice.yearIndex,
+      })),
+    (left, right) =>
+      right.yearIndex - left.yearIndex ||
+      right.day - left.day ||
+      left.id.localeCompare(right.id),
+  );
 }
 
 /** Mass in, mass out and mass on hand, each labelled from the engine ledger. */

@@ -37,6 +37,7 @@ declare module './state/types.ts' {
   }
 }
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** True once the single authoritative combine-loss writer has settled a lot. */
 export function hasCombineLossApplied(lot: {
   readonly combineLossApplied?: boolean;
@@ -241,6 +242,7 @@ export interface InventoryLot {
   };
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest grading and settlement]]
 // @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Estimates moisture after air-drying for a given number of days. */
 export function drydownMoisture(
@@ -266,7 +268,7 @@ export function drydownMoisture(
   );
 }
 
-// @lat: [[crops#Crops and soil#Yield and harvest]]
+// @lat: [[spatial-realism#Spatial realism#Field zones]]
 /** Assigns a grade based on moisture and test weight. */
 export function harvestGrade(
   moisturePct: number,
@@ -292,6 +294,7 @@ export function harvestGrade(
   return 'US No. 2';
 }
 
+// @lat: [[unit-engine#Engine unit tests#drying batch queue]]
 /** Applies a moisture discount to a price per unit. */
 export function moistureDiscountCents(
   priceCentsPerUnit: number,
@@ -794,6 +797,7 @@ export function grainPathCleanoutMetFor(
   return hours + 1e-9 >= GRAIN_PATH_CLEANOUT_HOURS_REQUIRED;
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Hauling, drying, and harvest intake]]
 /**
  * Converts a harvested yield into a canonical inventory lot.
  * Purpose: forage cuts carry their applied price factor on the persisted lot so

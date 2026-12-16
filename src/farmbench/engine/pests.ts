@@ -492,6 +492,7 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
   },
 };
 
+// @lat: [[tools#Agent tools#Observations]]
 /**
  * One authority for choosing the economically relevant pest profile of a
  * crop. Purpose: scouting, weather stress and harvest settlement must name the
@@ -499,7 +500,6 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
  * insertion-order first match. Owner: pests; Sync: provisional profiles are
  * excluded unless explicitly requested and stage gates use `susceptibleStages`.
  */
-// @lat: [[precision-agronomy#Pest pressure]]
 export function profileForCropState(
   cropId: string,
   components?: {
@@ -683,6 +683,7 @@ export interface PestCropValueInput {
   readonly base_price: { readonly amount_cents: number } | null;
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Reachability and shared authorities]]
 export function pestCropValueCentsPerAcre(
   crop: PestCropValueInput | null | undefined,
 ): number | undefined {
@@ -987,6 +988,7 @@ export function diseaseInfectionPressure(input: {
   );
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Yield formation and stress]]
 /** Un-treated pest pressure from degree-days, rotation and canopy stage. */
 export function pestDegreeDayPressure(input: {
   readonly profile: PestProfile;
@@ -1331,6 +1333,7 @@ export interface CropSprayWindowRule {
   readonly actionPressure: number;
 }
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 export const CROP_SPRAY_WINDOWS: Readonly<
   Record<CropSprayWindowRule['cropId'], CropSprayWindowRule>
 > = Object.freeze({

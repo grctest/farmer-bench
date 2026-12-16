@@ -15,6 +15,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#automation-maintenance]]
 const catalog = await loadCatalogBundle();
 
 const ASSET_ID = 'AUTO-MAINT-1';

@@ -1,6 +1,7 @@
 /** Scripted compound disaster campaigns and their resolved shock schedules. */
 import { compareCodeUnits } from '../core/canonical.ts';
 
+// @lat: [[weather#Weather and climate#Climate regimes]]
 /** Shock types that can be stacked into a compound disaster campaign. */
 export type CompoundDisasterKind =
   | 'derecho'
@@ -32,7 +33,6 @@ export interface CompoundDisasterCampaign {
   readonly steps: readonly CompoundDisasterStep[];
 }
 
-// @lat: [[weather#Climate regimes]]
 /** Built-in compound disaster campaigns, all provisional magnitudes. */
 export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
   Record<string, CompoundDisasterCampaign>

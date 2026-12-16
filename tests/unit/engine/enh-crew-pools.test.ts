@@ -41,6 +41,7 @@ import {
 } from '../../../src/farmbench/engine/workforce.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-crew-pools]]
 const catalog = await loadCatalogBundle();
 const SEED = 'enh-crew-pools';
 

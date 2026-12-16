@@ -20,6 +20,7 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#sales-tails-energy]]
 const catalog = await loadCatalogBundle();
 
 function meteredState(kwh: number): FarmState {

@@ -4,14 +4,14 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
-- `lat.md/plan-prompts.md#Financial, input and certification entities` (absent from this checkout) — program and certification entity audit contract.
-- `lat.md/agent-readiness.md#Certified and ecosystem-services farmer` (absent from this checkout) — the ecosystem-services production lens.
+- `lat.md/finance.md` — program and certification entity audit contract.
+- `lat.md/marketing-channels.md#Ecosystem markets` — the ecosystem-services production lens.
 - `lat.md/marketing-channels.md#Ecosystem markets` — credit verification and permanence.
-- `lat.md/entity-readiness-implementation.md#Finance, certification and program authority fixes` (absent from this checkout) — program authority fixes to re-verify.
+- `lat.md/finance.md` — program authority fixes to re-verify.
 - `lat.md/enterprise-economics.md#Ancillary income` — how the credit reaches income and NAV.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete audit of this one entity is supposed to prove.

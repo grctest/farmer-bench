@@ -20,6 +20,12 @@ import {
  * versus planned acres, per-zone progress, coverage caps and mask-fallback
  * honesty, but nothing lets the player paint, preview or inspect a mask, and
  * buffer, drift and pest-movement views are explicitly not published.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/02-partial-coverage-application-farmer):
+ * NOT READY; findings 3 high, 3 medium, 3 low - the coverage mask is discarded
+ * at application time (H1), local nutrient and spray results never reach grid
+ * quality or settlement (H2) and buffer masking has no live caller (H3), so a
+ * half-field application has no observable local burn or NAV consequence.
  */
 const prompt = loadPrompt('extra-prompts/spatial/02-partial-coverage-application-farmer.md');
 
@@ -53,7 +59,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: no buffer overlay or blocked-buffer count exists on the field desk, and no partial pass can be painted to prove buffer cells are excluded',
+      'gap: no buffer overlay or blocked-buffer count exists on the field desk, and no partial pass can be painted to prove buffer cells are excluded. H3 (High): bufferMaskBlocked has no live caller and a setback breach is priced or recorded, not refused; H1 (High): the painted mask is reduced to zoneProgress/100 before the appliers see it',
     );
     await expect(page.getByText(/blocked buffer/i).first()).toBeVisible();
   });
@@ -66,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByText(/Coverage/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the coverage receipt divides by the order\u2019s planned acres, and no worked-fraction denominator is published for a partial pass',
+      'gap: the coverage receipt divides by the order\u2019s planned acres, and no worked-fraction denominator is published for a partial pass; H1 (High) reduces the mask to zoneWorkedFraction = zoneProgress/100, so the worked/unworked split inside a zone is lost',
     );
     await expect(page.getByText(/% of worked/i).first()).toBeVisible();
   });
@@ -77,7 +83,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: the zone board publishes no per-zone burn or over-spray damage, so damage locality cannot be read',
+      'gap: the zone board publishes no per-zone burn or over-spray damage, so damage locality cannot be read; H2 (High): zone sprayDamage never reaches grid damage01, sprayDeposit or field quality',
     );
     await expect(page.getByText(/over-sprayed/i).first()).toBeVisible();
   });
@@ -91,7 +97,7 @@ test.describe(prompt.title, () => {
     await expect(office).toBeVisible();
     test.fail(
       true,
-      'gap: the Pests desk reports pressure but no movement card naming the source and neighbour zone with a count',
+      'gap: the Pests desk reports pressure but no movement card naming the source and neighbour zone with a count. The engine spillover is live (spreadPestZoneToZone is called by applySpilloverProducer), so only the player-facing movement card is missing',
     );
     await expect(office.getByText(/moved to|neighbour zone/i).first()).toBeVisible();
   });
@@ -102,7 +108,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: no drift forecast or actual-cell list is rendered on the field desk or in a spray receipt; only a spray-stop drift code, risk and tolerance exist',
+      'gap: no drift forecast or actual-cell list is rendered on the field desk or in a spray receipt; only a spray-stop drift code, risk and tolerance exist. M1 (Medium): applySprayToZones is called without windMs/driftLossFactor, so sprayDriftTransport is unused on that path',
     );
     await expect(page.getByText(/drift (forecast|estimate)/i).first()).toBeVisible();
   });
@@ -197,7 +203,7 @@ test.describe(prompt.title, () => {
     await fieldsDesk(page);
     test.fail(
       true,
-      'gap: the field desk has no keyboard-paintable mask or worked-fraction readout, and no buffer refusal is shown when a mask touches the creek strip',
+      'gap: the field desk has no keyboard-paintable mask or worked-fraction readout, and no buffer refusal is shown when a mask touches the creek strip; H1 (High) discards the mask and H3 (High) leaves the buffer unenforced',
     );
     await expect(page.getByText(/worked fraction/i).first()).toBeVisible();
   });

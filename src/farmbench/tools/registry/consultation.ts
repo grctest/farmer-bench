@@ -1,5 +1,4 @@
 /** Agent tool for paid professional consultations with delayed replies. */
-// @lat: [[information-programs#Professional consultations]]
 import {
   applyNutritionistAdvice,
   cancelConsultation,
@@ -23,6 +22,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[information-programs#Information, programs, and insurance#Professional consultations]]
 /**
  * Names that redirect to the single consultation tool without a second
  * registry entry. Purpose: agents following the design docs' `request_consultation`

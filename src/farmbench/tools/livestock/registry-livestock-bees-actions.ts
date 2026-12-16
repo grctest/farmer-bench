@@ -62,6 +62,7 @@ type ApiaryTreatEntry = FarmState['apiary'][number] & {
   readonly calibratedTreatmentEfficacyPct?: number;
 };
 
+// @lat: [[livestock#Livestock and apiary#Apiary]]
 export function beeChoreBlocked(
   state: FarmState,
   chore: BeeChore,
@@ -291,6 +292,7 @@ export function manageBeesPlace(
   };
 }
 
+// @lat: [[tool-domains#Tool domains#Bee and apiary actions]]
 export function manageBeesFeed(
   state: FarmState,
   input: Record<string, unknown>,

@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
 
-// @lat: [[operator-dashboard#Web client#Components#Winter wheat card]]
+// @lat: [[web-client#Web client#Components#Winter wheat card]]
 const MUTED = 'text-muted-foreground';
 const MONTHS = [
   'Jan',
@@ -148,7 +148,10 @@ export function winterWheatRows(
     const dayLengthHours = numberIn(field, ['dayLengthHours']);
     const fieldHarvest = asRecord(field['harvestWindow']);
     const fieldWindow = dateWindow(fieldHarvest['window']);
-    const fieldYearOffset = numberIn(field, ['yearOffset', 'harvestYearOffset']);
+    const fieldYearOffset = numberIn(field, [
+      'yearOffset',
+      'harvestYearOffset',
+    ]);
     const catalog = harvests.get(normalisedCropId('winter_wheat'));
     const harvestWindow = fieldWindow ?? catalog?.window;
     const harvestYearOffset = fieldYearOffset ?? catalog?.yearOffset;
@@ -188,7 +191,9 @@ export function winterWheatRows(
                 ...(noticeRequiredDay === undefined
                   ? {}
                   : { requiredAbsoluteDay: noticeRequiredDay }),
-                ...(noticeTool === undefined ? {} : { enablingTool: noticeTool }),
+                ...(noticeTool === undefined
+                  ? {}
+                  : { enablingTool: noticeTool }),
               },
             }),
       },
@@ -240,8 +245,7 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                     value={row.chillingPct}
                     max={100}
                     tone={
-                      row.shortfallHours !== undefined &&
-                      row.shortfallHours > 0
+                      row.shortfallHours !== undefined && row.shortfallHours > 0
                         ? 'warning'
                         : 'success'
                     }

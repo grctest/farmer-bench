@@ -9,8 +9,8 @@ You are improving FarmBench's public contract: version constants, exported tool 
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` and `CONTRIBUTING.md` in the root of the project. Focus especially on:
 
-- `lat.md/code-quality-improvements.md#Public API` — the curated surface consumers rely on.
-- `lat.md/code-quality-improvements.md#Gates and verification` — the gates that must catch a drift.
+- `lat.md/public-api.md#Public API and runtime` — the curated surface consumers rely on.
+- `lat.md/validity.md#Publication gates` — the gates that must catch a drift.
 - `lat.md/validity-evidence.md#Archive and drift comparison` — adapter and provenance drift detection.
 - `lat.md/runner-internals.md#Results and provenance` — what a sealed result asserts.
 

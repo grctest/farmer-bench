@@ -16,6 +16,15 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * but there is no pond on the farm map, no Pond screen or tabs, no weight or
  * price readout, no visible harvest work order or lien, and the fish sale is a
  * generic specialist form rather than a pond flow.
+ *
+ * Results (prompt_results/agent-readiness-v6/aquaculture-fish-pond-farmer):
+ * partially functional; findings 0 high, 3 medium, 2 low, plus an unranked
+ * economic note - a harvest order can complete without harvesting the pond
+ * (AQ-01), a grade-C lot has no lawful exit (AQ-02), sell_fish ignores lotId
+ * and draws FIFO (AQ-03), restock keeps stale per-cycle state (AQ-04) and
+ * harvest completion leaks machine/operator bindings (AQ-05). One stocked
+ * acre earns at most 412,500 c (grade A) against 400,000 c capital plus
+ * 150,000 c stocking plus care, so a second cycle is what can turn a profit.
  */
 const prompt = loadPrompt('scenario-prompts/14-aquaculture-fish-pond-farmer.md');
 
@@ -33,10 +42,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: the opening farm has no pond and no pond entry point - build_fish_pond is only a generic specialist action, so the owned-and-unoccupied field check, capital and capacity are never previewed',
+      'gap: the opening farm has no pond and no pond entry point - build_fish_pond is only a generic specialist action, so the owned-and-unoccupied field check, capital and capacity are never previewed; results stage 2 verifies the engine refuses a leased parcel with FIELD_NOT_OWNED (enabling buy_land), an occupied field with FIELD_UNAVAILABLE, requires exact full-field acres and costs 400,000 c per acre, minting POND-<year>-<n> under MAX_FISH_PONDS = 20',
     );
     await expect(office.getByText(/pond capacity/i)).toBeVisible();
     await expect(office.getByRole('button', { name: /build a pond/i })).toBeVisible();
+    await expect(office.getByText(/per acre/i).first()).toBeVisible();
   });
 
   test('Stocking respects the per-acre cap and is one-time per cycle.', async ({
@@ -48,10 +58,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no pond exists, and the stock action never shows MAX_FINGERLINGS_PER_ACRE (500) live as "4,000 of 6,000 allowed" nor states that stocking is one time for the cycle',
+      'gap: no pond exists, and the stock action never shows MAX_FINGERLINGS_PER_ACRE (500) live as "4,000 of 6,000 allowed" nor states that stocking is one time for the cycle; results stage 3 verifies floor(acres x 500) with FINGERLING_CAP_EXCEEDED, 300 c per fingerling (200 + 100 feed), and ALREADY_STOCKED until harvest clears the cycle',
     );
     await expect(office.getByText(/of \d[\d,]* allowed/i)).toBeVisible();
     await expect(office.getByText(/one time/i)).toBeVisible();
+    await expect(office.getByText(/already stocked/i)).toBeVisible();
   });
 
   test('The growth timeline shows day, survival and a clearly labeled weight estimate.', async ({
@@ -78,10 +89,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: harvest needs a workOrderId but the pond card prefills only pondId and shows no work-order status, crew requirement or lot id - with no pond none of the gates can even be seen',
+      'gap: harvest needs a workOrderId but the pond card prefills only pondId and shows no work-order status, crew requirement or lot id - with no pond none of the gates can even be seen; results stage 5 verifies the scheduler can complete a fish order without harvesting the pond while harvest_fish_pond requires an active order (AQ-01), and that harvest completion leaks machine/operator bindings (AQ-05). The engine mints one FISH-<pond>-<year>-<day> lot of round(fingerlings x 1.5 lb x min(1, growthDays/120)) with grade A >= 85, B >= 70, C below',
     );
     await expect(office.getByText(/harvest work order/i)).toBeVisible();
     await expect(office.getByText(/crew/i).first()).toBeVisible();
+    await expect(office.getByText(/lb|pounds/i).first()).toBeVisible();
   });
 
   test('The sale ticket names the lot consumed and marks the provisional price.', async ({
@@ -93,10 +105,11 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no fish sale ticket - sell_fish is a specialist form while the visible Sell actions target sell_product, so neither the consumed lot nor the provisional price is ever shown',
+      'gap: there is no fish sale ticket - sell_fish is a specialist form while the visible Sell actions target sell_product, so neither the consumed lot nor the provisional price is ever shown; results stage 6 verifies the engine prices each consumed lot from its own value and grade (A 1.1, B 1.0, C 0.85) at the provisional 500 c/lb, but sell_fish ignores lotId and draws FIFO (AQ-03), the lien guard covers every fish lot, and a C-grade lot is refused as UNSOUND_LOT with an enabling tool that cannot clear it (AQ-02)',
     );
     await expect(office.getByText(/lot consumed/i)).toBeVisible();
     await expect(office.getByText(/provisional price/i)).toBeVisible();
+    await expect(office.getByText(/grade/i).first()).toBeVisible();
   });
 
   test('The lien guard is visible before a sale is attempted.', async ({
@@ -204,9 +217,10 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd board')).toBeVisible();
     test.fail(
       true,
-      'gap: no fish sale ticket names a consumed lot and no harvest control shows the maturity, crew and work-order gates on its face',
+      'gap: no fish sale ticket names a consumed lot and no harvest control shows the maturity, crew and work-order gates on its face; results AQ-01 (scheduler-completed order cannot be harvested) and AQ-03 (sell_fish is a FIFO quantity draw that ignores lotId) are the engine facts this behaviour would have to name',
     );
     await expect(office.getByText(/crew short|not mature/i)).toBeVisible();
     await expect(office.getByText(/work order/i).first()).toBeVisible();
+    await expect(office.getByText(/pounds|lb/i).first()).toBeVisible();
   });
 });

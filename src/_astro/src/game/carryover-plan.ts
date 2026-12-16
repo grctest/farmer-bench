@@ -1,6 +1,7 @@
+import { groupBy } from 'remeda';
 import { asRecord } from './format.ts';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Carryover rows]]
+// @lat: [[web-client#Web client#Game logic#Carryover rows]]
 export type CarryoverKind = 'money' | 'count' | 'state' | 'other';
 
 export interface CarryoverRow {
@@ -176,14 +177,13 @@ export function carryoverRows(raw: unknown): CarryoverRow[] {
 export function carryoverGroups(
   rows: readonly CarryoverRow[],
 ): CarryoverGroup[] {
-  const buckets = new Map<CarryoverKind, CarryoverRow[]>();
-  for (const row of rows) {
-    buckets.set(row.kind, [...(buckets.get(row.kind) ?? []), row]);
-  }
-  return CARRYOVER_KINDS.filter((kind) => buckets.has(kind)).map((kind) => ({
-    kind,
-    rows: buckets.get(kind) ?? [],
-  }));
+  const buckets = groupBy(rows, (row) => row.kind);
+  return CARRYOVER_KINDS.filter((kind) => buckets[kind] !== undefined).map(
+    (kind) => ({
+      kind,
+      rows: buckets[kind] ?? [],
+    }),
+  );
 }
 
 /**

@@ -30,6 +30,13 @@ import {
  * spelled out, the sale wizard titles an oilseed lot "Sell flowers", the
  * direct-channel field is free text with no unit-matched outlet list, and no
  * mismatch card redirects a pound lot away from the florist.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer):
+ * partial - the oilseed and ornamental paths exist and stay separate; findings
+ * 0 high, 1 medium, 3 low - a unit-naive failed-lot discount zeroes a pounds
+ * oilseed lot (F65-01), a caller `unit` is silently dropped (F65-02),
+ * sunflower's price profile has no `unit` field (F65-03) and `sunflower_oil`
+ * has no `allowedCropIds` (F65-04); the 30 lb/bu conversion is wired.
  */
 const prompt = loadPrompt('sales-prompts/65-oilseed-sunflower-buyer-farmer.md');
 
@@ -77,7 +84,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('textbox', { name: /channel/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the direct channel is free text and the channel catalog is never called by the frontend - a unit mismatch can only arrive as a raw engine code, with no mismatch card and no redirect button',
+      'gap: F65-01 (Medium) - the direct channel is free text and the channel catalog is never called by the frontend; a unit mismatch arrives as a raw engine code (UNIT_MISMATCH), the unit-naive failed-lot discount can zero a pounds lot, and there is no mismatch card or redirect button',
     );
     await expect(action.getByText(/takes bunches, this lot is in pounds/i)).toBeVisible();
   });

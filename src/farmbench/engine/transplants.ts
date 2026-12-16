@@ -14,7 +14,7 @@ import type { FarmState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
 
 /** Published transplant crops and provisional economics. */
-// @lat: [[crops#Crops and soil#Crop development]]
+// @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 export const TRANSPLANT_CROPS = {
   pumpkin: {
     cropId: 'pumpkin',
@@ -219,6 +219,7 @@ export function transplantHealthPopulationFactor(batch: {
   return Math.max(0, Math.min(1, health / 100));
 }
 
+// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
 /** Raises a batch of seedlings in a nursery or greenhouse. */
 export function raiseTransplants(
   state: FarmState,

@@ -24,6 +24,15 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * is no terms comparison, notice calendar or share settlement sheet, the
  * create_lease and settle_crop_share tools are absent from the dashboard
  * action catalog, and the pasture lease form exposes both rent bases at once.
+ *
+ * Results (prompt_results/agent-readiness-v6/flex-crop-share-farmer):
+ * partially functional; findings 0 critical, 1 high, 2 medium, 3 low - a lease
+ * created after an installment day never pays that installment (FL-1),
+ * renegotiations have no per-lease/year guard (FL-2), the payable wall
+ * misstates crop-share and flex obligations (FL-5), the renegotiation id is
+ * length-based (FL-3), notice identity is written twice (FL-4) and lease_pasture
+ * discards caller values silently (FL-6); the prior notice-key, id-reuse, flex
+ * and shortfall findings are not reproduced.
  */
 const prompt = loadPrompt('scenario-prompts/80-flex-crop-share-farmer.md');
 
@@ -48,7 +57,7 @@ test.describe(prompt.title, () => {
     // ...but no next payment or notice date with a countdown.
     test.fail(
       true,
-      'gap: a lease row is a badge strip (acres, rent, term end, notice days) with no next installment date or amount, no countdown chip and no share schedule',
+      'gap: FL-1 (High) - a lease row is a badge strip (acres, rent, term end, notice days) with no next installment date or amount, no countdown chip and no share schedule; get_lease_status hides past-due installments (unpaid only when day >= today), so a lease created after day 1 or 215 never pays that installment',
     );
     await expect(
       office.getByText(/next installment|notice closes/i).first(),
@@ -65,7 +74,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no three-column terms comparison of fixed, flex and 50/50 with rent rhythm, trigger, upside and downside - the renewal wizard offers term years only',
+      'gap: the engine models fixed, flex, crop_share and grazing structures, but there is no three-column terms comparison of fixed, flex and 50/50 with rent rhythm, trigger, upside and downside - the renewal wizard offers term years only',
     );
     await expect(
       office.getByRole('region', { name: /terms comparison/i }),
@@ -82,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: settle_crop_share has no dashboard action, so there is no share settlement sheet and bushels, price, share and input cost are never itemized or marked estimate/settled',
+      'gap: FL-5 (Medium) - settle_crop_share has no dashboard action, so there is no share settlement sheet and bushels, price, share and input cost are never itemized or marked estimate/settled; the payable wall also shows the gross revenue for crop-share (landlord gets half) and base rent for flex',
     );
     await expect(
       office.getByRole('region', { name: /share settlement/i }),
@@ -103,7 +112,7 @@ test.describe(prompt.title, () => {
     // ...but the form offers both fields and the engine silently honours AUM.
     test.fail(
       true,
-      'gap: the one-basis rule is explanatory text only - the pasture lease form exposes per-acre and per-AUM inputs together, and no form disables the inactive basis with a written reason',
+      'gap: FL-6 (Low) - the engine refuses both bases with VALIDATION_ERROR ("price by acres or by AUM, not both") and converts at 1 AUM = 1 acre, but the one-basis rule is explanatory text only: the form exposes per-acre and per-AUM inputs together, no form disables the inactive basis with a written reason, and superseded caller values are discarded without an ignoredArgs echo',
     );
     await expect(
       office.getByText(/basis is active|clear that rate/i).first(),
@@ -120,7 +129,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no notice filing dialog or preview - the Land desk shows only a flat deadline list, with no renewal date for filing and no recurrence explanation for a miss (the engine auto-renews with a 5% uplift)',
+      'gap: there is no notice filing dialog or preview - the Land desk shows only a flat deadline list, with no renewal date for filing and no recurrence explanation for a miss (notice day is 185; a timely notice is filedDay <= noticeDay, the caller filedDay is ignored, and a miss auto-renews with a 5% rent uplift)',
     );
     await expect(
       office.getByText(/renews for a year|recurrence/i).first(),
@@ -137,7 +146,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the Land desk leads each lease and parcel row with its raw id in mono text; there is no share sheet, and no lease is named by parcel and structure',
+      'gap: the Land desk leads each lease and parcel row with its raw id in mono text (LEASE-... and parcel ids); there is no share sheet, and no lease is named by parcel and structure with the id as secondary text',
     );
     await expect(office.getByText(/50\/50|flex lease/i).first()).toBeVisible();
   });
@@ -152,7 +161,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lease form with bounded acres, rent, rate or filing-day inputs - the parcel table is unit-labelled, but no input is defaulted from the parcel or the notice window',
+      'gap: there is no lease form with bounded acres, rent, rate or filing-day inputs - the parcel table is unit-labelled, but no input is defaulted from the parcel or the notice window (create_lease bounds acres by the parcel and always uses the catalog rent, echoing a caller rate)',
     );
     await expect(office.getByRole('spinbutton', { name: /acres/i })).toBeVisible();
   });
@@ -167,7 +176,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no lease action confirm step showing current lease state beside the new choice - the renewal preview says "The engine settles the real terms" instead of restating the deal',
+      'gap: FL-1 (High) - there is no lease action confirm step showing current lease state beside the new choice - the renewal preview says "The engine settles the real terms" instead of restating the deal, and a mid-year lease hides its unpaid installment',
     );
     await expect(office.getByText(/current lease state/i).first()).toBeVisible();
   });
@@ -182,7 +191,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: lease actions end in no lease-specific receipt - the shared receipt prints raw cents keys and offers no "Do another"',
+      'gap: lease actions end in no lease-specific receipt - the shared receipt prints raw cents keys and offers no "Do another" (the receipt should name the posted amount or cleared obligation)',
     );
     await expect(office.getByText(/Do another/).first()).toBeVisible();
   });
@@ -197,7 +206,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no share settlement sheet and no estimate/settled tag on any lease line, so no total can carry the weakest line status',
+      'gap: there is no share settlement sheet and no estimate/settled tag on any lease line, so no total can carry the weakest line status; the engine prices delivered lots from the graded quote, so some lines would be settled and others estimated',
     );
     await expect(office.getByText(/estimate/i).first()).toBeVisible();
   });
@@ -228,7 +237,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no notice can be filed and no share line can be priced, so neither behaviour can be exercised; the renewal wizard only picks term years',
+      'gap: the notice key is year-stamped and the renewal reader treats another year as stale, but no notice can be filed from the desk and no share line can be priced, so neither behaviour can be exercised; the renewal wizard only picks term years',
     );
     await expect(office.getByText(/renewal date/i).first()).toBeVisible();
   });

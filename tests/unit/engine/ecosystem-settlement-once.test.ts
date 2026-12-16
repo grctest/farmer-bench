@@ -13,6 +13,7 @@ import { fileOperationsLog } from '../../../src/farmbench/engine/operations-log.
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#ecosystem-settlement-once]]
 interface ToolResult {
   readonly code: string;
   readonly state: FarmState;

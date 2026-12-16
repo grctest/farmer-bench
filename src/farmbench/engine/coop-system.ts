@@ -55,6 +55,7 @@ export function coopPatronageCents(
   return patronageCents(eligibleBushels, rateCentsPerUnit);
 }
 
+// @lat: [[finance#Finance and capital#Night settlement]]
 /** Estimates the member loss caused by cooperative failure. */
 export function coopFailureLossCents(equityCents: number): number {
   return equityCents;
@@ -689,6 +690,7 @@ export interface ContractorBookingEffectInput {
   readonly crops?: CropCatalog;
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /** Builds the completed work order described by a settled contractor booking. */
 export function contractorBookingWorkOrder(
   item: ScheduledItemState,
@@ -972,6 +974,7 @@ function deferAwaitingEnablement(
   };
 }
 
+// @lat: [[finance-night#Night finance internals#Night and work-order wiring]]
 /** Charges due contractor bookings at Night and releases their capacity item. */
 export function settleDueContractorBookings(
   state: FarmState,

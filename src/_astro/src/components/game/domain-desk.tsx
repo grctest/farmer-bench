@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StatStrip } from '@/components/common/game-ui';
 
-// @lat: [[operator-dashboard#Web client#Components#Domain desk layout]]
+// @lat: [[web-client#Web client#Components#Domain desk layout]]
 export interface DomainStat {
   readonly label: string;
   readonly value: ReactNode;

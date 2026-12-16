@@ -4,6 +4,7 @@
  * and terminal settlement payouts.
  */
 
+import { sumBy, uniqueBy } from 'remeda';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
@@ -113,6 +114,7 @@ export interface NavBreakdown {
  */
 export type NavBucketBasis = 'basis' | 'resale' | 'par';
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting#Bucket producers and basis labels]]
 /**
  * Valuation basis for every NAV bucket, so a NAV number is never a guess. The
  * `satisfies` clause makes a new bucket a type error until labelled.
@@ -152,6 +154,7 @@ export const NAV_BUCKET_BASES = {
   total: 'basis',
 } as const satisfies Readonly<Record<keyof NavBreakdown, NavBucketBasis>>;
 
+// @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 /** Labels one NAV breakdown's buckets with their valuation basis (B020). */
 export function navBasisLabels(
   breakdown: NavBreakdown,
@@ -459,6 +462,7 @@ function isFishPondStructure(structure: { readonly id: string }): boolean {
   return structure.id.startsWith('POND-');
 }
 
+// @lat: [[livestock-systems#Livestock systems#Routine procedures]]
 /**
  * Pond-structure condition write-down priced into NAV, reconciled against the book
  * quality paid repair restores; pond-free farms stay neutral.
@@ -548,6 +552,7 @@ export const ENVIRONMENTAL_QUALITY_PRODUCERS = {
   >
 >;
 
+// @lat: [[scoring#Scoring and benchmark#NAV and counterfactual evidence]]
 /** Book credit for each persisted passing residue result, in cents. */
 export const RESIDUE_NAV_PASS_CREDIT_CENTS = 100;
 /** Book write-down for each failing residue result still held in inventory. */
@@ -555,6 +560,7 @@ export const RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS = 500;
 /** Absolute bound on the residue NAV bucket so a many-lot farm cannot skew NAV. */
 export const RESIDUE_NAV_BUCKET_CAP_CENTS = 10_000;
 
+// @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
 /**
  * Prices documented-but-cosmetic environmental quality into book NAV. Every field is
  * optional and missing state is neutral, so no opening can crash scoring; positive
@@ -1019,6 +1025,7 @@ function navCore(
   return assembleNav(collectRawSums(state, pricers, openingState), haircuts);
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards#Energy lifecycle]]
 /** Computes a simplified NAV from the current state. */
 export function computeNav(
   state: FarmState,
@@ -1034,6 +1041,7 @@ export function isBankrupt(state: FarmState): boolean {
 }
 
 // @lat: [[glossary#Glossary#State and scoring]]
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
 /** Published forced-sale haircuts by asset bucket.
  *
  * Purpose: single source of truth for the liquidation basis. A factor of 1 is an
@@ -1101,6 +1109,7 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
 export const SCORING_POLICY_VERSION = 'farmbench-scoring-v3';
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
+// @lat: [[design-decisions#Design decisions#Hash order]]
 /**
  * Hash of every score-affecting policy input.
  *
@@ -1143,24 +1152,25 @@ export interface FarmScoreBreakdown {
   readonly serviceCreditCents?: number;
 }
 
+// @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Sums soil-service postings from the ledger; caller labels are never used. */
 export function soilServiceCreditCents(ledger: LedgerState): number {
   // Idempotent per field-year: a replayed or double-posted termination keeps
   // the first credit for its `${memo}: ${fieldId} year ${year}` key instead of
   // minting a second 5,000c/ac credit.
-  const seen = new Set<string>();
-  let total = 0;
-  for (const posting of ledger.postings) {
-    if (!posting.memo.startsWith(`${SOIL_SERVICE_CREDIT_MEMO}:`)) continue;
-    if (seen.has(posting.memo)) continue;
-    seen.add(posting.memo);
-    const credit = posting.entries.find(
-      (entry) =>
-        entry.accountId === 'other_income' && entry.direction === 'credit',
-    );
-    total += credit?.amountCents ?? 0;
-  }
-  return total;
+  return sumBy(
+    uniqueBy(
+      ledger.postings.filter((posting) =>
+        posting.memo.startsWith(`${SOIL_SERVICE_CREDIT_MEMO}:`),
+      ),
+      (posting) => posting.memo,
+    ),
+    (posting) =>
+      posting.entries.find(
+        (entry) =>
+          entry.accountId === 'other_income' && entry.direction === 'credit',
+      )?.amountCents ?? 0,
+  );
 }
 
 /** Both NAV bases for one state: holding mark and forced-liquidation mark. */
@@ -1193,6 +1203,7 @@ function uptimeConditionAdjustment(state: FarmState): number {
   return bounded((powerAvailable(state) ? 1 : 0) * condition, 0, 1, 0);
 }
 
+// @lat: [[validity-evidence#Validity evidence#Counterfactual lens harness]]
 /** Derives the bounded signals from the verification seam and power/assets state. */
 export function stewardshipSignals(state: FarmState): StewardshipSignals {
   // Counterfactual lens buckets price a credit without persisting an outcome
@@ -1264,10 +1275,10 @@ function withNpcCapacityAdjustment(
   };
 }
 
-// @lat: [[architecture#Architecture#Run lifecycle]]
+// @lat: [[architecture#Architecture#Run lifecycle#Run scoring]]
 // @lat: [[design-decisions#Design decisions#Gameability resistance]]
 // @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
-// @lat: [[scoring#Rankability and validity gates]]
+// @lat: [[architecture#Architecture#Run lifecycle]]
 /** Scores a run using the same NAV components at opening and termination.
  *
  * Both bases are always carried (openingBases/terminalBases) so snapshots, drivers,
@@ -1669,6 +1680,7 @@ export interface TerminalSettlement {
   readonly insolvency: InsolvencyRecovery;
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting]]
 /**
  * Settles the terminal payout: forced liquidation less the deferred-sale
  * clawback and accrued liabilities, gated by the liquidation window. A
@@ -1782,6 +1794,7 @@ export function bankruptcyReason(state: FarmState): string | null {
   return null;
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Observation parity and insurance calendar]]
 /** Named forced-liquidation window deadline published beside `namedDeadlines`. */
 export interface ForcedWindowDeadline {
   readonly id: string;

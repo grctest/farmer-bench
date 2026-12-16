@@ -183,7 +183,8 @@ function resumeForecastForOrder(
   }));
 }
 
-// @lat: [[tool-catalog#Tool catalog#Field and animals]]
+// @lat: [[tool-catalog#Tool catalog#Field and animals#Field work and scheduling]]
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker skill, authority, and standing rosters#Scheduler capacity and state invariants]]
 /** Shared scheduler tool entries constant used across scheduler calculations. */
 export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
   {

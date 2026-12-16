@@ -22,6 +22,7 @@ import {
   isKnownToolCode,
 } from '../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-root#Top-level tests#duplicate-installs]]
 const catalog = await loadCatalogBundle();
 const SITE = 'yard';
 

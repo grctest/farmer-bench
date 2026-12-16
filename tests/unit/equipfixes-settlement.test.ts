@@ -15,6 +15,7 @@ import {
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { createOperationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#equipfixes-settlement]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

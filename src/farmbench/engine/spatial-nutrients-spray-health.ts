@@ -64,8 +64,10 @@ import { waterloggingStressFactor } from './yield.ts';
 /* ---------------- Thresholds (V1: identical to legacy scalars) ------- */
 
 // @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
+// @lat: [[crop-operations#Crop operations#Nutrient uptake and settlement]]
 /** N burn trigger: soil N above this multiple of total N demand scorches. */
 export const N_BURN_RATIO_TRIGGER = 1.4;
+// @lat: [[spatial-internals#Spatial internals#Cell nutrient and spray health]]
 /** N burn floor: quality never burns below this via N alone. */
 export const N_BURN_FLOOR = 0.3;
 /** N burn slope per unit of excess ratio above the trigger. */
@@ -243,6 +245,7 @@ export function moaForProduct(productId: string): string {
 
 /* ---------------- Per-cell nutrient kernels ---------------------------- */
 
+// @lat: [[spatial-internals#Spatial internals#Cell kernels]]
 /** Burn factors for one cell — identical math to the legacy scalar. */
 export function burnFactorsForSoil(input: {
   readonly soilNitrogenKgHa: number;

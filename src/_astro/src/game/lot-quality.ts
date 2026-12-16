@@ -1,7 +1,8 @@
+import { match } from 'ts-pattern';
 import { money } from '@/lib/format';
 import type { BuyerStandingView, SaleableLotView } from './desk-views';
 
-// @lat: [[operator-dashboard#Web client#Game logic#Lot quality readout]]
+// @lat: [[web-client#Web client#Game logic#Lot quality readout]]
 export type QualityTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
 export interface QualityLine {
@@ -245,7 +246,8 @@ export function lotQuality(
     lines.push({
       label: 'Flower detail',
       value: 'not published',
-      reason: 'stem length, vase life and turgor are not on the saleable lot view',
+      reason:
+        'stem length, vase life and turgor are not on the saleable lot view',
       tone: 'muted',
     });
   }
@@ -523,10 +525,18 @@ export function storageLotPassport(lot: {
     }
   }
   if (lot.turgorPct !== undefined && lot.turgorPct !== null) {
-    add('Turgor', `${lot.turgorPct}%`, lot.turgorPct < 60 ? 'warning' : undefined);
+    add(
+      'Turgor',
+      `${lot.turgorPct}%`,
+      lot.turgorPct < 60 ? 'warning' : undefined,
+    );
   }
   if (lot.damagePct !== undefined && lot.damagePct !== null) {
-    add('Damage', `${lot.damagePct}%`, lot.damagePct > 10 ? 'warning' : undefined);
+    add(
+      'Damage',
+      `${lot.damagePct}%`,
+      lot.damagePct > 10 ? 'warning' : undefined,
+    );
   }
   if (lot.holdingWindowExceeded === true) {
     flags.push('Holding window exceeded; sell, dry or move the lot.');
@@ -1037,22 +1047,14 @@ export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
   const fromProduct = classFromProduct(lot.productId);
   const storageClass =
     fromProduct === 'other' ? classFromUnit(lot.unit) : fromProduct;
-  switch (storageClass) {
-    case 'grain':
-      return grainGuidance(lot);
-    case 'forage':
-      return forageGuidance(lot);
-    case 'root':
-      return rootGuidance(lot);
-    case 'flower':
-      return flowerGuidance(lot);
-    case 'produce':
-      return produceGuidance(lot);
-    case 'livestock-product':
-      return livestockProductGuidance(lot);
-    default:
-      return otherGuidance();
-  }
+  return match(storageClass)
+    .with('grain', () => grainGuidance(lot))
+    .with('forage', () => forageGuidance(lot))
+    .with('root', () => rootGuidance(lot))
+    .with('flower', () => flowerGuidance(lot))
+    .with('produce', () => produceGuidance(lot))
+    .with('livestock-product', () => livestockProductGuidance(lot))
+    .otherwise(() => otherGuidance());
 }
 
 /** Tailwind text class for a quality tone, shared by desk tables. */

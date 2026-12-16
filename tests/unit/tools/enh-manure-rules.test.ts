@@ -17,6 +17,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-tools#Tool unit tests#enh-manure-rules]]
 const SEED = 'enh-manure-rules';
 
 interface RulesData {

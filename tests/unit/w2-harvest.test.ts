@@ -23,6 +23,7 @@ import {
 } from '../../src/farmbench/engine/timing-curves.ts';
 import type { DailyWeather } from '../../src/farmbench/engine/weather.ts';
 
+// @lat: [[unit#Unit test suite#w2-harvest]]
 const catalog = await loadCatalogBundle();
 
 function orderFor(

@@ -9,6 +9,7 @@ import {
   reportCropLossNotice,
 } from '../../../src/farmbench/engine/insurance-engine.ts';
 
+// @lat: [[unit-engine#Engine unit tests#insurance-claims]]
 function policy() {
   return createInsurancePolicy({
     policyId: 'POL-CLAIM',

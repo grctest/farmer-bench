@@ -21,6 +21,7 @@ import { CONSULTATION_TOOL_ALIASES } from '../../../src/farmbench/tools/registry
 import { findTool, listTools } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-nutritionist]]
 const SEED = 'contractors-nutritionist';
 const LONG_BRIEF =
   'Poor feed conversion and copper concerns in the dairy herd; review the ration and mineral plan in detail. ' +

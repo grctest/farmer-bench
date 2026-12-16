@@ -28,6 +28,10 @@ import { loadPrompt } from '../../support/prompts.ts';
  * served pasture, no theft contribution and no fence card; nothing joins
  * condition, the 140-day clock, containment and theft into one readable
  * object.
+ *
+ * Results (prompt_results/entity-readiness/infrastructure/fence): ready -
+ * technical support Fully functional, economics not established; findings
+ * 0 critical, 0 high, 0 medium, 4 low (INF-01, INF-02, INF-03, INF-04).
  */
 const prompt = loadPrompt('plan-prompt/infra-05-fence.md');
 
@@ -98,9 +102,35 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/condition \d+%/).first()).toBeVisible();
+    // Stage 1: the due day is fixed at 140 by kind and the status tool
+    // publishes the countdown and the next enabling tool.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const registered = await submitTurn(request, sessionId, [
+        {
+          name: 'register_infrastructure_asset',
+          args: { kind: 'fence', conditionPct: 5, dueDay: 1 },
+        },
+      ]);
+      expect(registered.ok).toBe(true);
+      const asset = registered.results[0]?.details ?? {};
+      expect(asset['conditionPct']).toBe(100);
+      expect(asset['dueDay'], 'a fence is inspected every 140 days').toBe(140);
+      expect(asset['repairCostCents']).toBe(15_000);
+      const status = await submitTurn(request, sessionId, [
+        { name: 'get_infrastructure_status', args: { assetId: asset['id'] } },
+      ]);
+      expect(status.ok).toBe(true);
+      const view = status.results[0]?.details ?? {};
+      expect(view['daysUntilDue']).toBe(140);
+      expect(view['enablingTool']).toBe('inspect_infrastructure_asset');
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
-      'gap: the watch list shows condition and a due day but never states the 140-day inspection clock, and a fence asset is labelled `Gate` because the watch kind table maps fence to gate',
+      'gap: INF-01 - the watch list shows condition and a due day but never states the 140-day inspection clock, and a fence asset is labelled `Gate` because the watch kind table maps fence to gate',
     );
     await expect(office.getByText(/140-day/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -137,11 +167,30 @@ test.describe(prompt.title, () => {
         JSON.stringify(result),
         'the refusal names the asset it could not find',
       ).toMatch(/UNKNOWN_ID|assetId/);
+      // Stage 5: a repair at full condition is refused with NO_REPAIR_NEEDED
+      // before any cash moves.
+      const registered = await submitTurn(request, sessionId, [
+        { name: 'register_infrastructure_asset', args: { kind: 'fence' } },
+      ]);
+      expect(registered.ok).toBe(true);
+      const assetId = registered.results[0]?.details?.['id'];
+      const cashAfterRegister =
+        (await sessionDetail(request, sessionId)).context?.finance
+          ?.cashCents ?? 0;
+      expect(
+        cashAfterRegister,
+        'registration posts its published 100,000c cost once',
+      ).toBe(cashBefore - 100_000);
+      const noNeed = await submitTurn(request, sessionId, [
+        { name: 'repair_infrastructure_asset', args: { assetId } },
+      ]);
+      expect(noNeed.ok).toBe(false);
+      expect(noNeed.results[0]?.details?.['code']).toBe('NO_REPAIR_NEEDED');
       const after = await sessionDetail(request, sessionId);
       expect(
         after.context?.finance?.cashCents ?? 0,
-        'the refused repair posts no cash',
-      ).toBe(cashBefore);
+        'the refused repairs post no cash',
+      ).toBe(cashAfterRegister);
     } finally {
       await stopSession(request, sessionId);
     }
@@ -222,7 +271,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pasture', { exact: true }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: no fence can fail in the opening and the pasture board has no assignment action to refuse or re-enable',
+      'gap: INF-03/INF-04 - no fence can fail in the opening and the pasture board has no assignment action to refuse or re-enable; the pasture gate also refuses on any failed asset kind, while a failed fence blocks pasture and theft rather than field work',
     );
     await expect(office.getByText(/assignable after repair/i)).toBeVisible({
       timeout: 2_000,

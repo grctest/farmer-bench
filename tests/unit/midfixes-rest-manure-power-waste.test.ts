@@ -20,6 +20,7 @@ import {
   invokeTool,
 } from '../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-rest-manure-power-waste]]
 const catalog = await loadCatalogBundle();
 
 /** Starting state with a bounded slurry pit already carrying manure. */

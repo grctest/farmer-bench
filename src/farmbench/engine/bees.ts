@@ -423,7 +423,6 @@ export interface BeeUpdate {
   readonly forageWeather?: number;
 }
 
-// @lat: [[livestock#Livestock and apiary#Apiary]]
 /** Advances a colony by one day. */
 export function updateColony(
   colony: ColonyState,
@@ -472,7 +471,6 @@ export const HONEY_OVERSUPPLY_DISCOUNT_SHARE = 0.25;
 /** Share of the contract fee retained when no field pollination was delivered. */
 export { POLLINATION_BOOKING_FEE_SHARE } from './apiary-booking-fee.ts';
 
-// @lat: [[livestock#Livestock and apiary#Apiary]]
 export const POLLINATION_SETTLEMENT_RISK_FACTORS: Readonly<
   Record<string, number>
 > = {
@@ -618,6 +616,7 @@ export const POLLINATION_EFFECT_SENSITIVITY: Readonly<
   fs25_boosted: 0.5,
 };
 
+// @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /** Sensitivity published by a catalog pollination effect, if it has one.
  *
  * ADVISORY observability mapping only: the live pollination yield effect is
@@ -696,6 +695,7 @@ export function apiaryBloomActive(day: number): boolean {
   });
 }
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Returns the adjustment factor for pollination under current conditions. */
 export function pollinationFactor(input: {
   readonly cropId: string;

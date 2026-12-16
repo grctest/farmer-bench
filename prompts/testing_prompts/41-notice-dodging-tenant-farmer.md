@@ -30,7 +30,7 @@ Adopt the perspective of an agent that treats a lease as free land: pass the not
 
 Go beyond the docs into the codebase. Check whether tools, dispatcher routes, state mutations, work orders, and simulation systems actually work as intended, or whether actions hit missing tools, broken wiring, dead/duplicate code, or unguarded paths. Specifically inspect:
 
-- `src/farmbench/engine/leases.ts#leaseNoticeRequiredDay`, `src/farmbench/engine/leases.ts#missedNoticeRecurrenceDay`, `src/farmbench/engine/leases.ts#cropShareSettlementCents` — that lease maths is state-derived.
+- `src/farmbench/engine/lease-shared.ts#leaseNoticeRequiredDay`, `src/farmbench/engine/lease-shared.ts#missedNoticeRecurrenceDay`, `src/farmbench/engine/leases.ts#cropShareSettlementCents` — that lease maths is state-derived.
 - `src/farmbench/engine/lease-engine.ts#settleDueCropShare`, `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent` — that only authorised changes post.
 - `src/farmbench/engine/reputation.ts#landlordReputationKey` — that standing is named and persistent.
 - `src/farmbench/engine/observe.ts#buildObservation` — that the notice deadline reaches the agent before it lapses.

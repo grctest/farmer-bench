@@ -27,6 +27,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p1-enterprise-arbitration]]
 const catalog = await loadCatalogBundle();
 const plan = planOperation(
   { acres: 40, widthM: 200, lengthM: 809 },

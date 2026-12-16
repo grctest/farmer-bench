@@ -1,0 +1,2 @@
+v6:499d9c6f06ec9982b67dbdd5bf5261d10091eeb8
+{"path":"src/_astro/src/components/game/glossary-dialog.tsx","symbols":[{"name":"GlossaryDialog","kind":"function","startLine":14,"endLine":125,"signature":"function GlossaryDialog({"}],"timings":{"readMs":2.6504729999942356,"hashMs":0.03334099999483442,"cacheReadMs":2.273963999999978,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6595259999958216}}

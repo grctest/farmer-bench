@@ -8,6 +8,7 @@ import {
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-pay-or-accrue]]
 const clock = initialClock();
 
 function fundedLedger(cashCents: number) {

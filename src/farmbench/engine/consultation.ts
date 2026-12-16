@@ -5,7 +5,7 @@
  * bias. The reply is a noisy, bounded suggestion generated from the brief —
  * never hidden farm truth. With no consultation seam, every read is empty.
  */
-// @lat: [[information-programs#Professional consultations]]
+import { match } from 'ts-pattern';
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { buildCashFlowReport } from './financial-report.ts';
@@ -31,6 +31,7 @@ import {
   taxElectionState,
 } from './tax.ts';
 
+// @lat: [[information-programs#Information, programs, and insurance#Professional consultations]]
 /** Published specialists with provisional fee/latency/accuracy bands. */
 export const SPECIALISTS = {
   vet: {
@@ -91,6 +92,7 @@ export function isSpecialistId(value: string): value is SpecialistId {
   return Object.hasOwn(SPECIALISTS, value);
 }
 
+// @lat: [[tools#Agent tools#Tool contracts and perception]]
 /** Bounded number of retained consultations. */
 export const MAX_CONSULTATIONS = 24;
 /**
@@ -829,6 +831,7 @@ const RATION_FEED_PRODUCT_IDS: ReadonlySet<string> = new Set([
   'broiler-finisher',
 ]);
 
+// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
 /**
  * Applies one resolved nutritionist reply to a real herd ration: components, ration
  * id and feed cost come from the persisted reply and backed lots, never tool
@@ -1182,20 +1185,17 @@ export function resolveSecondOpinion(
  */
 export function consultEnablingTool(request: ConsultationRecord): string {
   if (request.topic === 'health') return 'manage_livestock action=call_vet';
-  switch (request.suggestion) {
-    case 'treat':
-      return 'spray_field';
-    case 'change_plan':
-      return 'record_crop_plan';
-    case 'investigate':
-      return 'scout_field';
-    case 'seek_second_opinion':
-      return 'manage_consultation action=resolve_second_opinion';
-    case 'no_action':
-      return 'none';
-    default:
-      return 'manage_consultation action=status';
-  }
+  return match(request.suggestion)
+    .with(undefined, () => 'manage_consultation action=status')
+    .with('treat', () => 'spray_field')
+    .with('change_plan', () => 'record_crop_plan')
+    .with('investigate', () => 'scout_field')
+    .with(
+      'seek_second_opinion',
+      () => 'manage_consultation action=resolve_second_opinion',
+    )
+    .with('no_action', () => 'none')
+    .otherwise(() => 'manage_consultation action=status');
 }
 
 /**
@@ -1539,8 +1539,7 @@ export function cancelConsultation(
     return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
   }
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  const arrived =
-    now >= target.arrivalYearIndex * 365 + target.arrivalDay;
+  const arrived = now >= target.arrivalYearIndex * 365 + target.arrivalDay;
   const refundable = !arrived && target.costCents > 0;
   const feeCents = target.costCents;
   const label = SPECIALISTS[target.specialistId].label;

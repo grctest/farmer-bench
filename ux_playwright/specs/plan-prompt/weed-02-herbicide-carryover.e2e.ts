@@ -26,6 +26,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * but residue is a bare number with no band or countdown, there is no Soil card
  * or crop table, the refusal is not previewed with an earliest safe date, and
  * the spray that caused it has no history list.
+ *
+ * Results (prompt_results/entity-readiness/weeds/herbicide-carryover): overall
+ * fully functional (technical support); findings 0 critical, 0 high, 0 medium,
+ * 3 low - the plant-back gate is live (WD-01 does not reproduce), with HC-01
+ * (elapsed defaults to 0), HC-02 (scout omits carryover) and HC-03 (one residue,
+ * two penalties).
  */
 const prompt = loadPrompt('plan-prompt/weed-02-herbicide-carryover.md');
 
@@ -108,7 +114,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the plant-back refusal exists in the engine (PLANT_BACK_RESIDUE with requiredDays and enablingTool advance_one_day) but the UI shows only the code and sentence - no remaining days with an end date and no tolerant-crop alternative',
+      'gap: the plant-back refusal exists in the engine (PLANT_BACK_RESIDUE with requiredDays and enablingTool advance_one_day) but the UI shows only the code and sentence - no remaining days with an end date and no tolerant-crop alternative; results: requiredDays is 30 days per unit carryover, and HC-01 makes elapsed 0 when no spray order exists',
     );
     await expect(action.getByText(/Plant a tolerant crop/i)).toBeVisible();
     await expect(action.getByText(/Wait until day \d+/i)).toBeVisible();
@@ -119,7 +125,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no planting receipt that confirms the plant-back check passed and records the residue at planting - the generic receipt prints only money lines',
+      'gap: there is no planting receipt that confirms the plant-back check passed and records the residue at planting - the generic receipt prints only money lines; results: the same residue also cuts planting fitness (1 - 0.15 x carryover) and harvest yield (1 - 0.10 x carryover), a combined 23.5% at 1.0 (HC-03)',
     );
     await expect(page.getByText(/Planting receipt/i)).toBeVisible();
   });
@@ -131,7 +137,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: the chip value updates each turn but shows no countdown, trend or band step, and nothing clears it - the decay is nightly engine math (organic matter included) with no player-facing countdown',
+      'gap: the chip value updates each turn but shows no countdown, trend or band step, and nothing clears it - the decay is nightly engine math (organic matter included) with no player-facing countdown; results: daily decay is min(0.5, 0.02 + OM x 0.006), so a full-rate spray (0.25) falls below 0.1 in about 24 days at 3% organic matter (stage-2)',
     );
     await expect(office.getByText(/residue cleared/i)).toBeVisible();
   });
@@ -175,6 +181,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused spray spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -235,7 +245,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Field conditions')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no residue reading surface at all, so an unmeasured field is not distinguished from a clear one and no gate exists to stay closed',
+      'gap: there is no residue reading surface at all, so an unmeasured field is not distinguished from a clear one and no gate exists to stay closed; results: scout_field omits the carryover that the planting gate reads (HC-02), so the surface meant to refresh the reading cannot show it',
     );
     await expect(office.getByText(/residue not measured/i)).toBeVisible();
   });

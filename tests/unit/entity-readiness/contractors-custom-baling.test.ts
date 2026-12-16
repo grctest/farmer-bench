@@ -20,6 +20,7 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-baling]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-custom-baling';
 const FIELD_ID = 'F-001';

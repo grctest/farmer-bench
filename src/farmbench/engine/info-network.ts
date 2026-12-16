@@ -392,6 +392,7 @@ export function seededBriefingRumours(
   });
 }
 
+// @lat: [[scheduler#Work scheduling#Economy, information and capacity]]
 /** Smallest published-band fraction a paid fidelity chain may reach.
  *
  * Purpose: keeps a fidelity-scaled advice band coarse enough that no reader can

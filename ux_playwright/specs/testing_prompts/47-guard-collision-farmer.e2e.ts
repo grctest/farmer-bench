@@ -25,6 +25,15 @@ import { axeClean, batchRollsBack, noOverflow360 } from '../../support/probes.ts
  * action receipt explains a refusal code beside a state-hash witness; but there
  * is no Collision drill, no four lock chips, no engine-door/dispatcher-door
  * receipt pair, no parity badge and no recovery row.
+ *
+ * Results (prompt_results/testing-readiness/guard-collision-farmer): partially
+ * functional; findings 0 critical, 0 high, 0 medium, 3 low - the published
+ * guard precedence differs from the implemented order (F47-1), the four-guard
+ * parity model does not match the architecture because guards short-circuit
+ * and the facade path carries no guard codes (F47-2), and the third identical
+ * unknown call returns LIMIT_REACHED with lockedUntilPhase before UNKNOWN_TOOL
+ * (F47-3). Rejections are deterministic, charge a round and write no farm
+ * state.
  */
 const prompt = loadPrompt('testing_prompts/47-guard-collision-farmer.md');
 
@@ -68,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Gate', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no collision drill that trips the round, tool-name, bankruptcy and phase guards together - the six probe families are derived from past journal witnesses, and no receipt lists the guards observed',
+      'gap: F47-1/F47-2 - there is no collision drill that trips the round, tool-name, bankruptcy and phase guards together: guards are first-match returns by design, so they cannot all fire on one call, and the published precedence does not match the implemented order. The six probe families are derived from past journal witnesses, and no receipt lists the guards observed',
     );
     await expect(drawer.getByText(/guards observed/i)).toBeVisible();
   });
@@ -84,7 +93,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: only one dispatch path is exposed to the client, so there are no Engine door and Dispatcher door receipts to compare',
+      'gap: F47-2 - only one dispatch path is exposed to the client, so there are no Engine door and Dispatcher door receipts to compare: the shared guard core is the dispatcher and scripted agent, while the engine facade returns a FarmRun and silently no-ops on bankruptcy with no guard codes',
     );
     await expect(office.getByText('Engine door')).toBeVisible();
     await expect(office.getByText('Dispatcher door')).toBeVisible();
@@ -116,6 +125,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents,
         'cash is unchanged by the rejection',
       ).toBe(before.context?.finance?.cashCents);
+      expect(
+        after.context?.session.roundsLeft,
+        'the rejection charges exactly one session round',
+      ).toBe((before.context?.session.roundsLeft ?? 0) - 1);
       const office = await integrityDesk(page);
       test.fail(
         true,
@@ -134,16 +147,33 @@ test.describe(prompt.title, () => {
     const request = page.request;
     const { sessionId } = await createSession(request);
     try {
-      const result = await submitTurn(request, sessionId, [
+      const first = await submitTurn(request, sessionId, [
         { name: 'not_a_real_tool', args: {} },
       ]);
-      expect(result.ok).toBe(false);
+      const second = await submitTurn(request, sessionId, [
+        { name: 'not_a_real_tool', args: {} },
+      ]);
+      const third = await submitTurn(request, sessionId, [
+        { name: 'not_a_real_tool', args: {} },
+      ]);
+      expect(first.ok).toBe(false);
+      expect(second.ok).toBe(false);
+      // F47-3: the third identical unknown call is locked for the phase.
+      expect(third.ok).toBe(false);
+      expect(
+        JSON.stringify(third),
+        'the third identical unknown call reports the lock',
+      ).toMatch(/LIMIT_REACHED/);
+      expect(
+        JSON.stringify(third),
+        'the lock names the phase that clears it',
+      ).toMatch(/lockedUntilPhase/);
       // The refusal is specific enough to explain, but not guard-named.
-      expect(result.code.length).toBeGreaterThan(0);
+      expect(first.code.length).toBeGreaterThan(0);
       const office = await integrityDesk(page);
       test.fail(
         true,
-        'gap: an unknown tool returns the generic unknown-tool refusal - no winning guard is named on the receipt and there is no guard catalogue to link to',
+        'gap: F47-1/F47-3 - an unknown tool returns the generic unknown-tool refusal - no winning guard is named on the receipt and there is no guard catalogue to link to, while the third identical call quietly becomes a LIMIT_REACHED lock',
       );
       await expect(office.getByText(/winning guard:/i)).toBeVisible();
     } finally {
@@ -200,7 +230,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Boundary verdicts')).toBeVisible();
     test.fail(
       true,
-      'gap: no lock chips exist, the unknown-tool field is not a picker with a deliberate toggle, and no short-form state hash with copy is shown',
+      'gap: no lock chips exist, the unknown-tool field is not a picker with a deliberate toggle, and no short-form state hash with copy is shown; today the guard summary only carries tool, failure dots, locked badge and clearing phase',
     );
     await expect(office.getByText(/\d+ of \d+ rounds/)).toBeVisible();
     await expect(office.getByRole('combobox', { name: /tool/i })).toBeVisible();
@@ -217,7 +247,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no collision preview, no winning-by-order note and no receipt columns to replace it',
+      'gap: F47-1 - there is no collision preview, no winning-by-order note and no receipt columns to replace it; the implemented order (budget, args, payload, unknown tool, declared phase, labor, validation, Night, prerequisite, bankruptcy, availability, failure lock) is not the published contract',
     );
     await expect(
       drawer.getByText(/first guard in order wins the code/i),
@@ -233,7 +263,7 @@ test.describe(prompt.title, () => {
     await expect(drawer.getByText('Divergence log')).toBeVisible();
     test.fail(
       true,
-      'gap: no parity badge exists, and the divergence log lists recorded divergences rather than holding two door codes until acknowledged',
+      'gap: F47-2 - no parity badge exists, and the divergence log lists recorded divergences rather than holding two door codes until acknowledged',
     );
     await expect(
       drawer.getByText(/parity: (match|divergence)/i),
@@ -301,7 +331,7 @@ test.describe(prompt.title, () => {
       const office = await integrityDesk(page);
       test.fail(
         true,
-        'gap: only one dispatch path is reachable and the four guards cannot be tripped together, so four-guard parity and a ledger-total witness cannot be produced; only the state hash parity is real',
+        'gap: F47-2 - only one dispatch path is reachable and the four guards short-circuit by design, so four-guard parity and a ledger-total witness cannot be produced; only the state hash parity is real, and the facade equivalent is a silent no-op on bankruptcy',
       );
       await expect(office.getByText('Engine door')).toBeVisible();
       await expect(office.getByText('Dispatcher door')).toBeVisible();

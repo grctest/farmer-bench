@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,8 +28,28 @@ import {
  * active potato problem - is broken because PVY and blackleg are rendered as
  * equal, selectable profiles beside late blight with no precedence
  * explanation.
+ *
+ * Results (prompt_results/entity-readiness/crops/potato): partially functional;
+ * findings 0 critical, 1 high, 5 medium, 4 low - POT-06 PVY and blackleg are
+ * advisory profiles with no grade channel and no spray window, POT-03 the
+ * outlet refusal matrix is advisory only, and POT-01 a zoned lift mints a
+ * bushel lot that root storage refuses; late blight is the only potato
+ * disease with a spray window.
  */
 const prompt = loadPrompt('plan-prompt/pest-06-potato-late-blight.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Pests desk, where the active-problem card and spray live. */
 async function pests(page: Page) {
@@ -53,7 +78,7 @@ test.describe(prompt.title, () => {
     await expect(pestsDesk.getByText(NO_PROFILE)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no active-problem card - every matching potato profile is listed as an equal chip and row, provisional included, so one problem is never singled out as the charged one',
+      'gap: there is no active-problem card - every matching potato profile is listed as an equal chip and row, provisional included, so one problem is never singled out as the charged one; POT-06 confirms PVY and blackleg are advisory profiles with no persisted pressure channel to grade or spray window',
     );
     await expect(
       pestsDesk.getByRole('heading', { name: /active problem/i }),
@@ -68,7 +93,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: the profile list is flat and the field card publishes only one first-match pestPressure, so nothing proves late blight takes precedence over PVY and blackleg',
+      'gap: the profile list is flat and the field card publishes only one first-match pestPressure, so nothing proves late blight takes precedence over PVY and blackleg; the order is late blight first by insertion (pests.ts:428-432 comment) and only late blight has a CROP_SPRAY_WINDOWS.potato rule (POT-06)',
     );
     await expect(
       pestsDesk.getByRole('heading', { name: /active problem/i }),
@@ -120,7 +145,7 @@ test.describe(prompt.title, () => {
     await pests(page);
     test.fail(
       true,
-      'gap: no outbreak state exists on the opening farm, and no lot grade or outlet price carries an attributed late-blight loss',
+      'gap: no outbreak state exists on the opening farm, and no lot grade or outlet price carries an attributed late-blight loss; POT-03 also leaves the potato outlet refusal matrix advisory - a sample lot can still be sold to a processor the matrix says refuses it - and POT-01 can mint a zoned potato lot in bushels that root storage refuses',
     );
     await expect(
       page.getByText(/late blight cut this lot by \d+ bu/i),
@@ -196,7 +221,7 @@ test.describe(prompt.title, () => {
     const pestsDesk = await pests(page);
     test.fail(
       true,
-      'gap: no spray action can be opened, so Review names no active problem with a price and no receipt states that provisional risks were not charged',
+      'gap: no spray action can be opened, so Review names no active problem with a price and no receipt states that provisional risks were not charged; POT-06 is the engine reality - PVY and blackleg have no grade channel, so no charge is possible today',
     );
     await expect(
       pestsDesk.getByText(/PVY and blackleg: no charge/i),
@@ -208,9 +233,25 @@ test.describe(prompt.title, () => {
   }) => {
     await startFarm(page);
     const pestsDesk = await pests(page);
+    // Results layer (stage 09-11 of the potato audit): the engine publishes
+    // leaf-wetness hours and infection pressure per stand - null when there is
+    // no reading, never a fake zero - so the desk could be honest.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      expect(text, 'field status publishes leaf-wetness hours').toContain(
+        'leafWetnessHours',
+      );
+      expect(text, 'field status publishes infection pressure').toContain(
+        'infectionPressure',
+      );
+    });
     test.fail(
       true,
-      'gap: an unscouted potato field has no "not scouted" state with a last-known time, and no spray control exists to carry a PHI or buffer block',
+      'gap: an unscouted potato field has no "not scouted" state with a last-known time, and no spray control exists to carry a PHI or buffer block - protectionReadouts simply omits pressure',
     );
     await expect(pestsDesk.getByText(/not scouted/i).first()).toBeVisible();
   });

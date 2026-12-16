@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useResource } from '@/hooks/use-resource';
 import { money } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Lens library]]
+// @lat: [[web-client#Web client#Components#Lens library]]
 const MUTED = 'text-muted-foreground';
 const LABEL = `text-[11px] font-medium uppercase tracking-wide ${MUTED}`;
 

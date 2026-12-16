@@ -8,6 +8,7 @@ import {
   advanceSession,
   createSession,
   stopSession,
+  submitTurn,
   turnContext,
 } from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
@@ -27,6 +28,17 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * sleep preview lists no phase commits or deadlines, there is no tick readout
  * or day-close reconciliation, and the season calendar and two-run trace are
  * absent.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/four-phase-clock-farmer):
+ * Functional with boundary gaps; findings 0 critical, 0 high, 1 medium, 6 low -
+ * the clock is real and wired (one `end_phase` runs exactly one `runTick`, four
+ * fixed phases, tick/day/phase reconciled by the invariant gate, multi-day
+ * sleep walks the normal cascade), but a sleep can step one day past the
+ * attempt horizon (FB-01-01), phase hour windows are advisory (FB-01-02),
+ * `wake_in_days=1` degrades to one phase (FB-01-03), observation `systems` is a
+ * state-derived guess (FB-01-04), there is no crop-year progress readout
+ * (FB-01-05), the night gate rejects documented `dry_run` previews (FB-01-06)
+ * and the year-boundary snapshot is off by one (FB-01-07).
  */
 const prompt = loadPrompt('extra-prompts/operations/01-four-phase-clock-farmer.md');
 
@@ -170,6 +182,62 @@ test.describe(prompt.title, () => {
     await expect(
       sleep.getByRole('button', { name: 'One day fewer' }),
     ).toBeDisabled();
+  });
+
+  test('The sleep day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason. - wake_in_days=1', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await turnContext(page.request, sessionId);
+      const result = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: { wake_in_days: 1, interrupt: 'none' } },
+      ]);
+      const after = await turnContext(page.request, sessionId);
+      test.fail(
+        true,
+        'gap: FB-01-03 (Low) - the tool validates 1-30 and the envelope echoes sleep.days=1, but parseSleepRequest rejects <= 1, so only one phase (a quarter day) is simulated and an agent asking for a one-day sleep gets a quarter day',
+      );
+      expect(
+        result.ok === false || after.session.day === before.session.day + 1,
+        'wake_in_days=1 is either a whole day or refused',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
+  });
+
+  test('The sleep day count is whole, bounded by the days left, defaulted, and a clamp is echoed with its reason. - horizon overshoot', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request, { days: 1 });
+    try {
+      const start = await turnContext(page.request, sessionId);
+      const horizon = start.session.day + 1;
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: { wake_in_days: 2, interrupt: 'none' } },
+      ]);
+      expect(first.ok, 'the first sleep is accepted').toBe(true);
+      const atHorizon = await turnContext(page.request, sessionId);
+      expect(
+        atHorizon.session.day,
+        'the sleep is clamped to the days left',
+      ).toBe(horizon);
+      test.fail(
+        true,
+        'gap: FB-01-01 (Medium) - clampSleepToHorizon returns Math.max(1, remaining), so a sleep requested at the horizon still advances a full day past it, and simulatedDays is not upper-clamped before horizon-derived stewardship',
+      );
+      await submitTurn(page.request, sessionId, [
+        { name: 'end_phase', args: { wake_in_days: 2, interrupt: 'none' } },
+      ]);
+      const after = await turnContext(page.request, sessionId);
+      expect(
+        after.session.day,
+        'a sleep never crosses the attempt horizon',
+      ).toBeLessThanOrEqual(horizon);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test("The sleep dialog's confirm button states the day count and the phase commits it will cross.", async ({

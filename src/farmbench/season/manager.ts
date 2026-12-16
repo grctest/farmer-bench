@@ -22,6 +22,7 @@ export interface SeasonRunCountResolution {
   readonly warning: string | null;
 }
 
+// @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
 export function resolveSeasonRunCount(
   options: SeasonRunCountOptions,
   settings: object,
@@ -97,6 +98,7 @@ export interface SeasonClosureSummary {
   readonly archiveContentHashes: Readonly<Record<string, string>>;
 }
 
+// @lat: [[season-workflows#Season workflows#Cost and closure reporting]]
 /** Freezes a season seed set and produces its content fingerprint. */
 export function commitSeasonSeedSet(input: {
   readonly seasonId: string;
@@ -114,6 +116,7 @@ export function commitSeasonSeedSet(input: {
   };
 }
 
+// @lat: [[unit-scoring#Scoring unit tests#bankruptcy is authoritative for the terminal basis]]
 /** Expands every model over every committed seed in a stable, declared order. */
 export function planSeasonAttempts(input: {
   readonly seasonId: string;
@@ -181,6 +184,7 @@ export function assertCommonSeasonSeedSet(
   }
 }
 
+// @lat: [[season-workflows#Season workflows#Manifests and sealing]]
 /** Starts one declared attempt; started, finished, and unknown attempts fail. */
 export function startSeasonAttempt(
   attempts: readonly SeasonModelAttempt[],

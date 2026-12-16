@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +24,12 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * no per-zone pips or parity rule, no bloom chips, no bunch-lot card after a
  * cut, and the flower cut status alert is not even listed in its own tool
  * description.
+ *
+ * Results (prompt_results/entity-readiness/land/field-zones): partially
+ * ready; stages 1-12 audited, 10 functional, 1 partially functional (7) and
+ * 1 not verifiable (12); findings 2 medium, 3 low - zone planting hardcodes a
+ * soil-class multiplier of 1 (FZ-01) and zone soil writes never roll up into
+ * the field soil or the NAV bucket (FZ-02).
  */
 const prompt = loadPrompt('plan-prompt/land-09-flower-field-zones.md');
 
@@ -65,6 +77,23 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await fieldDesk(page);
+    // Engine authority (stages 1 and 10): zone rows and their bounded yield
+    // potential are published even though the cut counter is not.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_field_status', args: { include_zones: true } },
+      ]);
+      expect(status.ok, `get_field_status answers: ${status.code}`).toBe(true);
+      const published = JSON.stringify(status.results[0]?.details);
+      expect(published, 'zone rows are published').toMatch(/zones?/);
+      for (const match of published.matchAll(/"yieldPotentialPct":\s*(\d+(?:\.\d+)?)/g)) {
+        expect(Number(match[1])).toBeGreaterThanOrEqual(0);
+        expect(Number(match[1])).toBeLessThanOrEqual(200);
+      }
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the cut counter is invisible - the engine keeps it per zone (crop-zones.ts:1445-1490) while the UI shows one whole-field number (field-stand-card.tsx:577-582), and nothing models the parity pause',
@@ -112,7 +141,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Florist bench' })).toBeVisible();
     test.fail(
       true,
-      'gap: grade is engine-derived from the persisted flower-quality snapshot (storage.ts:1854), but there is no per-zone grade form and no cull relabel guard in the UI',
+      'gap: grade is engine-derived from the persisted flower-quality snapshot (storage.ts:1854), but there is no per-zone grade form and no cull relabel guard in the UI; FZ-01 also prices a zoned stand with a class multiplier of 1, so a zone grade is not class-honest',
     );
     await expect(office.getByText(/cull/i).first()).toBeVisible({
       timeout: 2_000,
@@ -123,7 +152,7 @@ test.describe(prompt.title, () => {
     await fieldDesk(page);
     test.fail(
       true,
-      'gap: all flower rows are enterprises and lots (florist-bench.tsx:53-72) - no per-zone mini-cards exist, so a lagging zone cannot stay on screen',
+      'gap: all flower rows are enterprises and lots (florist-bench.tsx:53-72) - no per-zone mini-cards exist, so a lagging zone cannot stay on screen, and FZ-02 keeps divergent zone soil out of the field rollup and NAV',
     );
     await expect(page.getByText(/lagging zone/i)).toBeVisible({
       timeout: 2_000,

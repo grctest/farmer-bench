@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow entity: the 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Use `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map (`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` are absent from this checkout); do not read `plans/` or `deferred/` to establish current status.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Use `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/` to establish current status.
 
 Focus especially on:
 
@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/nutrient-herd-detail.md` — Uptake shapes, recommendations, timing and retention across four cuts.
 - `lat.md/scheduler.md`, `lat.md/machinery-labor.md` — Work orders, crop-scoped cutting implement and crew binding, capacity and the per-cut labour bill.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/enterprise-economics.md` — Florist channels, bunch grades, cold-chain cost, ledger and Night settlement, net margin.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/plan-prompts.md` — Exposed tools, schemas, fallbacks and work-order variants; how an individual-entity prompt is expected to be used.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/lat.md` — Exposed tools, schemas, fallbacks and work-order variants; how an individual-entity prompt is expected to be used.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders and the public tool surface are supposed to work, and what a complete repeat-cut flower life cycle is supposed to be able to do — including whether a four-cut, bunch-denominated, cold-chain-dependent crop has a complete loop at all.
 

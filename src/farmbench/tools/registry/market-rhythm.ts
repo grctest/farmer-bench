@@ -1,5 +1,4 @@
 /** Agent tool for market calendar, cash bids and weight classes. */
-// @lat: [[events-markets#Market report rhythm]]
 import {
   cashBidCents,
   enableMarketRhythm,
@@ -25,6 +24,7 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
+// @lat: [[events-markets#Markets and risks#Market report rhythm]]
 function marketRhythmSpecies(speciesId: string): 'cattle' | 'hog' | undefined {
   if (
     speciesId === 'cattle' ||

@@ -1,4 +1,7 @@
 /** Models irrigation water rights, well yield, pumping energy, and application limits. */
+
+import { match } from 'ts-pattern';
+import type { UnknownRecord } from 'type-fest';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
@@ -57,6 +60,7 @@ type PersistedFieldState = FieldStateDecl & {
   readonly burstCostPosted?: boolean;
 };
 
+// @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Field weather, frost, and pipe hazards]]
 /** One Night burst consequence carried to settlement and the field stamp. */
 export interface BurstRepairRecord {
   readonly fieldId: string;
@@ -81,6 +85,7 @@ export const LITRES_PER_ACRE_MM = 4_046.8564224;
 /** Litres in one megalitre. */
 export const LITRES_PER_ML = 1_000_000;
 
+// @lat: [[land-water#Land, leases, and water]]
 /** Provisional implied right for the legacy farmstead well (25 ML/year). */
 export const DEFAULT_ANNUAL_LIMIT_ML = 25;
 
@@ -381,7 +386,7 @@ export interface DroughtOutletLotInput {
   readonly clock: SimClock;
   readonly state: FarmState;
   readonly outlet: SharedConsumptionOutlet;
-  readonly overrides?: Record<string, unknown>;
+  readonly overrides?: UnknownRecord;
   readonly seed?: string;
 }
 
@@ -399,6 +404,7 @@ export interface DroughtOutletLotBlock {
   readonly ignoredArgs: readonly string[];
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Shared outlet refusals]]
 /**
  * One gate for drought-damaged or contaminated lots at every alternate outlet:
  * severity and lot truth come from state, caller keys are echoed, and a refused
@@ -461,7 +467,7 @@ export interface DroughtOutletLotDefinition {
   readonly lot?: InventoryLotState;
   readonly lotId?: string;
   readonly productId?: string;
-  readonly overrides?: Record<string, unknown>;
+  readonly overrides?: UnknownRecord;
 }
 
 /** Typed per-outlet lot definitions; every key is optional and default-safe. */
@@ -635,6 +641,7 @@ export type IrrigationFeasibility =
       readonly data: Record<string, unknown>;
     };
 
+// @lat: [[weather#Weather and climate#Field weather]]
 /** Checks an irrigation request against the permit and the well before scheduling. */
 export function checkIrrigationFeasibility(
   input: IrrigationFeasibilityInput,
@@ -943,6 +950,7 @@ export function walkPivotInspection(uniformityPct: number | undefined): {
   };
 }
 
+// @lat: [[land-water#Land, leases, and water#Irrigation hazards and frost]]
 /** Hard-freeze deadline: irrigation must be winterised before this crop-year day. */
 export const WINTERISATION_DEADLINE_DAY = 280;
 
@@ -997,6 +1005,7 @@ export interface BurstPipeOutcome {
   readonly burstUntilDay?: number;
 }
 
+// @lat: [[crop-operations#Crop operations#Agronomy charge settlement]]
 /**
  * Burst-pipe/dead-pump consequence: an unwinterised system past the deadline
  * that meets a cold snap bursts and pays the spring repair bill instead of
@@ -1183,6 +1192,7 @@ export function frostHardinessIsProvisional(cropId: string): boolean {
   return FROST_HARDINESS_PROVISIONAL_CROP_IDS.includes(cropId);
 }
 
+// @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 /**
  * Crop ids whose hardiness entry above is a provisional estimate pending a
  * sourced variety trial, not a calibrated catalog value. Purpose: lets frost
@@ -1285,6 +1295,7 @@ export function frostPlantingGate(input: {
   };
 }
 
+// @lat: [[land-water#Land, leases, and water#Water operations]]
 /**
  * Single billing authority for one frost-protection night (fan/fuel/labour).
  * Purpose: the arming tool and this advisory outcome must read one price.
@@ -1308,6 +1319,7 @@ export type FrostProtectionEligibility =
       readonly thresholdC?: number;
     };
 
+// @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /**
  * Published frost buffer above a tender crop's hardiness at which protection
  * is worth paying for. Purpose: keep the arming gate and advice on one number.
@@ -1445,6 +1457,7 @@ export function withFieldSetbacks(
 export const WATER_RIGHT_EXPIRED_CODE = 'WATER_RIGHT_EXPIRED' as const;
 export const NO_WATER_RIGHT_CODE = 'NO_WATER_RIGHT' as const;
 
+// @lat: [[land-water#Land, leases, and water#Farm utilities#Irrigation sensing and water delivery]]
 /**
  * Complete caller-controlled water input surface: every agent-supplied value is
  * refused, repriced or advisory, and engine constants are never caller-settable.
@@ -1462,6 +1475,12 @@ export const WATER_CALLER_INPUT_HANDLING = {
 
 export type WaterCallerInputName = keyof typeof WATER_CALLER_INPUT_HANDLING;
 
+type WaterCallerInputResolution = {
+  readonly handling: (typeof WATER_CALLER_INPUT_HANDLING)[WaterCallerInputName];
+  readonly accepted: boolean;
+  readonly reason: string;
+};
+
 /**
  * Resolves one caller-supplied water input against the persisted authority.
  * Purpose: the systematic override-resistance proof — honest inputs proceed
@@ -1473,20 +1492,15 @@ export function resolveWaterCallerInput(input: {
   readonly name: WaterCallerInputName;
   readonly vriFactor?: number;
   readonly knownZone?: boolean;
-}): {
-  readonly handling: (typeof WATER_CALLER_INPUT_HANDLING)[WaterCallerInputName];
-  readonly accepted: boolean;
-  readonly reason: string;
-} {
-  switch (input.name) {
-    case 'moisture_reading_mm':
-      return {
-        handling: 'advisory',
-        accepted: true,
-        reason:
-          'caller moisture only informs sensorIrrigationAdvice; settlement reads persisted soil water',
-      };
-    case 'vri_zone_factor': {
+}): WaterCallerInputResolution {
+  return match<WaterCallerInputName, WaterCallerInputResolution>(input.name)
+    .with('moisture_reading_mm', () => ({
+      handling: 'advisory',
+      accepted: true,
+      reason:
+        'caller moisture only informs sensorIrrigationAdvice; settlement reads persisted soil water',
+    }))
+    .with('vri_zone_factor', () => {
       const factor = input.vriFactor ?? Number.NaN;
       const ok =
         Number.isFinite(factor) &&
@@ -1500,43 +1514,37 @@ export function resolveWaterCallerInput(input: {
           ? 'factor within 0.5..1.5 on a known zone settles per zone'
           : 'factor outside 0.5..1.5 or on an unknown zone is refused by setVariableIrrigation',
       };
-    }
-    case 'water_right_permit':
-      return {
-        handling: 'refused_without_permit',
-        accepted: false,
-        reason: `no held right refuses with ${NO_WATER_RIGHT_CODE}; an expired right refuses with ${WATER_RIGHT_EXPIRED_CODE}`,
-      };
-    case 'applied_depth_mm':
-      return {
-        handling: 'repriced_and_clamped',
-        accepted: true,
-        reason:
-          'applied depth must be finite and positive; energy and permit use are metered, never caller-priced',
-      };
-    case 'asserted_grade':
-    case 'asserted_price':
-      return {
-        handling: 'refused',
-        accepted: false,
-        reason:
-          'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
-      };
-    case 'pivot_uniformity':
-      return {
-        handling: 'refused',
-        accepted: false,
-        reason:
-          'settlement reads persisted field.pivotUniformityPct; a caller reading is echoed and only fills an absent persisted value',
-      };
-    case 'growth_stage':
-      return {
-        handling: 'refused',
-        accepted: false,
-        reason:
-          'settlement reads persisted field.cropStand.stage; a caller stage is echoed and only fills an absent persisted stage',
-      };
-  }
+    })
+    .with('water_right_permit', () => ({
+      handling: 'refused_without_permit',
+      accepted: false,
+      reason: `no held right refuses with ${NO_WATER_RIGHT_CODE}; an expired right refuses with ${WATER_RIGHT_EXPIRED_CODE}`,
+    }))
+    .with('applied_depth_mm', () => ({
+      handling: 'repriced_and_clamped',
+      accepted: true,
+      reason:
+        'applied depth must be finite and positive; energy and permit use are metered, never caller-priced',
+    }))
+    .with('asserted_grade', 'asserted_price', () => ({
+      handling: 'refused',
+      accepted: false,
+      reason:
+        'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
+    }))
+    .with('pivot_uniformity', () => ({
+      handling: 'refused',
+      accepted: false,
+      reason:
+        'settlement reads persisted field.pivotUniformityPct; a caller reading is echoed and only fills an absent persisted value',
+    }))
+    .with('growth_stage', () => ({
+      handling: 'refused',
+      accepted: false,
+      reason:
+        'settlement reads persisted field.cropStand.stage; a caller stage is echoed and only fills an absent persisted stage',
+    }))
+    .exhaustive();
 }
 
 /** Caller keys that assert irrigation truth, mapped to their resolver name. */
@@ -1561,6 +1569,7 @@ export const WATER_CALLER_INPUT_ALIASES: Readonly<
   growthStage: 'growth_stage',
 };
 
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
 /**
  * Resolves every caller-supplied irrigation key through the shared resolver.
  * Purpose: the override-resistance proof reaches the live settlement — forged

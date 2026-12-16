@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -14,6 +19,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * and failure write-down) and some of its numbers reach the dashboard, but
  * there is no co-op card, no distribution split, no equity passbook, no health
  * signal, and equity is rendered exactly like cash.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/37-coop-patronage-farmer):
+ * functional with material defects; findings 0 high, 3 medium, 3 low - the
+ * Night patronage distribution never has eligible bushels (C37-01), departure
+ * leaves the membership record active for capital calls (C37-02) and defaulted
+ * call debt is stranded across the year boundary (C37-03).
  */
 const prompt = loadPrompt('sales-prompts/37-coop-patronage-farmer.md');
 
@@ -198,6 +209,36 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await moneyDesk(page);
     await expect(office.getByText('Co-op capital')).toBeVisible();
+    // Engine authority (stage 3): one membership share is 100,000 c, and the
+    // published 15% haircut values it at 85,000 c in net worth - never 100,000.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const joined = await submitTurn(page.request, sessionId, [
+        { name: 'join_coop', args: { shares: 1 } },
+      ]);
+      expect(joined.ok, 'one membership share is bought').toBe(true);
+      const readout = await submitTurn(page.request, sessionId, [
+        {
+          name: 'get_coop_equity',
+          args: { equityCents: 999_999, haircutPct: 0.01 },
+        },
+      ]);
+      expect(readout.ok).toBe(true);
+      expect(
+        readout.results[0]?.ignoredArgs,
+        'caller equity and haircut are ignored',
+      ).toEqual(['equityCents', 'haircutPct']);
+      const details = readout.results[0]?.details ?? {};
+      expect(details['equityCents']).toBe(100_000);
+      expect(details['haircutPct']).toBe(0.15);
+      expect(
+        details['valueCents'],
+        'equity counts at balance x (1 - haircut), not the full balance',
+      ).toBe(Math.round(100_000 * (1 - 0.15)));
+      expect(details['valueCents']).not.toBe(details['equityCents']);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no published haircut is shown and no line demonstrates balance × haircut versus the full balance - equity enters NAV at 85% in the engine, invisibly',

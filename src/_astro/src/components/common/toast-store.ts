@@ -1,6 +1,6 @@
 import { atom } from 'nanostores';
 
-// @lat: [[operator-dashboard#Web client#Components#Toast Store]]
+// @lat: [[web-client#Web client#Components#Toast Store]]
 export type ToastVariant = 'default' | 'success' | 'destructive';
 
 export interface ToastItem {

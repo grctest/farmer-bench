@@ -22,6 +22,12 @@ import {
  * the weakest tab: contracts are a bare record list, there are no offers, no
  * reserved-versus-free colony split, no booking-fee versus full-fee ticket, and
  * no standing history.
+ *
+ * Results (prompt_results/agent-readiness-v6/pollination-service-apiary-farmer):
+ * partially functional; findings 0 critical, 0 high, 0 medium, 1 low - the
+ * contract routing, reservation and once-keyed settlement are real, but PS-01
+ * lets a calendar-fallback contract reserve colonies without a field to record
+ * delivery; F100-01/02 are resolved in current source.
  */
 const prompt = loadPrompt('scenario-prompts/100-pollination-service-apiary-farmer.md');
 
@@ -41,7 +47,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No pollination contract records.')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no offers list - the Pollination tab shows overlap rows and id/label contract records only, with no field, fee or "10 living colonies; 6 required" fit line',
+      'gap: there is no offers list - the Pollination tab shows overlap rows and id/label contract records only, with no field, fee or "10 living colonies; 6 required" fit line; PS-01 notes a calendar-fallback offer carries no field at all',
     );
     await expect(office.getByText(/bloom window/i)).toBeVisible();
     await expect(office.getByText(/reserved/i)).toBeVisible();
@@ -56,7 +62,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/No hives yet/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no reservation model in the UI - ApiaryHive has no contract link or end date, so a committed hive looks exactly like a free one and honey actions are not visibly blocked',
+      'gap: there is no reservation model in the UI - ApiaryHive has no contract link or end date, so a committed hive looks exactly like a free one and honey actions are not visibly blocked; the engine does exclude reserved colonies from the honey pool (activePollinationContractColonyIds) and F100-02 resolved cancel_contract with a once-keyed deposit refund',
     );
     await expect(office.getByText(/reserved until/i)).toBeVisible();
   });
@@ -70,7 +76,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tablist', { name: 'Apiary sections' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no delivery-miss card - the booking-fee fallback and the standing change are engine keys that nothing in the dashboard reads',
+      'gap: there is no delivery-miss card - the booking-fee fallback and the standing change are engine keys that nothing in the dashboard reads; PS-01 shows a calendar-fallback contract can only settle at the 25% booking-fee share',
     );
     await expect(office.getByText(/booking fee/i)).toBeVisible();
     await expect(office.getByText(/standing/i).first()).toBeVisible();
@@ -86,7 +92,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pollination overlap', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no apiary settlement ticket - booking-fee engine keys are never read and the generic settlement board covers sale receipts only',
+      'gap: there is no apiary settlement ticket - booking-fee engine keys are never read and the generic settlement board covers sale receipts only; F100-01 resolved the rent-out settlement (cash debit / custom_work credit, booking fee, settlementDueDay and fieldId on seams)',
     );
     await expect(office.getByText(/full pollination fee/i)).toBeVisible();
   });

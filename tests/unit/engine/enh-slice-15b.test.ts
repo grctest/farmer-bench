@@ -29,6 +29,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-15b]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

@@ -97,6 +97,7 @@ export const TASK_KINDS = [
 /** Named task kind variant used across foundation seams. */
 export type TaskKind = (typeof TASK_KINDS)[number];
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /** REI override modes; default is block, override requires logged consent. */
 export const REI_OVERRIDE_MODES = ['blocked', 'supervisor_override'] as const;
 /** Named rei override mode variant used across foundation seams. */
@@ -167,6 +168,7 @@ export const TILL_SETTINGS_DEFAULTS = {
   passes: 1,
 } as const;
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 /** Seed contamination kinds persisting a tainted lot into settlement. */
 export type SeedLotContaminationKind =
   | 'clean'
@@ -185,6 +187,7 @@ export interface SeedLotContaminationState {
   readonly sharePct: number;
 }
 
+// @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /** Identity + germination of one seed lot. Consumed via plant effect seedLotId. */
 export interface SeedLotState {
   readonly lotKey: string;
@@ -367,6 +370,7 @@ export interface LeadTimePartsState {
   readonly winterDiesel?: boolean;
 }
 
+// @lat: [[state-seams#State seams#Herds, community, and compliance]]
 /** Bonus / reliability seam per worker (WorkerState itself is untouched). */
 export interface WorkerSeamState {
   readonly workerId: string;
@@ -458,6 +462,7 @@ export interface ApiarySeamState {
   readonly buyerChannelId?: string;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 /** One-off task assignment ticket (assign_task target shape, no dispatch logic). */
 export interface TaskAssignmentState {
   readonly id: string;

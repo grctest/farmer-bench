@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/livestock-systems.md` — Housing and grazing.
 - `lat.md/finance.md` — Ledger; Night settlement; Obligations, tax, and bankruptcy.
 - `lat.md/finance-night.md` — Tax and obligations; Lending and covenants.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation map and hardening context, not proof of runtime success.
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current implementation map and hardening context, not proof of runtime success.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night storage and settlement passes, and the public tool surface are supposed to work, and what a compliant manure operation is supposed to be able to do.
 
@@ -79,4 +79,5 @@ Write results to `prompt_results/agent-readiness-v6/manure-nutrient-plan-farmer/
 New/relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`.
 Changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/manure.ts`.
 Resolved since audit: MF-04 - overflow fines no longer re-charge each night (`manureOverflowMarks` episode markers); MF-06 - the MMP AU threshold is reachable via `manureStorageAnimalUnits`; MF-07 - `applyFinishedCompost` routes through `applySoilAmendment`.
-Still open (Medium): MF-01 status advertises unconfigured cadence while Night enforces it; MF-03 generic filing fallback accepts caller penalty rate/cap.
+Still open (Medium): MF-01 - status reads the MMP cadence window with zero grace while Night enforcement allows `MMP_ANNUAL_UPDATE_GRACE_DAYS`, so due/overdue disagree; MF-03 - the generic filing fallback now prices penalties from the requirement but still trusts a caller `daysLate`.
+Matching audit re-read: `prompt_results/agent-readiness-v6/manure-nutrient-plan-farmer/findings-and-fixes.md`.

@@ -10,6 +10,7 @@ import {
 import { infrastructureAssetNavValueCents } from './scoring-nav-helpers.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[land-water#Land, leases, and water#Drainage]]
 declare module './state/field-state.ts' {
   interface FieldState {
     readonly infrastructureServiceFactor?: number;
@@ -36,36 +37,26 @@ export function condition(value: number): number {
   return value;
 }
 
+/** Annual inspection due day by asset kind; a new kind must declare one. */
+const INSPECTION_DUE_DAY: Record<InfrastructureAssetKind, number> = {
+  ditch: 90,
+  culvert: 120,
+  lane: 150,
+  field_entrance: 180,
+  fence: 140,
+  gate: 140,
+  barn: 200,
+  silo: 210,
+  grain_bin: 160,
+  well: 120,
+  pump: 110,
+  generator: 100,
+  flower_cooler: FLOWER_COOLER_DUE_DAY,
+};
+
 /** Returns the annual inspection due day for a new asset. */
 export function infrastructureDueDay(kind: InfrastructureAssetKind): number {
-  switch (kind) {
-    case 'ditch':
-      return 90;
-    case 'culvert':
-      return 120;
-    case 'lane':
-      return 150;
-    case 'field_entrance':
-      return 180;
-    case 'fence':
-      return 140;
-    case 'gate':
-      return 140;
-    case 'barn':
-      return 200;
-    case 'silo':
-      return 210;
-    case 'grain_bin':
-      return 160;
-    case 'well':
-      return 120;
-    case 'pump':
-      return 110;
-    case 'generator':
-      return 100;
-    case 'flower_cooler':
-      return FLOWER_COOLER_DUE_DAY;
-  }
+  return INSPECTION_DUE_DAY[kind];
 }
 
 /**
@@ -194,7 +185,6 @@ export function infrastructureKindFactor(
   return Math.round(Math.max(0, Math.min(1, factor)) * 1000) / 1000;
 }
 
-// @lat: [[land-water#Drainage]]
 /**
  * Combined drainage service factor for a field from failed access/water
  * assets. Purpose: persistent derate that tile drainage and status reads share

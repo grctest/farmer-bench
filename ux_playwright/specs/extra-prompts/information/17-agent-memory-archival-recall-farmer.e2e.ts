@@ -14,6 +14,14 @@ import { noOverflow360 } from '../../../support/probes.ts';
  * restore preview and a scratchpad card already exist; but there is no compare
  * view, no page-size control, no save receipt, no "memory changed" journal
  * line, and a dropped entry is counted in a banner rather than marked in place.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/agent-memory-archival-recall-farmer):
+ * verdict ready-with-findings across 5 audited stages; findings 1 high (M1
+ * scratchpad overwrites are never archived), 2 medium (M2 archive pagination
+ * can skip entries after overflow, M3 overflow is not visible in the prompt),
+ * and 3 low (M4 key-order churn, M5 write-only memory_snapshot/tasks tables,
+ * M6 offset paginators can skip on insertion). The 1,000-entry bounded archive
+ * and day-boundary scratchpad clearing are real.
  */
 const prompt = loadPrompt('extra-prompts/information/17-agent-memory-archival-recall-farmer.md');
 
@@ -52,7 +60,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Farm notebook').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the overflow banner only exists after 1000 archived entries; a fresh run has no seeded overflow and no way to inspect the counted banner',
+      'gap: the overflow banner only exists after 1000 archived entries; a fresh run has no seeded overflow and no way to inspect the counted banner - M3 adds that the count is not even in the daily prompt memory digest',
     );
     await expect(office.getByText(/Archive overflow/i)).toBeVisible();
   });
@@ -86,7 +94,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the run store does not publish which entries persisted - the notebook prints "Save receipt: not published", so survival across a restore cannot be shown to the player',
+      'gap: the run store does not publish which entries persisted - the notebook prints "Save receipt: not published", so survival across a restore cannot be shown to the player; M5 adds that the memory_snapshot and tasks tables are written but never read',
     );
     await expect(office.getByText(/which entries persisted/i)).toBeVisible();
   });
@@ -150,7 +158,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Archive browser').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no overflow is reachable in a fresh run, so the counted banner cannot be inspected; the restore preview only exists once an archived entry does',
+      'gap: no overflow is reachable in a fresh run, so the counted banner cannot be inspected; the restore preview only exists once an archived entry does - M2 shows the index cursor can skip entries when overflow drops from the front',
     );
     await expect(office.getByText(/entries were dropped/i)).toBeVisible();
   });

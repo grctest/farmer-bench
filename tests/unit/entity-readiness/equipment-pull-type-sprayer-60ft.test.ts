@@ -23,6 +23,7 @@ import {
   isBlockingLabelReason,
 } from '../../../src/farmbench/tools/work-order-label-checks.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-pull-type-sprayer-60ft]]
 const catalog = await loadCatalogBundle();
 const equipmentView = { equipment: catalog.equipment };
 const machineCatalog: MachineCapabilityCatalog = {

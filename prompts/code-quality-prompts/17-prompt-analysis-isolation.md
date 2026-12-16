@@ -9,8 +9,8 @@ You are improving FarmBench's separation of concerns by ensuring production code
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` and `CONTRIBUTING.md` in the root of the project. Focus especially on:
 
 - `lat.md/lat.md` — the graph's scope: architecture, behavior, and tests of the implemented system.
-- `lat.md/navigation.md`, `lat.md/architecture.md` — the module map that production code should follow.
-- `lat.md/agent-readiness.md`, `lat.md/testing-readiness.md` — the *concepts* of readiness that may be documented, while keeping audit output folders out of code.
+- `lat.md/lat.md`, `lat.md/architecture.md` — the module map that production code should follow.
+- `lat.md/lat.md`, `lat.md/testing.md` — the *concepts* of readiness that may be documented, while keeping audit output folders out of code.
 - `lat.md/scripts-and-tooling.md` — the scripts that are legitimate production tooling.
 
 From these documents first, understand the difference between documenting a capability and referencing an audit artifact, so the cleanup removes coupling rather than useful concepts.
@@ -36,7 +36,7 @@ Check the likely leak points and the legitimate documentation homes:
 
 - `src/farmbench/**` — runtime code, tool descriptions, and result messages must describe the simulation, not the audits.
 - `scripts/**`, `src/farmbench/api-manifest.json`, `docs/` — generated or operational surfaces that may have captured audit wording.
-- `README.md` and `lat.md/lat.md`, `lat.md/agent-readiness.md`, `lat.md/testing-readiness.md` — keep the *concepts* when they are genuinely part of design intent.
+- `README.md` and `lat.md/lat.md`, `lat.md/lat.md`, `lat.md/testing.md` — keep the *concepts* when they are genuinely part of design intent.
 - `tests/**` — test names and comments should reference specs and behavior, not prompt folders.
 
 ## 5. Scope guardrails

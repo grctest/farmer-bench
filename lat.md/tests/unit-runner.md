@@ -499,3 +499,111 @@ Covers [[tests/unit/runner/transcript-window.test.ts]] with 1 test.
 Verifies W2-D zone tools + fan-out + D/E commits: zone-scoped plant books per-zone orders; scheduler D/E commit plants stands; whole-field plant on heterogeneous field fans out with notice, never refuses.
 
 Covers [[tests/unit/runner/zone-tools.test.ts]] with 9 tests.
+
+## advanced-systems-status-tools
+
+Verifies advanced-system status tools: get_climate reports the active regime, history and catalog definition; get_human_baselines reports records and catalog cohorts separately.
+
+Covers [[tests/unit/runner/advanced-systems-status-tools.test.ts]] with 2 tests.
+
+## bankruptcy-gate
+
+Verifies bankruptcy terminal gate: a paid get_ tool is blocked and mutates nothing; terminal-safe reads stay callable and discoverable; a solvent run still executes ordinary reads.
+
+Covers [[tests/unit/runner/bankruptcy-gate.test.ts]] with 3 tests.
+
+## catalog-pin-resume
+
+Verifies catalog pin on replay/resume: a matching catalog resumes to the same state; a run whose recorded catalog hash differs is refused.
+
+Covers [[tests/unit/runner/catalog-pin-resume.test.ts]] with 2 tests.
+
+## caveat-fixes
+
+Verifies infrastructure consequences: failed assets block field work and Night emits notices; a failed ditch on the field pauses the active order; high dust risk records a loss on an allowed entry.
+
+Covers [[tests/unit/runner/caveat-fixes.test.ts]] with 5 tests.
+
+## commit-catalog-guard
+
+Verifies catalog content-hash backstop: a cloned two-key catalog row is reported; a type-distinct lookalike is still not reported; a detached clone is not reported again.
+
+Covers [[tests/unit/runner/commit-catalog-guard.test.ts]] with 10 tests.
+
+## dispatcher-transcript
+
+Verifies tool result bounding: leaves small results untouched; truncates oversized payloads with a digest and bounded preview; estimates multibyte strings conservatively.
+
+Covers [[tests/unit/runner/dispatcher-transcript.test.ts]] with 3 tests.
+
+## enh-ignored-args-policy
+
+Verifies declared-argument policy: a declared argument the handler does not honour is rejected; an undeclared key on a permissive schema keeps its old tolerance; a sourced echo key is admitted because the result reports it.
+
+Covers [[tests/unit/runner/enh-ignored-args-policy.test.ts]] with 9 tests.
+
+## finance-obligations-tools
+
+Verifies get_upcoming_obligations: aggregates payables and excludes receivables/prepaid deliveries; rejects out-of-range horizons; projects the payable wall against cash on hand.
+
+Covers [[tests/unit/runner/finance-obligations-tools.test.ts]] with 4 tests.
+
+## malting-n-guidance
+
+Verifies malting N guidance: returns the response surface, rate band and derived germination.
+
+Covers [[tests/unit/runner/malting-n-guidance.test.ts]] with 1 tests.
+
+## manifest-reproducibility
+
+Verifies manifest reproducibility: writing the same manifest twice yields identical bytes; createdAt ignores the wall clock; the clock-derived timestamp tracks day, year and phase.
+
+Covers [[tests/unit/runner/manifest-reproducibility.test.ts]] with 7 tests.
+
+## observe-status-tools
+
+Verifies observe status tools: get_insurance_status reports policies instead of wellbeing; get_wellbeing_status reports owner wellbeing state; get_coop_status reports equity, haircut and membership state.
+
+Covers [[tests/unit/runner/observe-status-tools.test.ts]] with 10 tests.
+
+## p0-driver-evidence
+
+Verifies P7 canonicalization safety: sanitization removes undefined values before canonical encoding; sanitization is cycle-safe and preserves maps and sets; limit-order scenario records a resting intent without fabricating a fill.
+
+Covers [[tests/unit/runner/p0-driver-evidence.test.ts]] with 5 tests.
+
+## precision-standard-zones
+
+Verifies precision zones under standard rules: precision soil test zones are readable and variable-rate applicable.
+
+Covers [[tests/unit/runner/precision-standard-zones.test.ts]] with 1 tests.
+
+## programs-disaster-tools
+
+Verifies disaster programme applications: livestock indemnity requires insurance and an acreage report; missing loss documents are rejected, not silently approved; deadline passes block late disaster applications.
+
+Covers [[tests/unit/runner/programs-disaster-tools.test.ts]] with 3 tests.
+
+## remaining-tasks
+
+Verifies infrastructure asset lifecycle: registers, inspects and repairs a culvert; 30-day notice, documents and event linkage gate payment; unlinked events are rejected.
+
+Covers [[tests/unit/runner/remaining-tasks.test.ts]] with 3 tests.
+
+## root-storage-tools
+
+Verifies root storage: builds a ventilated root cellar and stores a potato lot; rejects non-root lots.
+
+Covers [[tests/unit/runner/root-storage-tools.test.ts]] with 2 tests.
+
+## scenario-families
+
+Verifies named scenario families: all 26 Plan 21 families resolve to shipped scenarios; families are unique and cover weather, market, operational and composite.
+
+Covers [[tests/unit/runner/scenario-families.test.ts]] with 2 tests.
+
+## wave-b-capacity-workorders
+
+Verifies Wave B: capacity derives from state: get_action_capacity matches the fleet and crew the scheduler can bind; the scheduler binds two orders when two machines and two operators exist; a machine-breakdown operator pause resumes...
+
+Covers [[tests/unit/runner/wave-b-capacity-workorders.test.ts]] with 5 tests.

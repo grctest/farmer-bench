@@ -16,13 +16,13 @@ import {
   upsertWorkerSeam,
 } from './task-assignments.ts';
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 declare module './state/foundation-seams.ts' {
   interface TaskAssignmentState {
     readonly reviewSource?: 'manager' | 'auto';
   }
 }
 
-// @lat: [[machinery-labor#Worker performance and coaching]]
 /** Neutral starting score for a hand with no reviewed work. */
 export const DEFAULT_PERFORMANCE_SCORE = 0.85;
 /** Neutral conduct mark: delegating nothing must not earn a perfect score. */

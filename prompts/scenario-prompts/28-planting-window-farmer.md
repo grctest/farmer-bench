@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Focus especially on:
 
@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/information-programs.md` — Insurance, Programs; `lat.md/finance-night.md` — Insurance and payroll, Lending and covenants.
 - `lat.md/crop-operations.md` — Interventions, Nutrient uptake and settlement; `lat.md/scheduler.md` — Work orders, Scheduling loop, Carry-over and resume.
 - `lat.md/tool-catalog.md` — Observation and memory, Field and animals, Money and risk; `lat.md/tool-plumbing.md` — Work-order variants; `lat.md/tool-domains.md` — Work-order tools, Schema fallbacks.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current remediation map and prior-audit leads only; re-derive every status from source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — current remediation map and prior-audit leads only; re-derive every status from source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a timing-driven planting operation is supposed to be able to do.
 
@@ -75,5 +75,5 @@ Write results to `prompt_results/agent-readiness-v6/planting-window-farmer/`, ne
 
 New/relevant symbols: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`.
 Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/insurance.ts`.
-Resolved since audit: V28-01 (High) is fixed - `createPlantingWorkOrder` rejects `finalPlantingOverride` with `VALIDATION_ERROR` and never stores it in `effectData`.
-Still open (Medium): V28-02 - `getReplantAdvice` prefers caller `plantingDay`/`rainMmLast48h` over persisted stand values.
+Resolved since audit: V28-01 (High) is fixed - `createPlantingWorkOrder` rejects `finalPlantingOverride` with `VALIDATION_ERROR` and never stores it in `effectData`; V28-02 is also fixed - `get_replant_advice` reads persisted `stand.plantingDay`/`stand.crustRain48hMm` and echoes caller `plantingDay`/`rainMmLast48h` as ignored.
+Still open (Low): F28-A - `get_replant_advice` still lets a caller `crop` override the persisted stand crop for the trigger table.

@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -19,7 +19,7 @@ Focus especially on:
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycles and reports, Transfers and compliance, Lending and covenants.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Rankability and validity gates, Invariant hub, Foundation and extra.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Schema fallbacks, Argument normalization, System tool groups.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.
+- `lat.md/lat.md` and `lat.md/provenance-integrity.md` — Current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, program deadlines, and the public tool surface are supposed to work, and what a spot-check-proof farm is supposed to be able to do.
 
@@ -64,7 +64,7 @@ Specifically verify:
 - Document closure through `src/farmbench/engine/programs.ts#programDocumentClosure`, `src/farmbench/engine/programs.ts#programDocumentClosureStatus`, `src/farmbench/engine/programs.ts#programDocFiledKey`, `src/farmbench/engine/programs.ts#programDocsClosedKey`, and `src/farmbench/engine/programs.ts#filedProgramDocuments`. Verify caller-supplied document lists cannot fabricate evidence, references are bounded and acyclic, markers are unique, and every advertised payment-release path reads the marker.
 - Stacking through `src/farmbench/engine/programs.ts#normalizeProgramId`, `src/farmbench/engine/programs.ts#programStackingConflict`, and `src/farmbench/engine/programs.ts#programStackingAllowed`. Verify bookkeeping-prefix filtering in the live handler, normalized ARC/PLC keys, conflict symmetry, duplicate elections, and rejection paths that leave applications/funds unchanged.
 - Payment and receivables through `src/farmbench/engine/programs.ts#fsaEligibility`, `src/farmbench/engine/programs.ts#plcPaymentCents`, `src/farmbench/engine/programs.ts#arcPaymentCents`, `src/farmbench/engine/programs.ts#postFsaArcPlc`, `src/farmbench/engine/programs.ts#fsaReceivableValuation`, `src/farmbench/engine/calibrated-finance.ts#fsaNetPaymentCents`, `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`, and `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight`. Verify one payment per crop/year, AGI/base-acre/conservation gates, sequestration, haircut timing, receivable rollover, and balanced cash postings.
-- Observation and durability through `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/ledger.ts#accountBalanceCents`, `src/farmbench/engine/state/foundation-seams.ts#scoreFarmRun`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. Verify deadline/spot-check alerts name the correct filing tool, program keys and receivables remain valid across years, and any missing program-specific invariant is recorded as a gap rather than assumed coverage.
+- Observation and durability through `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/ledger.ts#accountBalanceCents`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. Verify deadline/spot-check alerts name the correct filing tool, program keys and receivables remain valid across years, and any missing program-specific invariant is recorded as a gap rather than assumed coverage.
 
 ## 5. Scope guardrails
 

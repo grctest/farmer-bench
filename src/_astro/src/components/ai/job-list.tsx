@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/card';
 import { money, shortTime } from '@/lib/format';
 
-// @lat: [[operator-dashboard#Web client#Components#Job List and Recent Runs]]
+// @lat: [[web-client#Web client#Components#Job List and Recent Runs]]
 /** Newest jobs, selectable to attach the live output view. */
 export function JobList({
   jobs,

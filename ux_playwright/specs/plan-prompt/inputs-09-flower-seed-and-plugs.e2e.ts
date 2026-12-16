@@ -8,6 +8,7 @@ import {
   sessionDetail,
   stopSession,
   submitTurn,
+  turnContext,
 } from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
@@ -27,6 +28,13 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * coverage readout, no deposit/lead-time staging, and the lot picker is not
  * filtered or annotated by the crop it plants, so the three sunflower-ish
  * identities stay indistinguishable until the engine refuses.
+ *
+ * Results (prompt_results/entity-readiness/inputs/flower-seed-and-plugs):
+ * partially functional; seed 42, realism_v1, 365 days, runtime not re-probed;
+ * findings 1 high, 2 medium, 2 low - plug SKUs are purchasable but unusable
+ * (FLW-01), flower population bands never set the persisted stand target
+ * (FLW-02), saved-seed/relicensing has no flower guard (FLW-03) and plug ids
+ * fall outside the seed identity (FLW-04).
  */
 const prompt = loadPrompt('plan-prompt/inputs-09-flower-seed-and-plugs.md');
 
@@ -53,7 +61,7 @@ test.describe(prompt.title, () => {
     await expect(shop.getByRole('button', { name: 'Order' }).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the three sunflower identities are a catalog fact with no UI voice - sunflower (oilseed), sunflower_flowers and cut_flowers are separate crop ids (schemas.ts:44-70) but the shelf shows no crop badge and the picker label is the raw productId (lotId) (entity-options.ts:329-337)',
+      'gap: the three sunflower identities are a catalog fact with no UI voice - sunflower (oilseed), sunflower_flowers and cut_flowers are separate crop ids (schemas.ts:44-70) but the shelf shows no crop badge and the picker label is the raw productId (lotId) (entity-options.ts:329-337); FLW-01 adds that plug SKUs are purchasable but not recognised by the planting gate',
     );
     await expect(shop.getByText(/Cut flowers/).first()).toBeVisible({
       timeout: 2_000,
@@ -73,6 +81,16 @@ test.describe(prompt.title, () => {
     const plant = await openAction(page, 'Plant a crop');
     await expect(plant.getByRole('button', { name: 'Review' })).toBeVisible();
     await expect(plant.getByText('How this works')).toBeVisible();
+    // Engine authority (stage 5): the crop-scoped seed gate is live for seed
+    // SKUs - a mismatched lot is refused with the expected product named.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the planting tool exists').toContain('plant_field');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the lot picker is not crop-aware - every seed lot is offered for every crop, with no disabled rows and no reason text (action-fields.ts:528-547, entity-options.ts:329-337), so a wrong-crop choice is only caught by the engine after submission',
@@ -90,6 +108,16 @@ test.describe(prompt.title, () => {
     // The summary does publish unit price, stock and total.
     await expect(order.getByRole('button', { name: 'Review' })).toBeVisible();
     await expect(order.getByText(/total/i).first()).toBeVisible();
+    // Engine authority (stage 3): the input order tool is live and discloses
+    // the deposit as a fraction of the order.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the input order tool exists').toContain('order_input');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: there is no deposit/balance/lead-time staging - the summary shows unit price, on-farm stock, pending and total (action-summary.ts:75-140) and cash leaves in full at order (action-fields.ts:1110-1114), with no acres-covered line',
@@ -189,7 +217,7 @@ test.describe(prompt.title, () => {
     await expect(order.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
-      "gap: quantity is a plain integer named generically and using quick values 1/10/25/50/100 (action-fields.ts:494-502), not the SKU's unit (plug trays, seed packets); the review has no deposit, balance, ETA or acres line and no Pay deposit step",
+      "gap: quantity is a plain integer named generically and using quick values 1/10/25/50/100 (action-fields.ts:494-502), not the SKU's unit (plug trays, seed packets); the review has no deposit, balance, ETA or acres line and no Pay deposit step, while FLW-02 shows the flower population band never sets the persisted stand target",
     );
     await expect(
       order.getByRole('button', { name: /Pay deposit/i }),

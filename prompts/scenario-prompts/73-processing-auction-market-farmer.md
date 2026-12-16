@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -20,7 +20,7 @@ Focus especially on:
 - `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Transfers and compliance** and **Lending and covenants**.
 - `lat.md/scoring.md` — **NAV and outcomes** and **Single-authority valuation adjustments**.
 - `lat.md/tool-catalog.md` — **Field and animals**, **Money and risk**, and **Markets and logistics**; `lat.md/tool-plumbing.md` — **Livestock tools** and **Livestock sales and processing**.
-- `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.
+- `lat.md/validity-evidence.md#Coverage and methodology` — **Agent-readiness v4 remediation sweep**; `lat.md/lat.md` and `lat.md/provenance-integrity.md` only as current-map leads to re-check in source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, Night herd and market passes, and the public tool surface are supposed to work, and what a well-routed seller is supposed to be able to do.
 
@@ -82,7 +82,7 @@ Write results to `prompt_results/agent-readiness-v6/processing-auction-market-fa
 
 New/relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#settleDueProcessing`.
 Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/markets.ts`.
-Resolved since audit: The two prior suspicions are refuted - both processor handlers call `processorCapacityForState`/`processorDeliverySlots`, and `settleDueProcessing` is called at `market-system.ts:324`.
+Resolved since audit: The two prior suspicions are refuted - both processor handlers call `processorCapacityForState`/`processorDeliverySlots`, and `settleDueProcessing` is called at `market-system.ts:551`.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Medium) PA-01 - `send_to_processing` never reads `herdId` and picks the first matching herd, so an agent cannot route a specific pen; PA-02/03 remain Low.
+Still open: PA-01 is not reproducible - `markets.ts` reads `herdId` with `UNKNOWN_HERD`, species-mismatch and head checks. Remaining Medium findings: pickup-day capacity is checked against today's usage and never reserved, so future pickup days can be overbooked and the two processor handlers do not share future-day capacity; an unbounded `pickupDay` can persist a scheduled item that the Night invariant rejects. Low F3 - the deadstock rejection names `manage_livestock action:depopulate` instead of the disposal task.

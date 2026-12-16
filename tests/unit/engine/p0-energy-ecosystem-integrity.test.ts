@@ -50,6 +50,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
+// @lat: [[unit-engine#Engine unit tests#p0-energy-ecosystem-integrity]]
 const catalog = await loadCatalogBundle();
 
 function openField(state: FarmState): string {

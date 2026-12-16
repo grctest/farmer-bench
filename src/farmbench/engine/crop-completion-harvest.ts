@@ -152,7 +152,6 @@ import {
   lodgingPercentFromWeather,
 } from './yield.ts';
 
-// @lat: [[crop-operations#Harvest losses and field history]]
 /** One completed spray inside a stand's season, as harvest settlement reads it. */
 export interface HarvestSprayRecord {
   readonly productId: string;
@@ -586,6 +585,7 @@ function postHarvestLedger(
   return { ledger, machinery: nextMachinery, strawLot };
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 export function applyHarvestCompletion(
   state: FarmState,
   order: WorkOrderState,

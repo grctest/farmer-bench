@@ -18,6 +18,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the resulting lot; but there is no collector card with the bound flock by
  * name or dozens collected, no morning egg card with a Sell action and a
  * withdrawal chip, and the one egg surface prints the raw enabling tool name.
+ *
+ * Results (prompt_results/entity-readiness/automation/egg-collector):
+ * partially functional; findings 0 critical, 0 high, 5 medium, 6 low - a
+ * contaminated egg lot is quarantined but has no lawful cure because
+ * `eggContaminationPct` is never stamped (EG-M1); schemas hide `linkedId`/
+ * `assetId` (EG-M2), service re-bills the annual fee per wear cycle (EG-M3),
+ * labour is credited for worn or unbound assets (EG-M4) and outage args are
+ * rejected (EG-M5).
  */
 const prompt = loadPrompt('plan-prompt/automation-07-egg-collector.md');
 
@@ -59,7 +67,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByText('Eggs ready')).toBeVisible();
     test.fail(
       true,
-      'gap: the egg panel prints "Collect with collect_eggs" and there is no collector card, bind flow or morning Sell action in plain words',
+      'gap: the egg panel prints "Collect with collect_eggs" and there is no collector card, bind flow or morning Sell action in plain words; the collection itself is real (AUTO_EGG_DOZENS_PER_HEAD = 0.08, bounded by accrued production and valued at EGG_CENTS_PER_DOZEN)',
     );
     await expect(eggs.getByText(/Collect eggs/)).toBeVisible();
   });
@@ -72,7 +80,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no collector purchase or service dialog exists - the 3,200,000¢ capital, 2 kW load and 200,000¢ service are never previewed',
+      'gap: no collector purchase or service dialog exists - the 3,200,000¢ capital, 2 kW load and 200,000¢ service are never previewed; EG-M3 re-bills 200,000 c per ~100-night wear cycle (~930k/year against the advertised 200,000)',
     );
     await expect(office.getByText(/200,000/)).toBeVisible();
   });
@@ -86,7 +94,7 @@ test.describe(prompt.title, () => {
     await expect(turns).toBeVisible();
     test.fail(
       true,
-      'gap: no egg lot or egg sale line with grade and price is posted to the journal, and no morning card keeps the receipt',
+      'gap: no egg lot or egg sale line with grade and price is posted to the journal, and no morning card keeps the receipt; EG-M1 also books livestock_sales revenue at collection for a lot that can never be sold',
     );
     await expect(turns.getByText(/dozen/i)).toBeVisible();
   });
@@ -100,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(eggs).toBeVisible();
     test.fail(
       true,
-      'gap: no per-dozen egg price is shown on the egg surface - the market table carries it separately - and there is no "price not available" state.',
+      'gap: no per-dozen egg price is shown on the egg surface - the market table carries it separately - and there is no "price not available" state; the engine values the lot from EGG_CENTS_PER_DOZEN (catalog, 320 fallback), so the card must follow that number.',
     );
     await expect(eggs.getByText(/¢\/dozen/)).toBeVisible();
   });
@@ -115,7 +123,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the withdrawal clocks and the herd sale gate exist, but no egg-lot surface carries a withdrawal chip and the Sell action has no days-remaining label',
+      'gap: the withdrawal clocks and the herd sale gate exist, but no egg-lot surface carries a withdrawal chip and the Sell action has no days-remaining label; collection itself does not check withdrawal (the lot is created regardless), so the sale gate must be unmissable',
     );
     await expect(page.getByRole('button', { name: /Sell.*days? left/ })).toBeVisible();
   });
@@ -130,7 +138,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: with no collector asset there is no stopped state and no named next action for power or wear',
+      'gap: with no collector asset there is no stopped state and no named next action for power or wear; the 2 kW power gate itself is live (`power_unavailable` notice)',
     );
     await expect(office.getByText(/Check power/)).toBeVisible();
   });
@@ -143,7 +151,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the 200-head gate and the asset cap appear only after a refusal; the cap header renders only once an asset exists',
+      'gap: the 200-layer-head gate (SCALE_NOT_MET) and the 20-asset cap (RECORD_CAP_EXCEEDED) appear only after a refusal; the cap header renders only once an asset exists',
     );
     await expect(office.getByText(/200 head/)).toBeVisible();
     await expect(office.getByText(/of 20|asset cap/i)).toBeVisible();
@@ -159,7 +167,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the crew panel has no automation labour line - 1.25 h saved and 0.5 h kept live only in the Equipment desk header',
+      'gap: the crew panel has no automation labour line - 1.25 h saved and 0.5 h kept live only in the Equipment desk header; EG-M4 credits the saving and charges 900 c/night upkeep for a worn or rule-unbound collector',
     );
     await expect(page.getByText(/1\.25 h\/day saved/)).toBeVisible();
   });
@@ -172,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no collector asset exists, so no resale line, single cash update or NAV removal is shown',
+      'gap: no collector asset exists, so no resale line, single cash update or NAV removal is shown; the engine prices resale at capital x condition and posts once, but EG-L4 leaves the bound rule pointing at the sold asset',
     );
     await expect(office.getByText(/resale/i).first()).toBeVisible();
   });
@@ -185,7 +193,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: no collector card exists - the generic asset row prints a raw target id, and no flock name, rule state or condition text state is tied to the egg flow',
+      'gap: no collector card exists - the generic asset row prints a raw target id, and no flock name, rule state or condition text state is tied to the egg flow; EG-M2 hides `assetId`, needed to disambiguate the shared overnight_work_continuation rule kind',
     );
     await expect(office.getByText(/Bound flock/)).toBeVisible();
   });
@@ -200,7 +208,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: no egg-specific sale dialog exists - dozens, per-dozen price, buyer and withdrawal state are never shown together.',
+      'gap: no egg-specific sale dialog exists - dozens, per-dozen price, buyer and withdrawal state are never shown together; EG-M1 leaves a quarantined lot whose disposal tool refuses and whose suggested enabling tool is `sample_lot`, which cannot clear it.',
     );
     await expect(page.getByRole('dialog', { name: /Sell eggs/ })).toBeVisible();
   });
@@ -213,7 +221,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Automation', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: the buy and service paths are generic tool-index forms with no cash before -> after line, no effect preview and no per-receipt settlement',
+      'gap: the buy and service paths are generic tool-index forms with no cash before -> after line, no effect preview and no per-receipt settlement; EG-L5 also leaves the engine service function without the 100%-condition guard',
     );
     await expect(office.getByText(/cash before/i)).toBeVisible();
   });
@@ -242,7 +250,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('region', { name: 'Eggs' })).toBeVisible();
     test.fail(
       true,
-      'gap: no egg price is shown on the egg surface at all, so it can neither match the market value nor say "price not available"',
+      'gap: no egg price is shown on the egg surface at all, so it can neither match the market value nor say "price not available"; EGG_CENTS_PER_DOZEN is catalog-derived with a 320 fallback, and the lot card shows only a total value',
     );
     await expect(office.getByText(/¢\/dozen/)).toBeVisible();
     await expect(office.getByText(/price not available/)).toBeVisible();

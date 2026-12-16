@@ -17,6 +17,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * heat-ceiling chip and no confidence note, and the engine's own generic-stage
  * fallback flag (`kyStageFallback`) is projected and then never shown - which
  * is exactly the honesty the prompt demands.
+ *
+ * Results (prompt_results/entity-readiness/crops/sorghum): partially
+ * functional; findings 7 medium, 3 low - three of four advertised sale
+ * channels are absent (SG-01), the seed SKU prices above maximum gross revenue
+ * (SG-02), the 110 bu/ac ceiling is not a bound (SG-03), the harvest window is
+ * advisory (SG-04) and ip_sorghum has no allowedCropIds (SG-07); economic
+ * result not established.
  */
 const prompt = loadPrompt('plan-prompt/crops-06-sorghum.md');
 
@@ -57,7 +64,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the guide is the generic crop card - there is no heat-ceiling dial, no water-response chart and no corn-versus-sorghum explanation of the hedge.',
+      'gap: the guide is the generic crop card - there is no heat-ceiling dial, no water-response chart and no corn-versus-sorghum explanation of the hedge. The engine already has an explicit sorghum Ky of 0.65 overall (flatter than corn 1.3 overall / 1.5 at VT-R1) and a 38 C heat ceiling with 2-4%/day flowering loss.',
     );
     await expect(office.getByText(/drought hedge/i)).toBeVisible();
   });
@@ -90,7 +97,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: waterStressKy and kyStageFallback are in every field observation, but the desk renders only a water-stage multiplier - a generic curve and a sorghum-specific one look identical.',
+      'gap: waterStressKy and kyStageFallback are in every field observation, but the desk renders only a water-stage multiplier - a generic curve and a sorghum-specific one look identical. The 38 C ceiling and Ky 0.65 are live engine facts, so the missing piece is the confidence note, not the response.',
     );
     await expect(office.getByText(/estimated/i).first()).toBeVisible();
     await expect(office.getByText(/generic stage/i).first()).toBeVisible();
@@ -106,7 +113,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: floweringHotDays is projected but unrendered, and the 38 °C ceiling exists only as a GDD upper cutoff in the catalog - no chip distinguishes inside from above.',
+      'gap: floweringHotDays is projected but unrendered, and the 38 °C ceiling exists only as a GDD upper cutoff in the catalog plus the flowering heat rule - no chip distinguishes inside from above.',
     );
     await expect(office.getByText(/38 °C/).first()).toBeVisible();
   });
@@ -121,7 +128,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: header crop scope lives in the shop text and a tool description, not at the harvest decision - no check is shown before booking.',
+      'gap: header crop scope lives in the shop text and a tool description, not at the harvest decision - no check is shown before booking. The engine side already holds: corn_header_8row.crop_scope includes sorghum and headerCoversCrop accepts it with no mismatch penalty.',
     );
     await expect(office.getByText(/Corn header covers sorghum/i)).toBeVisible();
   });
@@ -137,7 +144,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      "gap: the price row carries no sorghum reference identity or provenance, so the player cannot tell the 450¢/bu reference from corn's price.",
+      "gap: the price row carries no sorghum reference identity or provenance, so the player cannot tell the 450¢/bu reference from corn's price. The engine keeps them distinct (sorghum 450c vs corn 460c; marketCrop maps only corn_early to corn), and only the elevator spot lists sorghum (SG-01).",
     );
     await expect(office.getByText(/sorghum reference/i)).toBeVisible();
   });
@@ -163,7 +170,7 @@ test.describe(prompt.title, () => {
     await expect(plant.getByRole('spinbutton').first()).toBeVisible();
     test.fail(
       true,
-      'gap: population factor and depth are unbounded generic inputs with no sorghum default, no unit label and no field-level explanation.',
+      'gap: population factor and depth are unbounded generic inputs with no sorghum default, no unit label and no field-level explanation. The engine already band-checks 40,000-150,000 seeds/ac and gates planting at 12 C soil.',
     );
     await expect(
       plant.getByRole('spinbutton', { name: /population/i }),

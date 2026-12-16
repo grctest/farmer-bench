@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  advanceSession,
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -17,6 +23,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * modelled end to end; but the dashboard never states the policy before the
  * sale, has no three-row checklist or path-bearing receipt, and cannot compare
  * the instant and delivered outcomes.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer):
+ * functional with material defects; findings 1 high, 5 medium, 3 low -
+ * `sell_spot` uses a weaker private flag than `deliveryEnforcementEnabled` and
+ * silently drops `scheduleHaul` (H32-01), a delivered lot has two settlement
+ * paths (M32-01), the `scheduleHaul` route charges no freight (M32-02),
+ * `DELIVERY_REQUIRED` carries no structured enabling tool (M32-03) and the
+ * policy is not observable before acting (M32-04).
  */
 const prompt = loadPrompt('sales-prompts/32-delivery-enforcement-farmer.md');
 
@@ -53,6 +67,22 @@ test.describe(prompt.title, () => {
     const office = await marketDesk(page);
     await office.getByRole('button', { name: 'Guided sale' }).click();
     await expect(office.getByText(/Pick the lot to sell/)).toBeVisible();
+    // Engine authority (stage 4): the ticket cannot post until the grain is in
+    // elevator storage; the refusal names the haul and the work order.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const refused = await submitTurn(page.request, sessionId, [
+        { name: 'settle_elevator', args: { lotId: 'L-002' } },
+      ]);
+      expect(refused.ok, 'settlement before the haul is refused').toBe(false);
+      expect(refused.results[0]?.code).toBe('NOT_AT_ELEVATOR');
+      expect(refused.results[0]?.details?.['enablingTool']).toBe('haul_load');
+      expect(refused.results[0]?.details?.['nextTool']).toBe(
+        'activate_work_order',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the engine enforces delivery (sell_spot checks hauler infrastructure, haul_load needs a same-day booking and settle_elevator needs the lot at the elevator), but the sale dialog does not know the policy and cannot show or block the cash posting',
@@ -178,6 +208,28 @@ test.describe(prompt.title, () => {
     const office = await marketDesk(page);
     await office.getByRole('button', { name: 'Guided sale' }).click();
     await expect(office.getByText(/Pick the lot to sell/)).toBeVisible();
+    // Engine authority (stage 4): the receiving window is bounded to open days
+    // and hours even though the dashboard's day picker is a plain number.
+    const { sessionId } = await createSession(page.request);
+    try {
+      for (let step = 0; step < 2; step += 1) {
+        await advanceSession(page.request, sessionId, 'phase');
+      }
+      const outOfHours = await submitTurn(page.request, sessionId, [
+        {
+          name: 'schedule_delivery',
+          args: { dest: 'spot_elevator', bushels: 100, deliveryDay: 1 },
+        },
+      ]);
+      expect(outOfHours.ok, 'an evening booking is refused').toBe(false);
+      expect(outOfHours.results[0]?.code).toBe('OUT_OF_HOURS');
+      expect(outOfHours.results[0]?.details?.['phase']).toBe('evening');
+      expect(outOfHours.results[0]?.details?.['reason']).toBe(
+        'the elevator has no receiving slot in this phase',
+      );
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the sale quantity is bounded only when a lot exists, the booking day is a plain 1-365 number (the engine alone bounds it to receiving hours), and freight and a settlement day are never restated in the dialog',

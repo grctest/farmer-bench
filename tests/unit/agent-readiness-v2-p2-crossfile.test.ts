@@ -46,6 +46,7 @@ import {
   findTool,
 } from '../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit#Unit test suite#agent-readiness-v2-p2-crossfile]]
 const catalog = await loadCatalogBundle();
 const context = { catalog, seed: 'p2-crossfile' };
 

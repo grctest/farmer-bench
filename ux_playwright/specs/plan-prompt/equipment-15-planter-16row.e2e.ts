@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   axeClean,
@@ -23,6 +29,12 @@ import {
  * in the UI expresses scale: there is no coverage forecast, block board, T2
  * explanation at the shop, or breakdown-exposure estimate, and the 21-day lead
  * is a catalog number the player meets only after ordering.
+ *
+ * Results (prompt_results/entity-readiness/equipment/planter-16row): partially
+ * functional; technical support is source-verified end to end with drift in
+ * stages 4, 5, 6, 8, 9 and 10, and economics are not established; findings 4
+ * medium (NEW-CAL-DEBT, COLD-EXPOSURE-CAP, NO-TILL-COULTER-DEAD, USED-BASIS)
+ * and 3 low (COLD-WEAR-VALUE, SEED-BUFFER-CLAIM, GROUNDED-CONFLATION).
  */
 const prompt = loadPrompt('plan-prompt/equipment-15-planter-16row.md');
 
@@ -123,6 +135,37 @@ test.describe(prompt.title, () => {
     const shop = await shopRow(page);
     // The tier badge is real, but it only names the tier.
     await expect(shop.getByText('T2', { exact: true })).toBeVisible();
+    // Engine authority (stage 1): T2 admission is gated on qualification, the
+    // refusal names equipment_training and manage_workforce, and it posts no cash.
+    const request = page.request;
+    const { sessionId } = await createSession(request);
+    try {
+      const before = await sessionDetail(request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const result = await submitTurn(request, sessionId, [
+        { name: 'buy_machine', args: { equipmentId: 'planter_16row' } },
+      ]);
+      expect(
+        result.ok,
+        'an unqualified operator cannot buy T2 kit',
+      ).toBe(false);
+      expect(result.code).toBe('TIER_NOT_QUALIFIED');
+      expect(
+        JSON.stringify(result),
+        'the refusal names the qualification path',
+      ).toMatch(/equipment_training/);
+      expect(
+        JSON.stringify(result),
+        'the refusal names the enabling tool',
+      ).toMatch(/manage_workforce/);
+      const after = await sessionDetail(request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused T2 purchase posts no cash',
+      ).toBe(cashBefore);
+    } finally {
+      await stopSession(request, sessionId);
+    }
     test.fail(
       true,
       'gap: the shop shows the T2 badge but not the requirement or the path - no "Needs T2: equipment training" line, and the engine refusal is a bare code',

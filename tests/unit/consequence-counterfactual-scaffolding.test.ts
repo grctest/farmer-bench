@@ -12,6 +12,7 @@ import {
   headRotPressureShare,
 } from '../../src/farmbench/engine/frost-pocket-math.ts';
 
+// @lat: [[unit#Unit test suite#consequence-counterfactual-scaffolding]]
 describe('F-CE-04 frost-pocket delta scaffolding (pure, no providers)', () => {
   test('early advantage prices in integer cents', () => {
     // 0.3 share advantage × 195 bu/ac × 40 ac × 460¢/bu = 1,076,400¢.

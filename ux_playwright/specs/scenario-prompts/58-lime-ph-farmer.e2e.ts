@@ -5,7 +5,7 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import { createSession, openOffice, stopSession, submitTurn } from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -22,6 +22,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * but the diagnostic loop the prompt builds around it - a test drawer with cost
  * and turnaround, a target-pH recommendation, zones, a sufficiency view, a
  * budget and a multi-season plan - is missing.
+ *
+ * Results (prompt_results/agent-readiness-v6/lime-ph-farmer): partially
+ * functional; findings 4 medium, 1 low - lime can be booked and recommended
+ * with no completed soil test (F-LP-01), a multi-zone plan is non-atomic yet
+ * reports OK (F-LP-02), the expected pH delta ignores the treated share
+ * (F-LP-03), and lime tons are never reserved (F-LP-04).
  */
 const prompt = loadPrompt('scenario-prompts/58-lime-ph-farmer.md');
 
@@ -68,6 +74,27 @@ test.describe(prompt.title, () => {
       ),
     ).toBeVisible();
     // ...but the target is not an input, and there is no per-zone rate. The
+    // Engine authority (stage 3): the recommendation tool requires a target
+    // pH, refuses without one, and answers with one.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const missing = await submitTurn(page.request, sessionId, [
+        { name: 'recommend_lime', args: {} },
+      ]);
+      expect(missing.ok, 'a recommendation without a target pH is refused').toBe(
+        false,
+      );
+      expect(missing.code).toBe('VALIDATION_ERROR');
+      const targeted = await submitTurn(page.request, sessionId, [
+        { name: 'recommend_lime', args: { targetPh: 6.5 } },
+      ]);
+      expect(
+        targeted.ok,
+        `the targeted recommendation should answer: ${targeted.code}`,
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // report: "The recommendation is a settled engine number with no target pH
     // control, no buffer-pH input and no explanation of how tons were chosen."
     test.fail(
@@ -95,7 +122,7 @@ test.describe(prompt.title, () => {
     // a pending test has no UI."
     test.fail(
       true,
-      'gap: there is no test drawer and no pending-test state - a test result is never tracked, shown as pending, or distinguished from a settled reading',
+      'gap: there is no test drawer and no pending-test state - a test result is never tracked, shown as pending, or distinguished from a settled reading; stage 2: a test costs 1,500c per composite and its result is never available before the seeded 1-3 business-day turnaround',
     );
     await expect(office.getByText(/business days/i)).toBeVisible();
   });
@@ -118,7 +145,7 @@ test.describe(prompt.title, () => {
     // The report: "no hopper capacity or passes needed".
     test.fail(
       true,
-      'gap: the card names a rate, total tons and the kitted spreader, but hopper capacity, passes needed, the operator and a pre-work-order preview are missing',
+      'gap: the card names a rate, total tons and the kitted spreader, but hopper capacity, passes needed, the operator and a pre-work-order preview are missing; F-LP-04 (Medium): booking checks available tons but writes no reservation, so two orders can commit the same tons and the later completion cannot settle',
     );
     await expect(
       office.getByRole('region', { name: 'Spreader preview' }),
@@ -138,7 +165,7 @@ test.describe(prompt.title, () => {
     // lime status badge; no age in seasons and no next-decision line."
     test.fail(
       true,
-      'gap: staleness is a badge only - the lime age in seasons and the next decision it implies are never shown',
+      'gap: staleness is a badge only - the lime age in seasons and the next decision it implies are never shown; F-LP-05 (Low): the published three-season rule (LIME_STALE_SEASONS 3 = 1,095 days) is unreachable because no caller passes staleAfterDays, so every live read silently uses the 274-day within-horizon window and its 3% drag',
     );
     await expect(office.getByText(/lime age|last applied/i)).toBeVisible();
   });
@@ -198,7 +225,7 @@ test.describe(prompt.title, () => {
     // keeps money lines and a lime flavour sentence."
     test.fail(
       true,
-      'gap: no lime receipt keeps tons, cost and pH before -> after, and a queued pass is never labelled queued with a work-order link',
+      'gap: no lime receipt keeps tons, cost and pH before -> after, and a queued pass is never labelled queued with a work-order link; F-LP-03 (Medium): the advertised expected pH delta runs applyLime over the whole field while completion scales by the treated share, so a quarter-field zone advertises four times the real step',
     );
     await expect(
       office.getByRole('region', { name: 'Lime receipt' }),

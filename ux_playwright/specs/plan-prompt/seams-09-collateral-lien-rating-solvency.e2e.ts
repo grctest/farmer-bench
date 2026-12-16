@@ -19,6 +19,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * no distress countdown with nightly fees and cure options, no lien badge on
  * the asset or in the pre-sale gate, no pledge preview, and no insolvency panel
  * that matches scoring before the end.
+ *
+ * Results (prompt_results/entity-readiness/finance/collateral-lien):
+ * partially ready (Partially functional); findings 1 high, 3 medium, 2 low -
+ * LIEN-05 pledged lots sell through unguarded outlets, LIEN-06 a blocked sale
+ * marks a covenant breach, LIEN-07 a pledge records no secured loan, LIEN-08
+ * receipts can be filed for unstored inventory.
  */
 const prompt = loadPrompt('plan-prompt/seams-09-collateral-lien-rating-solvency.md');
 
@@ -58,7 +64,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Collateral').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the Collateral table lists liens but no sale block explains why an asset cannot be sold, and no release action sits beside it - the block only arrives as a dispatch refusal',
+      'gap: LIEN-05 (High) and LIEN-07 (Medium) - the Collateral table lists liens but no sale block explains why an asset cannot be sold, and no release action sits beside it: the block only arrives as a dispatch refusal and is bypassed at deliver_to_coop, trade_with_neighbour, donate, settle_negotiated_sale and crop-share lease settlement; the pledge also records no secured loan, so payoff always targets the operating line',
     );
     await expect(office.getByText(/cannot be sold until/i)).toBeVisible();
     await expect(
@@ -76,7 +82,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the lien table prints the value "as reported" and never derives it from the underlying asset; rows do not expand to the asset',
+      'gap: LIEN-08 (Medium) - the lien table prints the value "as reported" and never derives it from the underlying asset; rows do not expand to the asset, and a warehouse receipt can be filed for a lot with no storage structure, so the collateral value can rest on unstored, unverifiable grain',
     );
     await expect(office.getByText(/underlying asset/i).first()).toBeVisible();
   });
@@ -89,7 +95,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Borrowing base').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the engine derives STRONG/STABLE/WATCH/RESTRICTED but the desk shows no band chip, rate, threshold markers or rating history - only the default receipt names the rating - so a later draw cannot reflect a downgrade',
+      'gap: LIEN-09 (Low) - the engine derives STRONG/STABLE/WATCH/RESTRICTED but the desk shows no band chip, rate, threshold markers or rating history - only the default receipt names the rating - so a later draw cannot reflect a downgrade; the whatIf guarantee rate is still caller-influenced outside the hypothetical block',
     );
     await expect(office.getByText(/rating event/i)).toBeVisible();
   });
@@ -102,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Emergency credit')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no distress panel with days negative, accrued nightly fees or a cure menu - the emergency credit card explains the rate and cap but the default receipt arrives after the fact',
+      'gap: stage-4 - there is no distress panel with days negative, accrued nightly fees or a cure menu: the emergency credit card explains the rate and cap, but the default receipt arrives after the fact even though the Night already tracks negative-cash days, covenant check day 306, a 7-day cure window and 25,000c waiver fees',
     );
     await expect(office.getByText(/days negative/i)).toBeVisible();
   });
@@ -115,7 +121,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      "gap: no insolvency preview is rendered on the desk - the solvency tool is a button whose reason, liquidation order and recovery only appear in the generic outcome banner, and nothing states it shares scoring's basis",
+      "gap: stage-9 - no insolvency preview is rendered on the desk: the solvency tool is a button whose reason, liquidation order and recovery only appear in the generic outcome banner, and nothing states it shares scoring's basis (scoring is lien-agnostic and pledged lots keep their inventory NAV, LC-16)",
     );
     await expect(office.getByText(/liquidation order/i)).toBeVisible();
   });
@@ -128,7 +134,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Obligations')).toBeVisible();
     test.fail(
       true,
-      'gap: no distress fee line or ledger reconciliation is shown on the desk',
+      'gap: stage-9 - no distress fee line or ledger reconciliation is shown on the desk; the engine already posts every movement through balanced ledger entries (payoff as operating-loan/cash, waiver fee as professional-fees/cash) and re-derives cash from the ledger',
     );
     await expect(office.getByText(/posted once/i).first()).toBeVisible();
   });
@@ -141,7 +147,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Not published').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the only specific reason on the desk is the covenant-headroom not-published note; blocks on pledged lots and downgrades carry no reason and no next action',
+      'gap: LIEN-06 (Medium) - the only specific reason on the desk is the covenant-headroom not-published note; blocks on pledged lots and downgrades carry no reason and no next action, and six guarded outlets write the permanent collateral_sold_without_consent marker when a sale is merely blocked while an actual unguarded sale leaves no marker',
     );
     await expect(office.getByText(/next action/i).first()).toBeVisible();
   });
@@ -154,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: no pledge, rating or distress state exists to survive a tick or the year boundary, and the Year boundary panel shows no lien or band carry',
+      'gap: stage-4 - no pledge, rating or distress state exists to survive a tick or the year boundary, and the Year boundary panel shows no lien or band carry; the engine already keeps year-stamped covenant markers and drops prior-year breaches each pass',
     );
     await expect(
       office.getByText(/pledge.*year boundary|year boundary.*pledge/i),
@@ -168,7 +174,7 @@ test.describe(prompt.title, () => {
     await openDesk(page);
     test.fail(
       true,
-      'gap: there is no sale block at all, and pledged lots (when any exist) are named by raw lot id in mono (finance-desk.tsx:300-306), never with the lender and amount in words',
+      'gap: LIEN-07 (Medium) - there is no sale block at all, and pledged lots (when any exist) are named by raw lot id in mono (finance-desk.tsx:300-306), never with the lender and amount in words; the pledge marker records no holder or secured loan id, so the readout cannot even name which debt a pledge secures',
     );
     const office = page.getByRole('dialog', { name: 'Farm office' });
     await expect(office.getByText(/This lot is pledged to/i)).toBeVisible();
@@ -182,7 +188,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Credit line')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pay-down form on the desk - only the generic action form - so no bound, default or after-state preview exists',
+      'gap: LIEN-07 (Medium) - there is no pay-down form on the desk (only the generic action form), so no bound, default or after-state preview exists; pay_off_lien always pays the operating line, even when the collateral secures a term loan',
     );
     await expect(
       office.getByLabel(/pay-down amount|amount to pay/i),
@@ -199,7 +205,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pledge form shows no asset value, advance rate or resulting borrowing base before consent, and offers no eligible-asset picker',
+      'gap: LIEN-08 (Medium) and stage-2 - the pledge form shows no asset value, advance rate or resulting borrowing base before consent, and offers no eligible-asset picker; eligibility accepts a lot receipted without a storage structure',
     );
     await expect(action.getByText(/advance rate/i)).toBeVisible();
     await expect(action.getByLabel(/asset/i)).toBeVisible();
@@ -213,7 +219,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Borrowing base').first()).toBeVisible();
     test.fail(
       true,
-      'gap: band changes, distress fees and the insolvency preview are not rendered at all, so none of them carries a settled/projected label',
+      'gap: LIEN-09 (Low) - band changes, distress fees and the insolvency preview are not rendered at all, so none of them carries a settled/projected label; the one hypothetical readout that exists is itself caller-influenced outside its hypothetical block',
     );
     await expect(office.getByText(/band change/i)).toBeVisible();
     await expect(office.getByText(/projected|settled/i).first()).toBeVisible();
@@ -227,7 +233,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Collateral').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no pledged lot exists and no outlet shows a refusal, so the one-authority behaviour has no surface - lienSaleGuard refuses at the tool layer while the client sale gate checks only contract, PHI, traceability, moisture, sample grade and buyer test',
+      'gap: LIEN-05 (High) - no pledged lot exists and no outlet shows a refusal, so the one-authority behaviour has no surface: lienSaleGuard refuses at 16+ guarded sites while the client sale gate checks only contract, PHI, traceability, moisture, sample grade and buyer test, and five consuming outlets bypass the guard entirely',
     );
     await expect(office.getByText(/release path/i)).toBeVisible();
   });

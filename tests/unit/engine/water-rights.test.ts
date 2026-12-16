@@ -15,6 +15,7 @@ import {
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
 import { infrastructureToolEntries } from '../../../src/farmbench/tools/registry/infrastructure.ts';
 
+// @lat: [[unit-engine#Engine unit tests#water-rights]]
 const catalog = await loadCatalogBundle();
 
 function irrigateTool() {

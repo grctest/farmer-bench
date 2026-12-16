@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+  turnContext,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import {
   batchRollsBack,
@@ -23,6 +30,13 @@ import {
  * lives in the Office dialog rather than on the barn, the spread gates are
  * typed in by the player because field setbacks are not published, the winter
  * ban only warns, and the Spread button forgets which pit it came from.
+ *
+ * Results (prompt_results/entity-readiness/manure/pit): partially functional;
+ * no runtime probe, 8 stages fully functional, stage 3 and 9 partial;
+ * findings 1 high, 2 medium, 2 low - the manage_manure provider schema omits
+ * the handler's required arguments (MNP-PIT-01), overflow is fined once per
+ * episode (MNP-PIT-02) and compost turn labour is deferred and double counted
+ * (MNP-PIT-03).
  */
 const prompt = loadPrompt('plan-prompt/manure-01-manure-pit.md');
 
@@ -50,6 +64,17 @@ test.describe(prompt.title, () => {
       await expect(office.getByRole('tab', { name: tab })).toBeVisible();
     }
     await expect(office.getByText('Waste duties')).toBeVisible();
+    // Engine authority (stage 1): the manure tools are registered, even
+    // though the provider schema cannot express all of their arguments.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const context = await turnContext(page.request, sessionId);
+      const names = (context.tools ?? []).map((tool) => tool.name);
+      expect(names, 'the manure storage tool exists').toContain('manage_manure');
+      expect(names, 'the manure application tool exists').toContain('apply_manure');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the MMP card quotes get_mmp_status to the player (manure-plan.ts:280-282) and the fee quote and construction-review notice read "not published" (manure-desk.tsx:794-797, 843-846)',
@@ -65,7 +90,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tabpanel', { name: 'Storage' })).toBeVisible();
     test.fail(
       true,
-      'gap: a fresh farm registers no storage, so there is no fill gauge, days-to-full estimate or overflow fine on screen until a facility exists',
+      'gap: a fresh farm registers no storage, so there is no fill gauge, days-to-full estimate or overflow fine on screen until a facility exists; MNP-PIT-02 adds that the overflow fine posts once per episode, not per Night, so ongoing overflow is unpriced',
     );
     await expect(office.getByText(/days? to full/i)).toBeVisible({
       timeout: 2_000,
@@ -102,7 +127,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the mass strip only appears after applications exist and the desk states "Unaccounted mass is not published" (manure-desk.tsx:689-692) - nothing proves what left the pit arrived at the field or windrow',
+      'gap: the mass strip only appears after applications exist and the desk states "Unaccounted mass is not published" (manure-desk.tsx:689-692) - nothing proves what left the pit arrived at the field or windrow, and MNP-PIT-01 keeps fieldId out of the advertised manage_manure schema so land return cannot be expressed by a native caller',
     );
     await expect(office.getByText(/unaccounted/i)).toBeVisible({
       timeout: 2_000,
@@ -115,6 +140,20 @@ test.describe(prompt.title, () => {
     const office = await manureDesk(page);
     await office.getByRole('tab', { name: 'Compliance' }).click();
     await expect(office.getByRole('tabpanel', { name: 'Compliance' })).toBeVisible();
+    // Engine authority (stage 4): the MMP status tool publishes the AU gate,
+    // the fee quote and the overdue years the card should explain.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const mmp = await submitTurn(page.request, sessionId, [
+        { name: 'get_mmp_status', args: {} },
+      ]);
+      expect(mmp.ok, `get_mmp_status answers: ${mmp.code}`).toBe(true);
+      const published = JSON.stringify(mmp);
+      expect(published, 'animal units are published').toMatch(/animalUnits/i);
+      expect(published, 'the fee quote is published').toMatch(/fee/i);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: no missed-deadline penalty line with a next action is surfaced - penalties only appear when the ledger already carries a fine',
@@ -164,7 +203,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the application form takes a manure kg amount, not a rate in kg/acre, with no agronomic-cap bound or default; the guided wizard defaults to the first field regardless of gates (manure-spread-wizard.tsx:51)',
+      'gap: the application form takes a manure kg amount, not a rate in kg/acre, with no agronomic-cap bound or default; the guided wizard defaults to the first field regardless of gates (manure-spread-wizard.tsx:51) and spreader capacity is explicitly unmodelled (stage 5)',
     );
     await expect(action.getByText(/kg\/acre/i)).toBeVisible({ timeout: 2_000 });
   });
@@ -199,7 +238,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the generic receipt prints raw result rows without a labelled kg moved / kg N credited / cost summary, and no keyboard-only path is exercised end to end',
+      'gap: the generic receipt prints raw result rows without a labelled kg moved / kg N credited / cost summary, and no keyboard-only path is exercised end to end; MNP-PIT-03 adds that a compost turn reports costCents: 0 and defers its labour to cure',
     );
     await expect(action.getByText(/kg N credited/i)).toBeVisible({
       timeout: 2_000,

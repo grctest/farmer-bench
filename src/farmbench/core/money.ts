@@ -1,11 +1,10 @@
 /** Provides safe integer money arithmetic, exact rounding, allocation, and formatting. */
-declare const moneyBrand: unique symbol;
-
+import type { Tagged } from 'type-fest';
 // @lat: [[core-primitives#Core primitives#Money and rounding]]
 /**
  * Branded money amount held as integer cents.
  */
-export type Money = number & { readonly [moneyBrand]: 'Money' };
+export type Money = Tagged<number, 'Money'>;
 
 /** Validates integer cents and brands them so callers distinguish money from quantities. */
 export function moneyFromCents(cents: number): Money {

@@ -5,7 +5,13 @@ import {
   startFarm,
   test,
 } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
@@ -23,6 +29,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * Supply desk or supply header, no order basket with fills and cancel, no
  * per-product quote/ETA/strike board, no refuge tracker across planting, and no
  * deposit or stock cap in the deal before Confirm.
+ *
+ * Results (prompt_results/agent-readiness-v6/seed-supply-refuge-farmer):
+ * partially functional; findings 1 high, 2 medium, 5 low - `relicense_seed` can
+ * never succeed and a refused trait-seed plant re-charges its 50,000c fine on
+ * every retry (S-01), the refuge gate can never activate (S-02), and stock caps
+ * bound one order rather than on-hand plus incoming holdings (S-03).
  */
 const prompt = loadPrompt('scenario-prompts/64-seed-supply-refuge-farmer.md');
 
@@ -108,7 +120,7 @@ test.describe(prompt.title, () => {
     // versus registered acres, and there is no planted-acre tracker."
     test.fail(
       true,
-      'gap: no refuge tracker - registered versus planted acres, a shortfall code and one sentence of advice are never shown',
+      'gap: no refuge tracker - registered versus planted acres, a shortfall code and one sentence of advice are never shown; S-02 (Medium): no programme document list contains a refuge record and file_specialty_document accepts only listed documents, so refugeRequirementForSeedProduct always returns undefined and REFUGE_REQUIRED/REFUGE_SHORTFALL can never be raised while an attested shortfall still forfeits the premium later',
     );
     await expect(office.getByText(/refuge/i)).toBeVisible();
   });
@@ -126,7 +138,7 @@ test.describe(prompt.title, () => {
     // but the order form does not offer saved-seed fields in Guided.
     test.fail(
       true,
-      'gap: no seed lot shows a licence state, and no refusal offers a relicense path with its quote on the order side',
+      'gap: no seed lot shows a licence state, and no refusal offers a relicense path with its quote on the order side; S-01 (High): relicense_seed requires a seed_receipt:<lot> marker that nothing ever writes, so the only recovery tool always returns LICENCE_REQUIRED, while each refused trait-seed plant posts another 50,000c fine',
     );
     await expect(office.getByText(/relicense/i)).toBeVisible();
   });
@@ -144,7 +156,7 @@ test.describe(prompt.title, () => {
     // "the shock card lists category and end day only."
     test.fail(
       true,
-      'gap: no shock badge counts remaining days or offers an alternate supplier or variety path - the shock card lists category and end day only',
+      'gap: no shock badge counts remaining days or offers an alternate supplier or variety path - the shock card lists category and end day only; the engine draws a 20% price shock (+25%) and a 15% strike per supplier/day on the markets stream and publishes substitutes, rationing and shock ids in the quote',
     );
     await expect(
       office.getByText(/alternate (supplier|variety)/i),
@@ -159,8 +171,29 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('heading', { name: 'Input prices' }),
     ).toBeVisible();
+    // Engine authority (stage 2): an unknown product is refused before any
+    // cash moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cash = before.context?.finance?.cashCents ?? 0;
+      const unknown = await submitTurn(page.request, sessionId, [
+        { name: 'order_input', args: { product: 'not-a-seed', quantity: 1 } },
+      ]);
+      expect(unknown.ok, 'an unknown product is refused').toBe(false);
+      expect(unknown.code).toBe('UNKNOWN_ID');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused order moves no cash',
+      ).toBe(cash);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     // There is no order form on the desk. The report: "Product picker and
     // integer quantity; no supplier/variety/lot in Guided; no cap bound."
+    // S-03: the cap clamps one order only - no code compares inventory plus
+    // scheduled quantities against it.
     test.fail(
       true,
       'gap: there is no order form with product, supplier, variety and lot pickers, or a whole-bag stepper bounded by stock cap and cash',
@@ -182,7 +215,7 @@ test.describe(prompt.title, () => {
     // delivery date or refuge line.
     test.fail(
       true,
-      'gap: no order is placed, so no receipt keeps the unit price, deposit, delivery date, refuge line or total in a basket',
+      'gap: no order is placed, so no receipt keeps the unit price, deposit, delivery date, refuge line or total in a basket; the engine does return the scheduled row, ETA, discount, standing delta and rationing, and a short fill appends INPUT_ETA_REVISED - S-08 (Low): the order id is PO-<ledger posting count + 1>, not a persisted sequence',
     );
     await expect(
       office.getByRole('region', { name: 'Order receipt' }),

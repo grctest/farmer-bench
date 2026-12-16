@@ -8,6 +8,7 @@
 import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
+// @lat: [[crops#Crops and soil#Precision imagery and decision support]]
 /** Upper bound on zone entries in one VRI record. */
 export const MAX_VRI_ZONES = 6;
 
@@ -131,7 +132,6 @@ export function withIrrigationSettlement(
   return { ...field, vriSettlement: settlement } as FieldState;
 }
 
-// @lat: [[land-water#Farm utilities]]
 /** Stores bounded per-zone irrigation multipliers for a field. */
 export function setVariableIrrigation(
   state: FarmState,

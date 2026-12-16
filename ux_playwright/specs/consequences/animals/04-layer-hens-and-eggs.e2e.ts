@@ -5,7 +5,12 @@ import {
   startFarm,
   test,
 } from '../../../support/fixtures.ts';
-import { openOffice } from '../../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../../support/probes.ts';
 
@@ -21,6 +26,13 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * timeline, but the egg basket does not separate collected from uncollected
  * stock, and the brooder, litter, cold chain, standstill, depopulation and
  * movement certificate have no player-facing card.
+ *
+ * Results (prompt_results/consequences/animals/04-layer-hens-and-eggs): overall
+ * Partially functional; gates 6/10 strict pass (4, 6 and 9 pass with caveats;
+ * 10 partially functional); findings 4 medium, 6 low - floor-egg aging ignores
+ * the actual coop temperature (M-01), the warm cold-chain branch is unreachable
+ * because no egg-lot writer stamps holdingTempC (M-02), and the shared disposal
+ * charge is priced from the newest death (M-04).
  */
 const prompt = loadPrompt('consequences/animals/04-layer-hens-and-eggs.md');
 
@@ -78,7 +90,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: litter is a thin care chip, not a litter card with age, wetness and the nightly health debit; the penalty and the change action are not explained',
+      'gap: Gate 3 (Pass) applies the nightly litter decay (2 points, health debited below 40), but the desk shows a thin care chip, not a litter card with age, wetness and the nightly health debit; the penalty and the change action are not explained',
     );
     await office.getByRole('button', { name: /Open herd page for/ }).click();
     await expect(office.getByRole('region', { name: /litter/i })).toBeVisible();
@@ -97,7 +109,7 @@ test.describe(prompt.title, () => {
     await expect(eggs.getByRole('rowheader', { name: 'Laying head' })).toBeVisible();
     test.fail(
       true,
-      'gap: the egg basket is one number - no collected stock, no age, no grade and no broken or contaminated share, even though floor-egg degradation and collectable units are computed',
+      'gap: M-01 - the egg basket is one number: no collected stock, no age, no grade and no broken or contaminated share, even though floor-egg degradation and collectable units are computed (floor-egg aging also ignores the actual coop temperature)',
     );
     await expect(eggs.getByText(/collected/i)).toBeVisible();
     await expect(eggs.getByText(/uncollected/i)).toBeVisible();
@@ -115,7 +127,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText(/blocks this sale/)).toBeVisible();
     test.fail(
       true,
-      'gap: the gate is herd-level and has no shell or housing multiplier and no spent-hen outlet, so "every outlet" cannot be shown',
+      'gap: Gate 8 (Pass) refuses every outlet from persisted truth, but the gate is herd-level and has no shell or housing multiplier and no spent-hen outlet, so "every outlet" cannot be shown',
     );
     await expect(
       office.getByRole('region', { name: /egg outlets|spent hen/i }),
@@ -133,7 +145,7 @@ test.describe(prompt.title, () => {
     await expect(gate.getByText('Movement standstill', { exact: true })).toBeVisible();
     test.fail(
       true,
-      'gap: standstill is only a chip and a gate row - there is no HPAI card, no indemnity preview and no depopulation flow, and the movement certificate is not a catalog verb',
+      'gap: Gate 5 (Pass) persists the standstill state, but it is only a chip and a gate row - there is no HPAI card, no indemnity preview and no depopulation flow, and the movement certificate is not a catalog verb',
     );
     await expect(
       office.getByRole('region', { name: /standstill|depopulation/i }),
@@ -152,7 +164,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: egg storage temperature and the cold-chain downgrade have no surface; the player only sees a notice after EGG_COLD_CHAIN or EGG_STALE posts',
+      'gap: M-02 and Gate 6 (Pass with gaps) - the warm cold-chain branch is unreachable because no egg-lot writer stamps holdingTempC, and egg storage temperature has no surface; the player only sees a notice after EGG_COLD_CHAIN or EGG_STALE posts',
     );
     await expect(office.getByText(/egg storage/i)).toBeVisible();
     await expect(office.getByText(/°C/).first()).toBeVisible();
@@ -168,7 +180,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: a chore opens a generic tool form with no claim state and no receipt, so a second claim cannot be refused or shown as already paid',
+      'gap: Gate 7 (Pass) guards each chore once per tick/day, but the player sees a generic tool form with no claim state and no receipt, so a second claim cannot be refused or shown as already paid',
     );
     await expect(office.getByText(/already claimed|claim receipt/i)).toBeVisible();
   });
@@ -186,7 +198,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByText(/Choose one of 4 options/)).toBeVisible();
     test.fail(
       true,
-      'gap: the chore dialog carries no count field at all (mortality pickup and thinning counts are missing), so nothing is bounded, unit-labelled or defaulted',
+      'gap: the chore dialog carries no count field at all (mortality pickup and thinning counts are missing), so nothing is bounded, unit-labelled or defaulted even though the engine clamps head and egg units',
     );
     await expect(action.getByRole('spinbutton').first()).toBeVisible();
   });
@@ -202,7 +214,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: there is no egg sale receipt - the gate only reports the herd-level block, with no dozens, grade, multipliers or cash line',
+      'gap: Gate 9 (Pass with one open shared defect) posts the lots once, but there is no egg sale receipt - the gate only reports the herd-level block, with no dozens, grade, multipliers or cash line',
     );
     await expect(office.getByText(/dozens/i)).toBeVisible();
     await expect(office.getByText(/multiplier/i)).toBeVisible();
@@ -216,7 +228,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Herd page').first()).toBeVisible();
     test.fail(
       true,
-      'gap: depopulation with indemnity is engine-only - there is no preview, no acknowledgement and no records-kept statement, so confirm can never be gated on them',
+      'gap: depopulation with indemnity is engine-only (verification #17: an explicit head count or all:true is required) - there is no preview, no acknowledgement and no records-kept statement, so confirm can never be gated on them',
     );
     await expect(
       office.getByRole('region', { name: /depopulation/i }),
@@ -230,6 +242,18 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await flockPage(page);
     await noOverflow360(page, { dialog: true });
+    // Engine authority (verification #2): the 1,500-head layer housing cap
+    // refuses an oversized purchase before any cash or head moves.
+    const { sessionId } = await createSession(page.request, { seed: '1' });
+    try {
+      const tooMany = await submitTurn(page.request, sessionId, [
+        { name: 'buy_livestock', args: { species: 'layer', head: 1_501 } },
+      ]);
+      expect(tooMany.ok, 'buying past the 1,500-head cap is refused').toBe(false);
+      expect(tooMany.code).toBe('HOUSING_CAP_EXCEEDED');
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     const short = await office.locator('button:visible').evaluateAll((all) =>
       all
         .map((button) => Math.round(button.getBoundingClientRect().height))

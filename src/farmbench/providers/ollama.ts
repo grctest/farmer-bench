@@ -1,5 +1,6 @@
 /** Adapts the Ollama client to the benchmark's agent-provider request contract. */
 import { Ollama } from 'ollama';
+import type { UnknownRecord } from 'type-fest';
 import { requestMessages, toOllamaMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
@@ -17,7 +18,7 @@ import {
 
 /** Minimal structural facade over the Ollama chat client used by the provider. */
 export interface OllamaClient {
-  chat(input: Record<string, unknown>): Promise<unknown>;
+  chat(input: UnknownRecord): Promise<unknown>;
   list(): Promise<unknown>;
 }
 
@@ -25,7 +26,7 @@ export interface OllamaClient {
 function assertOllamaClient(value: unknown): asserts value is OllamaClient {
   const record =
     typeof value === 'object' && value !== null
-      ? (value as Record<string, unknown>)
+      ? (value as UnknownRecord)
       : undefined;
   if (
     record === undefined ||
@@ -43,7 +44,7 @@ export interface OllamaProviderOptions {
   readonly effectiveContextTokens?: number;
 }
 
-// @lat: [[providers#Providers#Adapters]]
+// @lat: [[providers#Providers#Adapters#Live model adapters]]
 /** Local Ollama LLM provider adapter implementing the shared provider contract. */
 export class OllamaProvider implements ProviderAdapter {
   readonly name = 'ollama';
@@ -206,9 +207,9 @@ export class OllamaProvider implements ProviderAdapter {
 }
 
 /** Coerces an unknown value to a record for defensive response parsing. */
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === 'object'
-    ? (value as Record<string, unknown>)
+    ? (value as UnknownRecord)
     : {};
 }
 

@@ -10,6 +10,7 @@ import type { InventoryLotState } from '../../../src/farmbench/engine/state/stor
 import { storedQuantityInStructure } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-combine-unload]]
 const catalog = await loadCatalogBundle();
 
 const BIN_ID = 'grain_bin_hopper';

@@ -1,3 +1,4 @@
+// @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
 /**
  * Parcel buy/sell, rent/lease mechanics and grazing contracts. Buys close at
  * market value plus closing costs; sales report capital gains; crop-share
@@ -86,7 +87,6 @@ export function parcelClosingCostsCents(priceCents: number): number {
   return Math.round((priceCents * PARCEL_CLOSING_COST_PCT) / 100);
 }
 
-// @lat: [[land-water#Parcels and ownership]]
 /** Capital gain in cents on a parcel sale against its cost basis. */
 export function parcelCapitalGainCents(
   salePriceCents: number,

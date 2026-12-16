@@ -42,7 +42,7 @@ import {
 } from './value-added-processing.ts';
 
 /** Published post-harvest line profiles (provisional bands). */
-// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+// @lat: [[crop-operations#Crop operations#Specialty post-harvest and protected cultivation]]
 export const POSTHARVEST_LINES = {
   wash_pack: {
     id: 'wash_pack',
@@ -793,6 +793,7 @@ export function advancePostharvestNight(
   };
 }
 
+// @lat: [[community-welfare#Community and welfare#Community standing#Food-bank donation outlet]]
 /** Removes one spoiled post-harvest graded lot at a posted disposal cost. */
 export function disposeExpiredGradedLot(
   state: FarmState,

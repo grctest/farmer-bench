@@ -18,6 +18,7 @@ import {
   isKnownToolCode,
 } from '../src/farmbench/tools/tool-codes.ts';
 
+// @lat: [[unit-root#Top-level tests#insurance-claims]]
 const SEED = 'insurance-claims-t11';
 
 type Result = { code: string; state: FarmState; data: unknown };

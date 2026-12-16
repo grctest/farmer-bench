@@ -1,6 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  advanceSession,
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -16,6 +23,13 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * line-sum check, but the player never sees an authoritative day-stamped quote
  * with staleness or refresh, friction is only known after settlement, and no
  * view reconciles cash-in against inventory-out for one sale.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/29-spot-sale-anti-mint-farmer):
+ * works; findings 0 high, 3 medium, 3 low - `counterpartySalePriceCents` is a
+ * dead quote authority (M1), the `authoritativePriceCentsPerUnit` /
+ * `priceIsStateDerived` seam is caller-trusted (M2), and bounded caller price
+ * influence survives on specialty/negotiated outlets while the spot rejection
+ * carries no enabling tool (M3).
  */
 const prompt = loadPrompt('sales-prompts/29-spot-sale-anti-mint-farmer.md');
 
@@ -61,6 +75,51 @@ test.describe(prompt.title, () => {
       office.getByRole('spinbutton', { name: /price/i }),
       'the price stays display-only on every step',
     ).toHaveCount(0);
+  });
+
+  test('The spot sale form has no editable price field. - a caller price alias is refused by the engine', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request);
+    try {
+      // sell_spot is an evening tool; a fresh session opens in the morning.
+      for (let step = 0; step < 2; step += 1) {
+        await advanceSession(page.request, sessionId, 'phase');
+      }
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sell_spot',
+          args: { crop: 'corn', quantity: 1, priceCents: 400, markCents: 500 },
+        },
+      ]);
+      expect(refused.ok, 'a caller price is refused, not settled').toBe(false);
+      expect(refused.results[0]?.code).toBe('INVALID_SALE');
+      expect(
+        refused.results[0]?.details?.['rejectionCode'],
+        'the refusal names the ignored caller pricing',
+      ).toBe('CALLER_PRICING_IGNORED');
+      expect(
+        refused.results[0]?.ignoredArgs,
+        'every supplied price alias is listed',
+      ).toEqual(['priceCents', 'markCents']);
+      expect(refused.results[0]?.details?.['reason']).toBe(
+        'spot price is engine-controlled',
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'a refused sale moves no cash',
+      ).toBe(cashBefore);
+      test.fail(
+        true,
+        'gap: M3 - the rejection carries rejectionCode/field/ignoredArgs but no enablingTool or omit-price guidance',
+      );
+      expect(refused.results[0]?.details?.['enablingTool']).toBeDefined();
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The live bid, its day stamp and the unit are visible before the player sells.', async ({
@@ -162,6 +221,42 @@ test.describe(prompt.title, () => {
     await expect(
       office.getByRole('region', { name: 'Sale refusal' }),
     ).toBeVisible();
+  });
+
+  test('A failed sale leaves the lot intact with a clear reason. - an unknown lot is refused before any posting', async ({
+    page,
+  }) => {
+    const { sessionId } = await createSession(page.request);
+    try {
+      for (let step = 0; step < 2; step += 1) {
+        await advanceSession(page.request, sessionId, 'phase');
+      }
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const refused = await submitTurn(page.request, sessionId, [
+        {
+          name: 'sell_spot',
+          args: { crop: 'corn', quantity: 1, lotId: 'L-NOT-A-LOT' },
+        },
+      ]);
+      expect(refused.ok, 'an unknown lot is refused').toBe(false);
+      expect(refused.results[0]?.code).toBe('UNKNOWN_LOT');
+      expect(
+        JSON.stringify(refused.results[0]?.details),
+        'the refusal names the lot that was not found',
+      ).toContain('L-NOT-A-LOT');
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        after.context?.finance?.cashCents ?? 0,
+        'nothing was posted for the failed sale',
+      ).toBe(cashBefore);
+      expect(
+        JSON.stringify(refused),
+        'the refusal carries no settlement figures',
+      ).not.toMatch(/revenueCents|priceCentsPerUnit/);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The result appears in the journal and inbox and links to the receipt and ledger entry.', async ({

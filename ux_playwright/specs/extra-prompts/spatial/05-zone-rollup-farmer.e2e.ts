@@ -20,6 +20,14 @@ import {
  * quality, and the Finance desk reconciles NAV into labelled buckets, but zone
  * values never reach NAV and no zone action previews its field-quality or NAV
  * delta.
+ *
+ * Results (prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer):
+ * PARTIAL; findings 3 medium, 2 low - the cell -> zone -> field -> NAV chain is
+ * live and acre-weighted (the audit corrects the premise that acreage
+ * weighting was replaced by arithmetic means), but zone means average the full
+ * footprint rather than worked cells (M1), qDayForCell is a dead duplicate
+ * (M2), zone scalars are rolled up only for a reader (M3), empty zones default
+ * to quality 1 (L1) and zone stands without valuation contribute zero (L2).
  */
 const prompt = loadPrompt('extra-prompts/spatial/05-zone-rollup-farmer.md');
 
@@ -64,7 +72,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('columnheader', { name: 'Weight' })).toBeVisible();
     test.fail(
       true,
-      'gap: the zone table shows weight shares but no uneven-zone comparison or warning that a small high-quality zone cannot outweigh a large low-quality one',
+      'gap: the zone table shows weight shares but no uneven-zone comparison or warning that a small high-quality zone cannot outweigh a large low-quality one; the engine rollup is acre-weighted (stage 4), only the explanation is missing',
     );
     await expect(office.getByText(/cannot outweigh/)).toBeVisible();
   });
@@ -78,7 +86,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('NAV breakdown')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown lists asset and liability buckets only; no zone crop value is projected into it or the total',
+      'gap: the NAV breakdown lists asset and liability buckets only; no zone crop value is projected into it or the total. zoneCropValues is consumed by scoreFarmRun per zone acre (stage 5-6), but L2 (Low): a zone stand without valuation contributes zero to it',
     );
     await expect(office.getByText(/Zone crop value/)).toBeVisible();
   });
@@ -90,7 +98,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/weighted by acres/)).toBeVisible();
     test.fail(
       true,
-      'gap: there is no zone action with a previewed field-quality and NAV delta, so a change cannot be reconciled against the shown weighted amount',
+      'gap: there is no zone action with a previewed field-quality and NAV delta, so a change cannot be reconciled against the shown weighted amount; the engine chain qDayRollup -> qDayByZone -> zoneCropValues -> NAV is live, but nothing previews it',
     );
     await expect(office.getByText(/field-quality delta/i).first()).toBeVisible();
   });
@@ -105,7 +113,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: an unavailable zone quality prints "not settled" but an unavailable weight prints "not published" with no date, and the neutral note is conditional on a zero-row zone existing',
+      'gap: an unavailable zone quality prints "not settled" but an unavailable weight prints "not published" with no date, and the neutral note is conditional on a zero-row zone existing; L1 (Low): the engine treats an empty or unsampled zone as quality 1 and prices it at full quality, not as a neutral zero-contribution',
     );
     await expect(
       office.getByText(/No cells in this zone - it contributes nothing to the mean/),

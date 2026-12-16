@@ -4,7 +4,7 @@ You are auditing FarmBench for agentic readiness under **one narrow strategy: a 
 
 ## 1. Read the design docs first, and only these
 
-Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/navigation.md` as the current implementation map; do not read `plans/` or `deferred/`.
+Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Treat `lat.md/flowers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, and `lat.md/lat.md` as the current implementation map; do not read `plans/` or `deferred/`.
 
 Work source-first. Form current findings before consulting any `agent-readiness*/`, `code-quality*/`, or sales/environmental audit. Prior reports may preserve finding IDs and suggest probes, but they cannot establish current status. Use `lat locate` or direct reads if semantic search is unavailable. Do not run `bun test`, the full check chain, or a live model provider. Record the seed, ruleset, opening scenario, and horizon for any evidence used. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; otherwise mark runtime behavior as not re-probed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
 
@@ -16,9 +16,10 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Direct channels; Specialty contracts; `lat.md/enterprise-economics.md` — Chains and sale paths.
 - `lat.md/compliance-trade.md` — Food safety; Chain audit and verification; Records and logbooks.
 - `lat.md/crops.md` — Yield and harvest; the `flowering` stage as a raw-input source.
+- `lat.md/flowers.md` — Flower enterprise contract; bunch units, grade ladder, cold chain, and florist settlement.
 - `lat.md/finance.md` and `lat.md/finance-night.md` — Ledger; Night settlement and spoilage haircuts.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/scoring.md` — line ownership, lot invariants, and NAV.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — current implementation leads, never substitutes for source.
+- `lat.md/flowers.md`, `lat.md/validity.md` — current implementation leads, never substitutes for source.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a flower value-added enterprise is supposed to be able to do.
 
@@ -45,9 +46,9 @@ For each stage record the public tool/action and exact schema, registration and 
 Across the loop, include discovery, enabling tools, scheduler/Night effects, observation, sale gates, ledger/NAV, invariants, and repeatability where relevant.
 
 1. **Orientation** — `get_value_added_status`, `get_postharvest_status`, `get_observation`, `get_profit_levers`, and `get_upcoming_obligations`; can the agent see raw/finished lots, line ids, daily capacity, shelf life, spoilage, prices, and the next enabling tool?
-2. **Raw stem supply** — `harvest_field` and `process_harvest_lot`; verify the actual public supply path for a stem raw lot, its grade, units, provenance, and one-time consumption. Record the missing flower raw-input product id as a finding.
+2. **Raw stem supply** — `harvest_field` and `process_harvest_lot`; verify the actual public supply path for a stem raw lot, its grade, units, provenance, and one-time consumption. Confirm the `flower` raw-input group (`cut_flowers`, `sunflower_flowers`) is accepted, and record any gap as a finding.
 3. **Capital lines** — `build_postharvest_line` and `build_processing_line`; trace `POSTHARVEST_LINES`, `PROCESSING_LINES`, catalog kind validation, capital postings, NAV-bearing structures, unique line ids, daily capacity, and cash prerequisites.
-4. **Bouquet/wreath/dry batching** — `process_value_added_batch` with `rawInputProductId`, yield ratio, integer kg quantities, labor/energy charges, per-line/day capacity, bounded batch count, and positive-quantity `processed_*` lots; verify rejection rollback. Record missing bouquet/wreath/dried product ids as findings.
+4. **Bouquet/wreath/dry batching** — `process_value_added_batch` with `rawInputProductId`, yield ratio, integer kg quantities, labor/energy charges, per-line/day capacity, bounded batch count, and positive-quantity `processed_*` lots; verify rejection rollback. Confirm the `bouquet`, `wreath` and `dried_flowers` lines mint `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` lots, and record any gap as a finding.
 5. **Shelf life and packaging** — `advanceProcessingNight` through the owner-only Night pass, `SHELF_LIFE_SPOILAGE_SHARE`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS`, and `get_value_added_status`; verify dated shelf life, one-time expiry haircut, and that packaging has a live state effect rather than a label. Record the missing packaging state as a finding.
 6. **Value-added sales** — `sell_direct` and `sell_product` for `processed_*` lots, with `finishedGoodSaleGate`, `finishedGoodPriceCentsPerKg`, `traceabilityComplete`, and `finishedGoodSaleBlock`; verify all outlets reject spoiled or untraceable goods and ignore caller prices.
 7. **Spoilage and lineage** — `record_chain_audit`, `sample_lot`, and `get_lot_provenance`; verify finished-good lineage reaches a raw stem lot, spoilage is observable, and a spoiled batch cannot be re-sold or haircut twice.
@@ -57,7 +58,7 @@ Across the loop, include discovery, enabling tools, scheduler/Night effects, obs
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Search for callers of every named helper. Check success and rejection/rollback paths, duplicate registrations, schema parity, caller-controlled economics, units and integer quantities, ID uniqueness, phase/horizon boundaries, and persistence across a tick. Use the current owner of a split or moved symbol rather than assuming an older aggregate file still contains it.
 
-Value-added lines exist for food-style raw inputs; there are no bouquet, wreath, dried-stem, packaging, or flower finished-good product ids. **Do not cite invented symbols** such as `bouquetBatch`, `wreathLine`, `driedStemLot`, `flowerPackagingState`, or `floristFinishedGood`. Cite only the nearest-owner symbols below, and record every missing flower value-added piece — raw input alias, product id, yield ratio, packaging state, shelf-life rule, sale gate, and NAV line — as a **finding** with the exact file/symbol where it belongs. A generic `processed_*` path that cannot name a flower product is evidence of absence, not proof of a bouquet loop.
+Value-added lines now include `bouquet`, `wreath` and `dried_flowers` fed by `flower` raw inputs, though packaging state is engine-side only and the product catalog still has no `processed_*` rows. **Do not cite invented symbols** such as `bouquetBatch`, `wreathLine`, `driedStemLot`, `flowerPackagingState`, or `floristFinishedGood`. Cite only the nearest-owner symbols below, and record every remaining missing flower value-added piece - packaging state, shelf-life rule, sale gate, and NAV line - as a **finding** with the exact file/symbol where it belongs. A generic `processed_*` path that cannot name a flower product is evidence of absence, not proof of a bouquet loop.
 
 Specifically verify:
 

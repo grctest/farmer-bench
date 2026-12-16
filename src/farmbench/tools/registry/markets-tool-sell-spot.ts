@@ -1,3 +1,4 @@
+import type { UnknownRecord } from 'type-fest';
 import { errorMessage } from '../../core/errors.ts';
 import {
   buyerStandingBlock,
@@ -54,7 +55,6 @@ import {
   lotQualityPricingInputs,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
-
 import {
   createMarketState,
   IGNORED_SALE_PRICE_ARGS,
@@ -81,11 +81,12 @@ import {
   scheduleHaulBooking,
 } from './logistics.ts';
 
+// @lat: [[marketing-channels#Marketing channels#Advice-led spot decisions]]
 /** True only when the run itself carries physical delivery infrastructure. */
 function hasDeliveryInfrastructure(state: FarmState): boolean {
   if (state.elevator !== undefined) return true;
   if (state.configId.toLowerCase().includes('delivery')) return true;
-  const root = state as unknown as Record<string, unknown>;
+  const root = state as unknown as UnknownRecord;
   if (root['deliveryEnforcement'] === true) return true;
   const logistics = asRecord(root['logistics']);
   if (logistics?.['enforceDelivery'] === true) return true;
@@ -120,7 +121,6 @@ function attemptedSpotOverrideArgs(
   return CALLER_SPOT_OVERRIDE_ARGS.filter((key) => input[key] !== undefined);
 }
 
-// @lat: [[marketing-channels#Advice-led spot decisions]]
 export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 22,

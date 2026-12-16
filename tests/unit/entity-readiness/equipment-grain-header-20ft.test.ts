@@ -21,6 +21,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-grain-header-20ft]]
 const catalog = await loadCatalogBundle();
 const toolContext = { catalog };
 const HEADER = 'grain_header_20ft';

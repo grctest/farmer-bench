@@ -14,6 +14,7 @@ import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#equipfixes-gates]]
 const catalog = await loadCatalogBundle();
 const catalogView: MachineCapabilityCatalog = {
   machines: catalog.equipment.machines.map((entry) => ({

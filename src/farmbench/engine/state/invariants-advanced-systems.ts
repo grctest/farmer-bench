@@ -207,6 +207,7 @@ function assertAutomation(automation: AutomationState | undefined): void {
   }
 }
 
+// @lat: [[persistence-formats#Persistence formats#Persisted JSON]]
 /** Runs every optional advanced-systems check. */
 export function assertAdvancedSystemsState(state: FarmState): void {
   assertRunConfig(state.runConfig);

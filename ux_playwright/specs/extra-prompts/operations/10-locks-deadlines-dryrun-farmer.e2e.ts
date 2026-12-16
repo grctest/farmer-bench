@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../../support/fixtures.ts';
-import { createSession, openSession, turnContext } from '../../../support/flows.ts';
+import {
+  createSession,
+  openSession,
+  previewCalls,
+  stopSession,
+  turnContext,
+} from '../../../support/flows.ts';
 import { loadPrompt } from '../../../support/prompts.ts';
 import { dryRunIsShadowed, phaseLockRefusal } from '../../../support/probes.ts';
 
@@ -15,6 +21,15 @@ import { dryRunIsShadowed, phaseLockRefusal } from '../../../support/probes.ts';
  * run on Review and shows the state hash, and the nearest deadline and the
  * guard locks are published, but there is no deadline rail, no lock banner on
  * the action surface and no explicit Preview/Commit choice.
+ *
+ * Results (prompt_results/agent-extra-readiness/operations/locks-deadlines-dryrun-farmer):
+ * all three protections are live and agent-visible - the three-strike lock
+ * returns LIMIT_REACHED with lockedUntilPhase and the clearing phase/tick,
+ * named deadlines reach the observation with validated enabling tools, and dry
+ * runs execute on cloned state; findings 1 medium, 3 low - the advance_one_day
+ * preview is unfaithful and round-free (F1), rest_until_fit is documented but
+ * unregistered (F2), boundary rejections do not feed the lock (F3) and the
+ * dry-run context is shared (F4).
  */
 const prompt = loadPrompt('extra-prompts/operations/10-locks-deadlines-dryrun-farmer.md');
 
@@ -35,7 +50,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     test.fail(
       true,
-      'gap: the action dialog never marks a lock - no banner names the unlocking phase or the attempts used; guardStateView publishes clearingPhase but it is shown only in the integrity desk and the Night card',
+      'gap: the action dialog never marks a lock - no banner names the unlocking phase or the attempts used; guardStateView publishes clearingPhase but it is shown only in the integrity desk and the Night card. The engine metadata is live (stage 3): LIMIT_REACHED carries lockedUntilPhase plus the clearing phase/tick, though F3 (Low) means boundary rejections never increment the strike count',
     );
     await page.keyboard.press('Escape');
     // The engine refuses a Night mutation and names the phase boundary.
@@ -66,7 +81,32 @@ test.describe(prompt.title, () => {
   test('A dry run returns a faithful preview and leaves live state unchanged.', async ({
     page,
   }) => {
+    // Results: withDryRun clones state and args, so the general preview leaves
+    // live state untouched (proved by the probe).
     await dryRunIsShadowed(page);
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await turnContext(page.request, sessionId);
+      const previews = await previewCalls(page.request, sessionId, [
+        { name: 'advance_one_day', args: {} },
+      ]);
+      const after = await turnContext(page.request, sessionId);
+      expect(
+        after.session.day,
+        'a preview consumes no day',
+      ).toBe(before.session.day);
+      expect(previews.length).toBeGreaterThan(0);
+      test.fail(
+        true,
+        'gap: F1 (Medium) - advance_one_day is special-cased to return stateChanged: false and an empty previewChanges before the real advance, and it bypasses chargeSessionRound, so the preview is both unfaithful and free',
+      );
+      expect(
+        previews[0]?.stateChanged,
+        'the day-advance preview reports the change the phase cascade would make',
+      ).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('Only tools the engine marks as dry-runnable offer a preview, and the rest explain why not.', async ({

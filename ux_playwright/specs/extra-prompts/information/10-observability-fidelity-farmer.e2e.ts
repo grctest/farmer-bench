@@ -14,6 +14,14 @@ import { axeClean, noOverflow360 } from '../../../support/probes.ts';
  * level and warns that records may be withheld, but there is no player-facing
  * detail control in Guided or Manual, no before/after proof that the farm did
  * not move, no payload viewer outside developer mode, and no mismatch report.
+ *
+ * Results (prompt_results/agent-extra-readiness/information/observability-fidelity-farmer):
+ * verdict ready-with-findings across 8 audited stages; findings 2 high
+ * (F1 delayed hides live alerts and keeps expired ones, F2 two divergent
+ * fidelity policies for one level), 4 medium (F3 dead fidelity knobs, F4 no
+ * cross-level equivalence evidence, F5 paid get_advice bypasses fidelity,
+ * F6 missing leaves dependent ids dangling), 3 low (F7-F9). The hard guarantee
+ * holds: no fidelity-derived value reaches state, ledger, scoring or NAV.
  */
 const prompt = loadPrompt('extra-prompts/information/10-observability-fidelity-farmer.md');
 
@@ -57,7 +65,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: no mismatch banner exists; the view is rendered directly from the turn context with no comparison against the farm record',
+      'gap: no mismatch banner exists; the view is rendered directly from the turn context with no comparison against the farm record - F6 shows the missing level can even leave counts and basis ids pointing at dropped records',
     );
     await expect(page.getByText(/different value from the farm record/i)).toBeVisible();
   });
@@ -86,7 +94,7 @@ test.describe(prompt.title, () => {
     );
     test.fail(
       true,
-      'gap: there is no settings surface and no tool payload viewer - tool results are not openable as labelled payloads',
+      'gap: there is no settings surface and no tool payload viewer - tool results are not openable as labelled payloads; F5 shows paid get_advice is exempt from projection anyway and F8 reports it as read-only in ToolView',
     );
     await expect(page.getByText(/payload viewer/i)).toBeVisible();
   });
@@ -110,7 +118,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('region', { name: 'Farmstead' })).toBeVisible();
     test.fail(
       true,
-      'gap: nothing in the Guided Farm is hidden by a fidelity level, so no "hidden at this level - value unchanged" note exists',
+      'gap: the engine injects honest notes ("N records are missing", "Alerts may be ambiguous", observability.ts:190-209, 231-238) but they never reach the player, and no "hidden at this level - value unchanged" note exists',
     );
     await expect(page.getByText(/hidden at this level/i)).toBeVisible();
   });

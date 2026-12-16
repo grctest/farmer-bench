@@ -9,6 +9,7 @@ import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-equip-state]]
 const catalog = await loadCatalogBundle();
 
 function baseState(): FarmState {

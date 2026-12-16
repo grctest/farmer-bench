@@ -26,6 +26,7 @@ import {
 import { intercroppingToolEntries } from '../../../src/farmbench/tools/registry/intercropping.ts';
 import { perennialBlockToolEntries } from '../../../src/farmbench/tools/registry/perennial-blocks.ts';
 
+// @lat: [[unit-engine#Engine unit tests#agent-readiness-p2-value-regenerative]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
 

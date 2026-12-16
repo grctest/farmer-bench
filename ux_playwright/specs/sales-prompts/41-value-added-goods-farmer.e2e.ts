@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 
 /**
@@ -17,6 +23,13 @@ import { loadPrompt } from '../../support/prompts.ts';
  * comparison and expiry alerts), but the finished-goods shelf is a read-only
  * sale line, the spoiled-good disposal is not reachable from the guided
  * catalog, and the batch cost is never itemized.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/41-value-added-goods-farmer):
+ * partial; findings 2 high, 6 medium, 5 low - an expired first lot blocks every
+ * sale of the same product (H1), the spoilage refusal drops the enabling tool
+ * and lot id (H2), sale and disposal disagree on expiry (M1), standing is
+ * written but never priced (M2) and the sale receipt carries no cost basis
+ * (M5).
  */
 const prompt = loadPrompt('sales-prompts/41-value-added-goods-farmer.md');
 
@@ -80,6 +93,28 @@ test.describe(prompt.title, () => {
     await startFarm(page);
     const office = await processingDesk(page);
     await expect(office.getByText('Processing lines', { exact: true })).toBeVisible();
+    // Engine authority (stages 1 and 8): the status read publishes shelf life,
+    // prices and expected revenue, and a read changes no state or cash.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const first = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status', args: {} },
+      ]);
+      expect(first.ok, `the status read answers: ${first.code}`).toBe(true);
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const second = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status', args: {} },
+      ]);
+      expect(
+        second.results[0]?.stateHash,
+        'the status read is read-only',
+      ).toBe(first.results[0]?.stateHash);
+      const after = await sessionDetail(page.request, sessionId);
+      expect(after.context?.finance?.cashCents ?? 0).toBe(cashBefore);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
       'gap: the aging clock is drawn per line for its oldest batch only - no finished lot on a shelf shows its own freshness state and days remaining',

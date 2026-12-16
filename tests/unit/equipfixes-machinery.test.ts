@@ -19,6 +19,7 @@ import {
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 import { createOperationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#equipfixes-machinery]]
 const catalog = await loadCatalogBundle();
 const providerSchemas = new Map(
   exportToolSchemas().map((entry) => [entry.name, entry] as const),

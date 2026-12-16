@@ -29,6 +29,7 @@ export const REFINANCE_FEE_PCT = 0.01;
 /** Rate step-up applied to a refinanced term loan, in basis points. */
 export const REFINANCE_RATE_STEP_UP_BPS = 100;
 
+// @lat: [[finance#Finance and capital#Lender covenants and collateral]]
 /** Day the annual operating-loan review window opens. */
 export const REVIEW_WINDOW_OPEN_DAY = 1;
 
@@ -160,6 +161,7 @@ export function hasWarehouseReceipt(
   return applications.includes(warehouseReceiptKey(lotId));
 }
 
+// @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /** Records a warehouse receipt for a real stored lot; idempotent once filed. */
 export function recordWarehouseReceipt(
   state: FarmState,
@@ -183,6 +185,7 @@ export function recordWarehouseReceipt(
   };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Shared outlet refusals]]
 /**
  * Collateral-outlet decision for one lot: a refused or contaminated lot pledges
  * zero through the shared fallbacks, and caller keys are ignored and echoed.
@@ -220,7 +223,6 @@ export function collateralOutletLotDecision(
 }
 
 /** Builds the state-derived eligible collateral picture for a farm. */
-// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 export function eligibleCollateralFromState(
   state: FarmState,
 ): EligibleCollateral {
@@ -822,6 +824,7 @@ export function openCovenantBreaches(
   );
 }
 
+// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#sell_structure sale path]]
 /**
  * Sale guard for grain/equipment/livestock sell tools: pledged collateral without a
  * recorded lien release is refused with SALE_REQUIRES_LIEN_RELEASE.
@@ -898,6 +901,7 @@ export function lienSaleStatusForLot(
   };
 }
 
+// @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /**
  * Fish-lien sale guard: derives lien collateral from the lots actually sold
  * instead of a caller-supplied lot id. Every `fish` lot in inventory is
@@ -1034,6 +1038,7 @@ export function covenantInputsFromState(
   };
 }
 
+// @lat: [[finance-night#Night finance internals#Lending and covenants]]
 /**
  * Covenant Night check from COVENANT_CHECK_DAY onward: prices breaches and posts
  * waiver fees, allows cure within the window, then defaults. Skipping filing never

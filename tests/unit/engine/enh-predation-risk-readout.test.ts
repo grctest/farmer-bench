@@ -19,6 +19,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-predation-risk-readout]]
 const SEED = 'enh-predation-readout';
 const HERD = 'H-001';
 

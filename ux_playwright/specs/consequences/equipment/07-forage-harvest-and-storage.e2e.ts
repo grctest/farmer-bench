@@ -22,6 +22,11 @@ import { axeClean, noOverflow360, plainLanguage } from '../../../support/probes.
  * badges, but there is no bale deal preview, no moisture verdict that blocks
  * storage, no herd feed-cover card beside it, and no test, move or isolate
  * actions.
+ *
+ * Results (prompt_results/consequences/equipment/07-forage-harvest-and-storage):
+ * overall Partially functional; gates 4 PASS, 5/6/7/8/9/10 PARTIAL, 1/2/3 FAIL
+ * for the unreachable cleaning and spill seams; findings 1 high (P7-01 baler
+ * settlement reads the tractor), 4 medium, 4 low.
  */
 const prompt = loadPrompt('consequences/equipment/07-forage-harvest-and-storage.md');
 
@@ -47,7 +52,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the moisture gauge only changes tone against the safe band - no "will heat / blocked from storage" verdict, no storage picker and no next action is shown on the windrow or the lot',
+      'gap: the moisture gauge only changes tone against the safe band - no "will heat / blocked from storage" verdict, no storage picker and no next action is shown on the windrow or the lot (report; V6 proves baling refuses severe moisture, and gate 6 emits FORAGE_BALE_BLOCKED with the next storage and enabling tool)',
     );
     await expect(office.getByText(/blocked from storage/i).first()).toBeVisible();
   });
@@ -67,7 +72,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: rain hits are a badge and a multiplier note with no history tab and no statement that the lost grade cannot be re-earned by drying',
+      'gap: rain hits are a badge and a multiplier note with no history tab and no statement that the lost grade cannot be re-earned by drying (report; V5 proves rain during curing lowers quality, and gate 3 floors quality at 35)',
     );
     await expect(office.getByText(/cannot be restored/i).first()).toBeVisible();
   });
@@ -86,7 +91,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: cover is buried on the herd page (and often not computed because no daily consumption is published), not beside the forage work, and no purchased-feed fallback is priced',
+      'gap: cover is buried on the herd page (and often not computed because no daily consumption is published), not beside the forage work, and no purchased-feed fallback is priced (report; V12 detects and covers the shortfall, but P7-03 posts the purchase without a cash check)',
     );
     await expect(office.getByText(/purchased feed/i).first()).toBeVisible();
   });
@@ -106,7 +111,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: combustion is a RiskBadge on a flat lot list - no per-structure grouping, no lot ids in words, no isolation action to move a heating lot',
+      'gap: combustion is a RiskBadge on a flat lot list - no per-structure grouping, no lot ids in words, no isolation action to move a heating lot (report; V8 proves Night combustion removes kg and posts a loss, but P7-04 leaves the cleanup unreachable)',
     );
     await expect(office.getByRole('button', { name: /isolate|move/i }).first()).toBeVisible();
   });
@@ -122,7 +127,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: cover termination is not recorded anywhere - the mulch verb opens a generic form - so its weed legacy cannot persist into the next season',
+      'gap: cover termination is not recorded anywhere - the mulch verb opens a generic form - so its weed legacy cannot persist into the next season (report; gate 4 proves an unterminated intercrop persists on the field and raises the weed seedbank engine-side)',
     );
     await expect(office.getByText(/cover termination/i).first()).toBeVisible();
   });
@@ -137,7 +142,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Year boundary')).toBeVisible();
     test.fail(
       true,
-      'gap: the NAV breakdown is bucket totals - no forage-lot, testing, implement-repair or feed lines settle once where the player can read them',
+      'gap: the NAV breakdown is bucket totals - no forage-lot, testing, implement-repair or feed lines settle once where the player can read them (report; gate 9 PASS for the live postings, but P7-03 emergency feed can drive cash negative and cleanup cannot settle)',
     );
     await expect(office.getByText(/forage/i).first()).toBeVisible();
   });
@@ -170,7 +175,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the forage planner is a row of verb buttons - no acres, moisture or storage input exists to bound, label or default',
+      'gap: the forage planner is a row of verb buttons - no acres, moisture or storage input exists to bound, label or default (report; gate 3 bounds curing to 12..90% and the bale quality factor to 0.75..1)',
     );
     await expect(office.getByText(/unit-labelled/i).first()).toBeVisible();
   });
@@ -186,7 +191,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the bale dialog has no moisture-versus-threshold block, no expected bale count and no in-dialog receipt with "Do another" - it is the generic action form',
+      'gap: the bale dialog has no moisture-versus-threshold block, no expected bale count and no in-dialog receipt with "Do another" - it is the generic action form (report; P7-01: settlement reads the tractor, so every bale takes the 6% calibration loss even when the baler is calibrated)',
     );
     await expect(office.getByText(/cash before/i).first()).toBeVisible();
   });

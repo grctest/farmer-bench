@@ -17,6 +17,14 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * draws the wilting-point / field-capacity / saturation bands, shows no stress
  * relief before Confirm, and the pivot itself has no asset page, no curated
  * winterise or repair action and no AI job view.
+ *
+ * Results (prompt_results/entity-readiness/equipment/irrigation-pivot): overall
+ * Partially functional; technical support partially supported and economic
+ * result not established; stages 1-7 and 9-11 fully functional, 8 partially
+ * functional and 12 not verifiable; findings 0 critical, 0 high, 1 medium, 4
+ * low - winterisation is field-level and not bound to the pivot (PIV-F01),
+ * inspect_pivot needs no owned pivot (PIV-F02) and the cold wear multiplier is
+ * 4 not 2 (PIV-F03).
  */
 const prompt = loadPrompt('plan-prompt/equipment-10-irrigation-pivot.md');
 
@@ -38,7 +46,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the planner lists field moisture but no stress or water-deficit reading explains why a pass is needed',
+      'gap: stages 2 and 9 Fully functional in the engine (installed-field binding, water-right feasibility, zone water balance on completion) but the planner lists field moisture only - no stress or water-deficit reading explains why a pass is needed',
     );
     await expect(office.getByText(/water deficit/i).first()).toBeVisible();
   });
@@ -55,7 +63,7 @@ test.describe(prompt.title, () => {
     ).toBeHidden();
     test.fail(
       true,
-      'gap: irrigation previews and confirms, but winterise and repair have no curated action, so they have no preview or confirmation',
+      'gap: PIV-F01 (Medium; stage 8 Partially functional) - irrigation previews and confirms, but winterise and repair have no curated action, and winterise_irrigation auto-completes and posts 6,000¢ without binding a delivered pivot or requiring its winterise_irrigation capability',
     );
     await expect(page.getByRole('button', { name: /Winterise/ })).toBeVisible();
   });
@@ -69,7 +77,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No irrigation logged today.')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no pivot log - runs, maintenance, winterisation and repairs have no home, only the generic journal',
+      'gap: stages 10 and 12 source-verify once-keyed ledger settlement and persisted history, but there is no pivot log - runs, maintenance, winterisation and repairs have no home, only the generic journal',
     );
     await expect(office.getByText(/pivot log/i).first()).toBeVisible();
   });
@@ -88,7 +96,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the pivot has no used or lease offer and the compare card omits those rows silently instead of saying "installed per field only"',
+      'gap: stage 1 Fully functional in the engine (null used/lease prices refuse with USED_UNAVAILABLE/LEASE_UNAVAILABLE) but the compare card omits those rows silently instead of saying "installed per field only"',
     );
     await expect(
       shop.getByText(/Sold new and installed per field only/i),
@@ -102,7 +110,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: saturation is caught only after the fact (SOIL_SATURATED and wastedWaterMm in the receipt) - the preview never names runoff or wasted cost, and no next step is offered',
+      'gap: stages 3 and 11 source-verify the saturated field is refused or its saturation clamped, with wastedWaterMm reported after settlement - but the preview never names runoff or wasted cost, and no next step is offered',
     );
     await expect(
       page.getByText(/root zone is already full/i).first(),
@@ -120,7 +128,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Winterisation checklist')).toBeVisible();
     test.fail(
       true,
-      'gap: the deadline is shown, but there is no amber-14 / red-3 countdown chip and winterise_irrigation is not curated, so a missed deadline produces no visible repair task',
+      'gap: PIV-F01 (Medium; stage 8 Partially functional) - the deadline (day 280) is shown, but there is no amber-14 / red-3 countdown chip and winterise_irrigation is not curated; a missed deadline persists a burst-pipe repair order at 65,000¢ in the engine, but no visible repair task or winterise button is offered',
     );
     await expect(
       office.getByRole('button', { name: /Winterise/ }),
@@ -136,7 +144,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Water service')).toBeVisible();
     test.fail(
       true,
-      'gap: no irrigation run is reconciled between the field moisture and the ledger in this view',
+      'gap: stages 9 and 12 Fully functional in the engine (zone water written on irrigate_run completion, once-keyed ledger posting) but no irrigation run is reconciled between the field moisture and the ledger in this view',
     );
     await expect(
       page.getByText(/ledger.*irrigat|irrigat.*ledger/i).first(),
@@ -152,7 +160,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Pivot panel')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no out-of-service pivot state and no contractor fallback beside it - the contractor catalog has no irrigation service',
+      'gap: stage 9 source-verifies hire_contractor as an engine fallback, but there is no out-of-service pivot state and no contractor fallback beside it in the UI - the contractor catalog has no irrigation service',
     );
     await expect(page.getByRole('button', { name: /Hire contractor/ })).toBeVisible();
   });
@@ -167,7 +175,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('No pivot reported.')).toBeVisible();
     test.fail(
       true,
-      'gap: no pivot is bound to any field - the planner lets the player pick any field while the pivot installation lives only in the equipment dossier, and no reinstall flow exists',
+      'gap: stage 2 Fully functional in the engine (a pivot installed on field A cannot work field B: WRONG_FIELD with configure_machine, so moving it is an explicit reinstall) but no pivot is bound to any field in the UI - the planner lets the player pick any field while the installation lives only in the equipment dossier, and no reinstall flow exists',
     );
     await expect(office.getByText(/bound field|reinstall/i).first()).toBeVisible();
   });
@@ -179,7 +187,7 @@ test.describe(prompt.title, () => {
     await openOffice(page, 'Water & Energy');
     test.fail(
       true,
-      'gap: the irrigation planner prints the raw field id F-001 instead of a labelled chip',
+      'gap: stage 2 keeps the installed field state-derived, but the irrigation planner prints the raw field id F-001 instead of a labelled chip',
     );
     expect(await page.getByText('F-001').count()).toBe(0);
   });
@@ -192,7 +200,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('spinbutton', { name: /mm/i })).toBeVisible();
     test.fail(
       true,
-      'gap: the millimetre field has no published bounds or recommended default, and there is no duration in hours',
+      'gap: stage 4 source-verifies a bounded rate (configure 0-100 mm/h, 100 mm per order), but the millimetre field has no published bounds or recommended default in the form, and there is no duration in hours',
     );
     await expect(
       action.getByRole('spinbutton', { name: /hours|duration/i }),
@@ -207,7 +215,7 @@ test.describe(prompt.title, () => {
     await expect(action.getByRole('button', { name: 'Review' })).toBeVisible();
     test.fail(
       true,
-      'gap: the irrigate form shows no deal block with applied mm, diesel, hours, round cost, cash after or expected stress relief',
+      'gap: stage 9 source-verifies that water stress feeds yield, but the irrigate form shows no deal block with applied mm, diesel, hours, round cost, cash after or expected stress relief',
     );
     await expect(action.getByText(/cash after/i)).toBeVisible();
   });
@@ -222,7 +230,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Not published/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the planner prints "Not published" in a cell but has no named "moisture not measured" state and withholds no refill recommendation',
+      'gap: stage 3 clamps saturation instead of silently creating waste, but the planner prints "Not published" in a cell and has no named "moisture not measured" state and withholds no refill recommendation',
     );
     await expect(office.getByText(/moisture not measured/i).first()).toBeVisible();
   });
@@ -235,7 +243,7 @@ test.describe(prompt.title, () => {
     await noOverflow360(page, { dialog: true });
     test.fail(
       true,
-      'gap: no burst-pipe card exists, so the planner cannot be checked with it open',
+      'gap: PIV-F01 (Medium; stage 7 Fully functional) - the burst pipe is a persisted, repairable consequence in the engine, but no burst-pipe card exists, so the planner cannot be checked with it open',
     );
     await axeClean(page, { dialog: true });
     await expect(

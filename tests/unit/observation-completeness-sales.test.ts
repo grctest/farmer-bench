@@ -5,6 +5,7 @@ import { spotQuoteForLot } from '../../src/farmbench/engine/markets.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#observation-completeness-sales]]
 const base = await createRun({ seed: 'observation-completeness-sales' });
 
 function isolated(patch: Record<string, unknown>): FarmState {

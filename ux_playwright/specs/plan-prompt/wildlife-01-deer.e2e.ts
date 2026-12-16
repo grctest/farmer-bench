@@ -27,6 +27,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * threshold marker, no season wheel, no damage estimate in money, no
  * below-break-even override, and installed controls never show efficacy, days
  * or habituation.
+ *
+ * Results (prompt_results/entity-readiness/wildlife/deer): overall partially
+ * functional; findings 0 critical, 2 high, 1 medium, 2 low - scouting charges
+ * and claims activation while recording nothing (DR-01) and the payback guard
+ * multiplies daily damage by exposure days (DR-04).
  */
 const prompt = loadPrompt('plan-prompt/wildlife-01-deer.md');
 
@@ -76,7 +81,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install button is enabled whenever any field has a fresh observation, prefilling the first chip rather than the species card being read',
+      'gap: the species card publishes the break-even line and an Install button, but there is no scout control on the card and the install button is enabled whenever any field has a fresh observation, prefilling the first chip rather than the species card being read; results: DR-01 - scouting can post its fee and report seamActive true while recording nothing, and DR-02 - an install alone silently activates the damage seam and reads hidden pressure',
     );
     await expect(
       office.getByRole('button', { name: /Scout deer/i }),
@@ -103,7 +108,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Damage capped at/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is a badge and any damage figure is a settled-looking per-control line from a record - there is no estimated loss in money or as a share of crop value tied to the stand or yield',
+      'gap: the cap is a badge and any damage figure is a settled-looking per-control line from a record - there is no estimated loss in money or as a share of crop value tied to the stand or yield; results: deer damage is at most 0.045 per animal-day (4.5% at full pressure), but the guard prices an 18% loss and the threshold floor makes damage a step (DR-03, DR-04)',
     );
     await expect(office.getByText(/Estimated loss/i)).toBeVisible();
     await expect(office.getByText(/of crop value/i).first()).toBeVisible();
@@ -134,11 +139,12 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Break-even pressure/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered',
+      'gap: the card explains break-even and the engine refuses below it, but the Install button carries no verdict and advisoryOnly is not exposed on the curated action - no labelled override is offered; results: the published thresholds are 0.132 (repellent) and 0.370 (fence), but DR-04 prices them from an 18% loss the deer band cannot deliver, so the fence should never be recommended from deer alone',
     );
     await expect(
       office.getByRole('checkbox', { name: /override/i }),
     ).toBeVisible();
+    await expect(office.getByText(/0\.13/).first()).toBeVisible();
   });
 
   test('The four-control cap is enforced with a clear reason.', async ({
@@ -148,7 +154,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/\d+ of \d+ controls/).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the badge counts one species against the field cap while the engine counts every control on the field, so it can read "0 of 4" while install is refused; the cap reason lives only in the Install title and the refusal is the generic RECORD_CAP_EXCEEDED',
+      'gap: the badge counts one species against the field cap while the engine counts every control on the field, so it can read "0 of 4" while install is refused; the cap reason lives only in the Install title and the refusal is the generic RECORD_CAP_EXCEEDED; results: the cap is 4 active controls per field, a duplicate is DUPLICATE_CONTROL and a fifth is RECORD_CAP_EXCEEDED (stage-5)',
     );
     await expect(office.getByText(/Control cap reached/i)).toBeVisible();
   });
@@ -162,7 +168,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the stale flag is a badge and the install reason a title tooltip, and staleness is judged farm-wide rather than per field - nothing is scouted yet, so no stale observation exists to label',
+      'gap: the stale flag is a badge and the install reason a title tooltip, and staleness is judged farm-wide rather than per field - nothing is scouted yet, so no stale observation exists to label; results: a stale sighting still drives install and status from un-noised hidden pressure (DR-02), and no alert fires when a control expires or an observation goes stale (DR-05)',
     );
     await expect(office.getByText(/Scout again/)).toBeVisible();
   });
@@ -188,6 +194,10 @@ test.describe(prompt.title, () => {
         after.context?.finance?.cashCents ?? 0,
         'a refused scouting visit spends nothing',
       ).toBe(cashBefore);
+      expect(
+        outcome.code,
+        'the refusal carries a specific code',
+      ).toBeTruthy();
     } finally {
       await stopSession(request, sessionId);
     }
@@ -245,7 +255,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: the cap is stated, but no damage estimate is drawn or labelled as an estimate - only a settled-looking damage figure per installed control',
+      'gap: the cap is stated, but no damage estimate is drawn or labelled as an estimate - only a settled-looking damage figure per installed control; results: the engine caps wildlife damage at 18% (not the prompt\'s 40%), and the deer band itself tops out at 4.5% (DR-04)',
     );
     await expect(office.getByText(/Estimated .*damage/i)).toBeVisible();
   });

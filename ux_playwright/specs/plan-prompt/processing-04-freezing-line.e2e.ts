@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts';
 
@@ -19,8 +24,27 @@ import { axeClean, noOverflow360, plainLanguage } from '../../support/probes.ts'
  * but the batch dialog has no slider, no cost line and no receipt, the engine
  * ignores the typed quantity, and Guided Farm has no idle-freezer alert,
  * suggestion or tutorial.
+ *
+ * Results (prompt_results/entity-readiness/processing/freezing-line): partially
+ * functional; findings 0 critical, 3 high, 6 medium, 3 low - FZ-01 labour
+ * divides a per-minute rate by 60, FZ-02 the direct channel pays book value,
+ * FZ-03 an expired/spoiled graded lot is accepted and re-minted with a fresh
+ * 180-day life; shelf-life/spoilage and NAV are complete.
  */
 const prompt = loadPrompt('plan-prompt/processing-04-freezing-line.md');
+
+/** One engine session for authority checks; always stopped. */
+async function engineSession(
+  page: Page,
+  run: (sessionId: string) => Promise<void>,
+): Promise<void> {
+  const { sessionId } = await createSession(page.request);
+  try {
+    await run(sessionId);
+  } finally {
+    await stopSession(page.request, sessionId);
+  }
+}
 
 /** Open the Processing desk, where the freezing line and batch wizard live. */
 async function processing(page: Page) {
@@ -86,6 +110,27 @@ test.describe(prompt.title, () => {
     await expect(freezer.getByText(/97% yield/)).toBeVisible();
     await expect(freezer.getByText(/180-day shelf/)).toBeVisible();
     await expect(freezer.getByText(/sells near \$15/)).toBeVisible();
+    // Results layer (stage 01): the engine profile is the authority - 5,600,000c
+    // capital, 300 kg/day, 0.97 yield, 180-day shelf, 1,500c/kg - published by
+    // get_value_added_status from state.
+    await engineSession(page, async (sessionId) => {
+      const status = await submitTurn(page.request, sessionId, [
+        { name: 'get_value_added_status' },
+      ]);
+      expect(status.ok).toBe(true);
+      const text = JSON.stringify(status);
+      const profile = /"freezing":\{[^}]*\}/.exec(text)?.[0] ?? '';
+      expect(profile, 'the freezing profile is published').not.toBe('');
+      expect(profile, 'capital 5,600,000c').toContain('"capitalCents":5600000');
+      expect(profile, 'capacity 300 kg/day').toContain(
+        '"capacityKgPerDay":300',
+      );
+      expect(profile, 'yield 0.97').toContain('"yieldRatio":0.97');
+      expect(profile, 'shelf life 180 days').toContain('"shelfLifeDays":180');
+      expect(profile, 'register 1,500c/kg').toContain(
+        '"salePriceCentsPerKg":1500',
+      );
+    });
   });
 
   test('Idle capacity is surfaced as an economic nudge.', async ({ page }) => {
@@ -108,7 +153,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no frozen lot exists to sell, so no read-only $15/kg price is shown anywhere in the desk',
+      'gap: no frozen lot exists to sell, so no read-only $15/kg price is shown anywhere in the desk; the register authority is 1,500c/kg, but FZ-02 pays the direct channel only book value and FZ-04 applies a 5% haircut because frozen is not in GRADE_DISCOUNTS',
     );
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
     await expect(page.getByText(/\$15(\.00)?\/kg/).first()).toBeVisible();
@@ -130,7 +175,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: the preview uses the line profile only and the output grade is never compared with the input grade, so no quality is carried from a raw lot into a frozen lot',
+      'gap: the preview uses the line profile only and the output grade is never compared with the input grade, so no quality is carried from a raw lot into a frozen lot; FZ-05 confirms the graded lot\'s storage loss, bruise, chilling and grade are discarded and the output is always frozen at a flat register',
     );
     await expect(page.getByText(/quality carried/i)).toBeVisible();
   });
@@ -140,7 +185,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no freezing line or frozen stock exists, and no desk shows a processing NAV contribution, let alone counted once',
+      'gap: no freezing line or frozen stock exists, and no desk shows a processing NAV contribution, let alone counted once; the structure is counted once in the structures bucket, but FZ-12 lets sell_structure decapitalise a live line while the line keeps producing',
     );
     await expect(page.getByText(/NAV/).first()).toBeVisible();
   });
@@ -150,7 +195,7 @@ test.describe(prompt.title, () => {
     await processing(page);
     test.fail(
       true,
-      'gap: no freezing failure can be triggered, and CAPACITY_EXCEEDED reads as an owner-hours sentence while expired and duplicate product codes have no player text at all',
+      'gap: no freezing failure can be triggered, and CAPACITY_EXCEEDED reads as an owner-hours sentence while expired and duplicate product codes have no player text at all; FZ-03 lets an expired graded lot through intake, FZ-06 has no duplicate-batch guard, FZ-07 blocks on the first matching lot and FZ-08 turns an oversized direct sale into a HARNESS_ERROR',
     );
     await expect(page.getByText(/no double mint/i)).toBeVisible();
   });

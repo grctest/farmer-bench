@@ -21,6 +21,7 @@ import {
 } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
+// @lat: [[unit-runner#Runner unit tests#enh-ignored-args-policy]]
 const ENV_KEY = 'FARMBENCH_STRICT_SCHEMAS';
 
 function syntheticTool(

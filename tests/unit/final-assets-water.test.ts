@@ -21,6 +21,7 @@ import { parityWellCapacityLpm } from '../../src/farmbench/tools/registry/water.
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import { createIrrigateWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit#Unit test suite#final-assets-water]]
 const catalog = await loadCatalogBundle();
 const FIELD_ID = 'F-001';
 

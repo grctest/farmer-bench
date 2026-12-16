@@ -1,5 +1,11 @@
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openAction, openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openAction,
+  openOffice,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -16,6 +22,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * the Shop itself shows only catalog base prices with no shock badge,
  * availability, substitute or effective price, and there is no quote drawer,
  * margin card or shock history.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/supply-shock-pricing-farmer):
+ * partially functional; findings 0 high, 3 medium, 4 low; SS-1 finds no
+ * output-commodity shocks, SS-2 makes record severity price nothing and SS-3
+ * leaves the persisted input stock undepleted.
  */
 const prompt = loadPrompt('sales-prompts/05-supply-shock-pricing-farmer.md');
 
@@ -38,6 +49,37 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/Catalog list price/)).toBeVisible();
     await expect(office.getByText(/supply shock/i).first()).toBeVisible();
     await expect(office.getByText(/shock history/i).first()).toBeVisible();
+    // Engine authority (stage 1): the quote publishes its base, applied
+    // multiplier, unit, availability and active shock records.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const turn = await submitTurn(page.request, sessionId, [
+        { name: 'get_input_market', args: {} },
+      ]);
+      expect(turn.ok, `the input quote should answer: ${turn.code}`).toBe(true);
+      const details = turn.results[0]?.details as
+        | {
+            activeShocks?: readonly unknown[];
+            products?: readonly {
+              basePriceCents?: number;
+              unitPriceCents?: number;
+              unit?: string;
+              priceMultiplier?: number;
+              available?: number;
+              substitutes?: readonly unknown[];
+            }[];
+          }
+        | undefined;
+      expect(Array.isArray(details?.activeShocks)).toBe(true);
+      const quote = details?.products?.[0];
+      expect(quote?.basePriceCents).toBeGreaterThan(0);
+      expect(quote?.unitPriceCents).toBeGreaterThan(0);
+      expect(quote?.unit, 'the quote is unit-labelled').toBeTruthy();
+      expect(typeof quote?.available).toBe('number');
+      expect(Array.isArray(quote?.substitutes)).toBe(true);
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
   });
 
   test('The quote drawer explains the final price line by line.', async ({
@@ -45,7 +87,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no quote drawer; the Input price split is a one-line summary without sources or as-of dates.',
+      'gap: there is no quote drawer; the Input price split is a one-line summary without sources or as-of dates, and the record severity prices nothing (SS-2) while shocks are input-cost only (SS-1).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -60,7 +102,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the order dialog has no rationing panel, substitute comparison or partial-fill split.',
+      'gap: the order dialog has no rationing panel, substitute comparison or partial-fill split; rationing is real for orders and refunds, but the persisted input stock is never depleted, so scarcity cannot compound (SS-3).',
     );
     await startFarm(page);
     const action = await openAction(page, 'order-input');
@@ -73,7 +115,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no Margin card comparing enterprise margin before and after a shock or a break-even line.',
+      'gap: there is no Margin card comparing enterprise margin before and after a shock or a break-even line; no output-commodity shock exists to move the sale side of a margin (SS-1).',
     );
     await startFarm(page);
     await openOffice(page, 'Money');
@@ -87,7 +129,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no shock history or replay surface to compare two runs of the same seed.',
+      'gap: there is no shock history or replay surface to compare two runs of the same seed; the annual roll is keyed to day 1 whatever the run start (SS-4) and same-day shocks share one duration draw (NEW-01).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -100,7 +142,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the shock list prints the raw shockId in monospace beside the category and severity.',
+      'gap: the shock list prints the raw shockId in monospace beside the category and severity; severity is display-only (SS-2).',
     );
     await startFarm(page);
     await openOffice(page, 'Market');
@@ -115,7 +157,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the order dialog carries no shock line or effective unit price, so the receipt cannot match a preview.',
+      'gap: the order dialog carries no shock line or effective unit price, so the receipt cannot match a preview; the record severity never scales the multiplier (SS-2).',
     );
     await startFarm(page);
     const action = await openAction(page, 'order-input');
@@ -127,7 +169,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: the order quantity has no availability bound display and no partial-fill split.',
+      'gap: the order quantity has no availability bound display and no partial-fill split; persisted stock never falls, so the bound is not a real inventory constraint (SS-3).',
     );
     await startFarm(page);
     const action = await openAction(page, 'order-input');
@@ -140,7 +182,7 @@ test.describe(prompt.title, () => {
   }) => {
     test.fail(
       true,
-      'gap: there is no out-of-stock row with a notified reason or notify-me action.',
+      'gap: there is no out-of-stock row with a notified reason or notify-me action; the engine refuses STOCK_OUT but the persisted stock is never written down (SS-3).',
     );
     await startFarm(page);
     const action = await openAction(page, 'order-input');

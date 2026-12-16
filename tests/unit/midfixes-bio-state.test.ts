@@ -7,6 +7,7 @@ import {
 } from '../../src/farmbench/engine/livestock-growth.ts';
 import { HERD_CAPACITY_CAPS } from '../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
+// @lat: [[unit#Unit test suite#midfixes-bio-state]]
 describe('LH-13 — layer market weight reaches the published mature weight', () => {
   test('a layer reaches 2.0 kg at day 126 and does not jump afterwards', () => {
     const curve = SPECIES_GROWTH_CURVES['layer'];

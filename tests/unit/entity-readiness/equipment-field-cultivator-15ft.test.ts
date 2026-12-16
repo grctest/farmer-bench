@@ -32,6 +32,7 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
+// @lat: [[unit-entity-readiness#Entity readiness tests#equipment-field-cultivator-15ft]]
 const catalog = await loadCatalogBundle();
 const CULTIVATOR = 'field_cultivator_15ft';
 const TRACTOR_150 = 'row_crop_tractor_150';

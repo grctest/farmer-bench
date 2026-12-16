@@ -29,9 +29,11 @@ import {
 /** Synthetic owner operator id used by the scheduler and labour night. */
 export const ORG_OWNER_ID = 'W-owner';
 
+// @lat: [[scheduler#Work scheduling#Supervisor hierarchy]]
 /** Owner span matches the existing ten-worker headcount cap, so default flat crews stay valid. */
 export const OWNER_SPAN_OF_CONTROL = 10;
 
+// @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
 /** Number of direct reports one hired foreman can supervise. */
 export const FOREMAN_SPAN_OF_CONTROL = 5;
 
@@ -573,6 +575,7 @@ export function delegationPolicyObservations(
     });
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
 /** Closes overdue lifecycle tasks; critical unreviewed work fails closed. */
 export function advanceDelegationNight(
   state: FarmState,
@@ -815,6 +818,7 @@ export function reinstructTask(
   return { ok: true, state: next };
 }
 
+// @lat: [[community-welfare#Community and welfare#Owner work capacity]]
 /** Hands a queued work order to a qualified hired hand or crew. */
 export function delegateWorkOrder(
   state: FarmState,

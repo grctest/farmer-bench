@@ -29,6 +29,7 @@ import {
 } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit-engine#Engine unit tests#enh-slice-28]]
 const catalog = await loadCatalogBundle();
 
 const TERMINAL_STATUSES: readonly WorkOrderStatus[] = [

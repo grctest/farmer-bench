@@ -1,5 +1,6 @@
 import { useReducer, useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { ChoreWizard } from '@/components/common/chore-wizard';
 import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { salesDesk } from '@/game/desk-views';
@@ -10,9 +11,8 @@ import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
 import { DestinationBoard } from './destination-board';
-import { ChoreWizard } from '@/components/common/chore-wizard';
 
-// @lat: [[operator-dashboard#Web client#Components#Haul and settle wizard]]
+// @lat: [[web-client#Web client#Components#Haul and settle wizard]]
 export function HaulSettleWizard({
   context,
   actions,

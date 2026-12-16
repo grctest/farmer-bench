@@ -29,6 +29,7 @@ import type {
   HerdState,
 } from '../../src/farmbench/engine/state/types.ts';
 
+// @lat: [[unit#Unit test suite#w2-processing]]
 /** Valid baseline state for welfare scoring. */
 async function baseState(): Promise<FarmState> {
   const run = await createRun({ seed: 'w2-processing' });

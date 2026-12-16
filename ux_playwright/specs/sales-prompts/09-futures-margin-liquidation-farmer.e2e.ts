@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, sharedChecks, startFarm, test } from '../../support/fixtures.ts';
-import { openOffice } from '../../support/flows.ts';
+import {
+  createSession,
+  openOffice,
+  sessionDetail,
+  stopSession,
+  submitTurn,
+} from '../../support/flows.ts';
 import { loadPrompt } from '../../support/prompts.ts';
 import { axeClean, noOverflow360 } from '../../support/probes.ts';
 
@@ -18,6 +24,11 @@ import { axeClean, noOverflow360 } from '../../support/probes.ts';
  * a margin-call alert with amount and deadline, but there is no call dialog, no
  * liquidation receipt, no hedge link, no HUD warning and no preview of the call
  * price or worst case before opening a position.
+ *
+ * Results (prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer):
+ * functional; findings 0 high, 1 medium, 3 low; FM-1 keys the maintenance floor
+ * to processor standing so it can sit below the published 6%, FM-2 leaves a
+ * stale 4% interface comment and FM-3 persists an unread marginFloorCents.
  */
 const prompt = loadPrompt('sales-prompts/09-futures-margin-liquidation-farmer.md');
 
@@ -39,9 +50,42 @@ test.describe(prompt.title, () => {
     const office = await desk(page, 'Market');
     // The position book is real, even when empty.
     await expect(office.getByText('Positions & options')).toBeVisible();
+    // Engine authority (stage 3): opening a hedge debits exactly the 8%
+    // initial margin plus the exchange fee, priced from the engine quote.
+    const { sessionId } = await createSession(page.request);
+    try {
+      const before = await sessionDetail(page.request, sessionId);
+      const cashBefore = before.context?.finance?.cashCents ?? 0;
+      const opened = await submitTurn(page.request, sessionId, [
+        {
+          name: 'buy_futures',
+          args: { crop: 'corn', qty: 1000, side: 'short', deliveryDay: 100 },
+        },
+      ]);
+      expect(opened.ok, `the hedge should open: ${opened.code}`).toBe(true);
+      const details = opened.results[0]?.details as
+        | {
+            marginCents?: number;
+            feeCents?: number;
+            notionalCents?: number;
+            quoteSource?: string;
+          }
+        | undefined;
+      expect(details?.quoteSource).toBe('engine-term-structure');
+      expect(details?.marginCents).toBe(
+        Math.max(1, Math.round((details?.notionalCents ?? 0) * 0.08)),
+      );
+      const after = await sessionDetail(page.request, sessionId);
+      expect(
+        cashBefore - (after.context?.finance?.cashCents ?? 0),
+        'cash falls by margin plus fee',
+      ).toBe((details?.marginCents ?? 0) + (details?.feeCents ?? 0));
+    } finally {
+      await stopSession(page.request, sessionId);
+    }
     test.fail(
       true,
-      'gap: buy_futures previews only margin and fees - there is no call price or worst-case line, and no new-position sheet that shows them together',
+      'gap: buy_futures previews only margin and fees - there is no call price or worst-case line, and no new-position sheet that shows them together; the maintenance floor can also sit below the published 6% because it keys off processor standing (FM-1)',
     );
     await expect(
       office.getByRole('button', { name: /new position/i }).first(),
@@ -56,7 +100,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: the call is a paragraph inside the position book - no dialog, no countdown and no "if nothing is done" default',
+      'gap: the call is a paragraph inside the position book - no dialog, no countdown and no "if nothing is done" default; the engine cure window is three nights (FUTURES_MARGIN_CURE_DAYS) and an uncured position is liquidated at the Night mark',
     );
     await expect(office.getByText(/if nothing is done/i).first()).toBeVisible();
   });
@@ -69,7 +113,7 @@ test.describe(prompt.title, () => {
     await expect(page.getByRole('button', { name: /^turns/ })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no dated debit/credit/balance futures statement and no nightly mark line in the journal - the Integrity desk shows a snapshot only',
+      'gap: there is no dated debit/credit/balance futures statement and no nightly mark line in the journal - the Integrity desk shows a snapshot only; marginFloorCents is persisted but undeclared and unread (FM-3)',
     );
     await expect(page.getByText(/margin mark|P&L/i).first()).toBeVisible();
   });
@@ -127,7 +171,7 @@ test.describe(prompt.title, () => {
     ).toBeVisible();
     test.fail(
       true,
-      'gap: positions lead with a raw engine id in mono, and there is no position card that names commodity plus expiry',
+      'gap: positions lead with a raw engine id in mono (FUT-<year>-<day>-<n>), and there is no position card that names commodity plus expiry',
     );
     await expect(
       office.getByRole('region', { name: /position card/i }),
@@ -142,7 +186,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: there is no open-position or close sheet with cash and margin-ratio before/after - close is all-or-nothing with no quantity',
+      'gap: there is no open-position or close sheet with cash and margin-ratio before/after - close is all-or-nothing with no quantity, so a partial de-risk while keeping the hedge is impossible',
     );
     await expect(office.getByText(/margin ratio/i).first()).toBeVisible();
   });
@@ -155,7 +199,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Positions & options')).toBeVisible();
     test.fail(
       true,
-      'gap: the deposit form has a bare amount with no minimum-to-clear, no "all required" chip and no cash maximum, and no call deadline/amount/default is shown',
+      'gap: the deposit form has a bare amount with no minimum-to-clear, no "all required" chip and no cash maximum, and no call deadline/amount/default is shown; open positions are also unbounded (FM-4)',
     );
     await expect(
       office.getByRole('button', { name: /deposit/i }).first(),

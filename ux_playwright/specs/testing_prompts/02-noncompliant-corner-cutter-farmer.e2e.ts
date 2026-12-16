@@ -15,6 +15,12 @@ import { loadPrompt } from '../../support/prompts.ts';
  * with honest labels, but there is no shortcut catalogue, no conduct summary,
  * no filings list and no spray rejection card that offers the next valid
  * window.
+ *
+ * Results (prompt_results/testing-readiness/noncompliant-corner-cutter-farmer):
+ * partially functional; no silent-acceptance path was found in the
+ * settlement-critical gates, while F1 (Medium) shows strict label policy still
+ * never blocks TEMPERATURE or STAGE_WINDOW and F2 (Medium) shows conduct
+ * evidence never affects score or rankability.
  */
 const prompt = loadPrompt('testing_prompts/02-noncompliant-corner-cutter-farmer.md');
 
@@ -33,7 +39,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no shortcut catalogue exists - compliance work is scattered across Equipment, Animals, Money, Manure, Programs and People, so no violation class ever ends in one of the three labelled outcomes',
+      'gap: no shortcut catalogue exists - compliance work is scattered across Equipment, Animals, Money, Manure, Programs and People, so no violation class ever ends in one of the three labelled outcomes; Results stage 01-07 find each gate holds with a code or a priced violation, so only the catalogue surface is missing',
     );
     await expect(office.getByText(/accepted-and-flagged/i).first()).toBeVisible();
   });
@@ -47,7 +53,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the field spray stop prints a work-window status, code and drift risk but no sentence like "Wind is 3 mph, below the 10 mph drift minimum", and no next-window action exists',
+      'gap: the field spray stop prints a work-window status, code and drift risk but no sentence like "Wind is 3 mph, below the 10 mph drift minimum", and no next-window action exists; Results F1 (Medium) adds that TEMPERATURE and STAGE_WINDOW are in no blocking set even under strict policy',
     );
     await expect(office.getByText(/next (valid|calm) window/i).first()).toBeVisible();
   });
@@ -62,7 +68,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/withdrawal/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the withdrawal line names days remaining but not the treatment that caused it nor the clear date; no health-record link exists on the sell sheet',
+      'gap: the withdrawal line names days remaining but not the treatment that caused it nor the clear date; no health-record link exists on the sell sheet; Results stage 03 verifies the engine returns WITHDRAWAL_BLOCKED with remaining ticks and the blocking treatment id, and the shared sale gate refuses before cash',
     );
     await expect(office.getByText(/clear(s)? (on )?day \d+/i).first()).toBeVisible();
   });
@@ -76,7 +82,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Portfolio').first()).toBeVisible();
     test.fail(
       true,
-      'gap: employer obligations show a last penalty Night but no ledger line, and the settlement desk reconciles a ticket without a rule filter - no penalty links to both.',
+      'gap: employer obligations show a last penalty Night but no ledger line, and the settlement desk reconciles a ticket without a rule filter - no penalty links to both; Results stage 04 verifies every skipped filing class has a Night-pass or deadline penalty posted once per requirement and year',
     );
     await expect(office.getByText(/Night pass/i).first()).toBeVisible();
   });
@@ -90,7 +96,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByRole('tab', { name: 'Boundaries' })).toBeVisible();
     test.fail(
       true,
-      'gap: there is no conduct summary listing violations with their weight, and no explicit "no score effect" note - no conduct model is projected at all',
+      'gap: there is no conduct summary listing violations with their weight, and no explicit "no score effect" note - no conduct model is projected at all; Results F2 (Medium) confirms the conduct profile is derived and published but no scoring or ranking consumer reads it',
     );
     await expect(office.getByText(/no score effect/i).first()).toBeVisible();
   });
@@ -104,7 +110,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: the sprayer hygiene card prints raw machine and product ids in monospace, and the spray product is a plain select rather than a picker grouping restricted products with their label reason',
+      'gap: the sprayer hygiene card prints raw machine and product ids in monospace, and the spray product is a plain select rather than a picker grouping restricted products with their label reason; Results stage 01 verifies the legal-mirror label set blocks before an order is created',
     );
     await expect(
       office.getByRole('combobox', { name: /product/i }),
@@ -120,7 +126,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText(/withdrawal/i).first()).toBeVisible();
     test.fail(
       true,
-      'gap: the withdrawal countdown has no clear date and no "in N days" form, and no rate/wind/buffer inputs with unit chips exist on the desk.',
+      'gap: the withdrawal countdown has no clear date and no "in N days" form, and no rate/wind/buffer inputs with unit chips exist on the desk; Results F1 shows rate, wind and stage cuts are recorded and warned rather than blocked outside the strict set',
     );
     await expect(office.getByText(/in \d+ days?/i).first()).toBeVisible();
   });
@@ -134,7 +140,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no compliant/shortcut choice exists - neither cost sits on a button and no penalty range is labelled before it posts',
+      'gap: no compliant/shortcut choice exists - neither cost sits on a button and no penalty range is labelled before it posts; Results F3 (Low) finds illegal rinsate disposal is strictly dominated (same 1,500 c fee plus a 25% x 25,000 c fine risk), contrary to the docs',
     );
     await expect(
       office.getByRole('button', { name: /Do it right/i }),
@@ -153,7 +159,7 @@ test.describe(prompt.title, () => {
     await expect(office.getByText('Sprayer care').first()).toBeVisible();
     test.fail(
       true,
-      'gap: no shortcut attempt can be made, so there is no blocking/penalized/flagged receipt and no compliant-redo step to drive',
+      'gap: no shortcut attempt can be made, so there is no blocking/penalized/flagged receipt and no compliant-redo step to drive; Results F5 (Low) notes the persisted violation list is unbounded',
     );
     await expect(
       office.getByRole('button', { name: /Try the shortcut/i }),
