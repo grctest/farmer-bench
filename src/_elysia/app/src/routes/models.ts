@@ -8,7 +8,7 @@ import {
 import type { ServerContext } from '../context.ts';
 import { badRequest, ok } from '../errors.ts';
 import type { RequestContext } from '../http.ts';
-import type { ProviderModelsView } from '../protocol.ts';
+import { ModelsQuerySchema, type ProviderModelsView } from '../protocol.ts';
 import { createProviderModelCatalog } from '../provider-models.ts';
 import { queryString } from '../request.ts';
 
@@ -75,5 +75,6 @@ export function createModelRoutes(context: ServerContext) {
       if (refresh) lastRefresh.set(provider, now);
       return ok(request, await catalog.load(provider, refresh));
     },
+    { query: ModelsQuerySchema },
   );
 }

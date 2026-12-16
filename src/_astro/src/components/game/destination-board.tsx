@@ -1,3 +1,8 @@
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+} from 'react-window';
 import type { TurnContext } from '@/api/types.ts';
 import { MetricGauge, NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +14,44 @@ import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Destination board]]
 const MUTED = 'text-muted-foreground';
+
+type DestinationRowProps = { rows: readonly DestinationSlotRow[] };
+
+function destinationRowKey(index: number, data: DestinationRowProps): string {
+  return data.rows[index]?.slotId ?? String(index);
+}
+
+function DestinationRow({
+  index,
+  rows,
+  style,
+  ariaAttributes,
+}: RowComponentProps<DestinationRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="flex flex-wrap items-baseline gap-2"
+    >
+      <span className="font-mono">{row.slotId}</span>
+      <span className={MUTED}>day {row.day}</span>
+      <span className="tabular-nums">
+        {row.availableUnits.toLocaleString()} of{' '}
+        {row.capacityUnits.toLocaleString()} bu free
+      </span>
+      {row.farmBookedUnits > 0 ? (
+        <span className={MUTED}>
+          {row.farmBookedUnits.toLocaleString()} bu yours
+        </span>
+      ) : null}
+      <Badge variant={statusVariant(row.status)} className="ml-auto">
+        {row.statusLabel}
+      </Badge>
+    </li>
+  );
+}
 
 /**
  * The elevator's own catalog name from the crop outlet rows, when the crops
@@ -58,6 +101,10 @@ export function DestinationBoard({
 }) {
   const board = destinationBoard(salesDesk(context)?.elevator);
   const rows = board.rows.slice(0, maxRows);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 24,
+    key: rows.length,
+  });
   const receiver = elevatorName(context) ?? 'Elevator';
   const gaugeTone =
     board.fillPct === undefined
@@ -105,29 +152,18 @@ export function DestinationBoard({
       {rows.length === 0 ? null : (
         <>
           <p className="font-medium">{receiver}</p>
-          <ul aria-label="Receiving days" className="space-y-0.5">
-            {rows.map((row) => (
-              <li
-                key={row.slotId}
-                className="flex flex-wrap items-baseline gap-2"
-              >
-                <span className="font-mono">{row.slotId}</span>
-                <span className={MUTED}>day {row.day}</span>
-                <span className="tabular-nums">
-                  {row.availableUnits.toLocaleString()} of{' '}
-                  {row.capacityUnits.toLocaleString()} bu free
-                </span>
-                {row.farmBookedUnits > 0 ? (
-                  <span className={MUTED}>
-                    {row.farmBookedUnits.toLocaleString()} bu yours
-                  </span>
-                ) : null}
-                <Badge variant={statusVariant(row.status)} className="ml-auto">
-                  {row.statusLabel}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          <List
+            tagName="ul"
+            aria-label="Receiving days"
+            style={{ maxHeight: 240 }}
+            rowCount={rows.length}
+            rowHeight={rowHeight}
+            rowComponent={DestinationRow}
+            rowProps={{ rows }}
+            rowKey={destinationRowKey}
+            defaultHeight={240}
+            overscanCount={3}
+          />
         </>
       )}
       <div className="flex flex-wrap items-center gap-1">

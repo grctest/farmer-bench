@@ -1,0 +1,2134 @@
+{
+  "info": {
+    "title": "FarmBench dashboard API",
+    "description": "Development documentation",
+    "version": "0.1.1"
+  },
+  "openapi": "3.1.2",
+  "paths": {
+    "/api/auth/session": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "schemaVersion",
+                    "requestId",
+                    "data"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "api_ok",
+                      "type": "string"
+                    },
+                    "schemaVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "authenticated",
+                        "tokenRequired"
+                      ],
+                      "properties": {
+                        "authenticated": {
+                          "type": "boolean"
+                        },
+                        "tokenRequired": {
+                          "type": "boolean"
+                        },
+                        "idleTimeoutSeconds": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiAuthSession"
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "schemaVersion",
+                    "requestId",
+                    "data"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "api_ok",
+                      "type": "string"
+                    },
+                    "schemaVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "authenticated",
+                        "tokenRequired"
+                      ],
+                      "properties": {
+                        "authenticated": {
+                          "type": "boolean"
+                        },
+                        "tokenRequired": {
+                          "type": "boolean"
+                        },
+                        "idleTimeoutSeconds": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiAuthSession"
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "schemaVersion",
+                    "requestId",
+                    "data"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "api_ok",
+                      "type": "string"
+                    },
+                    "schemaVersion": {
+                      "const": 1,
+                      "type": "number"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "authenticated",
+                        "tokenRequired"
+                      ],
+                      "properties": {
+                        "authenticated": {
+                          "type": "boolean"
+                        },
+                        "tokenRequired": {
+                          "type": "boolean"
+                        },
+                        "idleTimeoutSeconds": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteApiAuthSession"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getApiHealth"
+      }
+    },
+    "/api/config": {
+      "get": {
+        "operationId": "getApiConfig"
+      }
+    },
+    "/api/config/provider-keys/{provider}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putApiConfigProvider-keysByProvider"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "deleteApiConfigProvider-keysByProvider"
+      }
+    },
+    "/api/catalog": {
+      "get": {
+        "operationId": "getApiCatalog"
+      }
+    },
+    "/api/models": {
+      "get": {
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiModels"
+      }
+    },
+    "/api/reference/lenses": {
+      "get": {
+        "operationId": "getApiReferenceLenses"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "seasonId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "operationId": "getApiRuns"
+      }
+    },
+    "/api/runs/{runRef}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRef"
+      }
+    },
+    "/api/runs/{runRef}/replay": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "diffFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "diffTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefReplay"
+      }
+    },
+    "/api/runs/{runRef}/replay/state": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "name": "tick",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefReplayState"
+      }
+    },
+    "/api/runs/{runRef}/timeline": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefTimeline"
+      }
+    },
+    "/api/runs/{runRef}/report": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefReport"
+      }
+    },
+    "/api/runs/{runRef}/release": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefRelease"
+      }
+    },
+    "/api/runs/{runRef}/integrity": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefIntegrity"
+      }
+    },
+    "/api/runs/{runRef}/transcript": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiRunsByRunRefTranscript"
+      }
+    },
+    "/api/runs/{runRef}/verify": {
+      "post": {
+        "parameters": [
+          {
+            "name": "runRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "postApiRunsByRunRefVerify"
+      }
+    },
+    "/api/compare": {
+      "get": {
+        "parameters": [
+          {
+            "name": "left",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 1024,
+              "type": "string"
+            }
+          },
+          {
+            "name": "right",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 1024,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiCompare"
+      }
+    },
+    "/api/seasons": {
+      "get": {
+        "operationId": "getApiSeasons"
+      }
+    },
+    "/api/seasons/{seasonId}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "seasonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSeasonsBySeasonId"
+      }
+    },
+    "/api/seasons/{seasonId}/leaderboard": {
+      "get": {
+        "parameters": [
+          {
+            "name": "seasonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSeasonsBySeasonIdLeaderboard"
+      }
+    },
+    "/api/seasons/{seasonId}/report": {
+      "get": {
+        "parameters": [
+          {
+            "name": "seasonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSeasonsBySeasonIdReport"
+      }
+    },
+    "/api/seasons/{seasonId}/progress": {
+      "get": {
+        "parameters": [
+          {
+            "name": "seasonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "operationId": "getApiSeasonsBySeasonIdProgress"
+      }
+    },
+    "/api/seasons/{seasonId}/progress/stream": {
+      "get": {
+        "parameters": [
+          {
+            "name": "seasonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSeasonsBySeasonIdProgressStream"
+      }
+    },
+    "/api/jobs": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "driver"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "run",
+                        "type": "string"
+                      },
+                      "driver": {
+                        "type": "string",
+                        "enum": [
+                          "noop_loop",
+                          "scripted_farm_year",
+                          "ai"
+                        ]
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "seed": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "years": {
+                        "minimum": 1,
+                        "maximum": 100,
+                        "type": "integer"
+                      },
+                      "provider": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "model": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "provider",
+                      "models"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "season",
+                        "type": "string"
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string",
+                        "enum": [
+                          "mock",
+                          "scripted",
+                          "openrouter",
+                          "opencode",
+                          "ollama"
+                        ]
+                      },
+                      "models": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "seeds": {
+                        "maxItems": 101,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "runs": {
+                        "minimum": 1,
+                        "maximum": 101,
+                        "type": "integer"
+                      },
+                      "days": {
+                        "minimum": 1,
+                        "maximum": 3650,
+                        "type": "integer"
+                      },
+                      "maxParallel": {
+                        "minimum": 1,
+                        "maximum": 1000000,
+                        "type": "integer"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "difficulty": {
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "hard",
+                          "stress"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      },
+                      "resume": {
+                        "type": "boolean"
+                      },
+                      "allowSmallSample": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "driver"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "run",
+                        "type": "string"
+                      },
+                      "driver": {
+                        "type": "string",
+                        "enum": [
+                          "noop_loop",
+                          "scripted_farm_year",
+                          "ai"
+                        ]
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "seed": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "years": {
+                        "minimum": 1,
+                        "maximum": 100,
+                        "type": "integer"
+                      },
+                      "provider": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "model": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "provider",
+                      "models"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "season",
+                        "type": "string"
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string",
+                        "enum": [
+                          "mock",
+                          "scripted",
+                          "openrouter",
+                          "opencode",
+                          "ollama"
+                        ]
+                      },
+                      "models": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "seeds": {
+                        "maxItems": 101,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "runs": {
+                        "minimum": 1,
+                        "maximum": 101,
+                        "type": "integer"
+                      },
+                      "days": {
+                        "minimum": 1,
+                        "maximum": 3650,
+                        "type": "integer"
+                      },
+                      "maxParallel": {
+                        "minimum": 1,
+                        "maximum": 1000000,
+                        "type": "integer"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "difficulty": {
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "hard",
+                          "stress"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      },
+                      "resume": {
+                        "type": "boolean"
+                      },
+                      "allowSmallSample": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "driver"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "run",
+                        "type": "string"
+                      },
+                      "driver": {
+                        "type": "string",
+                        "enum": [
+                          "noop_loop",
+                          "scripted_farm_year",
+                          "ai"
+                        ]
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "seed": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "years": {
+                        "minimum": 1,
+                        "maximum": 100,
+                        "type": "integer"
+                      },
+                      "provider": {
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "model": {
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "type": "string"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "provider",
+                      "models"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "season",
+                        "type": "string"
+                      },
+                      "seasonId": {
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string",
+                        "enum": [
+                          "mock",
+                          "scripted",
+                          "openrouter",
+                          "opencode",
+                          "ollama"
+                        ]
+                      },
+                      "models": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "seeds": {
+                        "maxItems": 101,
+                        "type": "array",
+                        "items": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        }
+                      },
+                      "runs": {
+                        "minimum": 1,
+                        "maximum": 101,
+                        "type": "integer"
+                      },
+                      "days": {
+                        "minimum": 1,
+                        "maximum": 3650,
+                        "type": "integer"
+                      },
+                      "maxParallel": {
+                        "minimum": 1,
+                        "maximum": 1000000,
+                        "type": "integer"
+                      },
+                      "observability": {
+                        "type": "string",
+                        "enum": [
+                          "full",
+                          "noisy",
+                          "delayed",
+                          "missing"
+                        ]
+                      },
+                      "perturbation": {
+                        "type": "string",
+                        "enum": [
+                          "baseline",
+                          "reworded",
+                          "renamed",
+                          "reordered",
+                          "units"
+                        ]
+                      },
+                      "difficulty": {
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "hard",
+                          "stress"
+                        ]
+                      },
+                      "sessionSpanDays": {
+                        "type": "string",
+                        "enum": [
+                          1,
+                          7,
+                          30,
+                          90,
+                          365
+                        ]
+                      },
+                      "resume": {
+                        "type": "boolean"
+                      },
+                      "allowSmallSample": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "operationId": "postApiJobs"
+      },
+      "get": {
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiJobs"
+      }
+    },
+    "/api/jobs/{jobId}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiJobsByJobId"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "deleteApiJobsByJobId"
+      }
+    },
+    "/api/jobs/{jobId}/events": {
+      "get": {
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiJobsByJobIdEvents"
+      }
+    },
+    "/api/sessions": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "participant"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "manual",
+                    "type": "string"
+                  },
+                  "participant": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "seed": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "blindSeed": {
+                    "type": "boolean"
+                  },
+                  "observability": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "noisy",
+                      "delayed",
+                      "missing"
+                    ]
+                  },
+                  "stance": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "practice": {
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "minimum": 1,
+                    "maximum": 3650,
+                    "type": "integer"
+                  },
+                  "maxRoundsPerPhase": {
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "participant"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "manual",
+                    "type": "string"
+                  },
+                  "participant": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "seed": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "blindSeed": {
+                    "type": "boolean"
+                  },
+                  "observability": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "noisy",
+                      "delayed",
+                      "missing"
+                    ]
+                  },
+                  "stance": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "practice": {
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "minimum": 1,
+                    "maximum": 3650,
+                    "type": "integer"
+                  },
+                  "maxRoundsPerPhase": {
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "mode",
+                  "participant"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "manual",
+                    "type": "string"
+                  },
+                  "participant": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "seed": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "blindSeed": {
+                    "type": "boolean"
+                  },
+                  "observability": {
+                    "type": "string",
+                    "enum": [
+                      "full",
+                      "noisy",
+                      "delayed",
+                      "missing"
+                    ]
+                  },
+                  "stance": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "practice": {
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "minimum": 1,
+                    "maximum": 3650,
+                    "type": "integer"
+                  },
+                  "maxRoundsPerPhase": {
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiSessions"
+      },
+      "get": {
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSessions"
+      }
+    },
+    "/api/sessions/{sessionId}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSessionsBySessionId"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "deleteApiSessionsBySessionId"
+      }
+    },
+    "/api/sessions/{sessionId}/resume": {
+      "post": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "postApiSessionsBySessionIdResume"
+      }
+    },
+    "/api/sessions/{sessionId}/branch": {
+      "post": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "postApiSessionsBySessionIdBranch"
+      }
+    },
+    "/api/sessions/{sessionId}/turn": {
+      "post": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "turnId",
+                  "calls"
+                ],
+                "properties": {
+                  "turnId": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "text": {
+                    "maxLength": 4000,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "turnId",
+                  "calls"
+                ],
+                "properties": {
+                  "turnId": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "text": {
+                    "maxLength": 4000,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "turnId",
+                  "calls"
+                ],
+                "properties": {
+                  "turnId": {
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "text": {
+                    "maxLength": 4000,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiSessionsBySessionIdTurn"
+      }
+    },
+    "/api/sessions/{sessionId}/advance": {
+      "post": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "phase",
+                      "day",
+                      "reflection"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "phase",
+                      "day",
+                      "reflection"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "phase",
+                      "day",
+                      "reflection"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiSessionsBySessionIdAdvance"
+      }
+    },
+    "/api/sessions/{sessionId}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "calls"
+                ],
+                "properties": {
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "calls"
+                ],
+                "properties": {
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "calls"
+                ],
+                "properties": {
+                  "calls": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "args"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "args": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^(.*)$": {}
+                          }
+                        },
+                        "callId": {
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiSessionsBySessionIdPreview"
+      }
+    },
+    "/api/sessions/{sessionId}/tools": {
+      "get": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "name": "phase",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "available",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSessionsBySessionIdTools"
+      }
+    },
+    "/api/sessions/{sessionId}/history": {
+      "get": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^(-?[0-9]+)?$",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "operationId": "getApiSessionsBySessionIdHistory"
+      }
+    },
+    "/api/sessions/{sessionId}/events": {
+      "get": {
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "operationId": "getApiSessionsBySessionIdEvents"
+      }
+    },
+    "/api/human/leaderboard": {
+      "get": {
+        "operationId": "getApiHumanLeaderboard"
+      }
+    }
+  },
+  "components": {
+    "schemas": {}
+  }
+}

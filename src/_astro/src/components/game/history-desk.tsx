@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { type FocusEvent, type ReactNode, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { match } from 'ts-pattern';
 import { api } from '@/api/client';
 import type {
@@ -45,6 +51,84 @@ function snippet(text: string): string {
   return text.length > SNIPPET_LENGTH
     ? `${text.slice(0, SNIPPET_LENGTH)}…`
     : text;
+}
+
+type VirtualRowData = {
+  readonly renderRow: (index: number) => ReactNode;
+  readonly rowClassName: string;
+};
+
+function VirtualRow({
+  index,
+  renderRow,
+  rowClassName,
+  style,
+  ariaAttributes,
+}: RowComponentProps<VirtualRowData>) {
+  return (
+    <li {...ariaAttributes} style={style} className={rowClassName}>
+      {renderRow(index)}
+    </li>
+  );
+}
+
+/**
+ * Long desk lists (transcripts, timelines, inboxes, budgets, chains,
+ * snapshots) render through react-window so only the visible rows mount.
+ * Heights are measured dynamically; `estimate` is the pre-measure height.
+ */
+function VirtualStack({
+  count,
+  estimate,
+  resetKey,
+  renderRow,
+  keyOf,
+  tagName = 'ul',
+  rowClassName,
+  maxHeight = 360,
+}: {
+  count: number;
+  estimate: number;
+  resetKey: string;
+  renderRow: (index: number) => ReactNode;
+  keyOf: (index: number) => string | number;
+  tagName?: 'ul' | 'ol';
+  rowClassName: string;
+  maxHeight?: number;
+}) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: estimate,
+    key: resetKey,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+  if (count === 0) return null;
+  return (
+    <List
+      tagName={tagName}
+      rowCount={count}
+      rowHeight={rowHeight}
+      rowComponent={VirtualRow}
+      rowProps={{ renderRow, rowClassName }}
+      rowKey={(index) => keyOf(index)}
+      defaultHeight={maxHeight}
+      style={{ maxHeight }}
+      overscanCount={4}
+      listRef={listRef}
+      onFocus={keepFocusedRowVisible}
+    />
+  );
 }
 
 function StatChip({
@@ -101,28 +185,34 @@ function TranscriptPanel({
               : 'No entries on this page match that tool name.'}
           </p>
         ) : (
-          <ul className="space-y-2">
-            {entries.map((entry) => (
-              <li
-                key={entry.seq}
-                className="border-b pb-2 text-sm last:border-b-0"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="outline">tick {entry.tick}</Badge>
-                  <Badge variant="outline">{entry.phase}</Badge>
-                  <Badge variant="outline">round {entry.round}</Badge>
-                  {entry.errorCode === null ? null : (
-                    <Badge variant="destructive">{entry.errorCode}</Badge>
-                  )}
-                </div>
-                <p className="mt-1 font-mono text-xs text-muted-foreground">
-                  {entry.toolCalls.length === 0
-                    ? '(no tool calls)'
-                    : entry.toolCalls.join(', ')}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <VirtualStack
+            count={entries.length}
+            estimate={62}
+            resetKey={`${offset}:${needle}`}
+            rowClassName="border-b pb-2 text-sm"
+            renderRow={(index) => {
+              const entry = entries[index];
+              if (entry === undefined) return null;
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline">tick {entry.tick}</Badge>
+                    <Badge variant="outline">{entry.phase}</Badge>
+                    <Badge variant="outline">round {entry.round}</Badge>
+                    {entry.errorCode === null ? null : (
+                      <Badge variant="destructive">{entry.errorCode}</Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">
+                    {entry.toolCalls.length === 0
+                      ? '(no tool calls)'
+                      : entry.toolCalls.join(', ')}
+                  </p>
+                </>
+              );
+            }}
+            keyOf={(index) => entries[index]?.seq ?? index}
+          />
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -167,32 +257,42 @@ function TimelinePanel({ timeline }: { timeline: Resource<TimelineView> }) {
             No timeline entries yet.
           </p>
         ) : (
-          <ol className="space-y-2">
-            {entries.map((entry) => (
-              <li
-                key={`${entry.kind}-${entry.seq}`}
-                className="flex flex-wrap items-baseline gap-2 border-b pb-2 text-sm last:border-b-0"
-              >
-                <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">
-                  t{entry.tick}
-                </span>
-                <Badge
-                  variant={entry.kind === 'event' ? 'secondary' : 'outline'}
-                >
-                  {entry.kind === 'day_log' ? 'day log' : entry.kind}
-                </Badge>
-                {entry.day === undefined ? null : (
-                  <span className="text-xs text-muted-foreground">
-                    day {entry.day}
-                    {entry.phase === undefined ? '' : ` · ${entry.phase}`}
+          <VirtualStack
+            tagName="ol"
+            count={entries.length}
+            estimate={48}
+            resetKey={String(entries.length)}
+            rowClassName="flex flex-wrap items-baseline gap-2 border-b pb-2 text-sm"
+            renderRow={(index) => {
+              const entry = entries[index];
+              if (entry === undefined) return null;
+              return (
+                <>
+                  <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">
+                    t{entry.tick}
                   </span>
-                )}
-                <span className="min-w-0 basis-full break-words">
-                  {entry.summary}
-                </span>
-              </li>
-            ))}
-          </ol>
+                  <Badge
+                    variant={entry.kind === 'event' ? 'secondary' : 'outline'}
+                  >
+                    {entry.kind === 'day_log' ? 'day log' : entry.kind}
+                  </Badge>
+                  {entry.day === undefined ? null : (
+                    <span className="text-xs text-muted-foreground">
+                      day {entry.day}
+                      {entry.phase === undefined ? '' : ` · ${entry.phase}`}
+                    </span>
+                  )}
+                  <span className="min-w-0 basis-full break-words">
+                    {entry.summary}
+                  </span>
+                </>
+              );
+            }}
+            keyOf={(index) => {
+              const entry = entries[index];
+              return entry === undefined ? index : `${entry.kind}-${entry.seq}`;
+            }}
+          />
         )}
         {(timeline.data?.diagnostics ?? []).map((diagnostic) => (
           <p key={diagnostic} className="text-xs text-muted-foreground">
@@ -216,25 +316,32 @@ function InboxPanel({ detail }: { detail: SessionDetail | undefined }) {
             No inbox messages yet.
           </p>
         ) : (
-          <ul className="space-y-2">
-            {entries.map((entry) => (
-              <li
-                key={entry.id}
-                className="border-b pb-2 text-sm last:border-b-0"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="secondary">{entry.tool}</Badge>
-                  <Badge variant="outline">{entry.code}</Badge>
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    {shortTime(entry.at)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {snippet(entry.text)}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <VirtualStack
+            count={entries.length}
+            estimate={66}
+            resetKey={String(entries.length)}
+            rowClassName="border-b pb-2 text-sm"
+            maxHeight={320}
+            renderRow={(index) => {
+              const entry = entries[index];
+              if (entry === undefined) return null;
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="secondary">{entry.tool}</Badge>
+                    <Badge variant="outline">{entry.code}</Badge>
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {shortTime(entry.at)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {snippet(entry.text)}
+                  </p>
+                </>
+              );
+            }}
+            keyOf={(index) => entries[index]?.id ?? index}
+          />
         )}
       </CardContent>
     </Card>
@@ -259,7 +366,7 @@ function budgetSourceLabel(budget: PromptBudgetView): string {
 
 function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
   return (
-    <li className="border-b pb-2 text-sm last:border-b-0">
+    <>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="outline">
           day {turn.day} · {turn.phase}
@@ -311,7 +418,7 @@ function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
           </Badge>
         ))}
       </div>
-    </li>
+    </>
   );
 }
 
@@ -366,14 +473,25 @@ function PromptBudgetPanel({
             No prompt trimming recorded - every turn fit its window.
           </p>
         ) : (
-          <ul className="space-y-2">
-            {budget.turns.map((turn) => (
-              <PromptBudgetRow
-                key={`${turn.day}-${turn.phase}-${turn.round}`}
-                turn={turn}
-              />
-            ))}
-          </ul>
+          <VirtualStack
+            count={budget.turns.length}
+            estimate={72}
+            resetKey={String(budget.turns.length)}
+            rowClassName="border-b pb-2 text-sm"
+            maxHeight={320}
+            renderRow={(index) => {
+              const turn = budget.turns[index];
+              return turn === undefined ? null : (
+                <PromptBudgetRow turn={turn} />
+              );
+            }}
+            keyOf={(index) => {
+              const turn = budget.turns[index];
+              return turn === undefined
+                ? index
+                : `${turn.day}-${turn.phase}-${turn.round}`;
+            }}
+          />
         )}
         {budget.truncatedTurns === 0 ? null : (
           <p className="text-xs text-destructive">
@@ -478,25 +596,40 @@ function SnapshotDrawer({
               No committed snapshots yet.
             </p>
           ) : (
-            <ol className="space-y-1">
-              {rows.map((row, index) => (
-                <li
-                  key={`${row.seq}-${row.stateHash}`}
-                  className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
-                >
-                  <Badge variant={index === 0 ? 'secondary' : 'outline'}>
-                    {index === 0 ? 'latest' : `#${row.seq}`}
-                  </Badge>
-                  <span className="tabular-nums">
-                    day {row.day} · {row.phase}
-                  </span>
-                  <span className="text-muted-foreground">tick {row.tick}</span>
-                  <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
-                    {row.stateHash}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <VirtualStack
+              tagName="ol"
+              count={rows.length}
+              estimate={38}
+              resetKey={String(rows.length)}
+              rowClassName="mb-1 flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
+              maxHeight={280}
+              renderRow={(index) => {
+                const row = rows[index];
+                if (row === undefined) return null;
+                return (
+                  <>
+                    <Badge variant={index === 0 ? 'secondary' : 'outline'}>
+                      {index === 0 ? 'latest' : `#${row.seq}`}
+                    </Badge>
+                    <span className="tabular-nums">
+                      day {row.day} · {row.phase}
+                    </span>
+                    <span className="text-muted-foreground">
+                      tick {row.tick}
+                    </span>
+                    <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
+                      {row.stateHash}
+                    </span>
+                  </>
+                );
+              }}
+              keyOf={(index) => {
+                const row = rows[index];
+                return row === undefined
+                  ? index
+                  : `${row.seq}-${row.stateHash}`;
+              }}
+            />
           )}
           <p className="text-xs tabular-nums text-muted-foreground">
             {snapshots.data.commitTotal > rows.length
@@ -710,36 +843,43 @@ function ChainMapPanel({ community }: { community: unknown }) {
               entity.
             </p>
           ) : (
-            <ol className="space-y-1">
-              {hops.map((entry) => {
+            <VirtualStack
+              tagName="ol"
+              count={hops.length}
+              estimate={57}
+              resetKey={String(hops.length)}
+              rowClassName="pb-1"
+              maxHeight={320}
+              renderRow={(index) => {
+                const entry = hops[index];
+                if (entry === undefined) return null;
                 const selected = entry.carrierId === hop?.carrierId;
                 return (
-                  <li key={entry.carrierId}>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setPicked(entry.carrierId)}
-                      className={`flex w-full flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-left text-xs hover:bg-muted ${
-                        selected ? 'border-foreground bg-muted' : ''
-                      }`}
-                    >
-                      <span className="font-mono">
-                        {entry.from} → {entry.to}
-                      </span>
-                      <span className="text-muted-foreground">
-                        cause {entry.cause}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        day {entry.day} · year {entry.yearIndex}
-                      </span>
-                      <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
-                        {entry.carrierId}
-                      </span>
-                    </button>
-                  </li>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setPicked(entry.carrierId)}
+                    className={`flex w-full flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-left text-xs hover:bg-muted ${
+                      selected ? 'border-foreground bg-muted' : ''
+                    }`}
+                  >
+                    <span className="font-mono">
+                      {entry.from} → {entry.to}
+                    </span>
+                    <span className="text-muted-foreground">
+                      cause {entry.cause}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      day {entry.day} · year {entry.yearIndex}
+                    </span>
+                    <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
+                      {entry.carrierId}
+                    </span>
+                  </button>
                 );
-              })}
-            </ol>
+              }}
+              keyOf={(index) => hops[index]?.carrierId ?? index}
+            />
           )}
         </CardContent>
       </Card>

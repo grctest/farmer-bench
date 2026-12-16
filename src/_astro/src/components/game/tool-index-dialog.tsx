@@ -1,8 +1,64 @@
-import { useState } from 'react';
+import { type FocusEvent, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { GameActionView } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
+
+const ROW_HEIGHT = 68;
+
+type ToolRowProps = {
+  actions: readonly GameActionView[];
+  onChoose: (action: GameActionView) => void;
+};
+
+function ToolRow({
+  index,
+  actions,
+  onChoose,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ToolRowProps>) {
+  const action = actions[index];
+  if (action === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className={index === actions.length - 1 ? '' : 'border-b'}
+    >
+      <button
+        type="button"
+        onClick={() => onChoose(action)}
+        className="flex w-full flex-wrap items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+      >
+        <span className="font-medium">{action.label}</span>
+        <span className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+          {action.toolName}
+        </span>
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+          {action.domain ?? 'other'}
+        </span>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {action.inputs.length} field
+          {action.inputs.length === 1 ? '' : 's'}
+        </span>
+      </button>
+      <p className="line-clamp-2 px-3 pb-2 text-xs text-muted-foreground">
+        {action.description}
+      </p>
+    </li>
+  );
+}
+
+function toolKey(index: number, data: ToolRowProps): string {
+  return data.actions[index]?.id ?? String(index);
+}
 
 // @lat: [[web-client#Web client#Components#Tool index dialog]]
 export function ToolIndexDialog({
@@ -17,14 +73,19 @@ export function ToolIndexDialog({
   onClose: () => void;
 }) {
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
+  const listRef = useListRef(null);
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
   const [guidedOnly, setGuidedOnly] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ROW_HEIGHT,
+    key: `${domain}:${guidedOnly}:${needle}`,
+  });
   if (!open) return null;
   const domains = [
     ...new Set(actions.map((action) => action.domain ?? 'other')),
   ].sort();
-  const needle = query.trim().toLowerCase();
   const matched = actions
     .filter(
       (action) =>
@@ -41,6 +102,18 @@ export function ToolIndexDialog({
         left.label.localeCompare(right.label),
     );
   const shown = matched.slice(0, 200);
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
   return (
     <div className="fixed inset-0 z-50 bg-black/30 p-4">
       <div
@@ -95,37 +168,25 @@ export function ToolIndexDialog({
             {matched.length > shown.length ? ' · search to narrow' : ''}
           </span>
         </div>
-        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-auto rounded border">
-          {shown.map((action) => (
-            <li key={action.id}>
-              <button
-                type="button"
-                onClick={() => onChoose(action)}
-                className="flex w-full flex-wrap items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
-              >
-                <span className="font-medium">{action.label}</span>
-                <span className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                  {action.toolName}
-                </span>
-                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {action.domain ?? 'other'}
-                </span>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {action.inputs.length} field
-                  {action.inputs.length === 1 ? '' : 's'}
-                </span>
-              </button>
-              <p className="line-clamp-2 px-3 pb-2 text-xs text-muted-foreground">
-                {action.description}
-              </p>
-            </li>
-          ))}
+        <List
+          tagName="ul"
+          className="mt-2 min-h-0 flex-1 rounded border"
+          rowCount={shown.length}
+          rowHeight={rowHeight}
+          rowComponent={ToolRow}
+          rowProps={{ actions: shown, onChoose }}
+          rowKey={toolKey}
+          defaultHeight={320}
+          overscanCount={4}
+          listRef={listRef}
+          onFocus={keepFocusedRowVisible}
+        >
           {shown.length === 0 ? (
             <li className="px-3 py-8 text-center text-sm text-muted-foreground">
               No matching tools.
             </li>
           ) : null}
-        </ul>
+        </List>
       </div>
     </div>
   );

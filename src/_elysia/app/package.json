@@ -7,7 +7,8 @@
     "dev": "bun run --watch src/index.ts --dev",
     "start": "bun src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "openapi:export": "bun scripts/export-openapi.ts"
   },
   "dependencies": {
     "@elysia/jwt": "^1.4.2",

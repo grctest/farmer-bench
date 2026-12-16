@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { type FocusEvent, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { isDefined } from 'remeda';
 import type {
   EntityRecordView,
@@ -32,6 +38,13 @@ import { money, shortHash, titleCase } from '@/lib/format';
 // @lat: [[web-client#Web client#Components#Farm journal]]
 type Tab = 'turns' | 'inbox' | 'alerts' | 'deadlines' | 'notices';
 type Filter = 'all' | 'crops' | 'animals' | 'money';
+
+/** Lists longer than this window their rows; shorter ones stay in flow. */
+const VIRTUALIZE_AT = 50;
+const TURN_ROW_HEIGHT = 72;
+const INBOX_ROW_HEIGHT = 72;
+
+type EntityLink = { readonly kind: string; readonly id: string };
 
 export function JournalPanel({
   context,
@@ -167,6 +180,115 @@ export function JournalPanel({
   );
 }
 
+function JournalEntryContent({
+  entry,
+  records,
+  onOpenRecord,
+  devMode,
+}: {
+  entry: JournalEntry;
+  records: readonly EntityRecordView[];
+  onOpenRecord?: (kind: string, id: string) => void;
+  devMode: boolean;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="secondary">{entry.title}</Badge>
+      </div>
+      <p className="mt-1">{explainCode(entry.code)}</p>
+      <ul className="mt-0.5 space-y-0.5">
+        {entry.lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+      {onOpenRecord === undefined ? null : (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {linkedRecordsFromCalls(entry.calls, records).map((link) => (
+            <button
+              key={`${link.kind}:${link.id}`}
+              type="button"
+              onClick={() => onOpenRecord(link.kind, link.id)}
+              className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+            >
+              {link.kind}: {link.id}
+            </button>
+          ))}
+        </div>
+      )}
+      {devMode && entry.calls !== undefined ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-muted-foreground">
+            Developer: calls
+          </summary>
+          <pre className="mt-1 max-h-32 overflow-auto text-[11px]">
+            {entry.calls}
+          </pre>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+type TurnRow =
+  | { readonly kind: 'header'; readonly key: string; readonly label: string }
+  | {
+      readonly kind: 'entry';
+      readonly key: string;
+      readonly entry: JournalEntry;
+    };
+
+type TurnRowProps = {
+  rows: readonly TurnRow[];
+  records: readonly EntityRecordView[];
+  onOpenRecord?: (kind: string, id: string) => void;
+  devMode: boolean;
+  highlightId?: string;
+};
+
+function TurnListRow({
+  index,
+  rows,
+  records,
+  onOpenRecord,
+  devMode,
+  highlightId,
+  style,
+  ariaAttributes,
+}: RowComponentProps<TurnRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  if (row.kind === 'header') {
+    return (
+      <div {...ariaAttributes} style={style} className="pt-1">
+        <h4 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          {row.label}
+        </h4>
+      </div>
+    );
+  }
+  return (
+    <div {...ariaAttributes} style={style} className="pb-1">
+      <div
+        className={`rounded border p-2 text-xs ${
+          highlightId === row.entry.id ? 'ring-1 ring-foreground' : ''
+        }`}
+      >
+        <JournalEntryContent
+          entry={row.entry}
+          records={records}
+          devMode={devMode}
+          {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function turnKey(index: number, data: TurnRowProps): string {
+  return data.rows[index]?.key ?? String(index);
+}
+
 function TurnsTab({
   entries,
   lastResult,
@@ -184,13 +306,39 @@ function TurnsTab({
   onOpenInbox?: () => void;
   highlightId?: string;
 }) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: TURN_ROW_HEIGHT,
+  });
+  const virtual = entries.length > VIRTUALIZE_AT;
   const groups = new Map<string, JournalEntry[]>();
-  for (const entry of entries.slice(0, 10)) {
+  for (const entry of virtual ? entries : entries.slice(0, 10)) {
     const key = `Day ${entry.day} · ${entry.phase}`;
     const list = groups.get(key) ?? [];
     list.push(entry);
     groups.set(key, list);
   }
+  const rows: TurnRow[] = [];
+  if (virtual) {
+    for (const [key, list] of groups) {
+      rows.push({ kind: 'header', key: `header:${key}`, label: key });
+      for (const entry of list) {
+        rows.push({ kind: 'entry', key: entry.id, entry });
+      }
+    }
+  }
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
   return (
     <div className="space-y-2">
       {lastResult === undefined ? null : (
@@ -280,6 +428,25 @@ function TurnsTab({
           )}
       {entries.length === 0 ? (
         <p className="text-xs text-muted-foreground">No turns yet.</p>
+      ) : virtual ? (
+        <List
+          className="max-h-96 rounded border"
+          rowCount={rows.length}
+          rowHeight={rowHeight}
+          rowComponent={TurnListRow}
+          rowProps={{
+            rows,
+            records,
+            devMode,
+            ...(onOpenRecord === undefined ? {} : { onOpenRecord }),
+            ...(highlightId === undefined ? {} : { highlightId }),
+          }}
+          rowKey={turnKey}
+          defaultHeight={320}
+          overscanCount={4}
+          listRef={listRef}
+          onFocus={keepFocusedRowVisible}
+        />
       ) : (
         [...groups.entries()].map(([key, list]) => (
           <div key={key} className="space-y-1">
@@ -294,48 +461,23 @@ function TurnsTab({
                     highlightId === entry.id ? 'ring-1 ring-foreground' : ''
                   }`}
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary">{entry.title}</Badge>
-                  </div>
-                  <p className="mt-1">{explainCode(entry.code)}</p>
-                  <ul className="mt-0.5 space-y-0.5">
-                    {entry.lines.map((line, index) => (
-                      <li key={index}>{line}</li>
-                    ))}
-                  </ul>
-                  {onOpenRecord === undefined ? null : (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {linkedRecordsFromCalls(entry.calls, records).map(
-                        (link) => (
-                          <button
-                            key={`${link.kind}:${link.id}`}
-                            type="button"
-                            onClick={() => onOpenRecord(link.kind, link.id)}
-                            className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                          >
-                            {link.kind}: {link.id}
-                          </button>
-                        ),
-                      )}
-                    </div>
-                  )}
-                  {devMode && entry.calls !== undefined ? (
-                    <details className="mt-1">
-                      <summary className="cursor-pointer text-muted-foreground">
-                        Developer: calls
-                      </summary>
-                      <pre className="mt-1 max-h-32 overflow-auto text-[11px]">
-                        {entry.calls}
-                      </pre>
-                    </details>
-                  ) : null}
+                  <JournalEntryContent
+                    entry={entry}
+                    records={records}
+                    devMode={devMode}
+                    {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
+                  />
                 </li>
               ))}
             </ul>
           </div>
         ))
       )}
-      {entries.length > 10 ? (
+      {virtual ? (
+        <p className="text-[10px] text-muted-foreground">
+          {entries.length} turns.
+        </p>
+      ) : entries.length > 10 ? (
         <p className="text-[10px] text-muted-foreground">
           Showing 10 of {entries.length} turns.
         </p>
@@ -367,6 +509,129 @@ export function StandingChip({ entry }: { entry: InboxEntryView }) {
   );
 }
 
+type InboxItem = {
+  readonly entry: InboxEntryView;
+  readonly journalRow: JournalEntry | undefined;
+  readonly links: readonly EntityLink[];
+};
+
+function InboxEntryContent({
+  item,
+  devMode,
+  onOpenRecord,
+  onOpenJournalRow,
+}: {
+  item: InboxItem;
+  devMode: boolean;
+  onOpenRecord?: (kind: string, id: string) => void;
+  onOpenJournalRow?: (entryId: string) => void;
+}) {
+  const { entry, journalRow, links } = item;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="secondary">{entry.tool}</Badge>
+        {entry.ok === undefined ? null : (
+          <Badge variant={entry.ok ? 'outline' : 'destructive'}>
+            {entry.ok ? 'done' : 'refused'}
+          </Badge>
+        )}
+        <StandingChip entry={entry} />
+        <span className="text-muted-foreground">{explainCode(entry.code)}</span>
+        {entry.navCents === undefined ? null : (
+          <span className="ml-auto tabular-nums">
+            NAV {money(entry.navCents)}
+          </span>
+        )}
+      </div>
+      <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap">
+        {entry.text}
+      </p>
+      {entry.stateHash === undefined && links.length === 0 ? null : (
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          {entry.stateHash === undefined ? null : (
+            <span
+              className="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+              title={entry.stateHash}
+            >
+              state {shortHash(entry.stateHash)}
+            </span>
+          )}
+          {journalRow === undefined || onOpenJournalRow === undefined ? null : (
+            <button
+              type="button"
+              onClick={() => onOpenJournalRow(journalRow.id)}
+              className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+            >
+              Journal · Day {journalRow.day}
+            </button>
+          )}
+          {onOpenRecord === undefined
+            ? null
+            : links.map((link) => (
+                <button
+                  key={`${link.kind}:${link.id}`}
+                  type="button"
+                  onClick={() => onOpenRecord(link.kind, link.id)}
+                  className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                >
+                  {link.kind}: {link.id}
+                </button>
+              ))}
+        </div>
+      )}
+      {devMode && entry.raw !== undefined ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-muted-foreground">
+            Developer: raw
+          </summary>
+          <pre className="mt-1 max-h-32 overflow-auto text-[11px]">
+            {entry.raw}
+          </pre>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+type InboxRowProps = {
+  items: readonly InboxItem[];
+  devMode: boolean;
+  onOpenRecord?: (kind: string, id: string) => void;
+  onOpenJournalRow?: (entryId: string) => void;
+};
+
+function InboxListRow({
+  index,
+  items,
+  devMode,
+  onOpenRecord,
+  onOpenJournalRow,
+  style,
+  ariaAttributes,
+}: RowComponentProps<InboxRowProps>) {
+  const item = items[index];
+  if (item === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border p-2 text-xs"
+    >
+      <InboxEntryContent
+        item={item}
+        devMode={devMode}
+        {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
+        {...(onOpenJournalRow === undefined ? {} : { onOpenJournalRow })}
+      />
+    </li>
+  );
+}
+
+function inboxKey(index: number, data: InboxRowProps): string {
+  return data.items[index]?.entry.id ?? String(index);
+}
+
 export function InboxTab({
   entries,
   devMode,
@@ -382,10 +647,15 @@ export function InboxTab({
   onOpenRecord?: (kind: string, id: string) => void;
   onOpenJournalRow?: (entryId: string) => void;
 }) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: INBOX_ROW_HEIGHT,
+  });
   if (entries.length === 0) {
     return <p className="text-xs text-muted-foreground">Nothing yet.</p>;
   }
-  const shown = entries.slice(0, 10);
+  const virtual = entries.length > VIRTUALIZE_AT;
+  const shown = virtual ? entries : entries.slice(0, 10);
   // The journal row for an inbox entry shares the envelope's state hash; an
   // older entry without a hash simply has no row to link.
   const journalRowFor = (entry: InboxEntryView): JournalEntry | undefined =>
@@ -394,90 +664,72 @@ export function InboxTab({
       : journal.find((row) =>
           row.witness?.some((witness) => witness.stateHash === entry.stateHash),
         );
+  const items: InboxItem[] = shown.map((entry) => ({
+    entry,
+    journalRow: journalRowFor(entry),
+    links:
+      entry.entityRefs ??
+      linkedRecordsFromText(
+        `${entry.text} ${entry.raw ?? ''} ${JSON.stringify(entry.details ?? {})}`,
+        records,
+      ),
+  }));
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
   return (
     <>
-      <ul className="space-y-1">
-        {shown.map((entry) => {
-          const journalRow = journalRowFor(entry);
-          const links =
-            entry.entityRefs ??
-            linkedRecordsFromText(
-              `${entry.text} ${entry.raw ?? ''} ${JSON.stringify(entry.details ?? {})}`,
-              records,
-            );
-          return (
-            <li key={entry.id} className="rounded border p-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="secondary">{entry.tool}</Badge>
-                {entry.ok === undefined ? null : (
-                  <Badge variant={entry.ok ? 'outline' : 'destructive'}>
-                    {entry.ok ? 'done' : 'refused'}
-                  </Badge>
-                )}
-                <StandingChip entry={entry} />
-                <span className="text-muted-foreground">
-                  {explainCode(entry.code)}
-                </span>
-                {entry.navCents === undefined ? null : (
-                  <span className="ml-auto tabular-nums">
-                    NAV {money(entry.navCents)}
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap">
-                {entry.text}
-              </p>
-              {entry.stateHash === undefined && links.length === 0 ? null : (
-                <div className="mt-1 flex flex-wrap items-center gap-1">
-                  {entry.stateHash === undefined ? null : (
-                    <span
-                      className="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                      title={entry.stateHash}
-                    >
-                      state {shortHash(entry.stateHash)}
-                    </span>
-                  )}
-                  {journalRow === undefined ||
-                  onOpenJournalRow === undefined ? null : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenJournalRow(journalRow.id)}
-                      className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                    >
-                      Journal · Day {journalRow.day}
-                    </button>
-                  )}
-                  {onOpenRecord === undefined
-                    ? null
-                    : links.map((link) => (
-                        <button
-                          key={`${link.kind}:${link.id}`}
-                          type="button"
-                          onClick={() => onOpenRecord(link.kind, link.id)}
-                          className="rounded-full border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                        >
-                          {link.kind}: {link.id}
-                        </button>
-                      ))}
-                </div>
-              )}
-              {devMode && entry.raw !== undefined ? (
-                <details className="mt-1">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    Developer: raw
-                  </summary>
-                  <pre className="mt-1 max-h-32 overflow-auto text-[11px]">
-                    {entry.raw}
-                  </pre>
-                </details>
-              ) : null}
+      {virtual ? (
+        <List
+          tagName="ul"
+          className="max-h-96"
+          rowCount={items.length}
+          rowHeight={rowHeight}
+          rowComponent={InboxListRow}
+          rowProps={{
+            items,
+            devMode,
+            ...(onOpenRecord === undefined ? {} : { onOpenRecord }),
+            ...(onOpenJournalRow === undefined ? {} : { onOpenJournalRow }),
+          }}
+          rowKey={inboxKey}
+          defaultHeight={320}
+          overscanCount={4}
+          listRef={listRef}
+          onFocus={keepFocusedRowVisible}
+        />
+      ) : (
+        <ul className="space-y-1">
+          {items.map((item) => (
+            <li key={item.entry.id} className="rounded border p-2 text-xs">
+              <InboxEntryContent
+                item={item}
+                devMode={devMode}
+                {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
+                {...(onOpenJournalRow === undefined
+                  ? {}
+                  : { onOpenJournalRow })}
+              />
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      )}
       {entries.length > shown.length ? (
         <p className="mt-1 text-[10px] text-muted-foreground">
           Showing {shown.length} of {entries.length} inbox entries.
+        </p>
+      ) : virtual ? (
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          {entries.length} inbox entries.
         </p>
       ) : null}
     </>

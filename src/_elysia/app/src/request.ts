@@ -1,3 +1,5 @@
+import type { TSchema } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
 import type { JsonValue } from 'type-fest';
 import { ApiError } from './errors.ts';
 
@@ -14,15 +16,45 @@ export function assertJsonContentType(request: Request): void {
   }
 }
 
-export async function readJsonBody(
-  request: Request,
-  maxBytes = MAX_BODY_BYTES,
-): Promise<JsonValue | undefined> {
+function assertJsonBody(request: Request, maxBytes = MAX_BODY_BYTES): void {
   assertJsonContentType(request);
   const declared = request.headers.get('content-length');
   if (declared !== null && Number(declared) > maxBytes) {
     throw new ApiError('PAYLOAD_TOO_LARGE', 'Request body is too large');
   }
+}
+
+/**
+ * Route transform for JSON body routes. Elysia parses the body before it
+ * validates the schema, so this keeps the JSON content-type and declared-size
+ * contract that {@link readJsonBody} enforces, then validates the parsed value
+ * with the dashboard's bounded field details. The same schema is attached to
+ * the route, so it is documented and Elysia validates it as well.
+ */
+export function jsonBodyTransform<T extends TSchema>(schema: T, label: string) {
+  return ({
+    request,
+    body,
+  }: {
+    readonly request: Request;
+    readonly body: unknown;
+  }): void => {
+    assertJsonBody(request);
+    if (Value.Check(schema, body)) return;
+    throw new ApiError('BAD_REQUEST', `Invalid ${label}`, {
+      fields: [...Value.Errors(schema, body)].slice(0, 10).map((error) => ({
+        path: error.path,
+        message: error.message,
+      })),
+    });
+  };
+}
+
+export async function readJsonBody(
+  request: Request,
+  maxBytes = MAX_BODY_BYTES,
+): Promise<JsonValue | undefined> {
+  assertJsonBody(request, maxBytes);
   const buffer = await request.arrayBuffer();
   if (buffer.byteLength > maxBytes) {
     throw new ApiError('PAYLOAD_TOO_LARGE', 'Request body is too large');

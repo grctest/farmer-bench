@@ -1,4 +1,9 @@
 import { useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+} from 'react-window';
 import type {
   EntityRecordView,
   MarketPriceView,
@@ -42,6 +47,7 @@ import {
   SaleableLots,
   SettlementReceiptBoard,
   TypedReadout,
+  useRowFocusScroll,
 } from './market-depth';
 
 // @lat: [[web-client#Web client#Components#Market desk]]
@@ -334,6 +340,127 @@ function CloseSparkline({
   );
 }
 
+type SeasonPriceRowProps = {
+  prices: readonly MarketPriceView[];
+  closes: readonly MarketClose[];
+  currentYearIndex?: number;
+};
+
+function seasonPriceRowKey(index: number, data: SeasonPriceRowProps): string {
+  return data.prices[index]?.productId ?? String(index);
+}
+
+function SeasonPriceRow({
+  index,
+  prices,
+  closes,
+  currentYearIndex,
+  style,
+  ariaAttributes,
+}: RowComponentProps<SeasonPriceRowProps>) {
+  const price = prices[index];
+  if (price === undefined) return null;
+  const position = pricePosition(
+    price.priceCents,
+    price.changeCents,
+    price.basePriceCents,
+  );
+  const trend = closeTrend(closes, price.productId);
+  const seasonal =
+    price.day === undefined
+      ? undefined
+      : seasonalBaseline(
+          closes,
+          price.productId,
+          price.day,
+          currentYearIndex,
+          price.priceCents,
+        );
+  const band =
+    price.day === undefined
+      ? undefined
+      : seasonalBand(closes, price.productId, price.day, currentYearIndex);
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border border-border/50 p-1.5"
+    >
+      <div className={ROW}>
+        <span className="font-mono">{price.productId}</span>
+        <span className="tabular-nums">
+          {money(price.priceCents)}
+          {price.unit === undefined ? '' : `/${price.unit}`}
+        </span>
+        {price.day === undefined ? null : (
+          <span className={`text-[10px] ${MUTED}`}>day {price.day}</span>
+        )}
+        <span className={`ml-auto ${directionTone(position.direction)}`}>
+          {position.label}
+        </span>
+      </div>
+      <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[10px]">
+        {seasonal === undefined ? (
+          <span className={MUTED}>
+            Seasonal comparison not published (no earlier close on day{' '}
+            {price.day ?? '?'})
+          </span>
+        ) : (
+          <span className="tabular-nums">
+            vs seasonal{' '}
+            {seasonal.deltaPct === undefined
+              ? 'unknown'
+              : signedPercent(seasonal.deltaPct)}
+            {' · '}
+            {seasonal.samples}-yr avg {money(seasonal.averageCents)}
+          </span>
+        )}
+      </p>
+      {trend === undefined ? (
+        <p className={`text-[10px] ${MUTED}`}>
+          No recent closes for this product.
+        </p>
+      ) : (
+        <details className="text-[10px]">
+          <summary className="cursor-pointer tabular-nums text-muted-foreground">
+            Closes: latest {money(trend.latestCents)} (
+            {trend.changeCents >= 0 ? '+' : ''}
+            {money(trend.changeCents)} from {money(trend.firstCents)}) · range{' '}
+            {money(trend.minCents)}–{money(trend.maxCents)} ·{' '}
+            {trend.points.length} points
+          </summary>
+          <div className="mt-1 flex items-center gap-2">
+            <CloseSparkline points={trend.points} />
+            <span className="tabular-nums text-muted-foreground">
+              {money(trend.minCents)}–{money(trend.maxCents)}
+            </span>
+          </div>
+          <ul className="mt-1 max-h-40 overflow-auto tabular-nums">
+            {[...trend.points].reverse().map((point) => (
+              <li
+                key={`${point.yearIndex}-${point.day}`}
+                className="flex justify-between gap-2"
+              >
+                <span className="text-muted-foreground">
+                  Y{point.yearIndex} day {point.day}
+                </span>
+                <span>{money(point.priceCents)}</span>
+              </li>
+            ))}
+          </ul>
+          {band === undefined ? null : (
+            <p className="mt-1 tabular-nums text-muted-foreground">
+              Seasonal band (p10–p90): {money(band.p10Cents)}–
+              {money(band.p90Cents)} · median {money(band.medianCents)} ·{' '}
+              {band.samples} yr
+            </p>
+          )}
+        </details>
+      )}
+    </li>
+  );
+}
+
 function SeasonPositionCard({
   prices,
   closes,
@@ -343,6 +470,11 @@ function SeasonPositionCard({
   closes: readonly MarketClose[];
   currentYearIndex?: number;
 }) {
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 92,
+    key: prices.length,
+  });
+  const { listRef, onRowFocus } = useRowFocusScroll();
   return (
     <Card size="sm">
       <CardContent className="space-y-2">
@@ -357,121 +489,25 @@ function SeasonPositionCard({
         {prices.length === 0 ? (
           <p className={`text-xs ${MUTED}`}>No commodity prices reported.</p>
         ) : (
-          <ul
+          <List
+            tagName="ul"
             aria-label="Commodity prices"
-            className="max-h-80 space-y-1 overflow-auto pr-1 text-xs"
-          >
-            {prices.map((price) => {
-              const position = pricePosition(
-                price.priceCents,
-                price.changeCents,
-                price.basePriceCents,
-              );
-              const trend = closeTrend(closes, price.productId);
-              const seasonal =
-                price.day === undefined
-                  ? undefined
-                  : seasonalBaseline(
-                      closes,
-                      price.productId,
-                      price.day,
-                      currentYearIndex,
-                      price.priceCents,
-                    );
-              const band =
-                price.day === undefined
-                  ? undefined
-                  : seasonalBand(
-                      closes,
-                      price.productId,
-                      price.day,
-                      currentYearIndex,
-                    );
-              return (
-                <li
-                  key={price.productId}
-                  className="rounded border border-border/50 p-1.5"
-                >
-                  <div className={ROW}>
-                    <span className="font-mono">{price.productId}</span>
-                    <span className="tabular-nums">
-                      {money(price.priceCents)}
-                      {price.unit === undefined ? '' : `/${price.unit}`}
-                    </span>
-                    {price.day === undefined ? null : (
-                      <span className={`text-[10px] ${MUTED}`}>
-                        day {price.day}
-                      </span>
-                    )}
-                    <span
-                      className={`ml-auto ${directionTone(position.direction)}`}
-                    >
-                      {position.label}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[10px]">
-                    {seasonal === undefined ? (
-                      <span className={MUTED}>
-                        Seasonal comparison not published (no earlier close on
-                        day {price.day ?? '?'})
-                      </span>
-                    ) : (
-                      <span className="tabular-nums">
-                        vs seasonal{' '}
-                        {seasonal.deltaPct === undefined
-                          ? 'unknown'
-                          : signedPercent(seasonal.deltaPct)}
-                        {' · '}
-                        {seasonal.samples}-yr avg {money(seasonal.averageCents)}
-                      </span>
-                    )}
-                  </p>
-                  {trend === undefined ? (
-                    <p className={`text-[10px] ${MUTED}`}>
-                      No recent closes for this product.
-                    </p>
-                  ) : (
-                    <details className="text-[10px]">
-                      <summary className="cursor-pointer tabular-nums text-muted-foreground">
-                        Closes: latest {money(trend.latestCents)} (
-                        {trend.changeCents >= 0 ? '+' : ''}
-                        {money(trend.changeCents)} from{' '}
-                        {money(trend.firstCents)}) · range{' '}
-                        {money(trend.minCents)}–{money(trend.maxCents)} ·{' '}
-                        {trend.points.length} points
-                      </summary>
-                      <div className="mt-1 flex items-center gap-2">
-                        <CloseSparkline points={trend.points} />
-                        <span className="tabular-nums text-muted-foreground">
-                          {money(trend.minCents)}–{money(trend.maxCents)}
-                        </span>
-                      </div>
-                      <ul className="mt-1 max-h-40 overflow-auto tabular-nums">
-                        {[...trend.points].reverse().map((point) => (
-                          <li
-                            key={`${point.yearIndex}-${point.day}`}
-                            className="flex justify-between gap-2"
-                          >
-                            <span className="text-muted-foreground">
-                              Y{point.yearIndex} day {point.day}
-                            </span>
-                            <span>{money(point.priceCents)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {band === undefined ? null : (
-                        <p className="mt-1 tabular-nums text-muted-foreground">
-                          Seasonal band (p10–p90): {money(band.p10Cents)}–
-                          {money(band.p90Cents)} · median{' '}
-                          {money(band.medianCents)} · {band.samples} yr
-                        </p>
-                      )}
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+            className="pr-1 text-xs"
+            style={{ maxHeight: 320 }}
+            rowCount={prices.length}
+            rowHeight={rowHeight}
+            rowComponent={SeasonPriceRow}
+            rowProps={{
+              prices,
+              closes,
+              ...(currentYearIndex === undefined ? {} : { currentYearIndex }),
+            }}
+            rowKey={seasonPriceRowKey}
+            defaultHeight={320}
+            overscanCount={2}
+            listRef={listRef}
+            onFocus={onRowFocus}
+          />
         )}
         {closes.length === 0 ? (
           <p className={`text-[10px] ${MUTED}`}>
@@ -578,6 +614,196 @@ function StoreOrSellCard({ curves }: { curves: readonly FuturesCurve[] }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+type PriceBoardRowProps = {
+  prices: readonly MarketPriceView[];
+  stock: ReadonlyMap<string, Stock>;
+  productNames: ReadonlyMap<string, string>;
+  spikeMultiplier?: number;
+  onSell?: (productId: string) => void;
+};
+
+function priceBoardRowKey(index: number, data: PriceBoardRowProps): string {
+  return data.prices[index]?.productId ?? String(index);
+}
+
+function PriceBoardRow({
+  index,
+  prices,
+  stock,
+  productNames,
+  spikeMultiplier,
+  onSell,
+  style,
+  ariaAttributes,
+}: RowComponentProps<PriceBoardRowProps>) {
+  const price = prices[index];
+  if (price === undefined) return null;
+  const lot = stock.get(price.productId);
+  return (
+    <li {...ariaAttributes} style={style} className={ROW}>
+      <span className="font-mono">{price.productId}</span>
+      {price.sourceId === undefined ? null : (
+        <Badge
+          variant="outline"
+          className="text-[10px]"
+          title={price.sourceLabel ?? price.sourceId}
+        >
+          {price.sourceId}
+        </Badge>
+      )}
+      {productNames.get(price.productId) === undefined ? null : (
+        <span className={`text-[10px] ${MUTED}`}>
+          {productNames.get(price.productId)}
+        </span>
+      )}
+      <span className="tabular-nums">
+        {money(price.priceCents)}
+        {price.unit === undefined ? '' : `/${price.unit}`}
+      </span>
+      <Change cents={price.changeCents} />
+      {spikeMultiplier === undefined || spikeMultiplier <= 1 ? null : (
+        <>
+          <Badge variant="secondary" className="text-[10px]">
+            spike ×{spikeMultiplier}
+          </Badge>
+          {price.basePriceCents === undefined ? null : (
+            <span
+              className={`text-[10px] ${MUTED}`}
+              title="Unshocked engine close"
+            >
+              pre-spike {money(price.basePriceCents)}
+            </span>
+          )}
+        </>
+      )}
+      {price.day === undefined ? null : (
+        <span className={`text-[10px] ${MUTED}`}>day {price.day}</span>
+      )}
+      {lot === undefined ? null : (
+        <span className={MUTED}>
+          {lot.quantity} {lot.unit} · {money(lot.valueCents)}
+        </span>
+      )}
+      {lot === undefined || onSell === undefined ? null : (
+        <Button
+          size="xs"
+          className="ml-auto"
+          aria-label={`Sell ${price.productId}`}
+          onClick={() => onSell(price.productId)}
+        >
+          Sell
+        </Button>
+      )}
+    </li>
+  );
+}
+
+const INVENTORY_COLUMNS =
+  'grid grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,0.8fr))] gap-2';
+
+type InventoryRowProps = {
+  entries: readonly (readonly [string, Stock])[];
+  productNames: ReadonlyMap<string, string>;
+};
+
+function inventoryRowKey(index: number, data: InventoryRowProps): string {
+  return data.entries[index]?.[0] ?? String(index);
+}
+
+function InventoryRow({
+  index,
+  entries,
+  productNames,
+  style,
+  ariaAttributes,
+}: RowComponentProps<InventoryRowProps>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  const [productId, lot] = entry;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className={`${INVENTORY_COLUMNS} border-t border-border/50 py-1 tabular-nums`}
+    >
+      <span className="font-mono">
+        {productId}
+        {productNames.get(productId) === undefined ? null : (
+          <span className="block font-sans text-[10px] text-muted-foreground">
+            {productNames.get(productId)}
+          </span>
+        )}
+      </span>
+      <span className="text-right">{lot.quantity}</span>
+      <span className={MUTED}>{lot.unit}</span>
+      <span className="text-right">{money(lot.valueCents)}</span>
+    </li>
+  );
+}
+
+type MarketRecordRow =
+  | {
+      readonly kind: 'heading';
+      readonly key: string;
+      readonly label: string;
+      readonly count: number;
+    }
+  | {
+      readonly kind: 'record';
+      readonly key: string;
+      readonly record: EntityRecordView;
+    };
+
+type MarketRecordRowProps = {
+  rows: readonly MarketRecordRow[];
+  selected: Selection | undefined;
+  onSelect: (record: EntityRecordView) => void;
+};
+
+function marketRecordRowKey(index: number, data: MarketRecordRowProps): string {
+  return data.rows[index]?.key ?? String(index);
+}
+
+function MarketRecordRowView({
+  index,
+  rows,
+  selected,
+  onSelect,
+  style,
+  ariaAttributes,
+}: RowComponentProps<MarketRecordRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  if (row.kind === 'heading') {
+    return (
+      <li
+        {...ariaAttributes}
+        style={style}
+        className="pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {row.label} ({row.count})
+      </li>
+    );
+  }
+  const record = row.record;
+  const active = selected?.kind === record.kind && selected.id === record.id;
+  return (
+    <li {...ariaAttributes} style={style}>
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={() => onSelect(record)}
+        className={`${ROW} w-full rounded px-2 py-1 text-left text-xs hover:bg-muted ${active ? 'bg-muted' : ''}`}
+      >
+        <span className="font-mono">{record.id}</span>
+        {record.label === undefined ? null : (
+          <span className={MUTED}>{record.label}</span>
+        )}
+      </button>
+    </li>
   );
 }
 
@@ -734,6 +960,36 @@ export function MarketDesk({
     ['Positions / options', String(countKind(/position|option/i))],
     ['Tickets awaiting settlement', String(unsettled(records, /ticket/i))],
   ];
+  const priceRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 26,
+    key: prices.length,
+  });
+  const { listRef: priceListRef, onRowFocus: onPriceRowFocus } =
+    useRowFocusScroll();
+  const recordRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 28,
+    key: needle,
+  });
+  const { listRef: recordListRef, onRowFocus: onRecordRowFocus } =
+    useRowFocusScroll();
+  const recordRows: MarketRecordRow[] = groups.flatMap(([kind, entries]) => [
+    {
+      kind: 'heading' as const,
+      key: `heading:${kind}`,
+      label: titleCase(kind),
+      count: entries.length,
+    },
+    ...entries.map((record) => ({
+      kind: 'record' as const,
+      key: `${record.kind}:${record.id}`,
+      record,
+    })),
+  ]);
+  const stockEntries = [...stock.entries()];
+  const inventoryRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 32,
+    key: stock.size,
+  });
   return (
     <div className="space-y-3">
       <header className="flex flex-wrap items-center gap-2">
@@ -916,74 +1172,27 @@ export function MarketDesk({
         <Card size="sm">
           <CardContent className="space-y-2">
             <h2 className="text-sm font-medium">Price board</h2>
-            <ul
+            <List
+              tagName="ul"
               aria-label="Commodity prices"
-              className="max-h-80 space-y-1 overflow-auto pr-1 text-xs"
-            >
-              {prices.map((price) => {
-                const lot = stock.get(price.productId);
-                return (
-                  <li key={price.productId} className={ROW}>
-                    <span className="font-mono">{price.productId}</span>
-                    {price.sourceId === undefined ? null : (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px]"
-                        title={price.sourceLabel ?? price.sourceId}
-                      >
-                        {price.sourceId}
-                      </Badge>
-                    )}
-                    {productNames.get(price.productId) === undefined ? null : (
-                      <span className={`text-[10px] ${MUTED}`}>
-                        {productNames.get(price.productId)}
-                      </span>
-                    )}
-                    <span className="tabular-nums">
-                      {money(price.priceCents)}
-                      {price.unit === undefined ? '' : `/${price.unit}`}
-                    </span>
-                    <Change cents={price.changeCents} />
-                    {spikeMultiplier === undefined ||
-                    spikeMultiplier <= 1 ? null : (
-                      <>
-                        <Badge variant="secondary" className="text-[10px]">
-                          spike ×{spikeMultiplier}
-                        </Badge>
-                        {price.basePriceCents === undefined ? null : (
-                          <span
-                            className={`text-[10px] ${MUTED}`}
-                            title="Unshocked engine close"
-                          >
-                            pre-spike {money(price.basePriceCents)}
-                          </span>
-                        )}
-                      </>
-                    )}
-                    {price.day === undefined ? null : (
-                      <span className={`text-[10px] ${MUTED}`}>
-                        day {price.day}
-                      </span>
-                    )}
-                    {lot === undefined ? null : (
-                      <span className={MUTED}>
-                        {lot.quantity} {lot.unit} · {money(lot.valueCents)}
-                      </span>
-                    )}
-                    {lot === undefined || onSell === undefined ? null : (
-                      <Button
-                        size="xs"
-                        className="ml-auto"
-                        aria-label={`Sell ${price.productId}`}
-                        onClick={() => onSell(price.productId)}
-                      >
-                        Sell
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+              className="pr-1 text-xs"
+              style={{ maxHeight: 320 }}
+              rowCount={prices.length}
+              rowHeight={priceRowHeight}
+              rowComponent={PriceBoardRow}
+              rowProps={{
+                prices,
+                stock,
+                productNames,
+                ...(spikeMultiplier === undefined ? {} : { spikeMultiplier }),
+                ...(onSell === undefined ? {} : { onSell }),
+              }}
+              rowKey={priceBoardRowKey}
+              defaultHeight={320}
+              overscanCount={4}
+              listRef={priceListRef}
+              onFocus={onPriceRowFocus}
+            />
             {new Set(prices.map((price) => price.unit).filter(Boolean)).size >
             1 ? (
               <p className={`text-[10px] ${MUTED}`}>
@@ -996,34 +1205,27 @@ export function MarketDesk({
         <Card size="sm">
           <CardContent className="space-y-2">
             <h2 className="text-sm font-medium">Inventory</h2>
-            <div className="max-h-80 overflow-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className={`text-left ${MUTED}`}>
-                    <th scope="col">Product</th>
-                    <th scope="col">Quantity</th>
-                    <th scope="col">Unit</th>
-                    <th scope="col">Value</th>
-                  </tr>
-                </thead>
-                <tbody className="tabular-nums">
-                  {[...stock.entries()].map(([productId, lot]) => (
-                    <tr key={productId} className={TABLE_ROW}>
-                      <td className="font-mono">
-                        {productId}
-                        {productNames.get(productId) === undefined ? null : (
-                          <span className="block font-sans text-[10px] text-muted-foreground">
-                            {productNames.get(productId)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="text-right">{lot.quantity}</td>
-                      <td className={MUTED}>{lot.unit}</td>
-                      <td className="text-right">{money(lot.valueCents)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="text-xs">
+              <div
+                className={`${INVENTORY_COLUMNS} border-b pb-1 text-muted-foreground`}
+              >
+                <span>Product</span>
+                <span className="text-right">Quantity</span>
+                <span>Unit</span>
+                <span className="text-right">Value</span>
+              </div>
+              <List
+                tagName="ul"
+                aria-label="Inventory"
+                style={{ maxHeight: 288 }}
+                rowCount={stockEntries.length}
+                rowHeight={inventoryRowHeight}
+                rowComponent={InventoryRow}
+                rowProps={{ entries: stockEntries, productNames }}
+                rowKey={inventoryRowKey}
+                defaultHeight={288}
+                overscanCount={4}
+              />
             </div>
           </CardContent>
         </Card>
@@ -1177,39 +1379,25 @@ export function MarketDesk({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <div className="max-h-96 space-y-3 overflow-auto pr-1">
-              {groups.map(([kind, entries]) => (
-                <div key={kind}>
-                  <h3 className={HEADING}>
-                    {titleCase(kind)} ({entries.length})
-                  </h3>
-                  <ul className="space-y-0.5">
-                    {entries.map((record) => {
-                      const active =
-                        selected?.kind === record.kind &&
-                        selected.id === record.id;
-                      return (
-                        <li key={`${record.kind}:${record.id}`}>
-                          <button
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              setSelected({ kind: record.kind, id: record.id })
-                            }
-                            className={`${ROW} w-full rounded px-2 py-1 text-left text-xs hover:bg-muted ${active ? 'bg-muted' : ''}`}
-                          >
-                            <span className="font-mono">{record.id}</span>
-                            {record.label === undefined ? null : (
-                              <span className={MUTED}>{record.label}</span>
-                            )}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
+            <List
+              tagName="ul"
+              className="pr-1"
+              style={{ maxHeight: 384 }}
+              rowCount={recordRows.length}
+              rowHeight={recordRowHeight}
+              rowComponent={MarketRecordRowView}
+              rowProps={{
+                rows: recordRows,
+                selected,
+                onSelect: (record) =>
+                  setSelected({ kind: record.kind, id: record.id }),
+              }}
+              rowKey={marketRecordRowKey}
+              defaultHeight={384}
+              overscanCount={4}
+              listRef={recordListRef}
+              onFocus={onRecordRowFocus}
+            />
           </CardContent>
         </Card>
         <Card size="sm">

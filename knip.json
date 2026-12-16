@@ -17,6 +17,20 @@
         "tests/**/*.{ts,tsx}",
         "e2e/**/*.ts",
         "e2e-dialogs/**/*.ts"
+      ],
+      "ignore": ["src/components/ui/**"],
+      "ignoreDependencies": [
+        "@astrojs/check",
+        "@fontsource-variable/inter",
+        "@shadcn/react",
+        "cmdk",
+        "embla-carousel-react",
+        "input-otp",
+        "react-day-picker",
+        "react-resizable-panels",
+        "shadcn",
+        "tailwindcss",
+        "tw-animate-css"
       ]
     },
     "src/_elysia/app": {

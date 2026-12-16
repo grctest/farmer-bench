@@ -34,27 +34,32 @@ import {
   resolveRunDirectory,
 } from '../paths.ts';
 import { promptBudgetView } from '../prompt-budget.ts';
-import type {
-  CompareRunHeader,
-  CompareSeriesPoint,
-  CompareView,
-  FrameDiffSection,
-  FrameDiffView,
-  ReplayFrameView,
-  ReplayPage,
-  ReplayStateView,
-  RunCommitRowView,
-  RunDetail,
-  RunIntegrityView,
-  RunLedgerView,
-  RunListItem,
-  RunReportView,
-  TimelineEntryView,
-  TimelineView,
-  TranscriptEntryView,
-  TranscriptView,
-  ValidityReleaseView,
-  ValiditySummaryView,
+import {
+  CompareQuerySchema,
+  type CompareRunHeader,
+  type CompareSeriesPoint,
+  type CompareView,
+  type FrameDiffSection,
+  type FrameDiffView,
+  type ReplayFrameView,
+  type ReplayPage,
+  ReplayQuerySchema,
+  ReplayStateQuerySchema,
+  type ReplayStateView,
+  type RunCommitRowView,
+  type RunDetail,
+  type RunIntegrityView,
+  type RunLedgerView,
+  type RunListItem,
+  RunRefParamsSchema,
+  type RunReportView,
+  RunsQuerySchema,
+  type TimelineEntryView,
+  type TimelineView,
+  type TranscriptEntryView,
+  type TranscriptView,
+  type ValidityReleaseView,
+  type ValiditySummaryView,
 } from '../protocol.ts';
 import {
   manifestView,
@@ -354,34 +359,79 @@ async function loadCompareSide(
 // @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes]]
 export function createRunRoutes(context: ServerContext) {
   return new Elysia({ name: 'run-routes' })
-    .get('/api/runs', async ({ request }: RequestContext) => {
-      const url = new URL(request.url);
-      const limit = queryInt(url, 'limit', {
-        min: 1,
-        max: MAX_RUNS_PAGE,
-        fallback: 50,
-      });
-      const offset = queryInt(url, 'offset', {
-        min: 0,
-        max: Number.MAX_SAFE_INTEGER,
-        fallback: 0,
-      });
-      const outcome = queryString(url, 'outcome', { maxLength: 64 });
-      const provider = queryString(url, 'provider', { maxLength: 128 });
-      const seasonId = queryString(url, 'seasonId', { maxLength: 256 });
-      const records = await resultRecords(context.dataDir);
-      const items: { item: RunListItem; createdAt: string }[] = [];
-      for (const { identity, directory } of await listRunIdentities(
-        context.dataDir,
-      )) {
-        if (provider !== undefined && identity.provider !== provider) continue;
-        const record = records.get(identity.runId);
-        if (outcome !== undefined && record?.score.outcome !== outcome)
-          continue;
-        if (seasonId !== undefined && record?.seasonId !== seasonId) continue;
-        const manifest = await readManifest(directory);
-        items.push({
-          item: runListItem({
+    .get(
+      '/api/runs',
+      async ({ request }: RequestContext) => {
+        const url = new URL(request.url);
+        const limit = queryInt(url, 'limit', {
+          min: 1,
+          max: MAX_RUNS_PAGE,
+          fallback: 50,
+        });
+        const offset = queryInt(url, 'offset', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+          fallback: 0,
+        });
+        const outcome = queryString(url, 'outcome', { maxLength: 64 });
+        const provider = queryString(url, 'provider', { maxLength: 128 });
+        const seasonId = queryString(url, 'seasonId', { maxLength: 256 });
+        const records = await resultRecords(context.dataDir);
+        const items: { item: RunListItem; createdAt: string }[] = [];
+        for (const { identity, directory } of await listRunIdentities(
+          context.dataDir,
+        )) {
+          if (provider !== undefined && identity.provider !== provider)
+            continue;
+          const record = records.get(identity.runId);
+          if (outcome !== undefined && record?.score.outcome !== outcome)
+            continue;
+          if (seasonId !== undefined && record?.seasonId !== seasonId) continue;
+          const manifest = await readManifest(directory);
+          items.push({
+            item: runListItem({
+              identity,
+              ...(record === undefined ? {} : { record }),
+              hasManifest: manifest !== undefined,
+              hasArchive: await pathExists(join(directory, 'archive.json')),
+              ...(manifest === undefined
+                ? {}
+                : { createdAt: manifest.createdAt }),
+            }),
+            createdAt: manifest?.createdAt ?? '',
+          });
+        }
+        const sorted = sortBy(
+          items,
+          [(entry) => entry.createdAt, 'desc'],
+          (entry) => entry.item.runId,
+        );
+        return ok(request, {
+          items: sorted
+            .slice(offset, offset + limit)
+            .map((entry) => entry.item),
+          total: sorted.length,
+        });
+      },
+      { query: RunsQuerySchema },
+    )
+    .get(
+      '/api/runs/:runRef',
+      async ({ request, params }: RouteContext) => {
+        const { identity, directory, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const meta = store.readRun(identity.runId);
+          const snapshots = store.listSnapshots(identity.runId);
+          const latest = snapshots.at(-1);
+          const manifest = await readManifest(directory);
+          const record = (await resultRecords(context.dataDir)).get(
+            identity.runId,
+          );
+          const storedScore = store.readRunScore(identity.runId);
+          const item = runListItem({
             identity,
             ...(record === undefined ? {} : { record }),
             hasManifest: manifest !== undefined,
@@ -389,79 +439,47 @@ export function createRunRoutes(context: ServerContext) {
             ...(manifest === undefined
               ? {}
               : { createdAt: manifest.createdAt }),
-          }),
-          createdAt: manifest?.createdAt ?? '',
-        });
-      }
-      const sorted = sortBy(
-        items,
-        [(entry) => entry.createdAt, 'desc'],
-        (entry) => entry.item.runId,
-      );
-      return ok(request, {
-        items: sorted.slice(offset, offset + limit).map((entry) => entry.item),
-        total: sorted.length,
-      });
-    })
-    .get('/api/runs/:runRef', async ({ request, params }: RouteContext) => {
-      const { identity, directory, store } = await openRun(
-        context,
-        routeParam(params, 'runRef'),
-      );
-      try {
-        const meta = store.readRun(identity.runId);
-        const snapshots = store.listSnapshots(identity.runId);
-        const latest = snapshots.at(-1);
-        const manifest = await readManifest(directory);
-        const record = (await resultRecords(context.dataDir)).get(
-          identity.runId,
-        );
-        const storedScore = store.readRunScore(identity.runId);
-        const item = runListItem({
-          identity,
-          ...(record === undefined ? {} : { record }),
-          hasManifest: manifest !== undefined,
-          hasArchive: await pathExists(join(directory, 'archive.json')),
-          ...(manifest === undefined ? {} : { createdAt: manifest.createdAt }),
-        });
-        const withStatus: RunListItem =
-          meta === null ? item : { ...item, status: meta.meta.status };
-        let gridStatus: RunDetail['gridStatus'];
-        try {
-          const grid = store.readLatestGridSnapshots(identity.runId);
-          gridStatus = {
-            fields: new Set(grid.map((entry) => entry.record.fieldId)).size,
-            records: grid.length,
-          };
-        } catch {
-          gridStatus = undefined;
-        }
-        const detail: RunDetail = {
-          item: withStatus,
-          ...(manifest === undefined ? {} : { manifest }),
-          ...(storedScore !== null
-            ? { score: scoreView(storedScore) }
-            : record === undefined
+          });
+          const withStatus: RunListItem =
+            meta === null ? item : { ...item, status: meta.meta.status };
+          let gridStatus: RunDetail['gridStatus'];
+          try {
+            const grid = store.readLatestGridSnapshots(identity.runId);
+            gridStatus = {
+              fields: new Set(grid.map((entry) => entry.record.fieldId)).size,
+              records: grid.length,
+            };
+          } catch {
+            gridStatus = undefined;
+          }
+          const detail: RunDetail = {
+            item: withStatus,
+            ...(manifest === undefined ? {} : { manifest }),
+            ...(storedScore !== null
+              ? { score: scoreView(storedScore) }
+              : record === undefined
+                ? {}
+                : { score: scoreView(record.score) }),
+            ...(gridStatus === undefined ? {} : { gridStatus }),
+            snapshotCount: snapshots.length,
+            ...(latest === undefined
               ? {}
-              : { score: scoreView(record.score) }),
-          ...(gridStatus === undefined ? {} : { gridStatus }),
-          snapshotCount: snapshots.length,
-          ...(latest === undefined
-            ? {}
-            : {
-                latest: {
-                  tick: latest.tick,
-                  day: latest.clock.day,
-                  phase: latest.clock.phase,
-                  stateHash: latest.stateHash,
-                },
-              }),
-        };
-        return ok(request, detail);
-      } finally {
-        store.close();
-      }
-    })
+              : {
+                  latest: {
+                    tick: latest.tick,
+                    day: latest.clock.day,
+                    phase: latest.clock.phase,
+                    stateHash: latest.stateHash,
+                  },
+                }),
+          };
+          return ok(request, detail);
+        } finally {
+          store.close();
+        }
+      },
+      { params: RunRefParamsSchema },
+    )
     .get(
       '/api/runs/:runRef/replay',
       async ({ request, params }: RouteContext) => {
@@ -538,6 +556,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema, query: ReplayQuerySchema },
     )
     .get(
       '/api/runs/:runRef/replay/state',
@@ -584,6 +603,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema, query: ReplayStateQuerySchema },
     )
     .get(
       '/api/runs/:runRef/timeline',
@@ -629,6 +649,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
     .get(
       '/api/runs/:runRef/report',
@@ -681,6 +702,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
     .get(
       '/api/runs/:runRef/release',
@@ -708,6 +730,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
     .get(
       '/api/runs/:runRef/integrity',
@@ -781,6 +804,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
     .get(
       '/api/runs/:runRef/transcript',
@@ -825,6 +849,7 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
     .post(
       '/api/runs/:runRef/verify',
@@ -879,57 +904,62 @@ export function createRunRoutes(context: ServerContext) {
           store.close();
         }
       },
+      { params: RunRefParamsSchema },
     )
-    .get('/api/compare', async ({ request }: RequestContext) => {
-      const url = new URL(request.url);
-      const left = queryString(url, 'left', { maxLength: 1024 });
-      const right = queryString(url, 'right', { maxLength: 1024 });
-      if (left === undefined || right === undefined) {
-        throw badRequest('left and right run references are required');
-      }
-      const [leftSide, rightSide] = await Promise.all([
-        loadCompareSide(context, left),
-        loadCompareSide(context, right),
-      ]);
-      const days = pipe(
-        [...leftSide.byDay.keys(), ...rightSide.byDay.keys()],
-        unique(),
-        sort((a, b) => a - b),
-        take(3_650),
-      );
-      const series: CompareSeriesPoint[] = days.map((day) => {
-        const leftPoint = leftSide.byDay.get(day);
-        const rightPoint = rightSide.byDay.get(day);
-        return {
-          day,
-          ...(leftPoint === undefined
-            ? {}
-            : {
-                leftNavCents: leftPoint.navCents,
-                leftCashCents: leftPoint.cashCents,
-              }),
-          ...(rightPoint === undefined
-            ? {}
-            : {
-                rightNavCents: rightPoint.navCents,
-                rightCashCents: rightPoint.cashCents,
-              }),
+    .get(
+      '/api/compare',
+      async ({ request }: RequestContext) => {
+        const url = new URL(request.url);
+        const left = queryString(url, 'left', { maxLength: 1024 });
+        const right = queryString(url, 'right', { maxLength: 1024 });
+        if (left === undefined || right === undefined) {
+          throw badRequest('left and right run references are required');
+        }
+        const [leftSide, rightSide] = await Promise.all([
+          loadCompareSide(context, left),
+          loadCompareSide(context, right),
+        ]);
+        const days = pipe(
+          [...leftSide.byDay.keys(), ...rightSide.byDay.keys()],
+          unique(),
+          sort((a, b) => a - b),
+          take(3_650),
+        );
+        const series: CompareSeriesPoint[] = days.map((day) => {
+          const leftPoint = leftSide.byDay.get(day);
+          const rightPoint = rightSide.byDay.get(day);
+          return {
+            day,
+            ...(leftPoint === undefined
+              ? {}
+              : {
+                  leftNavCents: leftPoint.navCents,
+                  leftCashCents: leftPoint.cashCents,
+                }),
+            ...(rightPoint === undefined
+              ? {}
+              : {
+                  rightNavCents: rightPoint.navCents,
+                  rightCashCents: rightPoint.cashCents,
+                }),
+          };
+        });
+        const view: CompareView = {
+          left: leftSide.header,
+          right: rightSide.header,
+          sameSeed:
+            leftSide.seed === undefined || rightSide.seed === undefined
+              ? null
+              : leftSide.seed === rightSide.seed,
+          sameRuleset:
+            leftSide.header.rulesetId === undefined ||
+            rightSide.header.rulesetId === undefined
+              ? null
+              : leftSide.header.rulesetId === rightSide.header.rulesetId,
+          series,
         };
-      });
-      const view: CompareView = {
-        left: leftSide.header,
-        right: rightSide.header,
-        sameSeed:
-          leftSide.seed === undefined || rightSide.seed === undefined
-            ? null
-            : leftSide.seed === rightSide.seed,
-        sameRuleset:
-          leftSide.header.rulesetId === undefined ||
-          rightSide.header.rulesetId === undefined
-            ? null
-            : leftSide.header.rulesetId === rightSide.header.rulesetId,
-        series,
-      };
-      return ok(request, view);
-    });
+        return ok(request, view);
+      },
+      { query: CompareQuerySchema },
+    );
 }

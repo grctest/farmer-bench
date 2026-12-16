@@ -65,23 +65,24 @@
     "serve:lint": "biome check src/_elysia",
     "web:test": "bun run --cwd src/_astro test",
     "enabling-tools": "bun run scripts/check-enabling-tools.ts",
+    "deps:core": "depcruise src/farmbench --config .dependency-cruiser.cjs",
+    "deps:server": "DEPCRUISE_TSCONFIG=src/_elysia/app/tsconfig.json depcruise src/_elysia/app --config .dependency-cruiser.cjs",
+    "deps:web": "DEPCRUISE_TSCONFIG=src/_astro/tsconfig.json depcruise src/_astro --config .dependency-cruiser.cjs",
+    "deps:ux": "DEPCRUISE_TSCONFIG=ux_playwright/tsconfig.json depcruise ux_playwright --config .dependency-cruiser.cjs",
+    "deps:check": "bun run deps:core && bun run deps:server && bun run deps:web && bun run deps:ux",
+    "deps:graph": "depcruise src/farmbench --config .dependency-cruiser.cjs --output-type mermaid",
+    "openapi:export": "bun run --cwd src/_elysia/app openapi:export",
+    "api:generate": "bun run --cwd src/_astro api:generate",
+    "bench:micro": "bun scripts/bench/kernels.bench.ts",
     "knip": "knip"
   },
   "dependencies": {
-    "@elysia/jwt": "^1.4.2",
-    "@elysia/static": "^1.4.12",
     "@noble/hashes": "^2.4.0",
     "@openrouter/sdk": "^1.5.34",
     "@sinclair/typebox": "^0.34.52",
-    "@testing-library/react": "^16.3.3",
     "ajv": "^8.20.0",
     "expect-type": "^1.4.0",
-    "happy-dom": "^21.0.4",
-    "knip": "^6.56.0",
-    "mitata": "^1.0.34",
     "ollama": "^0.6.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "remeda": "^2.62.4",
     "ts-pattern": "^5.9.2",
     "type-fest": "^6.0.3"
@@ -89,12 +90,11 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.4",
     "@types/bun": "^1.4.4",
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
     "dependency-cruiser": "^18.9.1",
     "fast-check": "^4.10.2",
+    "knip": "^6.56.0",
+    "mitata": "^1.0.34",
     "typedoc": "^0.28.20",
-    "typescript": "^7.0.2"
+    "typescript": "6.0.3"
   }
 }

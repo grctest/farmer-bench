@@ -1,4 +1,11 @@
-import { useState } from 'react';
+import { type FocusEvent, useState } from 'react';
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { isDefined } from 'remeda';
 import { match } from 'ts-pattern';
 import { Button } from '@/components/ui/button';
@@ -148,6 +155,116 @@ function groupOptions(
     groups.set(group, [...(groups.get(group) ?? []), option]);
   }
   return [...groups.entries()];
+}
+
+function keepFocusedRowVisible(listRef: {
+  readonly current: ListImperativeAPI | null;
+}): (event: FocusEvent<HTMLElement>) => void {
+  return (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+}
+
+type MultiEntry = {
+  readonly option: GameOption;
+  readonly group: string;
+  readonly first: boolean;
+};
+
+type MultiOptionRowProps = {
+  entries: readonly MultiEntry[];
+  checked: readonly string[];
+  onToggle: (option: GameOption, checked: boolean) => void;
+};
+
+function MultiOptionRow({
+  index,
+  entries,
+  checked,
+  onToggle,
+  style,
+  ariaAttributes,
+}: RowComponentProps<MultiOptionRowProps>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  const option = entry.option;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-1">
+      {entry.first && entry.group !== '' ? (
+        <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          {entry.group}
+        </p>
+      ) : null}
+      <label
+        className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${
+          option.disabled === true ? 'opacity-50' : ''
+        }`}
+        title={option.detail}
+      >
+        <input
+          type="checkbox"
+          data-field
+          checked={checked.includes(option.value)}
+          disabled={option.disabled === true}
+          onChange={(event) => onToggle(option, event.target.checked)}
+        />
+        <span>{option.label}</span>
+        {option.disabled === true && option.detail !== undefined ? (
+          <span className="text-[10px] text-muted-foreground">
+            ({option.detail})
+          </span>
+        ) : null}
+      </label>
+    </li>
+  );
+}
+
+function multiEntryKey(index: number, data: MultiOptionRowProps): string {
+  return data.entries[index]?.option.value ?? String(index);
+}
+
+type ChipRowProps = {
+  entries: readonly string[];
+  onRemove: (entry: string) => void;
+};
+
+function ChipRow({
+  index,
+  entries,
+  onRemove,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ChipRowProps>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-1">
+      <span className="flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-xs">
+        {entry}
+        <button
+          type="button"
+          aria-label={`Remove ${entry}`}
+          className="text-muted-foreground hover:text-destructive"
+          onClick={() => onRemove(entry)}
+        >
+          ×
+        </button>
+      </span>
+    </li>
+  );
+}
+
+function chipKey(index: number, data: ChipRowProps): string {
+  return data.entries[index] ?? String(index);
 }
 
 export function GameInputControl({
@@ -357,52 +474,88 @@ function MultiSelectControl({
     : typeof value === 'string' && value.length > 0
       ? [value]
       : [];
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 32,
+    key: `${input.key}:${input.options?.length ?? 0}`,
+  });
+  const multiEntries: MultiEntry[] = [];
+  for (const [group, options] of groupOptions(input.options ?? [])) {
+    options.forEach((option, index) => {
+      multiEntries.push({ option, group, first: index === 0 });
+    });
+  }
+  const virtualize = multiEntries.length > 50;
+  const toggle = (option: GameOption, checked: boolean): void => {
+    const next = checked
+      ? [...list, option.value]
+      : list.filter((entry) => entry !== option.value);
+    onChange(next.length === 0 ? undefined : next);
+  };
   return (
     <div className="text-sm">
       <InputLabel input={input} />
       <div className="space-y-1" role="group" aria-label={input.label}>
-        {groupOptions(input.options ?? []).map(([group, entries]) => (
-          <div key={group}>
-            {group === '' ? null : (
-              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                {group}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-1.5">
-              {entries.map((option) => {
-                const checked = list.includes(option.value);
-                return (
-                  <label
-                    key={option.value}
-                    className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${
-                      option.disabled === true ? 'opacity-50' : ''
-                    }`}
-                    title={option.detail}
-                  >
-                    <input
-                      type="checkbox"
-                      data-field
-                      checked={checked}
-                      disabled={option.disabled === true}
-                      onChange={(event) => {
-                        const next = event.target.checked
-                          ? [...list, option.value]
-                          : list.filter((entry) => entry !== option.value);
-                        onChange(next.length === 0 ? undefined : next);
-                      }}
-                    />
-                    <span>{option.label}</span>
-                    {option.disabled === true && option.detail !== undefined ? (
-                      <span className="text-[10px] text-muted-foreground">
-                        ({option.detail})
-                      </span>
-                    ) : null}
-                  </label>
-                );
-              })}
+        {virtualize ? (
+          <List
+            tagName="ul"
+            style={{ maxHeight: 320 }}
+            rowCount={multiEntries.length}
+            rowHeight={rowHeight}
+            rowComponent={MultiOptionRow}
+            rowProps={{
+              entries: multiEntries,
+              checked: list,
+              onToggle: toggle,
+            }}
+            rowKey={multiEntryKey}
+            defaultHeight={320}
+            overscanCount={4}
+            listRef={listRef}
+            onFocus={keepFocusedRowVisible(listRef)}
+          />
+        ) : (
+          groupOptions(input.options ?? []).map(([group, entries]) => (
+            <div key={group}>
+              {group === '' ? null : (
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  {group}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {entries.map((option) => {
+                  const checked = list.includes(option.value);
+                  return (
+                    <label
+                      key={option.value}
+                      className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${
+                        option.disabled === true ? 'opacity-50' : ''
+                      }`}
+                      title={option.detail}
+                    >
+                      <input
+                        type="checkbox"
+                        data-field
+                        checked={checked}
+                        disabled={option.disabled === true}
+                        onChange={(event) =>
+                          toggle(option, event.target.checked)
+                        }
+                      />
+                      <span>{option.label}</span>
+                      {option.disabled === true &&
+                      option.detail !== undefined ? (
+                        <span className="text-[10px] text-muted-foreground">
+                          ({option.detail})
+                        </span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </div>
       <InputHint input={input} />
       <InputError error={error} warning={warning} />
@@ -429,6 +582,15 @@ function ListControl({
     : typeof value === 'string' && value.length > 0
       ? [value]
       : [];
+  const listRef = useListRef(null);
+  const chipRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 28,
+    key: `${input.key}:${list.length}`,
+  });
+  const remove = (entry: string): void => {
+    const next = list.filter((item) => item !== entry);
+    onChange(next.length === 0 ? undefined : next);
+  };
   const commit = (raw: string): void => {
     const parts = raw
       .split(',')
@@ -442,7 +604,22 @@ function ListControl({
   return (
     <div className="text-sm">
       <InputLabel input={input} />
-      {list.length === 0 ? null : (
+      {list.length === 0 ? null : list.length > 50 ? (
+        <List
+          tagName="ul"
+          className="mb-1"
+          style={{ maxHeight: 160 }}
+          rowCount={list.length}
+          rowHeight={chipRowHeight}
+          rowComponent={ChipRow}
+          rowProps={{ entries: list, onRemove: remove }}
+          rowKey={chipKey}
+          defaultHeight={160}
+          overscanCount={4}
+          listRef={listRef}
+          onFocus={keepFocusedRowVisible(listRef)}
+        />
+      ) : (
         <div className="mb-1 flex flex-wrap gap-1">
           {list.map((entry) => (
             <span
@@ -454,13 +631,7 @@ function ListControl({
                 type="button"
                 aria-label={`Remove ${entry}`}
                 className="text-muted-foreground hover:text-destructive"
-                onClick={() =>
-                  onChange(
-                    list.filter((item) => item !== entry).length === 0
-                      ? undefined
-                      : list.filter((item) => item !== entry),
-                  )
-                }
+                onClick={() => remove(entry)}
               >
                 ×
               </button>

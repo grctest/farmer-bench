@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react';
+import { type FocusEvent, useEffect, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { api } from '@/api/client';
 import {
   $replay,
@@ -44,6 +50,78 @@ const TABS: readonly RunTab[] = [
 ];
 
 const TRANSCRIPT_LIMIT = 50;
+
+const TRANSCRIPT_ROW_HEIGHT = 68;
+const TIMELINE_ROW_HEIGHT = 52;
+
+function focusedRowIndex(target: EventTarget | null): number | undefined {
+  if (!(target instanceof Element)) return undefined;
+  const position = target
+    .closest('[aria-posinset]')
+    ?.getAttribute('aria-posinset');
+  if (position === null || position === undefined) return undefined;
+  const index = Number(position) - 1;
+  return Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
+type TranscriptRowData = {
+  readonly entries: TranscriptView['entries'];
+};
+
+function TranscriptRow({
+  index,
+  entries,
+  style,
+  ariaAttributes,
+}: RowComponentProps<TranscriptRowData>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style} className="border-b pb-2">
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="outline">t{entry.tick}</Badge>
+        <Badge variant="outline">{entry.phase}</Badge>
+        <Badge variant="outline">round {entry.round}</Badge>
+        {entry.errorCode === null ? null : (
+          <Badge variant="destructive">{entry.errorCode}</Badge>
+        )}
+      </div>
+      <p className="mt-1 font-mono text-xs">
+        {entry.toolCalls.length === 0
+          ? '(no tool calls)'
+          : entry.toolCalls.join(', ')}
+      </p>
+    </li>
+  );
+}
+
+type TimelineRowData = {
+  readonly entries: TimelineView['entries'];
+};
+
+function TimelineRow({
+  index,
+  entries,
+  style,
+  ariaAttributes,
+}: RowComponentProps<TimelineRowData>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style} className="flex gap-3 border-b pb-2">
+      <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
+        t{entry.tick}
+      </span>
+      <Badge variant="outline">{entry.kind}</Badge>
+      <span>
+        {entry.day === undefined
+          ? ''
+          : `day ${entry.day} ${entry.phase ?? ''} · `}
+        {entry.summary}
+      </span>
+    </li>
+  );
+}
 
 export function RunDetail({
   runRef,
@@ -526,6 +604,15 @@ function TimelinePanel({
   const entries = (timeline.data?.entries ?? []).filter(
     (entry) => kind === 'all' || entry.kind === kind,
   );
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: TIMELINE_ROW_HEIGHT,
+    key: `${kind}:${entries.length}`,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const index = focusedRowIndex(event.target);
+    if (index !== undefined) listRef.current?.scrollToRow({ index });
+  };
   return (
     <div className="space-y-4">
       <Card>
@@ -551,25 +638,25 @@ function TimelinePanel({
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">No entries.</p>
           ) : (
-            <ol className="space-y-2 text-sm">
-              {entries.map((entry) => (
-                <li
-                  key={`${entry.kind}-${entry.seq}`}
-                  className="flex gap-3 border-b pb-2 last:border-b-0"
-                >
-                  <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
-                    t{entry.tick}
-                  </span>
-                  <Badge variant="outline">{entry.kind}</Badge>
-                  <span>
-                    {entry.day === undefined
-                      ? ''
-                      : `day ${entry.day} ${entry.phase ?? ''} · `}
-                    {entry.summary}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <List
+              tagName="ol"
+              className="text-sm"
+              rowCount={entries.length}
+              rowHeight={rowHeight}
+              rowComponent={TimelineRow}
+              rowProps={{ entries }}
+              rowKey={(index, data) => {
+                const entry = data.entries[index];
+                return entry === undefined
+                  ? index
+                  : `${entry.kind}-${entry.seq}`;
+              }}
+              defaultHeight={420}
+              style={{ maxHeight: 420 }}
+              overscanCount={4}
+              listRef={listRef}
+              onFocus={keepFocusedRowVisible}
+            />
           )}
           {(timeline.data?.diagnostics ?? []).map((diagnostic) => (
             <p key={diagnostic} className="text-xs text-muted-foreground">
@@ -635,6 +722,15 @@ function TranscriptPanel({
   onOffset: (offset: number) => void;
 }) {
   const limit = TRANSCRIPT_LIMIT;
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: TRANSCRIPT_ROW_HEIGHT,
+    key: offset,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const index = focusedRowIndex(event.target);
+    if (index !== undefined) listRef.current?.scrollToRow({ index });
+  };
   return (
     <Card>
       <CardHeader>
@@ -653,25 +749,19 @@ function TranscriptPanel({
               {transcript.data.total} entries ·{' '}
               {transcript.data.providerTurnCount} provider turns stored
             </p>
-            <ul className="space-y-2">
-              {transcript.data.entries.map((entry) => (
-                <li key={entry.seq} className="border-b pb-2 last:border-b-0">
-                  <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline">t{entry.tick}</Badge>
-                    <Badge variant="outline">{entry.phase}</Badge>
-                    <Badge variant="outline">round {entry.round}</Badge>
-                    {entry.errorCode === null ? null : (
-                      <Badge variant="destructive">{entry.errorCode}</Badge>
-                    )}
-                  </div>
-                  <p className="mt-1 font-mono text-xs">
-                    {entry.toolCalls.length === 0
-                      ? '(no tool calls)'
-                      : entry.toolCalls.join(', ')}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <List
+              tagName="ul"
+              rowCount={transcript.data.entries.length}
+              rowHeight={rowHeight}
+              rowComponent={TranscriptRow}
+              rowProps={{ entries: transcript.data.entries }}
+              rowKey={(index, data) => data.entries[index]?.seq ?? index}
+              defaultHeight={420}
+              style={{ maxHeight: 420 }}
+              overscanCount={4}
+              listRef={listRef}
+              onFocus={keepFocusedRowVisible}
+            />
             <div className="flex gap-2">
               <Button
                 size="sm"

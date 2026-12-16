@@ -1,3 +1,10 @@
+import type { FocusEvent } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { Timeline, type TimelineItem } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -161,6 +168,25 @@ export function roundSummary(round: TraceRound): string {
   return `${calls} call${calls === 1 ? '' : 's'} · ${round.rejected} rejected`;
 }
 
+const ROUND_ROW_HEIGHT = 140;
+
+type RoundRowData = { readonly rounds: readonly TraceRound[] };
+
+function RoundRow({
+  index,
+  rounds,
+  style,
+  ariaAttributes,
+}: RowComponentProps<RoundRowData>) {
+  const round = rounds[index];
+  if (round === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-3">
+      <RoundCard round={round} />
+    </li>
+  );
+}
+
 export function DecisionTracePanel({
   entries,
 }: {
@@ -168,6 +194,23 @@ export function DecisionTracePanel({
 }) {
   const groups = buildDecisionTrace(entries);
   const rounds = buildRoundTrace(entries);
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ROUND_ROW_HEIGHT,
+    key: rounds.length,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
   const errored: readonly TimelineItem[] = recentErroredDecisions(entries).map(
     (decision) => ({
       id: decision.id,
@@ -202,11 +245,20 @@ export function DecisionTracePanel({
             <p className="font-mono text-xs text-muted-foreground">
               {traceSummary(groups)}
             </p>
-            <ol aria-label="Decisions by round" className="space-y-3">
-              {rounds.map((round) => (
-                <RoundCard key={round.key} round={round} />
-              ))}
-            </ol>
+            <List
+              tagName="ol"
+              aria-label="Decisions by round"
+              rowCount={rounds.length}
+              rowHeight={rowHeight}
+              rowComponent={RoundRow}
+              rowProps={{ rounds }}
+              rowKey={(index, data) => data.rounds[index]?.key ?? index}
+              defaultHeight={480}
+              style={{ maxHeight: 480 }}
+              overscanCount={3}
+              listRef={listRef}
+              onFocus={keepFocusedRowVisible}
+            />
             {groups.length === 0 ? null : (
               <details className="rounded-lg border p-2">
                 <summary className="cursor-pointer text-xs text-muted-foreground">
@@ -240,7 +292,7 @@ export function DecisionTracePanel({
 
 function RoundCard({ round }: { round: TraceRound }) {
   return (
-    <li className="rounded-lg border bg-card p-3">
+    <div className="rounded-lg border bg-card p-3">
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">
           {round.round === undefined ? 'Round' : `Round ${round.round}`}
@@ -267,7 +319,7 @@ function RoundCard({ round }: { round: TraceRound }) {
           <CallRow key={call.id} call={call} />
         ))}
       </ul>
-    </li>
+    </div>
   );
 }
 

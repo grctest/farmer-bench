@@ -22,8 +22,14 @@ const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs'] as const;
 /** Test tree roots: every test file must cite a spec section with an `@lat`. */
 const TEST_ROOTS = ['tests', 'src/_astro/tests', 'src/_elysia/app/tests'] as const;
 
-/** Vendored primitives with no benchmark logic, exempt from the anchor rule. */
-const EXEMPT_PREFIXES = ['src/_astro/src/components/ui/'] as const;
+/**
+ * Vendored primitives and generated API types with no benchmark logic, exempt
+ * from the anchor rule.
+ */
+const EXEMPT_PREFIXES = [
+  'src/_astro/src/components/ui/',
+  'src/_astro/src/api/generated/',
+] as const;
 
 /** Directories never scanned for sources or references. */
 const SKIP_DIRECTORIES = new Set([

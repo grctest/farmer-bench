@@ -1,4 +1,11 @@
-import { useState } from 'react';
+import { type FocusEvent, useState } from 'react';
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
@@ -41,6 +48,166 @@ function pick(
   return undefined;
 }
 
+type ShopProduct = {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly unit?: string;
+  readonly priceCents?: number;
+  readonly stockQuantity?: number;
+};
+
+type DealerMachine = NonNullable<
+  NonNullable<NonNullable<TurnContext['desks']>['equipment']>['dealerMachines']
+>[number];
+
+type ProductRowProps = {
+  products: readonly ShopProduct[];
+  onOrder: (productId: string) => void;
+};
+
+function ProductRow({
+  index,
+  products,
+  onOrder,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ProductRowProps>) {
+  const product = products[index];
+  if (product === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      title={product.id}
+      className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${
+        index === products.length - 1 ? '' : 'border-b'
+      }`}
+    >
+      <div>
+        <p className="font-medium">{product.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {product.category}
+          {product.priceCents === undefined
+            ? ''
+            : ` · ${money(product.priceCents)}${product.unit === undefined ? '' : `/${product.unit}`}`}
+          {product.stockQuantity === undefined
+            ? ''
+            : ` · on farm ${product.stockQuantity}${product.unit === undefined ? '' : ` ${product.unit}`}`}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="ml-auto"
+        onClick={() => onOrder(product.id)}
+      >
+        Order
+      </Button>
+    </li>
+  );
+}
+
+function productKey(index: number, data: ProductRowProps): string {
+  return data.products[index]?.id ?? String(index);
+}
+
+type DealerRowProps = {
+  machines: readonly DealerMachine[];
+  dealerId: string | undefined;
+  onToggle: (machineId: string) => void;
+};
+
+function DealerRow({
+  index,
+  machines,
+  dealerId,
+  onToggle,
+  style,
+  ariaAttributes,
+}: RowComponentProps<DealerRowProps>) {
+  const machine = machines[index];
+  if (machine === undefined) return null;
+  const active = machine.id === dealerId;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-1">
+      <div
+        className={`rounded border p-2 text-sm ${
+          active ? 'border-primary/50 bg-muted' : ''
+        }`}
+      >
+        <button
+          type="button"
+          aria-pressed={active}
+          onClick={() => onToggle(machine.id)}
+          className="flex w-full flex-wrap items-baseline gap-2 text-left"
+        >
+          <span className="font-medium">{machine.name}</span>
+          <span className="rounded border px-1 text-[10px] uppercase">
+            {machine.tier}
+          </span>
+          {machine.powerHp === undefined ? null : (
+            <span className="text-xs tabular-nums">{machine.powerHp} hp</span>
+          )}
+          {machine.workingWidthM === undefined ? null : (
+            <span className="text-xs tabular-nums">
+              {machine.workingWidthM} m
+            </span>
+          )}
+          <span className="ml-auto tabular-nums">
+            {money(machine.purchasePriceCents)}
+          </span>
+        </button>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+          <span>new {money(machine.purchasePriceCents)}</span>
+          {machine.usedPriceCents === undefined ? null : (
+            <span>used {money(machine.usedPriceCents)}</span>
+          )}
+          {machine.leaseCentsPerMonth === undefined ? null : (
+            <span>lease {money(machine.leaseCentsPerMonth)}/mo</span>
+          )}
+          <span>
+            {machine.leadTimeDays === 0
+              ? 'available now'
+              : `${machine.leadTimeDays} day lead`}
+          </span>
+        </div>
+        {machine.capabilities.length === 0 ? null : (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Works: {machine.capabilities.join(', ')}
+          </p>
+        )}
+        {machine.cropScope.length === 0 ? null : (
+          <p className="text-xs text-muted-foreground">
+            Crops: {machine.cropScope.join(', ')}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function dealerKey(index: number, data: DealerRowProps): string {
+  return data.machines[index]?.id ?? String(index);
+}
+
+function keepFocusedRowVisible(listRef: {
+  readonly current: ListImperativeAPI | null;
+}): (event: FocusEvent<HTMLElement>) => void {
+  return (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+}
+
 export function ShopDialog({
   open,
   context,
@@ -58,6 +225,16 @@ export function ShopDialog({
   const [tab, setTab] = useState<ShopTab>('seeds');
   const [query, setQuery] = useState('');
   const [dealerId, setDealerId] = useState<string | undefined>();
+  const productListRef = useListRef(null);
+  const dealerListRef = useListRef(null);
+  const productRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 64,
+    key: `${tab}:${query.trim().toLowerCase()}`,
+  });
+  const dealerRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 104,
+    key: `dealer:${query.trim().toLowerCase()}`,
+  });
   if (!open || context === undefined) return null;
 
   const products = context.products.map(asRecord).flatMap((record) => {
@@ -241,77 +418,32 @@ export function ShopDialog({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
-                <ul className="max-h-72 space-y-1 overflow-auto pr-1">
-                  {shownDealer.map((machine) => {
-                    const active = machine.id === dealerId;
-                    return (
-                      <li
-                        key={machine.id}
-                        className={`rounded border p-2 text-sm ${
-                          active ? 'border-primary/50 bg-muted' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            setDealerId(active ? undefined : machine.id)
-                          }
-                          className="flex w-full flex-wrap items-baseline gap-2 text-left"
-                        >
-                          <span className="font-medium">{machine.name}</span>
-                          <span className="rounded border px-1 text-[10px] uppercase">
-                            {machine.tier}
-                          </span>
-                          {machine.powerHp === undefined ? null : (
-                            <span className="text-xs tabular-nums">
-                              {machine.powerHp} hp
-                            </span>
-                          )}
-                          {machine.workingWidthM === undefined ? null : (
-                            <span className="text-xs tabular-nums">
-                              {machine.workingWidthM} m
-                            </span>
-                          )}
-                          <span className="ml-auto tabular-nums">
-                            {money(machine.purchasePriceCents)}
-                          </span>
-                        </button>
-                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                          <span>new {money(machine.purchasePriceCents)}</span>
-                          {machine.usedPriceCents === undefined ? null : (
-                            <span>used {money(machine.usedPriceCents)}</span>
-                          )}
-                          {machine.leaseCentsPerMonth === undefined ? null : (
-                            <span>
-                              lease {money(machine.leaseCentsPerMonth)}/mo
-                            </span>
-                          )}
-                          <span>
-                            {machine.leadTimeDays === 0
-                              ? 'available now'
-                              : `${machine.leadTimeDays} day lead`}
-                          </span>
-                        </div>
-                        {machine.capabilities.length === 0 ? null : (
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Works: {machine.capabilities.join(', ')}
-                          </p>
-                        )}
-                        {machine.cropScope.length === 0 ? null : (
-                          <p className="text-xs text-muted-foreground">
-                            Crops: {machine.cropScope.join(', ')}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
+                <List
+                  tagName="ul"
+                  style={{ maxHeight: 288 }}
+                  rowCount={shownDealer.length}
+                  rowHeight={dealerRowHeight}
+                  rowComponent={DealerRow}
+                  rowProps={{
+                    machines: shownDealer,
+                    dealerId,
+                    onToggle: (machineId) =>
+                      setDealerId((current) =>
+                        current === machineId ? undefined : machineId,
+                      ),
+                  }}
+                  rowKey={dealerKey}
+                  defaultHeight={288}
+                  overscanCount={4}
+                  listRef={dealerListRef}
+                  onFocus={keepFocusedRowVisible(dealerListRef)}
+                >
                   {shownDealer.length === 0 ? (
                     <li className="px-3 py-4 text-center text-sm text-muted-foreground">
                       No dealer machine matches.
                     </li>
                   ) : null}
-                </ul>
+                </List>
                 {compared === undefined ? (
                   <p className="text-xs text-muted-foreground">
                     Pick a machine to compare buying new, buying used and
@@ -551,45 +683,30 @@ export function ShopDialog({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <ul className="mt-2 max-h-80 divide-y overflow-auto rounded border">
-              {shown.map((product) => (
-                <li
-                  key={product.id}
-                  title={product.id}
-                  className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-                >
-                  <div>
-                    <p className="font-medium">{product.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {product.category}
-                      {product.priceCents === undefined
-                        ? ''
-                        : ` · ${money(product.priceCents)}${product.unit === undefined ? '' : `/${product.unit}`}`}
-                      {product.stockQuantity === undefined
-                        ? ''
-                        : ` · on farm ${product.stockQuantity}${product.unit === undefined ? '' : ` ${product.unit}`}`}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="ml-auto"
-                    onClick={() =>
-                      onChoose('order-input', {
-                        [orderProductKey]: product.id,
-                      })
-                    }
-                  >
-                    Order
-                  </Button>
-                </li>
-              ))}
+            <List
+              tagName="ul"
+              className="mt-2 rounded border"
+              style={{ maxHeight: 320 }}
+              rowCount={shown.length}
+              rowHeight={productRowHeight}
+              rowComponent={ProductRow}
+              rowProps={{
+                products: shown,
+                onOrder: (productId) =>
+                  onChoose('order-input', { [orderProductKey]: productId }),
+              }}
+              rowKey={productKey}
+              defaultHeight={320}
+              overscanCount={4}
+              listRef={productListRef}
+              onFocus={keepFocusedRowVisible(productListRef)}
+            >
               {shown.length === 0 ? (
                 <li className="px-3 py-6 text-center text-sm text-muted-foreground">
                   No matching products.
                 </li>
               ) : null}
-            </ul>
+            </List>
           </>
         )}
       </div>

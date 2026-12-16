@@ -1,14 +1,22 @@
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+} from 'react-window';
 import { Badge } from '@/components/ui/badge';
 import type {
+  ContractCardView,
   ContractTermsView,
   NegotiationSessionView,
+  ReceivableView,
 } from '@/game/desk-views';
 import {
   negotiationProbeLedger,
   negotiationResponse,
 } from '@/game/negotiation-plan';
 import { money } from '@/lib/format';
+import { useRowFocusScroll, VIRTUALIZE_AT } from './market-depth';
 
 // @lat: [[web-client#Web client#Components#Contract book]]
 const HEADING =
@@ -111,6 +119,114 @@ function VariantComparison({ book }: { book: ContractTermsView }) {
   );
 }
 
+type ContractRowProps = {
+  contracts: readonly ContractCardView[];
+  onOpenTool?: (tool: string) => void;
+};
+
+function contractRowKey(index: number, data: ContractRowProps): string {
+  return data.contracts[index]?.id ?? String(index);
+}
+
+function ContractRow({
+  index,
+  contracts,
+  onOpenTool,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ContractRowProps>) {
+  const contract = contracts[index];
+  if (contract === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border border-border/50 p-1.5 text-xs"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-mono">{contract.id}</span>
+        <Badge variant="outline">{contract.variant}</Badge>
+        <span className={MUTED}>{contract.buyer}</span>
+        <Badge variant="secondary">{contract.status}</Badge>
+        {onOpenTool === undefined ? null : (
+          <button
+            type="button"
+            className="ml-auto rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+            onClick={() => onOpenTool(contract.enablingTool)}
+          >
+            Contract terms
+          </button>
+        )}
+      </div>
+      <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
+        <dt className={MUTED}>Crop</dt>
+        <dd className="text-right">{contract.cropId}</dd>
+        <dt className={MUTED}>Delivery</dt>
+        <dd className="text-right tabular-nums">
+          {cropDay(contract.deliveryYearIndex, contract.deliveryDay)}
+          {contract.deliverySlot === undefined
+            ? ''
+            : ` · ${contract.deliverySlot}`}
+        </dd>
+        <dt className={MUTED}>Quantity</dt>
+        <dd className="text-right tabular-nums">
+          {contract.deliveredQuantity}/{contract.quantity} {contract.unit}{' '}
+          delivered · {Math.round(contract.remainingQuantity * 100) / 100} left
+        </dd>
+        <dt className={MUTED}>Price</dt>
+        <dd className="text-right tabular-nums">
+          {money(contract.priceCentsPerUnit)}/{contract.unit}
+          {contract.basisCentsPerUnit === undefined
+            ? ''
+            : ` · basis ${money(contract.basisCentsPerUnit)}`}
+        </dd>
+        {contract.htaPriced === undefined ? null : (
+          <>
+            <dt className={MUTED}>HTA priced</dt>
+            <dd className="text-right">{contract.htaPriced ? 'yes' : 'no'}</dd>
+          </>
+        )}
+        {contract.shortfallQuantity > 0 ? (
+          <>
+            <dt className="text-destructive">Shortfall</dt>
+            <dd className="text-right tabular-nums text-destructive">
+              {contract.shortfallQuantity} {contract.unit}
+            </dd>
+          </>
+        ) : null}
+        <dt className={MUTED}>Receivable</dt>
+        <dd className="text-right tabular-nums">
+          {contract.receivableCents === undefined
+            ? 'None published'
+            : money(contract.receivableCents)}
+        </dd>
+        <dt className={MUTED}>Settlement</dt>
+        <dd className="text-right tabular-nums">
+          {contract.settlementCents === null
+            ? 'Open · not settled'
+            : money(contract.settlementCents)}
+        </dd>
+        {contract.maxMoisturePct === undefined ? null : (
+          <>
+            <dt className={MUTED}>Max moisture</dt>
+            <dd className="text-right tabular-nums">
+              {contract.maxMoisturePct}%
+            </dd>
+          </>
+        )}
+        {contract.capacityBu === undefined ? null : (
+          <>
+            <dt className={MUTED}>Buyer capacity</dt>
+            <dd className="text-right tabular-nums">
+              {contract.capacityBu} {contract.unit}
+            </dd>
+          </>
+        )}
+      </dl>
+    </li>
+  );
+}
+
 function ContractsTab({
   book,
   onOpenTool,
@@ -119,104 +235,34 @@ function ContractsTab({
   onOpenTool?: (tool: string) => void;
 }) {
   const contracts = book.contracts ?? [];
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 118,
+    key: contracts.length,
+  });
+  const { listRef, onRowFocus } = useRowFocusScroll();
   return (
     <div className="space-y-2">
       <VariantComparison book={book} />
       {contracts.length === 0 ? (
         <p className={EMPTY}>No forward, basis, HTA or min-price contracts.</p>
       ) : (
-        <ul className="space-y-1">
-          {contracts.map((contract) => (
-            <li
-              key={contract.id}
-              className="rounded border border-border/50 p-1.5 text-xs"
-            >
-              <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono">{contract.id}</span>
-                <Badge variant="outline">{contract.variant}</Badge>
-                <span className={MUTED}>{contract.buyer}</span>
-                <Badge variant="secondary">{contract.status}</Badge>
-                {onOpenTool === undefined ? null : (
-                  <button
-                    type="button"
-                    className="ml-auto rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
-                    onClick={() => onOpenTool(contract.enablingTool)}
-                  >
-                    Contract terms
-                  </button>
-                )}
-              </div>
-              <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
-                <dt className={MUTED}>Crop</dt>
-                <dd className="text-right">{contract.cropId}</dd>
-                <dt className={MUTED}>Delivery</dt>
-                <dd className="text-right tabular-nums">
-                  {cropDay(contract.deliveryYearIndex, contract.deliveryDay)}
-                  {contract.deliverySlot === undefined
-                    ? ''
-                    : ` · ${contract.deliverySlot}`}
-                </dd>
-                <dt className={MUTED}>Quantity</dt>
-                <dd className="text-right tabular-nums">
-                  {contract.deliveredQuantity}/{contract.quantity}{' '}
-                  {contract.unit} delivered ·{' '}
-                  {Math.round(contract.remainingQuantity * 100) / 100} left
-                </dd>
-                <dt className={MUTED}>Price</dt>
-                <dd className="text-right tabular-nums">
-                  {money(contract.priceCentsPerUnit)}/{contract.unit}
-                  {contract.basisCentsPerUnit === undefined
-                    ? ''
-                    : ` · basis ${money(contract.basisCentsPerUnit)}`}
-                </dd>
-                {contract.htaPriced === undefined ? null : (
-                  <>
-                    <dt className={MUTED}>HTA priced</dt>
-                    <dd className="text-right">
-                      {contract.htaPriced ? 'yes' : 'no'}
-                    </dd>
-                  </>
-                )}
-                {contract.shortfallQuantity > 0 ? (
-                  <>
-                    <dt className="text-destructive">Shortfall</dt>
-                    <dd className="text-right tabular-nums text-destructive">
-                      {contract.shortfallQuantity} {contract.unit}
-                    </dd>
-                  </>
-                ) : null}
-                <dt className={MUTED}>Receivable</dt>
-                <dd className="text-right tabular-nums">
-                  {contract.receivableCents === undefined
-                    ? 'None published'
-                    : money(contract.receivableCents)}
-                </dd>
-                <dt className={MUTED}>Settlement</dt>
-                <dd className="text-right tabular-nums">
-                  {contract.settlementCents === null
-                    ? 'Open · not settled'
-                    : money(contract.settlementCents)}
-                </dd>
-                {contract.maxMoisturePct === undefined ? null : (
-                  <>
-                    <dt className={MUTED}>Max moisture</dt>
-                    <dd className="text-right tabular-nums">
-                      {contract.maxMoisturePct}%
-                    </dd>
-                  </>
-                )}
-                {contract.capacityBu === undefined ? null : (
-                  <>
-                    <dt className={MUTED}>Buyer capacity</dt>
-                    <dd className="text-right tabular-nums">
-                      {contract.capacityBu} {contract.unit}
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </li>
-          ))}
-        </ul>
+        <List
+          tagName="ul"
+          className="text-xs"
+          style={{ maxHeight: 384 }}
+          rowCount={contracts.length}
+          rowHeight={rowHeight}
+          rowComponent={ContractRow}
+          rowProps={{
+            contracts,
+            ...(onOpenTool === undefined ? {} : { onOpenTool }),
+          }}
+          rowKey={contractRowKey}
+          defaultHeight={384}
+          overscanCount={3}
+          listRef={listRef}
+          onFocus={onRowFocus}
+        />
       )}
       <div className="space-y-0.5 border-t border-border/50 pt-1 text-[11px]">
         <div className="flex flex-wrap items-baseline gap-2">
@@ -251,6 +297,38 @@ function ContractsTab({
   );
 }
 
+const RECEIVABLE_COLUMNS =
+  'grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)] gap-2';
+
+type ReceivableRowProps = { receivables: readonly ReceivableView[] };
+
+function receivableRowKey(index: number, data: ReceivableRowProps): string {
+  return data.receivables[index]?.contractId ?? String(index);
+}
+
+function ReceivableRow({
+  index,
+  receivables,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ReceivableRowProps>) {
+  const row = receivables[index];
+  if (row === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className={`${RECEIVABLE_COLUMNS} border-t border-border/50 py-1 tabular-nums`}
+    >
+      <span className="truncate font-mono">{row.contractId}</span>
+      <span className="truncate">{row.buyer}</span>
+      <span className="truncate">{cropDay(row.dueYearIndex, row.dueDay)}</span>
+      <span className="text-right">{money(row.amountCents)}</span>
+      <span className="truncate">{row.status}</span>
+    </li>
+  );
+}
+
 function ReceivablesTab({ book }: { book: ContractTermsView }) {
   const receivables = book.receivables ?? [];
   const total = receivables.reduce((sum, row) => sum + row.amountCents, 0);
@@ -262,6 +340,29 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
       </div>
       {receivables.length === 0 ? (
         <p className={EMPTY}>No outstanding buyer receivables.</p>
+      ) : receivables.length > VIRTUALIZE_AT ? (
+        <div className="text-xs">
+          <div
+            className={`${RECEIVABLE_COLUMNS} border-b pb-1 text-muted-foreground`}
+          >
+            <span>Contract</span>
+            <span>Buyer</span>
+            <span>Due</span>
+            <span className="text-right">Amount</span>
+            <span>Status</span>
+          </div>
+          <List
+            tagName="ul"
+            style={{ maxHeight: 320 }}
+            rowCount={receivables.length}
+            rowHeight={28}
+            rowComponent={ReceivableRow}
+            rowProps={{ receivables }}
+            rowKey={receivableRowKey}
+            defaultHeight={320}
+            overscanCount={4}
+          />
+        </div>
       ) : (
         <table className="w-full text-xs">
           <thead>
@@ -517,12 +618,22 @@ function NegotiationComposer({
   );
 }
 
+type RowAria = {
+  'aria-posinset': number;
+  'aria-setsize': number;
+  role: 'listitem';
+};
+
 function NegotiationSessionCard({
   session,
   onOpenTool,
+  style,
+  ariaAttributes,
 }: {
   session: NegotiationSessionView;
   onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
+  style?: CSSProperties;
+  ariaAttributes?: RowAria;
 }) {
   const latestOffer = session.offers.at(-1);
   const canOffer = session.status === 'open';
@@ -532,7 +643,11 @@ function NegotiationSessionCard({
     session.status,
   );
   return (
-    <li className="rounded border border-border/50 p-1.5">
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border border-border/50 p-1.5"
+    >
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-mono">{session.id}</span>
         <Badge variant="outline">{session.status}</Badge>
@@ -658,6 +773,34 @@ function NegotiationSessionCard({
   );
 }
 
+type NegotiationRowProps = {
+  sessions: readonly NegotiationSessionView[];
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
+};
+
+function negotiationRowKey(index: number, data: NegotiationRowProps): string {
+  return data.sessions[index]?.id ?? String(index);
+}
+
+function NegotiationSessionRow({
+  index,
+  sessions,
+  onOpenTool,
+  style,
+  ariaAttributes,
+}: RowComponentProps<NegotiationRowProps>) {
+  const session = sessions[index];
+  if (session === undefined) return null;
+  return (
+    <NegotiationSessionCard
+      session={session}
+      style={style}
+      ariaAttributes={ariaAttributes}
+      {...(onOpenTool === undefined ? {} : { onOpenTool })}
+    />
+  );
+}
+
 export function NegotiationTab({
   book,
   onOpenTool,
@@ -666,6 +809,11 @@ export function NegotiationTab({
   onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
 }) {
   const sessions = book.negotiations ?? [];
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 240,
+    key: sessions.length,
+  });
+  const { listRef, onRowFocus } = useRowFocusScroll();
   if (sessions.length === 0) {
     return (
       <p className={EMPTY}>
@@ -680,15 +828,22 @@ export function NegotiationTab({
         shown - by design. The reservation price is the lowest price the other
         side would accept.
       </p>
-      <ul className="space-y-1">
-        {sessions.map((session) => (
-          <NegotiationSessionCard
-            key={session.id}
-            session={session}
-            onOpenTool={onOpenTool}
-          />
-        ))}
-      </ul>
+      <List
+        tagName="ul"
+        style={{ maxHeight: 480 }}
+        rowCount={sessions.length}
+        rowHeight={rowHeight}
+        rowComponent={NegotiationSessionRow}
+        rowProps={{
+          sessions,
+          ...(onOpenTool === undefined ? {} : { onOpenTool }),
+        }}
+        rowKey={negotiationRowKey}
+        defaultHeight={480}
+        overscanCount={2}
+        listRef={listRef}
+        onFocus={onRowFocus}
+      />
     </div>
   );
 }

@@ -1,4 +1,15 @@
-import { type ComponentType, useEffect, useState } from 'react';
+import {
+  type ComponentType,
+  type FocusEvent,
+  useEffect,
+  useState,
+} from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import type {
   EntityRecordView,
   SessionDetail,
@@ -538,6 +549,74 @@ function Mentions({ mentions }: { mentions: readonly MentionSource[] }) {
   );
 }
 
+type OfficeRecordRow =
+  | { readonly type: 'header'; readonly kind: string; readonly count: number }
+  | { readonly type: 'record'; readonly record: EntityRecordView };
+
+type OfficeRecordRowProps = {
+  rows: readonly OfficeRecordRow[];
+  selected: { kind: string; id: string } | undefined;
+  onSelect: (record: EntityRecordView) => void;
+};
+
+function OfficeRecordListRow({
+  index,
+  rows,
+  selected,
+  onSelect,
+  style,
+  ariaAttributes,
+}: RowComponentProps<OfficeRecordRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  if (row.type === 'header') {
+    return (
+      <li {...ariaAttributes} style={style} className="px-2 pt-2 pb-1">
+        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          {titleCase(row.kind)} ({row.count})
+        </h3>
+      </li>
+    );
+  }
+  const record = row.record;
+  const active = selected?.kind === record.kind && selected.id === record.id;
+  return (
+    <li {...ariaAttributes} style={style} className="px-1">
+      <button
+        type="button"
+        onClick={() => onSelect(record)}
+        className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${
+          active ? 'bg-muted' : ''
+        }`}
+      >
+        <span className="font-mono">{record.id}</span>
+        {record.label === undefined ? null : (
+          <span className="text-muted-foreground">{record.label}</span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function officeRecordKey(index: number, data: OfficeRecordRowProps): string {
+  const row = data.rows[index];
+  if (row === undefined) return String(index);
+  return row.type === 'header'
+    ? `header:${row.kind}`
+    : `${row.record.kind}:${row.record.id}`;
+}
+
+function officeRecordRows(
+  grouped: ReadonlyMap<string, readonly EntityRecordView[]>,
+): OfficeRecordRow[] {
+  const rows: OfficeRecordRow[] = [];
+  for (const [kind, entries] of grouped) {
+    rows.push({ type: 'header', kind, count: entries.length });
+    for (const record of entries) rows.push({ type: 'record', record });
+  }
+  return rows;
+}
+
 export function OfficeDialog({
   open,
   context,
@@ -567,6 +646,12 @@ export function OfficeDialog({
   const [selected, setSelected] = useState<
     { kind: string; id: string } | undefined
   >();
+  const listRef = useListRef(null);
+  const needle = query.trim().toLowerCase();
+  const recordRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 26,
+    key: `${tab}:${needle}`,
+  });
   const focusKind = focus?.kind;
   const focusId = focus?.id;
   const focusTab = focus?.tab;
@@ -579,7 +664,6 @@ export function OfficeDialog({
   }, [open, focusKind, focusId, focusTab]);
   if (!open || context === undefined) return null;
   const config = TABS.find((entry) => entry.id === tab) ?? TABS[0];
-  const needle = query.trim().toLowerCase();
   const records = (context.records ?? []).filter((record) => {
     if (tab !== 'overview' && tab !== 'records' && config?.kind !== undefined) {
       return config.kind.test(record.kind);
@@ -600,6 +684,7 @@ export function OfficeDialog({
     list.push(record);
     grouped.set(record.kind, list);
   }
+  const recordRows = officeRecordRows(grouped);
   const selectedRecord =
     selected === undefined
       ? undefined
@@ -639,6 +724,18 @@ export function OfficeDialog({
   const openRecord = (kind: string, id: string) => {
     setSelected({ kind, id });
     setTab('records');
+  };
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
   };
   const kindCounts = [...grouped.entries()]
     .map(([kind, entries]) => ({ kind, count: entries.length }))
@@ -812,53 +909,30 @@ export function OfficeDialog({
                       onChange={(event) => setQuery(event.target.value)}
                     />
                   </div>
-                  <div className="min-h-0 flex-1 overflow-auto p-2">
+                  <div className="min-h-0 flex-1 p-2">
                     {grouped.size === 0 ? (
                       <p className="p-3 text-sm text-muted-foreground">
                         No records in this section yet.
                       </p>
                     ) : (
-                      <div className="space-y-3">
-                        {[...grouped.entries()].map(([kind, entries]) => (
-                          <div key={kind}>
-                            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                              {titleCase(kind)} ({entries.length})
-                            </h3>
-                            <ul className="space-y-0.5">
-                              {entries.map((record) => {
-                                const active =
-                                  selected?.kind === record.kind &&
-                                  selected.id === record.id;
-                                return (
-                                  <li key={`${record.kind}:${record.id}`}>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSelected({
-                                          kind: record.kind,
-                                          id: record.id,
-                                        })
-                                      }
-                                      className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${
-                                        active ? 'bg-muted' : ''
-                                      }`}
-                                    >
-                                      <span className="font-mono">
-                                        {record.id}
-                                      </span>
-                                      {record.label === undefined ? null : (
-                                        <span className="text-muted-foreground">
-                                          {record.label}
-                                        </span>
-                                      )}
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </div>
-                        ))}
-                      </div>
+                      <List
+                        tagName="ul"
+                        className="h-full rounded"
+                        rowCount={recordRows.length}
+                        rowHeight={recordRowHeight}
+                        rowComponent={OfficeRecordListRow}
+                        rowProps={{
+                          rows: recordRows,
+                          selected,
+                          onSelect: (record) =>
+                            setSelected({ kind: record.kind, id: record.id }),
+                        }}
+                        rowKey={officeRecordKey}
+                        defaultHeight={480}
+                        overscanCount={6}
+                        listRef={listRef}
+                        onFocus={keepFocusedRowVisible}
+                      />
                     )}
                   </div>
                 </>

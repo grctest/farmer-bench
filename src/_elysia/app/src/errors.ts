@@ -1,3 +1,4 @@
+import { ParseError, ValidationError } from 'elysia';
 import type { UnknownRecord } from 'type-fest';
 import { requestIdFor } from './ids.ts';
 import {
@@ -113,8 +114,48 @@ export function isBusyError(error: unknown): boolean {
   );
 }
 
+/**
+ * Structural view of Elysia's ValidationError. The class is re-exported from
+ * an unexported subpath of elysia, so TypeScript resolves it as `any`; this
+ * keeps the mapping typed while still importing the runtime class from
+ * 'elysia'.
+ */
+interface ElysiaValidationError extends Error {
+  readonly type: string;
+  readonly all: readonly {
+    readonly path: string;
+    readonly message: string;
+  }[];
+}
+
+function isElysiaValidationError(
+  error: unknown,
+): error is ElysiaValidationError {
+  return error instanceof ValidationError;
+}
+
+/** Bounded field list with the same shape the manual schema checks produced. */
+function validationFields(error: ElysiaValidationError): UnknownRecord {
+  return {
+    fields: error.all.slice(0, 10).map((entry) => ({
+      path: entry.path,
+      message: entry.message,
+    })),
+  };
+}
+
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
+  if (isElysiaValidationError(error)) {
+    return new ApiError(
+      'BAD_REQUEST',
+      `Invalid ${error.type}`,
+      validationFields(error),
+    );
+  }
+  if (error instanceof ParseError) {
+    return new ApiError('BAD_REQUEST', 'Request body could not be parsed');
+  }
   if (isMissingFile(error)) {
     return notFound('Resource not found');
   }

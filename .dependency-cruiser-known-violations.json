@@ -1,0 +1,212 @@
+[
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/protocol.ts",
+    "to": "src/farmbench/providers/job-limits.ts",
+    "unresolvedTo": "../../../farmbench/providers/job-limits.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/active-domains.ts",
+    "unresolvedTo": "../../../../farmbench/engine/active-domains.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/application-constraints.ts",
+    "unresolvedTo": "../../../../farmbench/engine/application-constraints.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/buyer-standing.ts",
+    "unresolvedTo": "../../../../farmbench/engine/buyer-standing.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/negotiation.ts",
+    "unresolvedTo": "../../../../farmbench/engine/negotiation.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/profit-opportunities.ts",
+    "unresolvedTo": "../../../../farmbench/engine/profit-opportunities.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/scheduler/work-orders.ts",
+    "unresolvedTo": "../../../../farmbench/engine/scheduler/work-orders.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/spatial-nutrients-spray-health.ts",
+    "unresolvedTo": "../../../../farmbench/engine/spatial-nutrients-spray-health.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/spatial/grid-tick.ts",
+    "unresolvedTo": "../../../../farmbench/engine/spatial/grid-tick.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/spatial/kernels.ts",
+    "unresolvedTo": "../../../../farmbench/engine/spatial/kernels.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/spatial/layers.ts",
+    "unresolvedTo": "../../../../farmbench/engine/spatial/layers.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/specialty-contracts.ts",
+    "unresolvedTo": "../../../../farmbench/engine/specialty-contracts.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/sprayer-hygiene.ts",
+    "unresolvedTo": "../../../../farmbench/engine/sprayer-hygiene.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/engine/state/foundation-seams.ts",
+    "unresolvedTo": "../../../../farmbench/engine/state/foundation-seams.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/_elysia/app/src/sessions/observation.ts",
+    "to": "src/farmbench/tools/registry.ts",
+    "unresolvedTo": "../../../../farmbench/tools/registry.ts",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "warn",
+      "name": "server-core-public-only"
+    }
+  }
+]

@@ -1,4 +1,3 @@
-import { Value } from '@sinclair/typebox/value';
 import { Elysia } from 'elysia';
 import { countBy, entries, map, pipe, sortBy } from 'remeda';
 import { listTools } from '../benchmark.ts';
@@ -11,10 +10,11 @@ import {
   type CatalogToolView,
   type HealthView,
   ProviderKeySetSchema,
+  ProviderParamsSchema,
 } from '../protocol.ts';
 import { isProviderKeyId } from '../provider-keys.ts';
 import { catalogView, configView } from '../redact.ts';
-import { readJsonBody } from '../request.ts';
+import { jsonBodyTransform } from '../request.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Configuration and model routes]]
 function healthView(context: ServerContext): HealthView {
@@ -42,15 +42,6 @@ function domainCounts(tools: readonly CatalogToolView[]): CatalogDomainView[] {
     map(([domain, count]) => ({ domain, tools: count })),
     sortBy((view) => view.domain),
   );
-}
-
-/** Validates a key update body and returns the credential to store. */
-async function providerKeyFrom(request: Request): Promise<string> {
-  const body = await readJsonBody(request);
-  if (!Value.Check(ProviderKeySetSchema, body)) {
-    throw badRequest('Invalid provider key request');
-  }
-  return (body as { readonly key: string }).key;
 }
 
 export function createConfigRoutes(context: ServerContext) {
@@ -82,18 +73,29 @@ export function createConfigRoutes(context: ServerContext) {
     )
     .put(
       '/api/config/provider-keys/:provider',
-      async ({ request, params }: RouteContext) => {
+      async ({
+        request,
+        params,
+        body,
+      }: RouteContext & { body: { readonly key: string } }) => {
         const provider = routeParam(params, 'provider');
         if (!isProviderKeyId(provider)) throw notFound('Unknown provider');
-        const key = await providerKeyFrom(request);
         try {
-          await context.providerKeys.set(provider, key);
+          await context.providerKeys.set(provider, body.key);
         } catch (error) {
           throw badRequest(
             error instanceof Error ? error.message : 'Invalid provider key',
           );
         }
         return ok(request, { providerKeys: context.providerKeys.views() });
+      },
+      {
+        params: ProviderParamsSchema,
+        body: ProviderKeySetSchema,
+        transform: jsonBodyTransform(
+          ProviderKeySetSchema,
+          'provider key request',
+        ),
       },
     )
     .delete(
@@ -104,6 +106,7 @@ export function createConfigRoutes(context: ServerContext) {
         await context.providerKeys.remove(provider);
         return ok(request, { providerKeys: context.providerKeys.views() });
       },
+      { params: ProviderParamsSchema },
     )
     .get('/api/catalog', ({ request }: RequestContext) =>
       ok(

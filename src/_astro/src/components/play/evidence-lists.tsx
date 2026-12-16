@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { type FocusEvent, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +17,11 @@ import {
 import { money, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Alert and Deadline Lists]]
+/** Lists longer than this window their rows; shorter ones stay in flow. */
+const VIRTUALIZE_AT = 50;
+const ALERT_ROW_HEIGHT = 52;
+const DEADLINE_ROW_HEIGHT = 44;
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
@@ -141,6 +152,67 @@ function ToolChip({
   );
 }
 
+function AlertItemContent({
+  item,
+  onUseTool,
+}: {
+  item: AlertItem;
+  onUseTool?: (tool: string) => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {item.severity === undefined ? null : (
+          <Badge
+            variant={
+              (SEVERITY_RANK[item.severity] ?? 5) <= 1
+                ? 'destructive'
+                : 'outline'
+            }
+          >
+            {item.severity}
+          </Badge>
+        )}
+        <Badge variant="outline">{alertCategory(item)}</Badge>
+        {item.deadlineDay === undefined ? null : (
+          <Badge variant="outline">due day {item.deadlineDay}</Badge>
+        )}
+        <ToolChip tool={item.enablingTool} onUseTool={onUseTool} />
+      </div>
+      <p className="mt-1">{item.message}</p>
+    </>
+  );
+}
+
+type AlertRowProps = {
+  items: readonly AlertItem[];
+  onUseTool?: (tool: string) => void;
+};
+
+function AlertItemRow({
+  index,
+  items,
+  onUseTool,
+  style,
+  ariaAttributes,
+}: RowComponentProps<AlertRowProps>) {
+  const item = items[index];
+  if (item === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border px-2 py-1.5 text-xs"
+    >
+      <AlertItemContent item={item} onUseTool={onUseTool} />
+    </li>
+  );
+}
+
+function alertKey(index: number, data: AlertRowProps): string {
+  return data.items[index]?.id ?? String(index);
+}
+
 export function AlertList({
   alerts,
   onUseTool,
@@ -158,6 +230,11 @@ export function AlertList({
     actionable.length > 0 ? 'actionable' : 'all',
   );
   const [expanded, setExpanded] = useState(false);
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ALERT_ROW_HEIGHT,
+    key: `${filter}:${expanded}`,
+  });
   const source = filter === 'actionable' ? actionable : items;
   const sorted = [...source].sort(
     (left, right) =>
@@ -165,6 +242,18 @@ export function AlertList({
       left.message.localeCompare(right.message),
   );
   const visible = expanded ? sorted : sorted.slice(0, 6);
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
 
   return (
     <Card>
@@ -198,29 +287,28 @@ export function AlertList({
         </div>
         {visible.length === 0 ? (
           <p className="text-sm text-muted-foreground">No alerts.</p>
+        ) : visible.length > VIRTUALIZE_AT ? (
+          <List
+            tagName="ul"
+            className="max-h-80"
+            rowCount={visible.length}
+            rowHeight={rowHeight}
+            rowComponent={AlertItemRow}
+            rowProps={{
+              items: visible,
+              ...(onUseTool === undefined ? {} : { onUseTool }),
+            }}
+            rowKey={alertKey}
+            defaultHeight={320}
+            overscanCount={4}
+            listRef={listRef}
+            onFocus={keepFocusedRowVisible}
+          />
         ) : (
           <ul className="space-y-1">
             {visible.map((item) => (
               <li key={item.id} className="rounded border px-2 py-1.5 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {item.severity === undefined ? null : (
-                    <Badge
-                      variant={
-                        (SEVERITY_RANK[item.severity] ?? 5) <= 1
-                          ? 'destructive'
-                          : 'outline'
-                      }
-                    >
-                      {item.severity}
-                    </Badge>
-                  )}
-                  <Badge variant="outline">{alertCategory(item)}</Badge>
-                  {item.deadlineDay === undefined ? null : (
-                    <Badge variant="outline">due day {item.deadlineDay}</Badge>
-                  )}
-                  <ToolChip tool={item.enablingTool} onUseTool={onUseTool} />
-                </div>
-                <p className="mt-1">{item.message}</p>
+                <AlertItemContent item={item} onUseTool={onUseTool} />
               </li>
             ))}
           </ul>
@@ -270,6 +358,128 @@ function toDeadline(value: unknown, index: number): DeadlineItem {
   };
 }
 
+function DeadlineItemContent({
+  item,
+  onUseTool,
+}: {
+  item: DeadlineItem;
+  onUseTool?: (tool: string) => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline">{titleCase(item.kind)}</Badge>
+        {item.severity === undefined ? null : (
+          <Badge variant="destructive">{item.severity}</Badge>
+        )}
+        <span className="text-muted-foreground">
+          {item.daysUntil < 0
+            ? `overdue by ${Math.abs(item.daysUntil)} day(s)`
+            : `in ${item.daysUntil} day(s)`}
+        </span>
+        <span className="text-muted-foreground">
+          Y{item.dueYearIndex + 1} · day {item.dueDay}
+        </span>
+        {item.amountCents === null ? null : (
+          <span className="font-medium tabular-nums">
+            {money(item.amountCents)}
+          </span>
+        )}
+        <ToolChip tool={item.enablingTool} onUseTool={onUseTool} />
+      </div>
+      {item.affectedIds.length === 0 ? null : (
+        <p className="mt-0.5 text-muted-foreground">
+          Affects: {item.affectedIds.join(', ')}
+        </p>
+      )}
+    </>
+  );
+}
+
+type DeadlineRowProps = {
+  items: readonly DeadlineItem[];
+  onUseTool?: (tool: string) => void;
+};
+
+function DeadlineItemRow({
+  index,
+  items,
+  onUseTool,
+  style,
+  ariaAttributes,
+}: RowComponentProps<DeadlineRowProps>) {
+  const item = items[index];
+  if (item === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="rounded border px-2 py-1.5 text-xs"
+    >
+      <DeadlineItemContent item={item} onUseTool={onUseTool} />
+    </li>
+  );
+}
+
+function deadlineKey(index: number, data: DeadlineRowProps): string {
+  return data.items[index]?.id ?? String(index);
+}
+
+function DeadlineGroup({
+  items,
+  onUseTool,
+}: {
+  items: readonly DeadlineItem[];
+  onUseTool?: (tool: string) => void;
+}) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: DEADLINE_ROW_HEIGHT,
+    key: items.length,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+  if (items.length <= VIRTUALIZE_AT) {
+    return (
+      <ul className="space-y-1">
+        {items.map((item) => (
+          <li key={item.id} className="rounded border px-2 py-1.5 text-xs">
+            <DeadlineItemContent item={item} onUseTool={onUseTool} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <List
+      tagName="ul"
+      className="max-h-80"
+      rowCount={items.length}
+      rowHeight={rowHeight}
+      rowComponent={DeadlineItemRow}
+      rowProps={{
+        items,
+        ...(onUseTool === undefined ? {} : { onUseTool }),
+      }}
+      rowKey={deadlineKey}
+      defaultHeight={320}
+      overscanCount={4}
+      listRef={listRef}
+      onFocus={keepFocusedRowVisible}
+    />
+  );
+}
+
 export function DeadlineList({
   deadlines,
   onUseTool,
@@ -311,43 +521,7 @@ export function DeadlineList({
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 {group.label}
               </h3>
-              <ul className="space-y-1">
-                {group.items.map((item) => (
-                  <li
-                    key={item.id}
-                    className="rounded border px-2 py-1.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline">{titleCase(item.kind)}</Badge>
-                      {item.severity === undefined ? null : (
-                        <Badge variant="destructive">{item.severity}</Badge>
-                      )}
-                      <span className="text-muted-foreground">
-                        {item.daysUntil < 0
-                          ? `overdue by ${Math.abs(item.daysUntil)} day(s)`
-                          : `in ${item.daysUntil} day(s)`}
-                      </span>
-                      <span className="text-muted-foreground">
-                        Y{item.dueYearIndex + 1} · day {item.dueDay}
-                      </span>
-                      {item.amountCents === null ? null : (
-                        <span className="font-medium tabular-nums">
-                          {money(item.amountCents)}
-                        </span>
-                      )}
-                      <ToolChip
-                        tool={item.enablingTool}
-                        onUseTool={onUseTool}
-                      />
-                    </div>
-                    {item.affectedIds.length === 0 ? null : (
-                      <p className="mt-0.5 text-muted-foreground">
-                        Affects: {item.affectedIds.join(', ')}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <DeadlineGroup items={group.items} onUseTool={onUseTool} />
             </div>
           ))
         )}

@@ -1,4 +1,16 @@
 // @lat: [[web-client#Web client#API client and state#Fetch client and queries]]
+import type {
+  PostApiJobsData,
+  PostApiSessionsBySessionIdTurnData,
+  PostApiSessionsData,
+} from './generated/types.gen.ts';
+
+export type BatchCall =
+  PostApiSessionsBySessionIdTurnData['body']['calls'][number];
+export type CreateSessionRequest = PostApiSessionsData['body'];
+export type JobRequest = PostApiJobsData['body'];
+export type TurnSubmission = PostApiSessionsBySessionIdTurnData['body'];
+
 export type {
   ApiErrorCode,
   ApiErrorEnvelope,
@@ -6,7 +18,6 @@ export type {
   ApiSuccessEnvelope,
   AutonomyLabel,
   AutonomyMode,
-  BatchCall,
   CalendarView,
   CatalogProvenanceConstantView,
   CatalogProvenanceView,
@@ -14,7 +25,6 @@ export type {
   CatalogView,
   CompareView,
   ConfigView,
-  CreateSessionRequest,
   DomainCoverageView,
   EntityCarrierView,
   EntityRecordView,
@@ -28,7 +38,6 @@ export type {
   JobEvent,
   JobKind,
   JobProgressView,
-  JobRequest,
   JobStatus,
   JobView,
   LeaderboardEntryView,
@@ -82,7 +91,6 @@ export type {
   TransplantDeskView,
   TurnContext,
   TurnResultView,
-  TurnSubmission,
   TurnView,
   ValidityGateRowView,
   ValidityReleaseView,

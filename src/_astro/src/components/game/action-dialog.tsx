@@ -8,7 +8,20 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { match } from 'ts-pattern';
 import type {
   PreviewResult,
@@ -154,6 +167,11 @@ export function ActionDialog({
   const [discardPrompt, setDiscardPrompt] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [fullDescription, setFullDescription] = useState(false);
+  const argListRef = useListRef(null);
+  const argRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 48,
+    key: `${argQuery}:${addedKeys.size}`,
+  });
   useEffect(() => {
     setStage('step');
     setTouched(new Set());
@@ -216,6 +234,19 @@ export function ActionDialog({
     const group = argIntent(input.key);
     argGroups.set(group, [...(argGroups.get(group) ?? []), input]);
   }
+  const argEntries: ArgEntry[] = [];
+  for (const [group, entries] of argGroups) {
+    entries.forEach((input, position) => {
+      argEntries.push({ input, group, first: position === 0 });
+    });
+  }
+  const virtualizeArgs = moreInputs.length > 50;
+  const addArgument = (input: GameInput): void => {
+    setAddedKeys((current) => new Set(current).add(input.key));
+    if (input.defaultValue !== undefined) {
+      onChange(input.key, input.defaultValue);
+    }
+  };
   const lesson = lessonFor(action.id);
   const baseline = defaultChoice(action).values;
   const dirty = Object.entries(choice.values).some(
@@ -643,49 +674,58 @@ export function ActionDialog({
                       : ''}
                   </p>
                   <div className="mt-2 space-y-2">
-                    {[...argGroups.entries()].map(([group, entries]) => (
-                      <div key={group}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          {group}
-                        </p>
-                        <ul className="space-y-1">
-                          {entries.map((input) => (
-                            <li
-                              key={input.key}
-                              className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <span className="font-medium">
-                                  {input.label}
-                                </span>{' '}
-                                <span className="font-mono text-[10px] text-muted-foreground">
-                                  {input.key}
-                                </span>
-                                {inputHintText(input) === undefined ? null : (
-                                  <p className="text-muted-foreground">
-                                    {inputHintText(input)}
-                                  </p>
-                                )}
-                              </div>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setAddedKeys((current) =>
-                                    new Set(current).add(input.key),
-                                  );
-                                  if (input.defaultValue !== undefined) {
-                                    onChange(input.key, input.defaultValue);
-                                  }
-                                }}
+                    {virtualizeArgs ? (
+                      <List
+                        tagName="ul"
+                        style={{ maxHeight: 320 }}
+                        rowCount={argEntries.length}
+                        rowHeight={argRowHeight}
+                        rowComponent={ArgRow}
+                        rowProps={{ entries: argEntries, onAdd: addArgument }}
+                        rowKey={argRowKey}
+                        defaultHeight={320}
+                        overscanCount={4}
+                        listRef={argListRef}
+                        onFocus={keepFocusedRowVisible(argListRef)}
+                      />
+                    ) : (
+                      [...argGroups.entries()].map(([group, entries]) => (
+                        <div key={group}>
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            {group}
+                          </p>
+                          <ul className="space-y-1">
+                            {entries.map((input) => (
+                              <li
+                                key={input.key}
+                                className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs"
                               >
-                                Add
-                              </Button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
+                                <div className="min-w-0 flex-1">
+                                  <span className="font-medium">
+                                    {input.label}
+                                  </span>{' '}
+                                  <span className="font-mono text-[10px] text-muted-foreground">
+                                    {input.key}
+                                  </span>
+                                  {inputHintText(input) === undefined ? null : (
+                                    <p className="text-muted-foreground">
+                                      {inputHintText(input)}
+                                    </p>
+                                  )}
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => addArgument(input)}
+                                >
+                                  Add
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))
+                    )}
                     {argShown.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
                         No matching argument.
@@ -817,6 +857,73 @@ export function ActionDialog({
       </div>
     </div>
   );
+}
+
+type ArgEntry = {
+  readonly input: GameInput;
+  readonly group: string;
+  readonly first: boolean;
+};
+
+type ArgRowProps = {
+  entries: readonly ArgEntry[];
+  onAdd: (input: GameInput) => void;
+};
+
+function ArgRow({
+  index,
+  entries,
+  onAdd,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ArgRowProps>) {
+  const entry = entries[index];
+  if (entry === undefined) return null;
+  const input = entry.input;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-1">
+      {entry.first ? (
+        <p className="pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {entry.group}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs">
+        <div className="min-w-0 flex-1">
+          <span className="font-medium">{input.label}</span>{' '}
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {input.key}
+          </span>
+          {inputHintText(input) === undefined ? null : (
+            <p className="text-muted-foreground">{inputHintText(input)}</p>
+          )}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => onAdd(input)}>
+          Add
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function argRowKey(index: number, data: ArgRowProps): string {
+  return data.entries[index]?.input.key ?? String(index);
+}
+
+function keepFocusedRowVisible(listRef: {
+  readonly current: ListImperativeAPI | null;
+}): (event: FocusEvent<HTMLElement>) => void {
+  return (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
 }
 
 function requiredInputsOf(action: GameActionView): GameInput[] {

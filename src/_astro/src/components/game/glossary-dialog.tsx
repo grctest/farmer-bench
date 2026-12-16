@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+} from 'react-window';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -6,11 +11,52 @@ import {
   GLOSSARY,
   GLOSSARY_CATEGORIES,
   type GlossaryCategory,
+  type GlossaryTerm,
   searchGlossary,
 } from '@/game/glossary';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
 // @lat: [[web-client#Web client#Components#Farm handbook dialog]]
+/** Term lists longer than this window their rows; shorter ones stay in flow. */
+const VIRTUALIZE_AT = 50;
+const TERM_ROW_HEIGHT = 90;
+
+type TermRowProps = { terms: readonly GlossaryTerm[] };
+
+function TermRow({
+  index,
+  terms,
+  style,
+  ariaAttributes,
+}: RowComponentProps<TermRowProps>) {
+  const term = terms[index];
+  if (term === undefined) return null;
+  return (
+    <div {...ariaAttributes} style={style} className="pb-2">
+      <section aria-label={term.term} className="rounded border p-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h3 className="text-sm font-medium">{term.term}</h3>
+          <Badge variant="outline" className="capitalize">
+            {term.category}
+          </Badge>
+          {term.aliases === undefined ? null : (
+            <span className="text-[11px] text-muted-foreground">
+              also {term.aliases.join(', ')}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {term.definition}
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function termKey(index: number, data: TermRowProps): string {
+  return data.terms[index]?.id ?? String(index);
+}
+
 export function GlossaryDialog({
   open,
   initialQuery = '',
@@ -23,6 +69,10 @@ export function GlossaryDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const [query, setQuery] = useState(initialQuery);
   const [category, setCategory] = useState<GlossaryCategory | undefined>();
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: TERM_ROW_HEIGHT,
+    key: `${query}:${category ?? ''}`,
+  });
   useEffect(() => {
     if (open) setQuery(initialQuery);
   }, [open, initialQuery]);
@@ -94,6 +144,17 @@ export function GlossaryDialog({
             <p className="py-6 text-center text-sm text-muted-foreground">
               No term matches "{query}".
             </p>
+          ) : terms.length > VIRTUALIZE_AT ? (
+            <List
+              className="h-full"
+              rowCount={terms.length}
+              rowHeight={rowHeight}
+              rowComponent={TermRow}
+              rowProps={{ terms }}
+              rowKey={termKey}
+              defaultHeight={480}
+              overscanCount={4}
+            />
           ) : (
             terms.map((term) => (
               <section

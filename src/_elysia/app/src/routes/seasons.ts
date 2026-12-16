@@ -14,11 +14,13 @@ import { notFound, ok } from '../errors.ts';
 import type { RequestContext, RouteContext } from '../http.ts';
 import { routeParam } from '../http.ts';
 import { assertSeasonId, listSeasonIds } from '../paths.ts';
-import type {
-  LeaderboardView,
-  SeasonDetail,
-  SeasonListItem,
-  SeasonProgressEventView,
+import {
+  type LeaderboardView,
+  type SeasonDetail,
+  SeasonIdParamsSchema,
+  type SeasonListItem,
+  type SeasonProgressEventView,
+  SeasonProgressQuerySchema,
 } from '../protocol.ts';
 import {
   leaderboardView,
@@ -184,6 +186,7 @@ export function createSeasonRoutes(context: ServerContext) {
         };
         return ok(request, detail);
       },
+      { params: SeasonIdParamsSchema },
     )
     .get(
       '/api/seasons/:seasonId/leaderboard',
@@ -197,6 +200,7 @@ export function createSeasonRoutes(context: ServerContext) {
         }
         return ok(request, safeLeaderboard(seasonId, bundle.attempts));
       },
+      { params: SeasonIdParamsSchema },
     )
     .get(
       '/api/seasons/:seasonId/report',
@@ -228,6 +232,7 @@ export function createSeasonRoutes(context: ServerContext) {
               : leaderboardView(seasonId, report.leaderboard, sessionSpanDays),
         });
       },
+      { params: SeasonIdParamsSchema },
     )
     .get(
       '/api/seasons/:seasonId/progress',
@@ -242,6 +247,7 @@ export function createSeasonRoutes(context: ServerContext) {
         const events = await readProgressViews(context, seasonId);
         return ok(request, { events: events.slice(offset) });
       },
+      { params: SeasonIdParamsSchema, query: SeasonProgressQuerySchema },
     )
     .get(
       '/api/seasons/:seasonId/progress/stream',
@@ -271,5 +277,6 @@ export function createSeasonRoutes(context: ServerContext) {
         interval.unref?.();
         return stream.response;
       },
+      { params: SeasonIdParamsSchema },
     );
 }

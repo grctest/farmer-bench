@@ -1,8 +1,20 @@
 import { Settings2 } from 'lucide-react';
-import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import {
+  type FocusEvent,
+  type ReactElement,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import type { JsonObject, JsonValue } from 'type-fest';
 import { api } from '@/api/client';
-import type { ProviderModelsView } from '@/api/types.ts';
+import type { ProviderModelsView, ProviderModelView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,6 +26,10 @@ import {
 // @lat: [[web-client#Web client#Components#Model Select]]
 /** Models the operator hid for one provider, persisted in localStorage. */
 const DISABLED_KEY = 'farmbench:disabled-models';
+
+/** Catalogs longer than this window their rows; shorter ones stay in flow. */
+const VIRTUALIZE_AT = 50;
+const MODEL_ROW_HEIGHT = 28;
 
 /** Client cache so switching providers back and forth does not refetch. */
 const catalogCache = new Map<string, ProviderModelsView>();
@@ -81,6 +97,41 @@ export interface ModelSelectProps {
   readonly onChange: (model: string) => void;
 }
 
+type ModelRowProps = {
+  models: readonly ProviderModelView[];
+  hidden: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+};
+
+function ModelRow({
+  index,
+  models,
+  hidden,
+  onToggle,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ModelRowProps>) {
+  const model = models[index];
+  if (model === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style}>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={!hidden.has(model.id)}
+          onChange={() => onToggle(model.id)}
+        />
+        <span className="truncate">{model.id}</span>
+        {model.supportsTools ? null : <Badge variant="outline">no tools</Badge>}
+      </label>
+    </li>
+  );
+}
+
+function modelKey(index: number, data: ModelRowProps): string {
+  return data.models[index]?.id ?? String(index);
+}
+
 /**
  * Single-model picker backed by the provider's advertised catalog.
  *
@@ -146,6 +197,23 @@ export function ModelSelect({
   );
   const models = catalog?.models ?? [];
   const enabled = models.filter((model) => !hidden.has(model.id));
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: MODEL_ROW_HEIGHT,
+    key: `${provider}:${models.length}`,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
 
   useEffect(() => {
     if (enabled.length === 0) {
@@ -211,6 +279,20 @@ export function ModelSelect({
               <p className="text-xs text-muted-foreground">
                 {loading ? 'Loading…' : 'No models advertised.'}
               </p>
+            ) : models.length > VIRTUALIZE_AT ? (
+              <List
+                tagName="ul"
+                className="max-h-64"
+                rowCount={models.length}
+                rowHeight={rowHeight}
+                rowComponent={ModelRow}
+                rowProps={{ models, hidden, onToggle: toggle }}
+                rowKey={modelKey}
+                defaultHeight={256}
+                overscanCount={4}
+                listRef={listRef}
+                onFocus={keepFocusedRowVisible}
+              />
             ) : (
               <ul className="max-h-64 space-y-1 overflow-auto">
                 {models.map((model) => (

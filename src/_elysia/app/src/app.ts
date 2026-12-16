@@ -1,3 +1,4 @@
+import { openapi } from '@elysia/openapi';
 import { Elysia } from 'elysia';
 import {
   DEFAULT_OPERATOR_SESSION_IDLE_MS,
@@ -56,6 +57,32 @@ export async function createServerApp(
         secureCookies: options.secureCookies === true,
       }),
     )
+    // Registered before the routes: Elysia scopes an onError handler to the
+    // routes composed after it, so a handler attached at the end would never
+    // see an API throw.
+    .onError(({ error, request, set }: ErrorContext) => {
+      const apiError = toApiError(error);
+      set.status = apiError.status;
+      applySecurityHeaders(set.headers);
+      if (apiError.code === 'INTERNAL') {
+        context.logger.log(
+          'error',
+          error instanceof Error ? error.message : 'internal server error',
+          { request_id: requestIdFor(request) },
+        );
+      }
+      return errorEnvelope(request, apiError);
+    })
+    // Spec JSON only: the CSP allows no third-party script for a docs UI.
+    .use(
+      openapi({
+        path: '/api/openapi',
+        provider: null,
+        documentation: {
+          info: { title: 'FarmBench dashboard API', version: context.version },
+        },
+      }),
+    )
     .use(
       createAuthRoutes({
         sessions: operatorSessions,
@@ -83,19 +110,6 @@ export async function createServerApp(
         `api_request ${request.method} ${url.pathname} ${String(set.status ?? 200)}`,
         { request_id: requestIdFor(request) },
       );
-    })
-    .onError(({ error, request, set }: ErrorContext) => {
-      const apiError = toApiError(error);
-      set.status = apiError.status;
-      applySecurityHeaders(set.headers);
-      if (apiError.code === 'INTERNAL') {
-        context.logger.log(
-          'error',
-          error instanceof Error ? error.message : 'internal server error',
-          { request_id: requestIdFor(request) },
-        );
-      }
-      return errorEnvelope(request, apiError);
     });
 
   if (!context.apiOnly) {

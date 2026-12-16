@@ -1,4 +1,17 @@
-import { type KeyboardEvent, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useRef,
+  useState,
+} from 'react';
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { isDefined } from 'remeda';
 import { match } from 'ts-pattern';
 import type { EntityRecordView, PondView, TurnContext } from '@/api/types.ts';
@@ -189,6 +202,26 @@ const TONE: Record<string, string> = {
   info: '',
   muted: 'text-muted-foreground',
 };
+
+/**
+ * Keeps a keyboard-focused row visible in a virtualized list: the focused
+ * element carries the row's aria-posinset, so the list can scroll to it.
+ */
+function keepRowVisible(
+  listRef: RefObject<ListImperativeAPI | null>,
+  event: FocusEvent<HTMLElement>,
+): void {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const position = target
+    .closest('[aria-posinset]')
+    ?.getAttribute('aria-posinset');
+  if (position === null || position === undefined) return;
+  const index = Number(position) - 1;
+  if (Number.isInteger(index) && index >= 0) {
+    listRef.current?.scrollToRow({ index });
+  }
+}
 
 type S = string | number | boolean;
 interface E {
@@ -392,6 +425,78 @@ function SectionBlock({
   );
 }
 
+/** Linked rows switch to a windowed list past this many entries. */
+const LINKED_VIRTUAL_THRESHOLD = 50;
+const LINKED_ROW_HEIGHT = 96;
+
+function LinkedRowCard({ row }: { row: LinkedRow }) {
+  return (
+    <div className="rounded border p-2">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <Badge variant="outline">{titleCase(row.kind)}</Badge>
+        <span className="font-mono">{row.id}</span>
+        <span className={M}>{row.label}</span>
+      </div>
+      {row.rows.length === 0 ? null : (
+        <LineTable label={`${row.kind} ${row.id}`} rows={row.rows} />
+      )}
+    </div>
+  );
+}
+
+type LinkedRowsProps = { rows: readonly LinkedRow[] };
+
+function VirtualLinkedRow({
+  index,
+  rows,
+  style,
+  ariaAttributes,
+}: RowComponentProps<LinkedRowsProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  return (
+    <li {...ariaAttributes} style={style} className="pb-1.5">
+      <LinkedRowCard row={row} />
+    </li>
+  );
+}
+
+function linkedRowKey(index: number, data: LinkedRowsProps): string {
+  const row = data.rows[index];
+  return row === undefined ? String(index) : `${row.kind}:${row.id}`;
+}
+
+function VirtualLinkedRows({
+  label,
+  rows,
+}: {
+  label: string;
+  rows: readonly LinkedRow[];
+}) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: LINKED_ROW_HEIGHT,
+    key: rows.length,
+  });
+  return (
+    <List
+      tagName="ul"
+      aria-label={label}
+      className="rounded"
+      style={{ height: 384 }}
+      rowCount={rows.length}
+      rowHeight={rowHeight}
+      rowComponent={VirtualLinkedRow}
+      rowProps={{ rows }}
+      rowKey={linkedRowKey}
+      defaultHeight={384}
+      overscanCount={4}
+      listRef={listRef}
+      onFocus={(event) => keepRowVisible(listRef, event)}
+    />
+  );
+}
+
 function LinkedBlock({
   title,
   empty,
@@ -406,19 +511,12 @@ function LinkedBlock({
       <h4 className={H}>{title}</h4>
       {rows.length === 0 ? (
         <p className={`text-xs ${M}`}>{empty}</p>
+      ) : rows.length > LINKED_VIRTUAL_THRESHOLD ? (
+        <VirtualLinkedRows label={title} rows={rows} />
       ) : (
         <div className="space-y-1.5">
           {rows.map((row) => (
-            <div key={`${row.kind}:${row.id}`} className="rounded border p-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <Badge variant="outline">{titleCase(row.kind)}</Badge>
-                <span className="font-mono">{row.id}</span>
-                <span className={M}>{row.label}</span>
-              </div>
-              {row.rows.length === 0 ? null : (
-                <LineTable label={`${row.kind} ${row.id}`} rows={row.rows} />
-              )}
-            </div>
+            <LinkedRowCard key={`${row.kind}:${row.id}`} row={row} />
           ))}
         </div>
       )}
@@ -2850,11 +2948,218 @@ function PastureCard({
   );
 }
 
+type AnimalRecordRow =
+  | { readonly type: 'header'; readonly kind: string; readonly count: number }
+  | { readonly type: 'record'; readonly record: EntityRecordView };
+
+type AnimalRecordRowProps = {
+  rows: readonly AnimalRecordRow[];
+  selected: EntityRecordView | undefined;
+  onSelect: (record: EntityRecordView) => void;
+};
+
+function AnimalRecordListRow({
+  index,
+  rows,
+  selected,
+  onSelect,
+  style,
+  ariaAttributes,
+}: RowComponentProps<AnimalRecordRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  if (row.type === 'header') {
+    return (
+      <li {...ariaAttributes} style={style} className="px-2 pt-2 pb-1">
+        <h3 className={H}>
+          {titleCase(row.kind)} ({row.count})
+        </h3>
+      </li>
+    );
+  }
+  const record = row.record;
+  return (
+    <li {...ariaAttributes} style={style} className="px-1">
+      <button
+        type="button"
+        aria-pressed={
+          selected?.kind === record.kind && selected.id === record.id
+        }
+        onClick={() => onSelect(record)}
+        className={ROW}
+      >
+        <span className="font-mono">{record.id}</span>
+        {record.label === undefined ? null : (
+          <span className={M}>{record.label}</span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function animalRecordKey(index: number, data: AnimalRecordRowProps): string {
+  const row = data.rows[index];
+  if (row === undefined) return String(index);
+  return row.type === 'header'
+    ? `header:${row.kind}`
+    : `${row.record.kind}:${row.record.id}`;
+}
+
+function animalRecordRows(
+  grouped: ReadonlyMap<string, readonly EntityRecordView[]>,
+): AnimalRecordRow[] {
+  const rows: AnimalRecordRow[] = [];
+  for (const [kind, records] of grouped) {
+    rows.push({ type: 'header', kind, count: records.length });
+    for (const record of records) rows.push({ type: 'record', record });
+  }
+  return rows;
+}
+
+type HerdBoardEntry = ReturnType<typeof herdsOf>[number];
+type WelfareReadout = ReturnType<typeof welfareReadout>;
+
+type HerdBoardRowProps = {
+  herds: readonly HerdBoardEntry[];
+  welfare: ReadonlyMap<string, WelfareReadout>;
+  care: ReadonlyMap<string, HerdCareRow>;
+  herdPageId: string | undefined;
+  onOpenHerd: (id: string) => void;
+  onOpenAction: DeskProps['onOpenAction'];
+};
+
+function HerdBoardRow({
+  index,
+  herds,
+  welfare: welfareByHerd,
+  care: careByHerd,
+  herdPageId,
+  onOpenHerd,
+  onOpenAction,
+  style,
+  ariaAttributes,
+}: RowComponentProps<HerdBoardRowProps>) {
+  const herd = herds[index];
+  if (herd === undefined) return null;
+  return (
+    <div {...ariaAttributes} style={style} className="pb-3">
+      <Card size="sm" role="group" aria-label={`Herd ${herd.id}`}>
+        <CardContent className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+            <span className="font-mono">{herd.id}</span>
+            <Badge variant="outline">{titleCase(herd.species)}</Badge>
+            <Badge variant="secondary">{herd.head} head</Badge>
+            {(() => {
+              const welfare = welfareByHerd.get(herd.id);
+              if (welfare?.band === undefined) return null;
+              return (
+                <Badge
+                  variant={
+                    welfare.band === 'poor' || welfare.band === 'cruel'
+                      ? 'destructive'
+                      : 'outline'
+                  }
+                >
+                  Welfare {welfare.band}
+                  {welfare.score === undefined ? '' : ` ${welfare.score}`}
+                  {welfare.premiumMultiplier === undefined
+                    ? ''
+                    : ` · ×${welfare.premiumMultiplier.toFixed(2)}`}
+                </Badge>
+              );
+            })()}
+            {herd.care ? <Badge variant="destructive">Care</Badge> : null}
+            {herd.ration === undefined || herd.ration.complete ? null : (
+              <Badge variant="destructive">
+                Ration incomplete
+                {herd.ration.missing.length === 0
+                  ? ''
+                  : `: ${herd.ration.missing.join(', ')}`}
+              </Badge>
+            )}
+          </div>
+          <p className={`text-xs ${M}`}>Housing: {herd.housing}</p>
+          {(() => {
+            const careRow = careByHerd.get(herd.id);
+            return careRow === undefined ? null : <CareDueCard row={careRow} />;
+          })()}
+          {(() => {
+            const welfare = welfareByHerd.get(herd.id);
+            if (welfare === undefined) return null;
+            return (
+              <>
+                {welfare.components.length === 0 ? null : (
+                  <p className={`text-[11px] ${M}`}>
+                    Welfare parts:{' '}
+                    {welfare.components
+                      .map((part) => `${part.label} ${part.value}`)
+                      .join(' · ')}
+                  </p>
+                )}
+                {welfare.issues.length === 0 ? null : (
+                  <p className="text-[11px] text-warning">
+                    Welfare concerns: {welfare.issues.join(', ')}
+                  </p>
+                )}
+              </>
+            );
+          })()}
+          {herd.saleBlock === undefined ? null : (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-destructive">
+              <Badge variant="destructive">Sale blocked</Badge>
+              {herd.saleBlock.reason}
+              {herd.saleBlock.daysRemaining === undefined
+                ? ''
+                : ` ${herd.saleBlock.daysRemaining} day(s) remaining.`}
+            </p>
+          )}
+          <Notes items={herd.hints} />
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              variant={herdPageId === herd.id ? 'secondary' : 'outline'}
+              aria-pressed={herdPageId === herd.id}
+              aria-label={`Open herd page for ${herd.id}`}
+              onClick={() => onOpenHerd(herd.id)}
+            >
+              Herd page
+            </Button>
+            {herd.actions.map((a) => (
+              <Button
+                key={`${herd.id}-${a.id}`}
+                size="sm"
+                variant="outline"
+                disabled={!a.available}
+                title={a.reason ?? a.description}
+                aria-label={`${a.label} for herd ${herd.id}`}
+                onClick={() => onOpenAction(a.id, prefill(a, 'herd', herd.id))}
+              >
+                {a.label}
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function herdBoardKey(index: number, data: HerdBoardRowProps): string {
+  return data.herds[index]?.id ?? String(index);
+}
+
 export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [careOpen, setCareOpen] = useState(false);
   const [herdPageId, setHerdPageId] = useState<string | undefined>();
+  const recordListRef = useListRef(null);
+  const recordRowHeight = useDynamicRowHeight({
+    defaultRowHeight: 27,
+    key: query,
+  });
+  const herdListRef = useListRef(null);
+  const herdRowHeight = useDynamicRowHeight({ defaultRowHeight: 180 });
   const tools = toolsOf(actions);
   const herds = herdsOf(context, tools);
   const ponds = context.desks?.ponds ?? [];
@@ -2909,6 +3214,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
     if (needle !== '' && !hay.includes(needle)) continue;
     grouped.set(r.kind, [...(grouped.get(r.kind) ?? []), r]);
   }
+  const recordRows = animalRecordRows(grouped);
   const quick = tools.slice(0, 16);
 
   return (
@@ -2955,122 +3261,27 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
             {herds.length === 0 ? (
               <p className={`text-sm ${M}`}>No herds on the farm yet.</p>
             ) : (
-              herds.map((herd) => (
-                <Card
-                  key={herd.id}
-                  size="sm"
-                  role="group"
-                  aria-label={`Herd ${herd.id}`}
-                >
-                  <CardContent className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                      <span className="font-mono">{herd.id}</span>
-                      <Badge variant="outline">{titleCase(herd.species)}</Badge>
-                      <Badge variant="secondary">{herd.head} head</Badge>
-                      {(() => {
-                        const welfare = welfareByHerd.get(herd.id);
-                        if (welfare?.band === undefined) return null;
-                        return (
-                          <Badge
-                            variant={
-                              welfare.band === 'poor' ||
-                              welfare.band === 'cruel'
-                                ? 'destructive'
-                                : 'outline'
-                            }
-                          >
-                            Welfare {welfare.band}
-                            {welfare.score === undefined
-                              ? ''
-                              : ` ${welfare.score}`}
-                            {welfare.premiumMultiplier === undefined
-                              ? ''
-                              : ` · ×${welfare.premiumMultiplier.toFixed(2)}`}
-                          </Badge>
-                        );
-                      })()}
-                      {herd.care ? (
-                        <Badge variant="destructive">Care</Badge>
-                      ) : null}
-                      {herd.ration === undefined ||
-                      herd.ration.complete ? null : (
-                        <Badge variant="destructive">
-                          Ration incomplete
-                          {herd.ration.missing.length === 0
-                            ? ''
-                            : `: ${herd.ration.missing.join(', ')}`}
-                        </Badge>
-                      )}
-                    </div>
-                    <p className={`text-xs ${M}`}>Housing: {herd.housing}</p>
-                    {(() => {
-                      const careRow = careByHerd.get(herd.id);
-                      return careRow === undefined ? null : (
-                        <CareDueCard row={careRow} />
-                      );
-                    })()}
-                    {(() => {
-                      const welfare = welfareByHerd.get(herd.id);
-                      if (welfare === undefined) return null;
-                      return (
-                        <>
-                          {welfare.components.length === 0 ? null : (
-                            <p className={`text-[11px] ${M}`}>
-                              Welfare parts:{' '}
-                              {welfare.components
-                                .map((part) => `${part.label} ${part.value}`)
-                                .join(' · ')}
-                            </p>
-                          )}
-                          {welfare.issues.length === 0 ? null : (
-                            <p className="text-[11px] text-warning">
-                              Welfare concerns: {welfare.issues.join(', ')}
-                            </p>
-                          )}
-                        </>
-                      );
-                    })()}
-                    {herd.saleBlock === undefined ? null : (
-                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-destructive">
-                        <Badge variant="destructive">Sale blocked</Badge>
-                        {herd.saleBlock.reason}
-                        {herd.saleBlock.daysRemaining === undefined
-                          ? ''
-                          : ` ${herd.saleBlock.daysRemaining} day(s) remaining.`}
-                      </p>
-                    )}
-                    <Notes items={herd.hints} />
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        size="sm"
-                        variant={
-                          herdPageId === herd.id ? 'secondary' : 'outline'
-                        }
-                        aria-pressed={herdPageId === herd.id}
-                        aria-label={`Open herd page for ${herd.id}`}
-                        onClick={() => setHerdPageId(herd.id)}
-                      >
-                        Herd page
-                      </Button>
-                      {herd.actions.map((a) => (
-                        <Button
-                          key={`${herd.id}-${a.id}`}
-                          size="sm"
-                          variant="outline"
-                          disabled={!a.available}
-                          title={a.reason ?? a.description}
-                          aria-label={`${a.label} for herd ${herd.id}`}
-                          onClick={() =>
-                            onOpenAction(a.id, prefill(a, 'herd', herd.id))
-                          }
-                        >
-                          {a.label}
-                        </Button>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
+              <List
+                aria-label="Herd board"
+                className="min-h-0"
+                style={{ height: 560 }}
+                rowCount={herds.length}
+                rowHeight={herdRowHeight}
+                rowComponent={HerdBoardRow}
+                rowProps={{
+                  herds,
+                  welfare: welfareByHerd,
+                  care: careByHerd,
+                  herdPageId,
+                  onOpenHerd: setHerdPageId,
+                  onOpenAction,
+                }}
+                rowKey={herdBoardKey}
+                defaultHeight={560}
+                overscanCount={3}
+                listRef={herdListRef}
+                onFocus={(event) => keepRowVisible(herdListRef, event)}
+              />
             )}
           </CardContent>
         </Card>
@@ -3165,34 +3376,24 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
                 No livestock records match.
               </p>
             ) : (
-              <div className="max-h-96 space-y-3 overflow-auto">
-                {[...grouped.entries()].map(([kind, records]) => (
-                  <section key={kind} aria-label={titleCase(kind)}>
-                    <h3 className={H}>
-                      {titleCase(kind)} ({records.length})
-                    </h3>
-                    <ul className="space-y-0.5">
-                      {records.map((r) => (
-                        <li key={`${r.kind}:${r.id}`}>
-                          <button
-                            type="button"
-                            aria-pressed={
-                              selected?.kind === r.kind && selected.id === r.id
-                            }
-                            onClick={() => setSelected(r)}
-                            className={ROW}
-                          >
-                            <span className="font-mono">{r.id}</span>
-                            {r.label === undefined ? null : (
-                              <span className={M}>{r.label}</span>
-                            )}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </div>
+              <List
+                tagName="ul"
+                aria-label="Livestock records"
+                style={{ height: 384 }}
+                rowCount={recordRows.length}
+                rowHeight={recordRowHeight}
+                rowComponent={AnimalRecordListRow}
+                rowProps={{
+                  rows: recordRows,
+                  selected,
+                  onSelect: setSelected,
+                }}
+                rowKey={animalRecordKey}
+                defaultHeight={384}
+                overscanCount={6}
+                listRef={recordListRef}
+                onFocus={(event) => keepRowVisible(recordListRef, event)}
+              />
             )}
           </CardContent>
         </Card>

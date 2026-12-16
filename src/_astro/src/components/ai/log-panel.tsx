@@ -1,4 +1,10 @@
-import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListCallbackRef,
+} from 'react-window';
 import type { JsonObject, JsonValue } from 'type-fest';
 import type { LogLine } from '@/api/types.ts';
 
@@ -17,6 +23,8 @@ export interface ParsedLogLine {
 
 /** Rows rendered at once; the server keeps a larger ring for scrolling back. */
 const MAX_RENDERED_ROWS = 1_000;
+
+const ROW_HEIGHT = 18;
 
 /**
  * Parses one CLI log line.
@@ -79,6 +87,38 @@ function clockTime(at: string): string {
     : date.toLocaleTimeString([], { hour12: false });
 }
 
+type LogRowProps = { lines: readonly ParsedLogLine[] };
+
+function LogRow({
+  index,
+  lines,
+  style,
+  ariaAttributes,
+}: RowComponentProps<LogRowProps>) {
+  const line = lines[index];
+  if (line === undefined) return null;
+  return (
+    <div
+      {...ariaAttributes}
+      style={style}
+      className={`flex gap-2 ${LEVEL_CLASS[line.level]}`}
+    >
+      <span className="w-16 shrink-0 text-muted-foreground">
+        {clockTime(line.at)}
+      </span>
+      <span className="w-10 shrink-0 uppercase">{line.level}</span>
+      <span className="break-all">
+        {line.tool === undefined ? '' : `[${line.tool}] `}
+        {line.message}
+      </span>
+    </div>
+  );
+}
+
+function logKey(index: number, data: LogRowProps): number {
+  return data.lines[index]?.seq ?? index;
+}
+
 export interface LogPanelProps {
   readonly logs: readonly LogLine[];
   readonly onClear: () => void;
@@ -90,23 +130,30 @@ export function LogPanel({ logs, onClear }: LogPanelProps): ReactElement {
   const [stream, setStream] = useState<'all' | 'stdout' | 'stderr'>('all');
   const [search, setSearch] = useState('');
   const [follow, setFollow] = useState(true);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [listApi, setListApi] = useListCallbackRef(null);
 
   const parsed = useMemo(() => logs.map(parseLogLine), [logs]);
-  const visible = parsed.filter(
-    (line) =>
-      (level === 'all' || line.level === level) &&
-      (stream === 'all' || line.stream === stream) &&
-      (search === '' ||
-        line.message.toLowerCase().includes(search.toLowerCase())),
+  const visible = useMemo(
+    () =>
+      parsed.filter(
+        (line) =>
+          (level === 'all' || line.level === level) &&
+          (stream === 'all' || line.stream === stream) &&
+          (search === '' ||
+            line.message.toLowerCase().includes(search.toLowerCase())),
+      ),
+    [parsed, level, stream, search],
   );
-  const shown = visible.slice(-MAX_RENDERED_ROWS);
+  const shown = useMemo(() => visible.slice(-MAX_RENDERED_ROWS), [visible]);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ROW_HEIGHT,
+    key: `${level}:${stream}:${search}`,
+  });
 
   useEffect(() => {
-    if (follow) {
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-    }
-  }, [shown, follow]);
+    if (!follow || shown.length === 0) return;
+    listApi?.scrollToRow({ index: shown.length - 1, align: 'end' });
+  }, [shown, follow, listApi]);
 
   const text = (): string =>
     visible
@@ -189,30 +236,24 @@ export function LogPanel({ logs, onClear }: LogPanelProps): ReactElement {
           Clear view
         </button>
       </div>
-      <div
-        ref={scrollRef}
-        role="log"
-        aria-label="AI job output"
-        className="max-h-[480px] min-h-48 overflow-auto rounded bg-muted p-3 font-mono text-xs"
-      >
+      <div role="log" aria-label="AI job output">
         {shown.length === 0 ? (
-          <p className="text-muted-foreground">Waiting for output…</p>
+          <p className="min-h-48 rounded bg-muted p-3 font-mono text-xs text-muted-foreground">
+            Waiting for output…
+          </p>
         ) : (
-          shown.map((line) => (
-            <div
-              key={line.seq}
-              className={`flex gap-2 ${LEVEL_CLASS[line.level]}`}
-            >
-              <span className="w-16 shrink-0 text-muted-foreground">
-                {clockTime(line.at)}
-              </span>
-              <span className="w-10 shrink-0 uppercase">{line.level}</span>
-              <span className="break-all">
-                {line.tool === undefined ? '' : `[${line.tool}] `}
-                {line.message}
-              </span>
-            </div>
-          ))
+          <List
+            className="min-h-48 rounded bg-muted p-3 font-mono text-xs"
+            style={{ maxHeight: 480 }}
+            rowCount={shown.length}
+            rowHeight={rowHeight}
+            rowComponent={LogRow}
+            rowProps={{ lines: shown }}
+            rowKey={logKey}
+            defaultHeight={480}
+            overscanCount={6}
+            listRef={setListApi}
+          />
         )}
       </div>
       {visible.length > shown.length ? (

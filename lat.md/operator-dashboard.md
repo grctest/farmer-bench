@@ -170,6 +170,18 @@ Runtime request validation uses TypeBox schemas from the same file, including th
 
 [[src/_elysia/app/src/protocol.ts]] is the single source of HTTP and SSE payload shapes: versioned envelopes, the closed error-code union and TypeBox schemas for job requests, turns, sessions and previews.
 
+### OpenAPI contract
+
+The dashboard publishes a machine-readable OpenAPI document derived from the same schemas that validate requests, with no interactive docs UI.
+
+[[src/_elysia/app/src/app.ts#createServerApp]] mounts `@elysia/openapi` at `/api/openapi` with `provider: null`, so only the spec JSON is served (at `/api/openapi/json`); the docs UI is disabled because the CSP set by [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] allows no third-party script. The route sits behind operator auth like every `/api` route except `/api/health`.
+
+Routes declare request schemas in Elysia route options, sourced from [[src/_elysia/app/src/protocol.ts]]: bodies such as [[src/_elysia/app/src/protocol.ts#JobRequestSchema]], [[src/_elysia/app/src/protocol.ts#CreateSessionRequestSchema]], [[src/_elysia/app/src/protocol.ts#TurnSubmissionSchema]], [[src/_elysia/app/src/protocol.ts#AdvanceRequestSchema]], [[src/_elysia/app/src/protocol.ts#PreviewRequestSchema]] and [[src/_elysia/app/src/protocol.ts#ProviderKeySetSchema]], plus params and query schemas. Query schemas stay open and add no numeric bounds where a handler clamps the value itself, so the document never turns a tolerated input into a rejection.
+
+[[src/_elysia/app/src/errors.ts#toApiError]] maps Elysia's `ValidationError` and `ParseError` to `BAD_REQUEST`: validation details are bounded to ten `{ path, message }` fields, and a parse failure reports only that the body could not be parsed.
+
+[[src/_elysia/app/scripts/export-openapi.ts]] assembles the real app without listening, requests only the spec route and writes [[src/_astro/src/api/openapi.json]] (currently 38 paths and 45 operations). The Astro client generates its typed API surface from that file through [[src/_astro/openapi-ts.config.ts]].
+
 ### Error mapping
 
 [[src/_elysia/app/src/errors.ts#ApiError]] maps each closed error code to an HTTP status and converts unknown throws into safe envelopes carrying a `requestId`, never a stack trace.

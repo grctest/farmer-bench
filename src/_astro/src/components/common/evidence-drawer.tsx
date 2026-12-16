@@ -1,4 +1,10 @@
-import type { ReactNode } from 'react';
+import type { FocusEvent, ReactNode } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +35,182 @@ export interface EvidenceSection {
   /** Free content when the evidence is a table or a receipt, not label/value. */
   readonly body?: ReactNode;
   readonly note?: string;
+}
+
+/** Lists longer than this window their rows; shorter ones stay in flow. */
+const VIRTUALIZE_AT = 50;
+const ROW_HEIGHT = 26;
+const ID_ROW_HEIGHT = 34;
+
+type EvidenceRowsProps = { rows: readonly EvidenceRow[] };
+
+function EvidenceRowCell({
+  index,
+  rows,
+  style,
+  ariaAttributes,
+}: RowComponentProps<EvidenceRowsProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  return (
+    <div
+      {...ariaAttributes}
+      style={style}
+      className="grid grid-cols-2 gap-x-3 px-1 text-xs"
+    >
+      <dt className="text-muted-foreground">{row.label}</dt>
+      <dd className="flex items-baseline justify-end gap-1 text-right tabular-nums">
+        <span className="break-all">{row.value}</span>
+        {row.basis === undefined ? null : (
+          <span className="text-[10px] uppercase text-muted-foreground">
+            {row.basis}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function evidenceRowKey(index: number, data: EvidenceRowsProps): string {
+  const row = data.rows[index];
+  return row === undefined ? String(index) : `${row.label}:${index}`;
+}
+
+export function EvidenceRows({
+  rows,
+}: {
+  readonly rows: readonly EvidenceRow[];
+}) {
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ROW_HEIGHT,
+    key: rows.length,
+  });
+  if (rows.length <= VIRTUALIZE_AT) {
+    return (
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {rows.map((row, index) => (
+          <div key={`${row.label}-${index}`} className="contents">
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="flex items-baseline justify-end gap-1 text-right tabular-nums">
+              <span className="break-all">{row.value}</span>
+              {row.basis === undefined ? null : (
+                <span className="text-[10px] uppercase text-muted-foreground">
+                  {row.basis}
+                </span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  return (
+    <List
+      tagName="dl"
+      className="max-h-80 rounded border"
+      rowCount={rows.length}
+      rowHeight={rowHeight}
+      rowComponent={EvidenceRowCell}
+      rowProps={{ rows }}
+      rowKey={evidenceRowKey}
+      defaultHeight={320}
+      overscanCount={4}
+    />
+  );
+}
+
+type EvidenceIdsProps = { ids: readonly string[] };
+
+function EvidenceIdRow({
+  index,
+  ids,
+  style,
+  ariaAttributes,
+}: RowComponentProps<EvidenceIdsProps>) {
+  const id = ids[index];
+  if (id === undefined) return null;
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="flex items-center gap-2 rounded border px-2 py-1 font-mono text-xs"
+    >
+      <span className="min-w-0 flex-1 break-all">{id}</span>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`Copy id ${id}`}
+        onClick={() => {
+          void navigator.clipboard?.writeText(id);
+        }}
+      >
+        Copy
+      </Button>
+    </li>
+  );
+}
+
+function evidenceIdKey(index: number, data: EvidenceIdsProps): string {
+  return data.ids[index] ?? String(index);
+}
+
+export function EvidenceIds({ ids }: { readonly ids: readonly string[] }) {
+  const listRef = useListRef(null);
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: ID_ROW_HEIGHT,
+    key: ids.length,
+  });
+  const keepFocusedRowVisible = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+  if (ids.length <= VIRTUALIZE_AT) {
+    return (
+      <ul className="space-y-1">
+        {ids.map((id) => (
+          <li
+            key={id}
+            className="flex items-center gap-2 rounded border px-2 py-1 font-mono text-xs"
+          >
+            <span className="min-w-0 flex-1 break-all">{id}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={`Copy id ${id}`}
+              onClick={() => {
+                void navigator.clipboard?.writeText(id);
+              }}
+            >
+              Copy
+            </Button>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <List
+      tagName="ul"
+      className="max-h-80"
+      rowCount={ids.length}
+      rowHeight={rowHeight}
+      rowComponent={EvidenceIdRow}
+      rowProps={{ ids }}
+      rowKey={evidenceIdKey}
+      defaultHeight={256}
+      overscanCount={4}
+      listRef={listRef}
+      onFocus={keepFocusedRowVisible}
+    />
+  );
 }
 
 /**
@@ -81,21 +263,7 @@ export function EvidenceDrawer({
               </h3>
               {section.rows === undefined ||
               section.rows.length === 0 ? null : (
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                  {section.rows.map((row, index) => (
-                    <div key={`${row.label}-${index}`} className="contents">
-                      <dt className="text-muted-foreground">{row.label}</dt>
-                      <dd className="flex items-baseline justify-end gap-1 text-right tabular-nums">
-                        <span className="break-all">{row.value}</span>
-                        {row.basis === undefined ? null : (
-                          <span className="text-[10px] uppercase text-muted-foreground">
-                            {row.basis}
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                <EvidenceRows rows={section.rows} />
               )}
               {section.body}
               {section.note === undefined ? null : (
@@ -123,26 +291,7 @@ export function EvidenceDrawer({
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 Ids
               </h3>
-              <ul className="space-y-1">
-                {ids.map((id) => (
-                  <li
-                    key={id}
-                    className="flex items-center gap-2 rounded border px-2 py-1 font-mono text-xs"
-                  >
-                    <span className="min-w-0 flex-1 break-all">{id}</span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Copy id ${id}`}
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(id);
-                      }}
-                    >
-                      Copy
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <EvidenceIds ids={ids} />
             </section>
           )}
         </div>

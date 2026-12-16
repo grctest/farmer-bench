@@ -206,6 +206,68 @@ module.exports = {
           'npm-peer'
         ]
       }
+    },
+
+    // Project-boundary architecture rules. Layering *inside* src/farmbench is
+    // owned by src/farmbench/core/layer-table.ts and scripts/check-architecture.ts;
+    // these rules cover the boundaries between the core, the dashboard
+    // (src/_astro) and the server (src/_elysia).
+    {
+      name: 'core-no-dashboard',
+      severity: 'error',
+      comment:
+        'The farmbench core must stay independent of the dashboard and the server. ' +
+        'src/farmbench may not import src/_astro or src/_elysia - the dependency ' +
+        'points the other way (dashboard/server -> core).',
+      from: {
+        path: '^src/farmbench/'
+      },
+      to: {
+        path: '^src/(_astro|_elysia)/'
+      }
+    },
+    {
+      name: 'web-server-contract-only',
+      severity: 'warn',
+      comment:
+        'The Astro dashboard may only consume the server through its protocol ' +
+        'contract (src/_elysia/app/src/protocol.ts), never through server internals.',
+      from: {
+        path: '^src/_astro/'
+      },
+      to: {
+        path: '^src/_elysia/',
+        pathNot: '^src/_elysia/app/src/protocol[.]ts$'
+      }
+    },
+    {
+      name: 'web-core-shared-only',
+      severity: 'warn',
+      comment:
+        'The Astro dashboard may only consume the core through the shared ' +
+        'providers/job-limits.ts module, never through core internals.',
+      from: {
+        path: '^src/_astro/'
+      },
+      to: {
+        path: '^src/farmbench/',
+        pathNot: '^src/farmbench/providers/job-limits[.]ts$'
+      }
+    },
+    {
+      name: 'server-core-public-only',
+      severity: 'warn',
+      comment:
+        'The server should consume the core through its public entry point ' +
+        '(src/farmbench/index.ts), not through deep engine/tools modules. ' +
+        'Existing deep imports are ratcheted in the known-violations baseline.',
+      from: {
+        path: '^src/_elysia/'
+      },
+      to: {
+        path: '^src/farmbench/',
+        pathNot: '^src/farmbench/index[.]ts$'
+      }
     }
   ],
   options: {
@@ -216,10 +278,22 @@ module.exports = {
     },
 
     // Which modules to exclude
-    // exclude : {
-    //   // path: an array of regular expressions in strings to match against
-    //   path: '',
-    // },
+    exclude: {
+      // path: an array of regular expressions in strings to match against
+      path: [
+        '(^|/)node_modules/',
+        '(^|/)lat[.]md/',
+        '(^|/)docs/',
+        '(^|/)foodtruckbench/',
+        '(^|/)skillstate/',
+        '(^|/)[.]opencode/',
+        '(^|/)[.]audit-probe-work/',
+        '(^|/)dist/',
+        '(^|/)[.]astro/',
+        '(^|/)playwright-report[^/]*/',
+        '(^|/)test-results[^/]*/'
+      ]
+    },
 
     // Which modules to exclusively include (array of regular expressions in strings)
     // dependency-cruiser will skip everything that doesn't match this pattern
@@ -261,7 +335,7 @@ module.exports = {
     // false (the default): ignore dependencies that only exist before typescript-to-javascript compilation
     // true: also detect dependencies that only exist before typescript-to-javascript compilation
     // 'specify': for each dependency identify whether it only exists before compilation or also after
-    // tsPreCompilationDeps: false,
+    tsPreCompilationDeps: 'specify',
     
     // list of extensions to scan that aren't javascript or compile-to-javascript.
     // Empty by default. Only put extensions in here that you want to take into
@@ -284,7 +358,7 @@ module.exports = {
     // dependency-cruiser's current working directory). When not provided
     // defaults to './tsconfig.json'.
     tsConfig: {
-      fileName: 'tsconfig.json'
+      fileName: process.env.DEPCRUISE_TSCONFIG ?? 'tsconfig.json'
     },
 
     // Webpack configuration to use to get resolve options from.
@@ -350,6 +424,24 @@ module.exports = {
     // analysis strictly necessary for checking the rule set only. 
     // See https://github.com/sverweij/dependency-cruiser/blob/main/doc/options-reference.md#skipanalysisnotinrules
     skipAnalysisNotInRules: true,
+
+    // Known violations ratcheted in .dependency-cruiser-known-violations.json.
+    // It holds server-core-public-only entries (src/_elysia -> src/farmbench
+    // deep imports), so it is only loaded for the server cruise - the one run
+    // that can see every entry. Loading it in the other deps:* runs would report
+    // the entries as stale and invite a shrink-only update that deletes them.
+    // The deps:* scripts don't pass --ignore-known, so the baseline is loaded
+    // here instead. Regenerate/update it with
+    // `DEPCRUISE_TSCONFIG=src/_elysia/app/tsconfig.json depcruise src/_elysia/app --config .dependency-cruiser.cjs --baseline --baseline-mode shrink-only`.
+    knownViolations: (process.env.DEPCRUISE_TSCONFIG ?? '').includes('_elysia')
+      ? require('./.dependency-cruiser-known-violations.json')
+      : [],
+
+    // Baseline updates may only shrink: fixed violations are dropped, new ones
+    // are never silently absorbed.
+    baseline: {
+      mode: 'shrink-only'
+    },
     
     /* List of built-in modules to use on top of the ones node declares.
 

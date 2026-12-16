@@ -1,4 +1,10 @@
-import { Fragment, type ReactNode } from 'react';
+import { type FocusEvent, Fragment, type ReactNode } from 'react';
+import {
+  List,
+  type RowComponentProps,
+  useDynamicRowHeight,
+  useListRef,
+} from 'react-window';
 import {
   MetricGauge,
   MoneyValue,
@@ -9,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import type {
   BuyerStandingView,
   BuyerTermsView,
+  CounterpartyStandingView,
   CustomHireDeskView,
   ElevatorView,
   MarketingView,
@@ -30,7 +37,7 @@ import {
   settlementPreview,
 } from '@/game/settlement-preview';
 import { money, titleCase } from '@/lib/format';
-import { BuyerCard } from './buyer-card';
+import { BUYER_UNPUBLISHED, buyerFacts, buyerSuspension } from './buyer-card';
 
 // @lat: [[web-client#Web client#Components#Market depth boards]]
 const HEADING =
@@ -38,6 +45,34 @@ const HEADING =
 const MUTED = 'text-muted-foreground';
 const ROW = 'flex flex-wrap items-baseline gap-2 text-xs';
 const TABLE_ROW = 'border-t border-border/50 [&>td]:py-1';
+
+/**
+ * Lists above this many rows switch to a virtualized viewport; below it the
+ * plain markup stays exactly as it was (and is fully server rendered).
+ */
+export const VIRTUALIZE_AT = 50;
+
+/**
+ * Row-focus scrolling for virtualized lists: when a control inside a row takes
+ * focus, scroll that row back into view. Without it the browser would try to
+ * scroll the (possibly unmounted) focused element itself and lose the row.
+ */
+export function useRowFocusScroll() {
+  const listRef = useListRef(null);
+  const onRowFocus = (event: FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const position = target
+      .closest('[aria-posinset]')
+      ?.getAttribute('aria-posinset');
+    if (position === null || position === undefined) return;
+    const index = Number(position) - 1;
+    if (Number.isInteger(index) && index >= 0) {
+      listRef.current?.scrollToRow({ index });
+    }
+  };
+  return { listRef, onRowFocus };
+}
 
 function pct(value: number | null | undefined): string {
   return value === undefined || value === null
@@ -53,6 +88,159 @@ const TONE_CLASS: Record<QualityTone, string> = {
   muted: 'text-muted-foreground',
 };
 
+type StorageLotFlags = {
+  readonly storageStructureId?: string;
+  readonly holdingWindowExceeded?: boolean;
+  readonly siloHeatingRisk?: boolean;
+};
+
+type LotRowProps = {
+  lots: readonly SaleableLotView[];
+  onSell?: (lot: SaleableLotView) => void;
+  currentDay?: number;
+  daysHeld?: ReadonlyMap<string, number>;
+  storageLots?: ReadonlyMap<string, StorageLotFlags>;
+};
+
+function lotRowKey(index: number, data: LotRowProps): string {
+  return data.lots[index]?.lotId ?? String(index);
+}
+
+function lotQualityLines(
+  lot: SaleableLotView,
+  currentDay?: number,
+  daysHeld?: ReadonlyMap<string, number>,
+  storageLots?: ReadonlyMap<string, StorageLotFlags>,
+) {
+  const held = daysHeld?.get(lot.lotId);
+  const storage = storageLots?.get(lot.lotId);
+  return lotQuality(lot, {
+    ...(held === undefined ? {} : { daysHeld: held }),
+    ...(currentDay === undefined ? {} : { currentDay }),
+    ...(storage === undefined ? {} : { storage }),
+  });
+}
+
+function LotDetail({
+  lot,
+  quality,
+  mixing,
+}: {
+  lot: SaleableLotView;
+  quality: ReturnType<typeof lotQuality>;
+  mixing: string | undefined;
+}) {
+  return (
+    <>
+      {mixing === undefined ? null : (
+        <p className="mb-1 text-[11px] text-warning">{mixing}</p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-[11px] text-muted-foreground">
+          Quality detail
+        </summary>
+        <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
+          {quality.map((line) => (
+            <div key={line.label} className="contents">
+              <dt className="text-muted-foreground">{line.label}</dt>
+              <dd
+                className={`text-right tabular-nums ${
+                  line.tone === undefined ? '' : TONE_CLASS[line.tone]
+                }`}
+              >
+                {line.value}
+                {line.reason === undefined ? null : (
+                  <span className="block text-[10px] text-muted-foreground">
+                    {line.reason}
+                  </span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <InspectionPanel lot={lot} />
+      </details>
+    </>
+  );
+}
+
+function LotGrade({ lot }: { lot: SaleableLotView }) {
+  return (
+    <>
+      {lot.grade ?? 'ungraded'}
+      {lot.inspectionRecommended === true ? <RiskBadge level="medium" /> : null}
+      {lot.phiViolated ? (
+        <span className="ml-1 text-destructive">PHI</span>
+      ) : null}
+      {lot.wetHoldingHours > 0 ? (
+        <span className="ml-1 text-warning">{lot.wetHoldingHours}h wet</span>
+      ) : null}
+    </>
+  );
+}
+
+function Haircut({ lot }: { lot: SaleableLotView }) {
+  return lot.basePriceCentsPerUnit > lot.netQuoteCentsPerUnit ? (
+    <span className="text-destructive">
+      -{money(lot.basePriceCentsPerUnit - lot.netQuoteCentsPerUnit)}
+    </span>
+  ) : (
+    <span className="text-success">full</span>
+  );
+}
+
+function SaleableLotRow({
+  index,
+  lots,
+  onSell,
+  currentDay,
+  daysHeld,
+  storageLots,
+  style,
+  ariaAttributes,
+}: RowComponentProps<LotRowProps>) {
+  const lot = lots[index];
+  if (lot === undefined) return null;
+  const quality = lotQualityLines(lot, currentDay, daysHeld, storageLots);
+  const mixing = mixingWarning(lot);
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className="border-t border-border/50 px-1 py-1"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-mono">{lot.lotId}</span>
+        <span>{lot.cropId}</span>
+        <span className="tabular-nums">
+          {lot.quantity} {lot.unit}
+        </span>
+        <span>
+          <LotGrade lot={lot} />
+        </span>
+        <span className="tabular-nums">
+          <MoneyValue cents={lot.netQuoteCentsPerUnit} />
+        </span>
+        <span className="tabular-nums">
+          <Haircut lot={lot} />
+        </span>
+        <span className="tabular-nums">{pct(lot.moisturePct)}</span>
+        {onSell === undefined ? null : (
+          <Button
+            size="xs"
+            className="ml-auto"
+            aria-label={`Sell lot ${lot.lotId}`}
+            onClick={() => onSell(lot)}
+          >
+            Sell
+          </Button>
+        )}
+      </div>
+      <LotDetail lot={lot} quality={quality} mixing={mixing} />
+    </li>
+  );
+}
+
 export function SaleableLots({
   lots,
   onSell,
@@ -64,20 +252,39 @@ export function SaleableLots({
   onSell?: (lot: SaleableLotView) => void;
   currentDay?: number;
   daysHeld?: ReadonlyMap<string, number>;
-  storageLots?: ReadonlyMap<
-    string,
-    {
-      readonly storageStructureId?: string;
-      readonly holdingWindowExceeded?: boolean;
-      readonly siloHeatingRisk?: boolean;
-    }
-  >;
+  storageLots?: ReadonlyMap<string, StorageLotFlags>;
 }) {
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 68,
+    key: lots.length,
+  });
+  const { listRef, onRowFocus } = useRowFocusScroll();
   return (
     <div>
       <h3 className={HEADING}>Saleable lots ({lots.length})</h3>
       {lots.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>No saleable lots in storage.</p>
+      ) : lots.length > VIRTUALIZE_AT ? (
+        <List
+          tagName="ul"
+          className="max-h-64 text-xs"
+          style={{ maxHeight: 256 }}
+          rowCount={lots.length}
+          rowHeight={rowHeight}
+          rowComponent={SaleableLotRow}
+          rowProps={{
+            lots,
+            ...(onSell === undefined ? {} : { onSell }),
+            ...(currentDay === undefined ? {} : { currentDay }),
+            ...(daysHeld === undefined ? {} : { daysHeld }),
+            ...(storageLots === undefined ? {} : { storageLots }),
+          }}
+          rowKey={lotRowKey}
+          defaultHeight={256}
+          overscanCount={3}
+          listRef={listRef}
+          onFocus={onRowFocus}
+        />
       ) : (
         <div className="max-h-64 overflow-auto">
           <table className="w-full text-xs">
@@ -103,13 +310,12 @@ export function SaleableLots({
             </thead>
             <tbody className="tabular-nums">
               {lots.map((lot) => {
-                const held = daysHeld?.get(lot.lotId);
-                const storage = storageLots?.get(lot.lotId);
-                const quality = lotQuality(lot, {
-                  ...(held === undefined ? {} : { daysHeld: held }),
-                  ...(currentDay === undefined ? {} : { currentDay }),
-                  ...(storage === undefined ? {} : { storage }),
-                });
+                const quality = lotQualityLines(
+                  lot,
+                  currentDay,
+                  daysHeld,
+                  storageLots,
+                );
                 const mixing = mixingWarning(lot);
                 return (
                   <Fragment key={lot.lotId}>
@@ -120,35 +326,13 @@ export function SaleableLots({
                         {lot.quantity} {lot.unit}
                       </td>
                       <td>
-                        {lot.grade ?? 'ungraded'}
-                        {lot.inspectionRecommended === true ? (
-                          <RiskBadge level="medium" />
-                        ) : null}
-                        {lot.phiViolated ? (
-                          <span className="ml-1 text-destructive">PHI</span>
-                        ) : null}
-                        {lot.wetHoldingHours > 0 ? (
-                          <span className="ml-1 text-warning">
-                            {lot.wetHoldingHours}h wet
-                          </span>
-                        ) : null}
+                        <LotGrade lot={lot} />
                       </td>
                       <td className="text-right">
                         <MoneyValue cents={lot.netQuoteCentsPerUnit} />
                       </td>
                       <td className="text-right">
-                        {lot.basePriceCentsPerUnit >
-                        lot.netQuoteCentsPerUnit ? (
-                          <span className="text-destructive">
-                            -
-                            {money(
-                              lot.basePriceCentsPerUnit -
-                                lot.netQuoteCentsPerUnit,
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-success">full</span>
-                        )}
+                        <Haircut lot={lot} />
                       </td>
                       <td className="text-right">{pct(lot.moisturePct)}</td>
                       <td className="text-right">
@@ -165,40 +349,11 @@ export function SaleableLots({
                     </tr>
                     <tr>
                       <td colSpan={8} className="pb-2">
-                        {mixing === undefined ? null : (
-                          <p className="mb-1 text-[11px] text-warning">
-                            {mixing}
-                          </p>
-                        )}
-                        <details>
-                          <summary className="cursor-pointer text-[11px] text-muted-foreground">
-                            Quality detail
-                          </summary>
-                          <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
-                            {quality.map((line) => (
-                              <div key={line.label} className="contents">
-                                <dt className="text-muted-foreground">
-                                  {line.label}
-                                </dt>
-                                <dd
-                                  className={`text-right tabular-nums ${
-                                    line.tone === undefined
-                                      ? ''
-                                      : TONE_CLASS[line.tone]
-                                  }`}
-                                >
-                                  {line.value}
-                                  {line.reason === undefined ? null : (
-                                    <span className="block text-[10px] text-muted-foreground">
-                                      {line.reason}
-                                    </span>
-                                  )}
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
-                          <InspectionPanel lot={lot} />
-                        </details>
+                        <LotDetail
+                          lot={lot}
+                          quality={quality}
+                          mixing={mixing}
+                        />
                       </td>
                     </tr>
                   </Fragment>
@@ -253,6 +408,118 @@ function InspectionPanel({ lot }: { lot: SaleableLotView }) {
   );
 }
 
+type BuyerRowProps = {
+  buyers: readonly CounterpartyStandingView[];
+  receivableByBuyer?: ReadonlyMap<string, number>;
+};
+
+type BuyerComparisonRow = ReturnType<typeof buyerComparison>[number];
+
+const COMPARISON_COLUMNS =
+  'grid grid-cols-[minmax(0,1.2fr)_repeat(5,minmax(0,0.6fr))] gap-2';
+
+type ComparisonRowProps = {
+  rows: readonly BuyerComparisonRow[];
+  suspendedIds: ReadonlySet<string>;
+};
+
+function comparisonRowKey(index: number, data: ComparisonRowProps): string {
+  return data.rows[index]?.counterpartyId ?? String(index);
+}
+
+function ComparisonRow({
+  index,
+  rows,
+  suspendedIds,
+  style,
+  ariaAttributes,
+}: RowComponentProps<ComparisonRowProps>) {
+  const row = rows[index];
+  if (row === undefined) return null;
+  const suspended = suspendedIds.has(row.counterpartyId);
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className={`${COMPARISON_COLUMNS} border-t border-border/50 py-1 tabular-nums ${
+        suspended ? MUTED : ''
+      }`}
+    >
+      <span className="truncate font-mono">
+        {row.counterpartyId}
+        {suspended ? ' · suspended' : ''}
+      </span>
+      <span className="truncate">{row.band}</span>
+      <span className="text-right">{row.score}</span>
+      <span className="text-right">
+        ×{Math.round(row.priceMultiplier * 100) / 100}
+      </span>
+      <span className="text-right">
+        ×{Math.round(row.relativeMultiplier * 100) / 100}
+      </span>
+      <span className="text-right">
+        <MoneyValue cents={row.netEstimateCents} state="estimate" />
+      </span>
+    </li>
+  );
+}
+
+function buyerRowKey(index: number, data: BuyerRowProps): string {
+  return data.buyers[index]?.counterpartyId ?? String(index);
+}
+
+function BuyerRow({
+  index,
+  buyers,
+  receivableByBuyer,
+  style,
+  ariaAttributes,
+}: RowComponentProps<BuyerRowProps>) {
+  const buyer = buyers[index];
+  if (buyer === undefined) return null;
+  const suspension = buyerSuspension(buyer);
+  const facts = buyerFacts(buyer, receivableByBuyer?.get(buyer.counterpartyId));
+  return (
+    <li
+      {...ariaAttributes}
+      style={style}
+      className={`rounded border border-border/50 p-1.5 text-xs ${
+        suspension === undefined ? '' : MUTED
+      }`}
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-mono">{buyer.counterpartyId}</span>
+        <Badge variant="outline">{buyer.band}</Badge>
+        {suspension === undefined ? null : (
+          <Badge variant="destructive">{suspension}</Badge>
+        )}
+        <span className={`ml-auto tabular-nums ${MUTED}`}>
+          ×{Math.round(buyer.priceMultiplier * 100) / 100}
+        </span>
+      </div>
+      <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
+        {facts.map((fact) => (
+          <div key={fact.label} className="contents">
+            <dt className="text-muted-foreground">{fact.label}</dt>
+            <dd
+              className={`text-right tabular-nums ${
+                fact.missing === true ? MUTED : ''
+              }`}
+            >
+              {fact.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={`mt-1 text-[10px] ${MUTED}`}>
+        {BUYER_UNPUBLISHED.map(
+          (item) => `${item.field}: Not published (${item.reason}).`,
+        ).join(' ')}
+      </p>
+    </li>
+  );
+}
+
 export function BuyerBoard({
   standing,
   elevator,
@@ -266,6 +533,12 @@ export function BuyerBoard({
   suspended?: readonly string[];
   receivableByBuyer?: ReadonlyMap<string, number>;
 }) {
+  const buyers = standing?.counterparties ?? [];
+  const rowHeight = useDynamicRowHeight({
+    defaultRowHeight: 104,
+    key: buyers.length,
+  });
+  const { listRef, onRowFocus } = useRowFocusScroll();
   const suspendedIds = new Set(suspended ?? []);
   const comparison =
     standing === undefined || lot === undefined
@@ -292,20 +565,23 @@ export function BuyerBoard({
         <p className={`text-xs ${MUTED}`}>No buyer standing reported.</p>
       ) : (
         <>
-          <ul className="space-y-1 text-xs">
-            {standing.counterparties.map((buyer) => {
-              const receivable = receivableByBuyer?.get(buyer.counterpartyId);
-              return (
-                <BuyerCard
-                  key={buyer.counterpartyId}
-                  buyer={buyer}
-                  {...(receivable === undefined
-                    ? {}
-                    : { receivableCents: receivable })}
-                />
-              );
-            })}
-          </ul>
+          <List
+            tagName="ul"
+            className="text-xs"
+            style={{ maxHeight: 384 }}
+            rowCount={buyers.length}
+            rowHeight={rowHeight}
+            rowComponent={BuyerRow}
+            rowProps={{
+              buyers,
+              ...(receivableByBuyer === undefined ? {} : { receivableByBuyer }),
+            }}
+            rowKey={buyerRowKey}
+            defaultHeight={384}
+            overscanCount={3}
+            listRef={listRef}
+            onFocus={onRowFocus}
+          />
           {openBuyers !== undefined && openBuyers.length === 0 ? (
             <p className="text-xs text-warning">
               Every buyer is suspended. Use the cull or disposal route (Manage
@@ -317,52 +593,84 @@ export function BuyerBoard({
       {comparison.length === 0 ? null : (
         <div>
           <h4 className={HEADING}>Net by buyer · estimate</h4>
-          <table className="w-full text-xs">
-            <thead>
-              <tr className={`text-left ${MUTED}`}>
-                <th scope="col">Buyer</th>
-                <th scope="col">Band</th>
-                <th scope="col" className="text-right">
-                  Score
-                </th>
-                <th scope="col" className="text-right">
-                  Standing
-                </th>
-                <th scope="col" className="text-right">
-                  Relative
-                </th>
-                <th scope="col" className="text-right">
-                  Net/unit
-                </th>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {comparison.map((row) => (
-                <tr
-                  key={row.counterpartyId}
-                  className={`${TABLE_ROW} ${
-                    suspendedIds.has(row.counterpartyId) ? MUTED : ''
-                  }`}
-                >
-                  <td className="font-mono">
-                    {row.counterpartyId}
-                    {suspendedIds.has(row.counterpartyId) ? ' · suspended' : ''}
-                  </td>
-                  <td>{row.band}</td>
-                  <td className="text-right">{row.score}</td>
-                  <td className="text-right">
-                    ×{Math.round(row.priceMultiplier * 100) / 100}
-                  </td>
-                  <td className="text-right">
-                    ×{Math.round(row.relativeMultiplier * 100) / 100}
-                  </td>
-                  <td className="text-right">
-                    <MoneyValue cents={row.netEstimateCents} state="estimate" />
-                  </td>
+          {comparison.length > VIRTUALIZE_AT ? (
+            <div className="text-xs">
+              <div
+                className={`${COMPARISON_COLUMNS} border-b pb-1 text-muted-foreground`}
+              >
+                <span>Buyer</span>
+                <span>Band</span>
+                <span className="text-right">Score</span>
+                <span className="text-right">Standing</span>
+                <span className="text-right">Relative</span>
+                <span className="text-right">Net/unit</span>
+              </div>
+              <List
+                tagName="ul"
+                aria-label="Buyer comparison"
+                style={{ maxHeight: 320 }}
+                rowCount={comparison.length}
+                rowHeight={28}
+                rowComponent={ComparisonRow}
+                rowProps={{ rows: comparison, suspendedIds }}
+                rowKey={comparisonRowKey}
+                defaultHeight={320}
+                overscanCount={4}
+              />
+            </div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className={`text-left ${MUTED}`}>
+                  <th scope="col">Buyer</th>
+                  <th scope="col">Band</th>
+                  <th scope="col" className="text-right">
+                    Score
+                  </th>
+                  <th scope="col" className="text-right">
+                    Standing
+                  </th>
+                  <th scope="col" className="text-right">
+                    Relative
+                  </th>
+                  <th scope="col" className="text-right">
+                    Net/unit
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="tabular-nums">
+                {comparison.map((row) => (
+                  <tr
+                    key={row.counterpartyId}
+                    className={`${TABLE_ROW} ${
+                      suspendedIds.has(row.counterpartyId) ? MUTED : ''
+                    }`}
+                  >
+                    <td className="font-mono">
+                      {row.counterpartyId}
+                      {suspendedIds.has(row.counterpartyId)
+                        ? ' · suspended'
+                        : ''}
+                    </td>
+                    <td>{row.band}</td>
+                    <td className="text-right">{row.score}</td>
+                    <td className="text-right">
+                      ×{Math.round(row.priceMultiplier * 100) / 100}
+                    </td>
+                    <td className="text-right">
+                      ×{Math.round(row.relativeMultiplier * 100) / 100}
+                    </td>
+                    <td className="text-right">
+                      <MoneyValue
+                        cents={row.netEstimateCents}
+                        state="estimate"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           {bestOpen === undefined ? null : (
             <p className="mt-1 text-[10px]">
               Best open buyer:{' '}

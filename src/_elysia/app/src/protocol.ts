@@ -1,4 +1,4 @@
-import { type Static, Type } from '@sinclair/typebox';
+import { type Static, type TSchema, Type } from '@sinclair/typebox';
 import type { UnknownRecord } from 'type-fest';
 import {
   JOB_DAYS_MAX,
@@ -910,10 +910,9 @@ const SessionSpanSchema = Type.Union(
 );
 
 /** One closed provider-id set shared with the FarmBench CLI. */
-const ProviderIdSchema = Type.Unsafe<ProviderId>({
-  type: 'string',
-  enum: [...PROVIDER_IDS],
-});
+const ProviderIdSchema = Type.Union(
+  PROVIDER_IDS.map((provider) => Type.Literal(provider)),
+);
 
 /** Body for adding or replacing a dashboard-managed provider key. */
 export const ProviderKeySetSchema = Type.Object(
@@ -1034,10 +1033,14 @@ export const AdvanceRequestSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export type AdvanceRequest = Static<typeof AdvanceRequestSchema>;
+
 export const PreviewRequestSchema = Type.Object(
   { calls: Type.Array(BatchCallSchema) },
   { additionalProperties: false },
 );
+
+export type PreviewRequest = Static<typeof PreviewRequestSchema>;
 
 export interface SessionView {
   readonly sessionId: string;
@@ -4419,3 +4422,122 @@ export interface ReplayQuery {
   readonly diffFrom?: number;
   readonly diffTo?: number;
 }
+
+// --- Route schemas for the OpenAPI document -------------------------------
+// The handlers keep parsing `new URL(request.url)` themselves, so query
+// schemas stay open and add no numeric bounds: a value the handler clamps must
+// not become a rejection here. String lengths mirror the limits queryString
+// already enforced.
+
+/** Success envelope shared by the dashboard JSON routes. */
+export const ApiOkEnvelopeSchema = <T extends TSchema>(data: T) =>
+  Type.Object({
+    kind: Type.Literal('api_ok'),
+    schemaVersion: Type.Literal(SCHEMA_VERSION),
+    requestId: Type.String(),
+    data,
+  });
+
+/** Browser-safe operator session state; mirrors {@link AuthSessionView}. */
+export const AuthSessionViewSchema = Type.Object({
+  authenticated: Type.Boolean(),
+  tokenRequired: Type.Boolean(),
+  idleTimeoutSeconds: Type.Optional(Type.Number()),
+});
+
+/** Query objects stay open: handlers ignore unknown parameters. */
+const OpenQuery = <T extends Parameters<typeof Type.Object>[0]>(
+  properties: T,
+) => Type.Object(properties, { additionalProperties: true });
+
+/**
+ * Integer query value. Query strings arrive as text, so the schema accepts
+ * canonical decimal text - including an empty value, which the handlers treat
+ * as absent - as well as a real integer. Handlers still parse and clamp it.
+ */
+const QueryInt = Type.Union([
+  Type.Integer(),
+  Type.String({ pattern: '^(-?[0-9]+)?$' }),
+]);
+
+export const SessionIdParamsSchema = Type.Object({
+  sessionId: BoundedString(128),
+});
+
+export const JobIdParamsSchema = Type.Object({
+  jobId: BoundedString(128),
+});
+
+export const RunRefParamsSchema = Type.Object({
+  runRef: BoundedString(1024),
+});
+
+export const SeasonIdParamsSchema = Type.Object({
+  seasonId: BoundedString(256),
+});
+
+export const ProviderParamsSchema = Type.Object({
+  provider: BoundedString(64),
+});
+
+/** GET /api/runs filters and page window. */
+export const RunsQuerySchema = OpenQuery({
+  provider: Type.Optional(Type.String({ maxLength: 128 })),
+  outcome: Type.Optional(Type.String({ maxLength: 64 })),
+  seasonId: Type.Optional(Type.String({ maxLength: 256 })),
+  offset: Type.Optional(QueryInt),
+  limit: Type.Optional(QueryInt),
+});
+
+/** GET /api/runs/:runRef/replay page window and optional frame diff. */
+export const ReplayQuerySchema = OpenQuery({
+  offset: Type.Optional(QueryInt),
+  limit: Type.Optional(QueryInt),
+  diffFrom: Type.Optional(QueryInt),
+  diffTo: Type.Optional(QueryInt),
+});
+
+/** GET /api/runs/:runRef/replay/state frame selector. */
+export const ReplayStateQuerySchema = OpenQuery({
+  tick: Type.Optional(QueryInt),
+});
+
+/** GET /api/compare run references. */
+export const CompareQuerySchema = OpenQuery({
+  left: Type.Optional(Type.String({ maxLength: 1024 })),
+  right: Type.Optional(Type.String({ maxLength: 1024 })),
+});
+
+/** GET /api/sessions status filter. */
+export const SessionsQuerySchema = OpenQuery({
+  status: Type.Optional(Type.String({ maxLength: 32 })),
+});
+
+/** GET /api/sessions/:sessionId/tools tool filters. */
+export const SessionToolsQuerySchema = OpenQuery({
+  domain: Type.Optional(Type.String({ maxLength: 128 })),
+  phase: Type.Optional(Type.String({ maxLength: 64 })),
+  available: Type.Optional(Type.String({ maxLength: 8 })),
+});
+
+/** GET /api/sessions/:sessionId/history page window. */
+export const SessionHistoryQuerySchema = OpenQuery({
+  offset: Type.Optional(QueryInt),
+  limit: Type.Optional(QueryInt),
+});
+
+/** GET /api/models provider selector and refresh flag. */
+export const ModelsQuerySchema = OpenQuery({
+  provider: Type.Optional(Type.String({ maxLength: 32 })),
+  refresh: Type.Optional(Type.String({ maxLength: 8 })),
+});
+
+/** GET /api/jobs status filter. */
+export const JobsQuerySchema = OpenQuery({
+  status: Type.Optional(Type.String({ maxLength: 32 })),
+});
+
+/** GET /api/seasons/:seasonId/progress event offset. */
+export const SeasonProgressQuerySchema = OpenQuery({
+  offset: Type.Optional(QueryInt),
+});

@@ -33,7 +33,7 @@ const AUDIT_OUTPUT_PREFIXES = [
 const fileList = execFileSync(
   'git',
   ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-  { encoding: 'utf8' },
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
 )
   .split('\0')
   .filter((filePath) => filePath.length > 0 && existsSync(resolve(filePath)));

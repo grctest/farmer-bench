@@ -1,69 +1,73 @@
-import { Value } from '@sinclair/typebox/value';
 import { Elysia } from 'elysia';
 import { match } from 'ts-pattern';
 import type { ServerContext } from '../context.ts';
-import { badRequest, ok } from '../errors.ts';
+import { ok } from '../errors.ts';
+import type { HandleContext, RequestContext, RouteContext } from '../http.ts';
+import { routeParam } from '../http.ts';
 import {
-  type HandleContext,
-  type RequestContext,
-  type RouteContext,
-  routeParam,
-} from '../http.ts';
-import {
+  type AdvanceRequest,
   AdvanceRequestSchema,
-  type BatchCall,
   type CreateSessionRequest,
   CreateSessionRequestSchema,
+  type PreviewRequest,
   PreviewRequestSchema,
+  SessionHistoryQuerySchema,
+  SessionIdParamsSchema,
+  SessionsQuerySchema,
+  SessionToolsQuerySchema,
   type TurnSubmission,
   TurnSubmissionSchema,
 } from '../protocol.ts';
-import { queryInt, queryString, readJsonBody } from '../request.ts';
+import { jsonBodyTransform, queryInt, queryString } from '../request.ts';
 import { buildHumanLeaderboard } from '../sessions/leaderboard.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Session routes]]
-function assertSchema(
-  schema: Parameters<typeof Value.Check>[0],
-  body: unknown,
-  label: string,
-): void {
-  if (Value.Check(schema, body)) return;
-  throw badRequest(`Invalid ${label}`, {
-    fields: [...Value.Errors(schema, body)].slice(0, 10).map((error) => ({
-      path: error.path,
-      message: error.message,
-    })),
-  });
-}
-
 export function createSessionRoutes(context: ServerContext) {
   return new Elysia({ name: 'session-routes' })
-    .post('/api/sessions', async ({ request, set }: HandleContext) => {
-      const body = await readJsonBody(request);
-      assertSchema(CreateSessionRequestSchema, body, 'session request');
-      const session = await context.sessions.create(
-        body as CreateSessionRequest,
-      );
-      context.metrics.sessions = context.sessions.list().length;
-      set.status = 201;
-      return ok(request, { session });
-    })
-    .get('/api/sessions', ({ request }: RequestContext) => {
-      const url = new URL(request.url);
-      const status = queryString(url, 'status', { maxLength: 32 });
-      return ok(request, { sessions: context.sessions.list(status) });
-    })
-    .get('/api/sessions/:sessionId', ({ request, params }: RouteContext) => {
-      const session = context.sessions.get(routeParam(params, 'sessionId'));
-      const turnContext = session.latestTurnContext();
-      const inbox = session.currentInbox();
-      return ok(request, {
-        session: session.view(),
-        ...(turnContext === undefined ? {} : { context: turnContext }),
-        ...(inbox.length === 0 ? {} : { inbox }),
-      });
-    })
+    .post(
+      '/api/sessions',
+      async ({
+        request,
+        body,
+        set,
+      }: HandleContext & { body: CreateSessionRequest }) => {
+        const session = await context.sessions.create(body);
+        context.metrics.sessions = context.sessions.list().length;
+        set.status = 201;
+        return ok(request, { session });
+      },
+      {
+        body: CreateSessionRequestSchema,
+        transform: jsonBodyTransform(
+          CreateSessionRequestSchema,
+          'session request',
+        ),
+      },
+    )
+    .get(
+      '/api/sessions',
+      ({ request }: RequestContext) => {
+        const url = new URL(request.url);
+        const status = queryString(url, 'status', { maxLength: 32 });
+        return ok(request, { sessions: context.sessions.list(status) });
+      },
+      { query: SessionsQuerySchema },
+    )
+    .get(
+      '/api/sessions/:sessionId',
+      ({ request, params }: RouteContext) => {
+        const session = context.sessions.get(routeParam(params, 'sessionId'));
+        const turnContext = session.latestTurnContext();
+        const inbox = session.currentInbox();
+        return ok(request, {
+          session: session.view(),
+          ...(turnContext === undefined ? {} : { context: turnContext }),
+          ...(inbox.length === 0 ? {} : { inbox }),
+        });
+      },
+      { params: SessionIdParamsSchema },
+    )
     .delete(
       '/api/sessions/:sessionId',
       async ({ request, params }: RouteContext) => {
@@ -73,6 +77,7 @@ export function createSessionRoutes(context: ServerContext) {
         context.metrics.sessions = context.sessions.list().length;
         return ok(request, { session });
       },
+      { params: SessionIdParamsSchema },
     )
     .post(
       '/api/sessions/:sessionId/resume',
@@ -83,6 +88,7 @@ export function createSessionRoutes(context: ServerContext) {
         context.metrics.sessions = context.sessions.list().length;
         return ok(request, { session });
       },
+      { params: SessionIdParamsSchema },
     )
     .post(
       '/api/sessions/:sessionId/branch',
@@ -92,45 +98,59 @@ export function createSessionRoutes(context: ServerContext) {
             routeParam(params, 'sessionId'),
           ),
         }),
+      { params: SessionIdParamsSchema },
     )
     .post(
       '/api/sessions/:sessionId/turn',
-      async ({ request, params }: RouteContext) => {
-        const body = await readJsonBody(request);
-        assertSchema(TurnSubmissionSchema, body, 'turn submission');
-        return ok(
+      async ({
+        request,
+        params,
+        body,
+      }: RouteContext & { body: TurnSubmission }) =>
+        ok(
           request,
-          context.sessions.submitTurn(
-            routeParam(params, 'sessionId'),
-            body as TurnSubmission,
-          ),
-        );
+          context.sessions.submitTurn(routeParam(params, 'sessionId'), body),
+        ),
+      {
+        params: SessionIdParamsSchema,
+        body: TurnSubmissionSchema,
+        transform: jsonBodyTransform(TurnSubmissionSchema, 'turn submission'),
       },
     )
     .post(
       '/api/sessions/:sessionId/advance',
-      async ({ request, params }: RouteContext) => {
-        const body = await readJsonBody(request);
-        assertSchema(AdvanceRequestSchema, body, 'advance request');
-        const to = (body as { to: 'phase' | 'day' | 'reflection' }).to;
-        return ok(
+      async ({
+        request,
+        params,
+        body,
+      }: RouteContext & { body: AdvanceRequest }) =>
+        ok(
           request,
-          context.sessions.advance(routeParam(params, 'sessionId'), to),
-        );
+          context.sessions.advance(routeParam(params, 'sessionId'), body.to),
+        ),
+      {
+        params: SessionIdParamsSchema,
+        body: AdvanceRequestSchema,
+        transform: jsonBodyTransform(AdvanceRequestSchema, 'advance request'),
       },
     )
     .post(
       '/api/sessions/:sessionId/preview',
-      async ({ request, params }: RouteContext) => {
-        const body = await readJsonBody(request);
-        assertSchema(PreviewRequestSchema, body, 'preview request');
-        const calls = (body as { calls: BatchCall[] }).calls;
-        return ok(request, {
+      async ({
+        request,
+        params,
+        body,
+      }: RouteContext & { body: PreviewRequest }) =>
+        ok(request, {
           results: context.sessions.preview(
             routeParam(params, 'sessionId'),
-            calls,
+            body.calls,
           ),
-        });
+        }),
+      {
+        params: SessionIdParamsSchema,
+        body: PreviewRequestSchema,
+        transform: jsonBodyTransform(PreviewRequestSchema, 'preview request'),
       },
     )
     .get(
@@ -150,6 +170,7 @@ export function createSessionRoutes(context: ServerContext) {
           }),
         });
       },
+      { params: SessionIdParamsSchema, query: SessionToolsQuerySchema },
     )
     .get(
       '/api/sessions/:sessionId/history',
@@ -173,6 +194,7 @@ export function createSessionRoutes(context: ServerContext) {
           ),
         });
       },
+      { params: SessionIdParamsSchema, query: SessionHistoryQuerySchema },
     )
     .get(
       '/api/sessions/:sessionId/events',
@@ -205,6 +227,7 @@ export function createSessionRoutes(context: ServerContext) {
         unsubscribe = session.subscribe(forward);
         return stream.response;
       },
+      { params: SessionIdParamsSchema },
     )
     .get('/api/human/leaderboard', async ({ request }: RequestContext) =>
       ok(request, await buildHumanLeaderboard(context.dataDir)),
